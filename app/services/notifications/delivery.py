@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
-import uuid as _uuid_mod
 from collections import defaultdict
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -618,7 +617,6 @@ async def create_notifications_for_users(
     body_translations: Mapping[str, Any] | None = None,
     type: str | None = None,
     url: str | None = None,
-    tag: str | None = None,
     dedupe_key: str | None = None,
     actions: Sequence[Mapping[str, Any]] | None = None,
     payload_data: Mapping[str, Any] | None = None,
@@ -738,7 +736,7 @@ async def create_notifications_for_users(
             outbox_event = StoredEvent(
                 event_type=NotificationsRequested.EVENT_TYPE,
                 aggregate_type="NotificationBatch",
-                aggregate_id=str(_uuid_mod.uuid4()),
+                aggregate_id=str(uuid.uuid4()),
                 payload=event_payload,
             )
             if tenant_id is not None:
@@ -802,8 +800,6 @@ async def create_notifications_for_users(
         }
         if normalized_topic:
             base_payload["topic"] = normalized_topic
-        if tag:
-            base_payload["tag"] = tag
         if push_actions:
             base_payload["actions"] = push_actions
 
@@ -837,8 +833,6 @@ async def create_notifications_for_users(
                             _send_func, subscription, dict(payload)
                         )
                 except TimeoutError:
-                    import uuid as _uuid_local
-
                     user_id = getattr(subscription, "user_id", None)
                     logger.warning(
                         "WebPush timeout (test path) for subscription %s",
@@ -847,7 +841,7 @@ async def create_notifications_for_users(
                     return WebPushResult(
                         subscription_id=subscription.id,
                         endpoint=str(subscription.endpoint),
-                        user_id=_uuid_local.UUID(str(user_id)) if user_id else None,
+                        user_id=uuid.UUID(str(user_id)) if user_id else None,
                         status="error",
                         error="push delivery timed out",
                     )

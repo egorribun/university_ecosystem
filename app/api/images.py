@@ -58,7 +58,7 @@ async def proxy_image(
         # "Image proxy is disabled" - usually 404 is good to hide existence
         # Defaulting to en for system errors where no user locale is typically resolved
         # in this public endpoint
-        raise_not_found("endpoint", "en", resource_id="Image Proxy")
+        raise_not_found("endpoint", "en")
 
     # Validate and snap width to allowed buckets to prevent cache fragmentation
     target_width = None
@@ -89,7 +89,7 @@ async def proxy_image(
     if is_private_attachment_path(normalized_path) or is_private_static_path(
         normalized_path
     ):
-        raise_not_found("image", "en", resource_id=path)
+        raise_not_found("image", "en")
 
     backend = _get_storage_backend()
     media_paths = [normalized_path]
@@ -97,7 +97,7 @@ async def proxy_image(
         try:
             source_path = _backend_source_path(backend, normalized_path)
         except ValueError:
-            raise_not_found("image", "en", resource_id=path)
+            raise_not_found("image", "en")
         media_paths = []
         # Match both reads in _fetch_source_bytes: the original path and its
         # legacy space-to-underscore fallback. Resolve the configured public
@@ -105,20 +105,20 @@ async def proxy_image(
         for candidate in (source_path, source_path.replace(" ", "_")):
             relative = backend._extract_relative_path(candidate)
             if relative is None:
-                raise_not_found("image", "en", resource_id=path)
+                raise_not_found("image", "en")
             storage_key = relative.as_posix()
             if is_private_attachment_path(storage_key) or is_private_static_path(
                 storage_key
             ):
-                raise_not_found("image", "en", resource_id=path)
+                raise_not_found("image", "en")
             media_paths.append(storage_key)
     if isinstance(backend, S3Storage):
         try:
             public_path = _sanitize_path_input(normalized_path).lstrip("/")
         except ValueError:
-            raise_not_found("image", "en", resource_id=path)
+            raise_not_found("image", "en")
         if "\\" in public_path or not public_path.startswith(_PUBLIC_S3_IMAGE_PREFIXES):
-            raise_not_found("image", "en", resource_id=path)
+            raise_not_found("image", "en")
         media_paths = [public_path]
     try:
         data, mime = await get_transformed_image(
@@ -168,7 +168,7 @@ async def proxy_image(
         )
     except ValueError:
         # Often file not found in storage
-        raise_not_found("image", "en", resource_id=path)
+        raise_not_found("image", "en")
     except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain — converts any proxy error to HTTP 500
         logger.error("Image proxy error (%s)", type(exc).__name__)
         raise_http_error(

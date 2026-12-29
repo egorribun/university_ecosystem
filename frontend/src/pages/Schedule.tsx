@@ -487,7 +487,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
               loaded={!isLoading || hasDisplayedSchedule}
               skeleton={<ScheduleSkeleton />}
             >
-              <FadeSection delay="var(--motion-duration-base)" aria-busy={isSchedulePending}>
+              <FadeSection aria-busy={isSchedulePending}>
                 {/* ── All lessons filtered out — show reset action ── */}
                 {allFilteredOut && (
                   <div className="mb-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-warning-bg px-4 py-3 text-sm text-warning-text">
@@ -560,7 +560,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           {/* Adaptive width — w-48 on tablet, w-56 on large screens */}
           {!isMobile && (
             <aside className="hidden w-48 shrink-0 md:block lg:w-56">
-              <FadeSection delay="var(--motion-duration-slow)">
+              <FadeSection>
                 <ScheduleMiniCalendar
                   className="sticky top-20"
                   lessonDays={miniCalendarLessonDays}

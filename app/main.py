@@ -20,7 +20,6 @@ from app.core.exceptions.handlers import (
     safe_request_validation_exception_handler,
 )
 from app.core.lifespan import lifespan
-from app.core.logging import get_logger
 from app.core.metrics import configure_metrics
 from app.core.middleware import (
     _ensure_vary_header,
@@ -34,12 +33,6 @@ from app.core.ratelimit.exceptions import (
 from app.core.static import PublicStaticFiles
 from app.core.versioning import API_V1_PREFIX, API_VERSION
 from app.openapi import install_custom_openapi
-from app.services.file_scanner import (
-    scan_for_malware as _scan_for_malware,
-)
-
-# Re-exports for test compatibility and internal use
-scan_for_malware = _scan_for_malware
 
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
@@ -143,8 +136,6 @@ static_dir = settings.static_dir_path
 static_dir.mkdir(parents=True, exist_ok=True)
 app.mount("/static", PublicStaticFiles(directory=static_dir), name="static")
 
-_logger = get_logger(__name__)
-
 
 @app.get("/", response_class=JSONResponse, summary="Root", responses=INVALID_HOST)
 async def get_root() -> JSONResponse:
@@ -160,4 +151,4 @@ app.include_router(internal_api_router, include_in_schema=False)
 app.include_router(ws_ticket_router)  # POST /ws/ticket
 install_custom_openapi(app)
 
-__all__ = ["_ensure_vary_header", "app", "scan_for_malware"]
+__all__ = ["_ensure_vary_header", "app"]

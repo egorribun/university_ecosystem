@@ -163,8 +163,6 @@ type ServiceWorkerTestingApi = {
   storePendingReport: (record: PendingReport) => Promise<void>
   readPendingNavigations: () => Promise<PendingNavigation[]>
   readPendingReports: () => Promise<PendingReport[]>
-  processPendingNavigations: () => Promise<void>
-  processPendingReports: () => Promise<void>
   processAllQueues: () => Promise<void>
   handleMediaRequest: (input: RequestInfo | URL, event?: Event) => Promise<Response>
 }
@@ -260,6 +258,7 @@ const loadServiceWorker = async () => {
 
 let listeners: Map<string, ((event: Event) => void)[]>
 let swModule: SwModule | undefined
+let offlineModule: typeof import("@/sw/offline") | undefined
 const pendingEvents: Promise<unknown>[] = []
 const eventErrors: unknown[] = []
 
@@ -283,6 +282,7 @@ beforeEach(async () => {
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
   swModule = await import("@/sw")
+  offlineModule = await import("@/sw/offline")
   // Bootstrap starts asynchronously on import. Its testing API is installed
   // only after both cache cleanup and IndexedDB initialization have finished.
   await vi.waitFor(() => expect(created.scope.__SW_TESTING__).toBeDefined())
@@ -301,6 +301,7 @@ afterEach(async () => {
     routing.registeredRoutes.length = 0
     routing.navigationRoute = undefined
     swModule = undefined
+    offlineModule = undefined
   }
 })
 
@@ -321,10 +322,22 @@ const getSwModule = () => {
 
 const getQueueModules = () => {
   const module = getSwModule()
+  if (!offlineModule) {
+    throw new Error("SW offline module was not loaded")
+  }
   return {
-    stores: module.queueStores,
-    processors: module.queueProcessors,
-    sanitizers: module.queueSanitizers,
+    stores: {
+      storePendingNavigation: offlineModule.storePendingNavigation,
+      readPendingNavigations: offlineModule.readPendingNavigations,
+      storePendingReport: offlineModule.storePendingReport,
+      readPendingReports: offlineModule.readPendingReports,
+    },
+    processors: {
+      processAllQueues: offlineModule.processOfflineQueues,
+    },
+    sanitizers: {
+      sanitizeReportPayload: offlineModule.sanitizeReportPayload,
+    },
     syncTags: module.queueSyncTags,
   }
 }
@@ -395,11 +408,11 @@ describe("queue helper module exports", () => {
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 
-    await processors.processPendingReports()
+    await processors.processAllQueues()
     expect(fetchMock).not.toHaveBeenCalled()
 
     scope.navigator.setOnline(true)
-    await processors.processPendingReports()
+    await processors.processAllQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await stores.readPendingReports()).toEqual([
@@ -483,8 +496,7 @@ describe("service worker offline queues", () => {
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 
-    await sw.processPendingNavigations()
-    await sw.processPendingReports()
+    await sw.processAllQueues()
 
     expect(await sw.readPendingNavigations()).toEqual([
       expect.objectContaining({ url: "https://example.com/dashboard", timestamp }),
@@ -1015,8 +1027,6 @@ describe("service worker media cache controls", () => {
 
     // Verify they do not throw and return early/do nothing when navigator.onLine is false
     await expect(offline.processOfflineQueues()).resolves.toBeUndefined()
-    await expect(offline.processPendingNavigations()).resolves.toBeUndefined()
-    await expect(offline.processPendingReports()).resolves.toBeUndefined()
   })
 
   test("storePendingReport keeps its default method and the worker holds an unbound GET report", async () => {

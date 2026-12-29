@@ -454,28 +454,6 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
 
 
 # ---------------------------------------------------------------------------
-#  NatsService default=str
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_033_nats_publish_serializes_uuid() -> None:
-    from app.services.nats_messaging import NatsService
-
-    svc = NatsService()
-    fake_client = MagicMock()
-    fake_client.is_connected = True
-    fake_client.publish = AsyncMock()
-    svc._client = fake_client
-
-    uid = uuid.uuid4()
-    await svc.publish("test.subject", {"id": uid, "ts": dt.datetime.now(dt.UTC)})
-    fake_client.publish.assert_awaited_once()
-    payload_bytes = fake_client.publish.await_args.args[1]
-    assert str(uid).encode("utf-8") in payload_bytes
-
-
-# ---------------------------------------------------------------------------
 #  email.py escapes href & sanitization.truncate short max_length
 # ---------------------------------------------------------------------------
 
@@ -704,24 +682,6 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     assert (ok, failed_id, err) == (True, None, None)
     # Two pages of records, the chain's mark, then marks without any record.
     assert db.execute.await_count == 4
-
-
-@pytest.mark.asyncio
-async def test_svc_023_nats_publish_serializes_decimal() -> None:
-    from decimal import Decimal
-
-    from app.services.nats_messaging import NatsService
-
-    # NatsService serializes Decimal and rejects unsupported object()
-    nats_svc = NatsService()
-    fake_client = MagicMock()
-    fake_client.is_connected = True
-    fake_client.publish = AsyncMock()
-    nats_svc._client = fake_client
-    await nats_svc.publish("test.dec", {"amount": Decimal("12.34")})
-    assert b"12.34" in fake_client.publish.await_args.args[1]
-    with pytest.raises(TypeError):
-        await nats_svc.publish("test.bad", {"bad": object()})
 
 
 @pytest.mark.asyncio

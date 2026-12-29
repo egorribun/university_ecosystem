@@ -19,8 +19,6 @@ const mocks = vi.hoisted(() => ({
   readPendingNavigations: vi.fn(),
   storePendingReport: vi.fn(),
   readPendingReports: vi.fn(),
-  processPendingNavigations: vi.fn(),
-  processPendingReports: vi.fn(),
   sanitizeReportPayload: vi.fn(),
 }))
 
@@ -44,8 +42,6 @@ vi.mock("../sw/offline", () => ({
   readPendingNavigations: mocks.readPendingNavigations,
   storePendingReport: mocks.storePendingReport,
   readPendingReports: mocks.readPendingReports,
-  processPendingNavigations: mocks.processPendingNavigations,
-  processPendingReports: mocks.processPendingReports,
   sanitizeReportPayload: mocks.sanitizeReportPayload,
 }))
 vi.mock("../sw/precaching", () => ({ initPrecaching: mocks.initPrecaching }))
@@ -127,7 +123,8 @@ describe("service-worker entrypoint", () => {
   })
 
   it("bootstraps modules and exposes the real queue protocol surface", async () => {
-    const module = await loadServiceWorker()
+    await loadServiceWorker()
+    const offline = await import("../sw/offline")
 
     expect(mocks.clientsClaim).toHaveBeenCalledOnce()
     expect(scope.skipWaiting).not.toHaveBeenCalled()
@@ -141,7 +138,7 @@ describe("service-worker entrypoint", () => {
       processAllQueues: mocks.processOfflineQueues,
       handleMediaRequest: mocks.handleMediaRequest,
     })
-    expect(module.queueSanitizers.sanitizeReportPayload).toBe(mocks.sanitizeReportPayload)
+    expect(offline.sanitizeReportPayload).toBe(mocks.sanitizeReportPayload)
   })
 
   it("runs initial synchronization outside test mode", async () => {

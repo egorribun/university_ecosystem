@@ -108,7 +108,7 @@ func TestMarkerExpiryUsesPublishTimeAndOnlyNewSequencesRenew(t *testing.T) {
 
 func TestNoRefresherMarkerStaysStickyAndFailsClosedPastExpiry(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	require.Error(t, h.evictRoomMembership(context.Background(), testUserID, testRoomID))
+	require.Error(t, h.evictRoomMembershipAt(context.Background(), testUserID, testRoomID, roomRevocationPublication{publishedAt: time.Now()}))
 	marker := pendingMarker(t, h)
 	require.True(t, marker.sticky, "a missing authoritative refresher cannot age into a cached allow")
 

@@ -20,8 +20,6 @@ type EventDraft = {
   starts_at: string
   ends_at: string
   speaker: string
-  about: string
-  about_en: string
 }
 
 export type EventCreateSubmitOptions = {
@@ -78,8 +76,6 @@ const INITIAL_DRAFT: EventDraft = {
   starts_at: EMPTY_DRAFT_VALUE,
   ends_at: EMPTY_DRAFT_VALUE,
   speaker: EMPTY_DRAFT_VALUE,
-  about: EMPTY_DRAFT_VALUE,
-  about_en: EMPTY_DRAFT_VALUE,
 }
 
 type EventCreateDialogProps = {
@@ -250,7 +246,6 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
       description: normalizeLocalizedValue(draft.description, draft.description_en),
       event_type: normalizeLocalizedValue(draft.event_type, draft.event_type_en),
       location: formInput.location,
-      about: normalizeLocalizedValue(draft.about, draft.about_en),
       starts_at: startsAt,
       ends_at: endsAt,
     }

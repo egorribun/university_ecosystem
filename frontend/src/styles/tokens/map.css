@@ -680,10 +680,6 @@
     opacity: 1;
   }
 
-  .map-building-pin--active::after {
-    display: none;
-  }
-
   .map-building-pin--pulse,
   .map-building-pin--entering.map-building-pin--pulse {
     animation: none;

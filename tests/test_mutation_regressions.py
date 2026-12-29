@@ -13,7 +13,6 @@ import pytest
 
 import app.auth.security as security
 import app.core.database as database
-import app.services.nats_messaging as nats_messaging
 import app.workers.outbox as outbox
 from app.core.nats_broker import NatsTaskBroker
 from app.services.schedule_optimizer import (
@@ -91,30 +90,6 @@ async def test_nats_connect_preserves_unlimited_reconnect_policy() -> None:
     kwargs = mock_nc.connect.await_args.kwargs
     assert kwargs["max_reconnect_attempts"] == -1
     assert kwargs["connect_timeout"] == 2
-
-
-def test_get_nats_service_uses_configured_server_and_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(nats_messaging, "_nats_service", None)
-    settings = SimpleNamespace(
-        nats_url="nats://configured.example:4222",
-        nats_auth_token="configured-token",
-    )
-    instance = MagicMock()
-
-    with (
-        patch("app.core.config.settings", settings),
-        patch.object(
-            nats_messaging, "NatsService", return_value=instance
-        ) as constructor,
-    ):
-        assert nats_messaging.get_nats_service() is instance
-
-    constructor.assert_called_once_with(
-        servers="nats://configured.example:4222",
-        auth_token="configured-token",
-    )
 
 
 def test_unsupported_password_hash_warning_keeps_security_contract() -> None:

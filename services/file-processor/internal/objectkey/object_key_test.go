@@ -2,6 +2,9 @@ package objectkey
 
 import (
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"strings"
 	"testing"
 
@@ -72,4 +75,39 @@ func TestNormalize(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+func TestNormalizeOmitsRedundantParentSubstringCheck(t *testing.T) {
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "object_key.go", nil, 0)
+	require.NoError(t, err)
+
+	found := false
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || fn.Name.Name != "Normalize" || fn.Body == nil {
+			continue
+		}
+		ast.Inspect(fn.Body, func(node ast.Node) bool {
+			call, ok := node.(*ast.CallExpr)
+			if !ok || len(call.Args) != 2 {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Contains" {
+				return true
+			}
+			pkgIdent, ok := sel.X.(*ast.Ident)
+			if !ok || pkgIdent.Name != "strings" {
+				return true
+			}
+			arg, ok := call.Args[1].(*ast.BasicLit)
+			if ok && arg.Kind == token.STRING && arg.Value == `"/../"` {
+				found = true
+				return false
+			}
+			return true
+		})
+	}
+	require.False(t, found, "Normalize should not duplicate parent segment checks with strings.Contains(..., \"/../\")")
 }

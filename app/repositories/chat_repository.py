@@ -305,30 +305,15 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         now = await self._send_receipt_now()
         return max(0, int((_receipt_utc(expires_at) - now).total_seconds()))
 
-    async def get_by_id(
-        self,
-        chat_id: uuid.UUID,
-        load_messages: bool = False,
-        *,
-        user_id: uuid.UUID | None = None,
-    ) -> ChatDTO | None:
+    async def get_by_id(self, chat_id: uuid.UUID) -> ChatDTO | None:
         """
         Fetch a chat by its ID.
         """
         load_options = [selectinload(Chat.participants)]
-        if load_messages:
-            await self._set_message_rls_user(user_id)
-            load_options.append(
-                selectinload(Chat.messages).options(
-                    selectinload(Message.sender),
-                    selectinload(Message.attachments),
-                )
-            )
         row = await self.db.get(
             Chat,
             chat_id,
             options=load_options,
-            populate_existing=load_messages,
         )
         return self._to_dto(row) if row else None
 

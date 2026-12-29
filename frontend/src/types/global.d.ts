@@ -22,8 +22,6 @@ interface ServiceWorkerGlobalScope {
     storePendingReport: unknown
     readPendingNavigations: unknown
     readPendingReports: unknown
-    processPendingNavigations: unknown
-    processPendingReports: unknown
     processAllQueues: unknown
     handleMediaRequest: unknown
   }

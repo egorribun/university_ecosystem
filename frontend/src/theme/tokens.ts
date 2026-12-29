@@ -22,9 +22,6 @@ export const breakpoints = {
 } as const
 
 export const motion = {
-  delayBase: 0.15,
-  delayLong: 0.2,
-  delayNone: 0,
   delayShort: 0.1,
   durationBase: 0.3,
   durationFast: 0.2,
@@ -32,15 +29,7 @@ export const motion = {
   durationLazy: 0.9,
   durationMedium: 0.45,
   durationRapid: 0.15,
-  durationShimmer: 1.6,
   durationSlow: 0.5,
   durationSlower: 0.7,
   durationTyping: 1.4,
-  navTransition: 1.2,
-  scaleIn: "0.95",
-  scaleOut: "1.05",
-  slideLg: "50px",
-  slideMd: "20px",
-  slideSm: "10px",
-  staggerDelay: 0.08,
 } as const

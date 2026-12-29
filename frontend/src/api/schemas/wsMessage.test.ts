@@ -697,7 +697,7 @@ describe("parseWsMessage — remaining server frame variants and contracts", () 
     read_at: null,
   }
 
-  it("accepts presence, online_list, typing, pong, and reaction frames", () => {
+  it("accepts presence, typing, pong, and reaction frames", () => {
     expect(parseWsMessage(JSON.stringify({ type: "pong" }))).toStrictEqual({ type: "pong" })
     expect(
       parseWsMessage(
@@ -714,7 +714,7 @@ describe("parseWsMessage — remaining server frame variants and contracts", () 
     ).toBeNull()
     expect(
       parseWsMessage(JSON.stringify({ type: "online_list", users: [USER_ID, SENDER_ID] }))
-    ).toEqual({ type: "online_list", users: [USER_ID, SENDER_ID] })
+    ).toBeNull()
     expect(
       parseWsMessage(
         JSON.stringify({
@@ -750,9 +750,6 @@ describe("parseWsMessage — remaining server frame variants and contracts", () 
     expect(parseWsMessage(JSON.stringify({ type: "pong", extra: true }))).toStrictEqual({
       type: "pong",
     })
-    expect(
-      parseWsMessage(JSON.stringify({ type: "online_list", users: ["not-a-uuid"] }))
-    ).toBeNull()
     expect(
       parseWsMessage(
         JSON.stringify({

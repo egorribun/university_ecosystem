@@ -86,7 +86,7 @@ func Normalize(key string) (string, error) {
 	// Retain the conservative guard used by the existing transports: names
 	// beginning with two dots are rejected even when they are not a literal
 	// parent segment, because downstream adapters may interpret them as one.
-	if hasParentSegment || cleaned == "." || strings.HasPrefix(cleaned, "..") || strings.Contains(cleaned, "/../") {
+	if hasParentSegment || cleaned == "." || strings.HasPrefix(cleaned, "..") {
 		return "", ErrTraversal
 	}
 	return cleaned, nil

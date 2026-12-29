@@ -20,6 +20,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -86,11 +88,12 @@ func TestEncodeImage_JPEG(t *testing.T) {
 }
 
 func TestEncodeImage_JPGAlias(t *testing.T) {
-	// "jpg" hits the same case arm as "jpeg".
+	// "jpg" must normalize to "jpeg" so Content-Type lookup succeeds.
 	img := image.NewRGBA(image.Rect(0, 0, 8, 8))
 	buf, format, err := encodeImage(img, "jpg")
 	require.NoError(t, err)
-	assert.Equal(t, "jpg", format)
+	assert.Equal(t, "jpeg", format)
+	assert.Equal(t, "image/jpeg", imageMIMETypes[format])
 	require.NotEmpty(t, buf.Bytes())
 }
 
@@ -454,4 +457,13 @@ func TestDownloadAndDecodeImage_DecodePanic(t *testing.T) {
 	_, _, err := a.downloadAndDecodeImage(context.Background(), "in/panic.png")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "panic during image decode")
+}
+
+func TestWorkflowTestFileOmitsDuplicateDecodePanicAndCancelTests(t *testing.T) {
+	data, err := os.ReadFile("workflow_test.go")
+	require.NoError(t, err)
+	src := string(data)
+	assert.False(t, strings.Contains(src, "TestFileActivities_DownloadAndDecodeImage_PanicRecovery"))
+	assert.False(t, strings.Contains(src, "TestFileActivities_DownloadAndDecodeImage_ContextCancelled"))
+	assert.False(t, strings.Contains(src, "image.RegisterFormat"))
 }

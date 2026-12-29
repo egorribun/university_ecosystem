@@ -1,4 +1,4 @@
-import { memo, CSSProperties, useCallback, useEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { Button } from "@/components/ui/Button"
@@ -10,7 +10,6 @@ import type { DashboardStory } from "@/hooks/useDashboardStories"
 
 const SKELETON_COUNT = 8
 const STORY_CIRCLE_DIAMETER = "var(--size-story-md)"
-const FADE_DELAY_MS = 120
 const BORDER_WIDTH = 2
 /** Minimum pointer movement (px) to count as drag instead of click */
 const DRAG_THRESHOLD = 5
@@ -186,7 +185,6 @@ export const StoryList = memo(function StoryList({
   return (
     <div
       data-fade
-      style={{ "--fade-delay": `${FADE_DELAY_MS}ms` } as CSSProperties}
       className="flex flex-col gap-(--space-2)"
       aria-busy={loading}
       onPointerEnter={onPrefetch}

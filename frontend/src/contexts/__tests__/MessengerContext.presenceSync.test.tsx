@@ -191,7 +191,6 @@ beforeEach(() => {
   mocks.useChatWebSocket.mockReturnValue({
     isConnected: true,
     tooManyTabs: false,
-    admittedRoom: null,
     sendTyping: vi.fn(),
     sendJoin: vi.fn(),
     sendLeave: vi.fn(),

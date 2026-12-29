@@ -6,7 +6,6 @@
 import { useState, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useIsClient } from "@/hooks/useIsClient"
-import { cn } from "@/utils/cn"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { getCampusClockParts } from "@/utils/campusTimezone"
 
@@ -76,7 +75,7 @@ function FlipDigit({ value, label }: { value: string; label: string }) {
 
   return (
     <div className="sched-flip-digit-group" aria-label={`${value} ${label}`}>
-      <div className={cn("sched-flip-digit", flipping && "sched-flip-active")}>
+      <div className="sched-flip-digit">
         {/* Static top half — shows current value */}
         <div className="sched-flip-top">
           <span>{current}</span>

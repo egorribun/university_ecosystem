@@ -116,9 +116,6 @@ func validateProcessFileKey(key string) error {
 		if errors.Is(err, objectkey.ErrNUL) {
 			return status.Error(codes.InvalidArgument, "object key contains NUL")
 		}
-		if errors.Is(err, objectkey.ErrEmpty) {
-			return status.Error(codes.InvalidArgument, "object key must not be empty")
-		}
 		// All other errors from the shared validator are rejected as traversal;
 		// this fail-closed fallback keeps future guards from becoming bypasses.
 		return status.Error(codes.InvalidArgument, "path traversal in key")

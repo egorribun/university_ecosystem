@@ -101,11 +101,10 @@ async function connect(options: UseChatWebSocketOptions = {}) {
 }
 
 describe("room admission hook", () => {
-  it("sends one join, exposes membership only after a matching ACK, then resyncs that room's history once", async () => {
+  it("sends one join, accepts only a matching ACK, then resyncs that room's history once", async () => {
     const session = await connect()
     act(() => session.result.current.sendJoin(ROOM))
     expect(session.result.current.isConnected).toBe(true)
-    expect(session.result.current.admittedRoom).toBeNull()
     expect(session.socket.sent).toHaveLength(1)
     const join = joins(session.socket)[0]!
     expect(join).toEqual({
@@ -115,7 +114,8 @@ describe("room admission hook", () => {
     })
     expect(session.invalidate).not.toHaveBeenCalled()
     act(() => session.socket.receive(ack(join)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
     await drain()
     // A message published between the join frame and its commit was never sent to
     // this socket, so the confirmed join asks for the room's history once.
@@ -130,7 +130,6 @@ describe("room admission hook", () => {
     expect(joins(oldHub.socket)[0]?.payload?.admission_nonce).toMatch(/^[a-f0-9]{32}$/)
     await drain()
     expect(oldHub.result.current.isConnected).toBe(true)
-    expect(oldHub.result.current.admittedRoom).toBeNull()
     expect(oldHub.invalidate).not.toHaveBeenCalled()
   })
 
@@ -147,13 +146,13 @@ describe("room admission hook", () => {
       socket.receive({ ...ack(current), nonce: "e".repeat(32) })
       socket.receive({ type: "broadcast", payload: ack(current) })
     })
-    expect(result.current.admittedRoom).toBeNull()
     // Rejected frames never touch the cache.
     expect(invalidate).not.toHaveBeenCalled()
     act(() => socket.receive(ack(current)))
-    expect(result.current.admittedRoom).toBe(ROOM)
+    expect(invalidate).toHaveBeenCalledTimes(1)
+    expect(invalidate).toHaveBeenCalledWith(resync(ROOM))
     act(() => socket.receive(ack(current)))
-    expect(result.current.admittedRoom).toBe(ROOM)
+    expect(invalidate).toHaveBeenCalledTimes(1)
     await drain()
     // A repeated ACK for the same join is one resync, not two.
     expect(invalidate).toHaveBeenCalledTimes(1)
@@ -169,7 +168,7 @@ describe("room admission hook", () => {
       session.result.current.sendLeave(ROOM)
       session.socket.receive(ack(first))
     })
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidate).not.toHaveBeenCalled()
     act(() => {
       session.socket.close()
       session.result.current.sendJoin(ROOM)
@@ -179,10 +178,12 @@ describe("room admission hook", () => {
     const replacement = Socket.instances[1]!
     act(() => replacement.open())
     const next = joins(replacement)[0]!
+    session.invalidate.mockClear()
     act(() => staleMessage({ data: JSON.stringify(ack(first)) } as MessageEvent))
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidate).not.toHaveBeenCalled()
     act(() => replacement.receive(ack(next)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
   })
 
   it("retires admitted state on same-user rotation and does not claim the new session on its old socket", async () => {
@@ -190,15 +191,16 @@ describe("room admission hook", () => {
     act(() => session.result.current.sendJoin(ROOM))
     const old = joins(session.socket)[0]!
     act(() => session.socket.receive(ack(old)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
+    session.invalidate.mockClear()
     act(() => invalidateSessionEpoch())
-    await waitFor(() => expect(session.result.current.admittedRoom).toBeNull())
     act(() => {
       session.socket.receive(ack(old))
       session.result.current.sendJoin(ROOM)
     })
     expect(joins(session.socket)[1]).toEqual({ type: "join", room: ROOM })
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidate).not.toHaveBeenCalled()
     act(() => {
       session.socket.close()
       window.dispatchEvent(new Event("online"))
@@ -207,8 +209,10 @@ describe("room admission hook", () => {
     const replacement = Socket.instances[1]!
     act(() => replacement.open())
     const current = joins(replacement)[0]!
+    session.invalidate.mockClear()
     act(() => replacement.receive(ack(current)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
   })
 
   it("binds room comparison byte-for-byte and rejects a different cross-tab generation", async () => {
@@ -217,19 +221,20 @@ describe("room admission hook", () => {
     act(() => session.result.current.sendJoin(upper))
     const join = joins(session.socket)[0]!
     act(() => session.socket.receive({ ...ack(join), room: ROOM }))
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidate).not.toHaveBeenCalled()
     const key = "ecosystem.session.generation.v1"
     const old = localStorage.getItem(key)
     try {
       localStorage.setItem(key, JSON.stringify({ nonce: "synthetic-new-generation", hash: null }))
       act(() => session.socket.receive(ack(join)))
-      expect(session.result.current.admittedRoom).toBeNull()
+      expect(session.invalidate).not.toHaveBeenCalled()
     } finally {
       if (old === null) localStorage.removeItem(key)
       else localStorage.setItem(key, old)
     }
     act(() => session.socket.receive(ack(join)))
-    expect(session.result.current.admittedRoom).toBe(upper)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(upper))
   })
 
   it("keeps a resume token top-level and does not equate membership with replay completion", async () => {
@@ -244,7 +249,8 @@ describe("room admission hook", () => {
       payload: { admission_nonce: expect.stringMatching(/^[a-f0-9]{32}$/) },
     })
     act(() => session.socket.receive(ack(join)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
     await drain()
     // Admission still proves membership only; the resync is what recovers the gap.
     expect(session.invalidate).toHaveBeenCalledTimes(1)
@@ -254,15 +260,21 @@ describe("room admission hook", () => {
   it("retires admitted state on leave and a generic server denial", async () => {
     const session = await connect()
     act(() => session.result.current.sendJoin(ROOM))
-    act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    const first = joins(session.socket)[0]!
     act(() => session.socket.receive({ type: "rate_limit_exceeded" }))
-    expect(session.result.current.admittedRoom).toBeNull()
+    act(() => session.socket.receive(ack(first)))
+    expect(session.invalidate).not.toHaveBeenCalled()
     act(() => session.result.current.sendJoin(ROOM))
-    act(() => session.socket.receive(ack(joins(session.socket)[1]!)))
-    expect(session.result.current.admittedRoom).toBe(ROOM)
+    const second = joins(session.socket)[1]!
+    act(() => session.socket.receive(ack(second)))
+    expect(session.invalidate).toHaveBeenCalledTimes(1)
+    expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
+    session.invalidate.mockClear()
+    act(() => session.result.current.sendJoin(ROOM))
+    const third = joins(session.socket)[2]!
     act(() => session.result.current.sendLeave(ROOM))
-    expect(session.result.current.admittedRoom).toBeNull()
+    act(() => session.socket.receive(ack(third)))
+    expect(session.invalidate).not.toHaveBeenCalled()
   })
 
   it("degrades a repeated nonce or invalid legacy room to the original join", async () => {
@@ -283,7 +295,7 @@ describe("room admission hook", () => {
       { type: "join", room: "legacy-room" },
     ])
     act(() => session.socket.receive({ type: "room_admitted", room: ROOM, nonce: "0".repeat(32) }))
-    expect(session.result.current.admittedRoom).toBeNull()
+    expect(session.invalidate).not.toHaveBeenCalled()
   })
 
   it("degrades safely when randomness fails or the socket nonce budget is exhausted", async () => {
@@ -307,54 +319,68 @@ describe("room admission hook", () => {
 it("retires admission as soon as the caller disables the socket or changes account", async () => {
   const session = await connect()
   act(() => session.result.current.sendJoin(ROOM))
-  act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
+  const first = joins(session.socket)[0]!
+  act(() => session.socket.receive(ack(first)))
+  expect(session.invalidate).toHaveBeenCalledTimes(1)
+  expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
+  act(() => session.result.current.sendJoin(ROOM))
+  const pending = joins(session.socket)[1]!
+  session.invalidate.mockClear()
   session.rerender({ currentUserId: "user-a", enabled: false })
-  expect(session.result.current.admittedRoom).toBeNull()
+  act(() => session.socket.receive(ack(pending)))
+  expect(session.invalidate).not.toHaveBeenCalled()
   session.rerender({ currentUserId: "user-a", enabled: true })
-  expect(session.result.current.admittedRoom).toBeNull()
+  act(() => session.socket.receive(ack(pending)))
+  expect(session.invalidate).not.toHaveBeenCalled()
   session.rerender({ currentUserId: "user-b", enabled: true })
-  expect(session.result.current.admittedRoom).toBeNull()
+  act(() => session.socket.receive(ack(pending)))
+  expect(session.invalidate).not.toHaveBeenCalled()
 })
 
 it("clears matching and unscoped server errors while preserving unrelated admission", async () => {
   const session = await connect()
   act(() => session.result.current.sendJoin(ROOM))
-  act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
+  const first = joins(session.socket)[0]!
   act(() => session.socket.receive({ type: "error", room: OTHER_ROOM, code: "unrelated" }))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
-  act(() => session.socket.receive({ type: "error", room: ROOM, code: "denied" }))
-  expect(session.result.current.admittedRoom).toBeNull()
+  act(() => session.socket.receive(ack(first)))
+  expect(resyncsOf(session.invalidate, ROOM)).toBe(1)
+
   act(() => session.result.current.sendJoin(ROOM))
-  act(() => session.socket.receive(ack(joins(session.socket)[1]!)))
+  const second = joins(session.socket)[1]!
+  session.invalidate.mockClear()
+  act(() => session.socket.receive({ type: "error", room: ROOM, code: "denied" }))
+  act(() => session.socket.receive(ack(second)))
+  expect(session.invalidate).not.toHaveBeenCalled()
+
+  act(() => session.result.current.sendJoin(ROOM))
+  const third = joins(session.socket)[2]!
   act(() => session.socket.receive({ type: "error", code: "unscoped" }))
-  expect(session.result.current.admittedRoom).toBeNull()
+  act(() => session.socket.receive(ack(third)))
+  expect(session.invalidate).not.toHaveBeenCalled()
 })
 
 it("does not accept an acknowledgement after WebSocket.send throws", async () => {
   const session = await connect()
   act(() => session.result.current.sendJoin(ROOM))
   act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
+  expect(session.invalidate).toHaveBeenCalledTimes(1)
+  session.invalidate.mockClear()
   let failed: Join | undefined
   vi.spyOn(session.socket, "send").mockImplementationOnce((payload) => {
     failed = JSON.parse(payload) as Join
     throw new Error("socket closed during send")
   })
   act(() => session.result.current.sendJoin(ROOM))
-  expect(session.result.current.admittedRoom).toBeNull()
   expect(failed?.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
   act(() => session.socket.receive(ack(failed!)))
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
   expect(session.result.current.isConnected).toBe(true)
 })
 
-it("drops confirmed admission on a cross-tab storage generation event", async () => {
+it("drops admission on a cross-tab storage generation event", async () => {
   const session = await connect()
   act(() => session.result.current.sendJoin(ROOM))
-  act(() => session.socket.receive(ack(joins(session.socket)[0]!)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
+  const join = joins(session.socket)[0]!
   const key = "ecosystem.session.generation.v1"
   const previous = localStorage.getItem(key)
   const next = JSON.stringify({ nonce: "synthetic-new-generation", hash: null })
@@ -363,7 +389,8 @@ it("drops confirmed admission on a cross-tab storage generation event", async ()
     act(() => {
       window.dispatchEvent(new StorageEvent("storage", { key, oldValue: previous, newValue: next }))
     })
-    await waitFor(() => expect(session.result.current.admittedRoom).toBeNull())
+    act(() => session.socket.receive(ack(join)))
+    expect(session.invalidate).not.toHaveBeenCalled()
   } finally {
     session.unmount()
     if (previous === null) localStorage.removeItem(key)
@@ -380,7 +407,7 @@ it("keeps a plain join when the session rotates while its nonce is generated", a
   })
   act(() => session.result.current.sendJoin(ROOM))
   expect(joins(session.socket)).toEqual([{ type: "join", room: ROOM }])
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
 })
 
 it("does not send a join if the owned socket closes during nonce generation", async () => {
@@ -391,7 +418,7 @@ it("does not send a join if the owned socket closes during nonce generation", as
   })
   act(() => session.result.current.sendJoin(ROOM))
   expect(session.socket.sent).toEqual([])
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
   expect(session.result.current.isConnected).toBe(false)
 })
 
@@ -414,17 +441,19 @@ it("rejects a stale ACK from another socket even when that socket reused the non
   act(() => replacement.open())
   const second = joins(replacement)[0]!
   expect(second.payload?.admission_nonce).toBe(first.payload?.admission_nonce)
+  session.invalidate.mockClear()
   act(() => staleMessage({ data: JSON.stringify(ack(first)) } as MessageEvent))
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
   act(() => replacement.receive(ack(second)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
+  expect(session.invalidate).toHaveBeenCalledTimes(1)
+  expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
 })
 
 it("preserves a plain join if the authenticated user is unavailable", async () => {
   const session = await connect({ currentUserId: undefined })
   act(() => session.result.current.sendJoin(ROOM))
   expect(joins(session.socket)).toEqual([{ type: "join", room: ROOM }])
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
 })
 
 it("keeps replay retry correlation on a fresh nonce and never claims replay completion", async () => {
@@ -438,10 +467,8 @@ it("keeps replay retry correlation on a fresh nonce and never claims replay comp
   expect(retry.resume_token).toBe("cursor")
   expect(retry.payload?.admission_nonce).not.toBe(first.payload?.admission_nonce)
   act(() => session.socket.receive(ack(first)))
-  expect(session.result.current.admittedRoom).toBeNull()
   expect(session.invalidate).not.toHaveBeenCalled()
   act(() => session.socket.receive(ack(retry)))
-  expect(session.result.current.admittedRoom).toBe(ROOM)
   expect(session.invalidate).toHaveBeenCalledTimes(1)
   expect(session.invalidate).toHaveBeenCalledWith(resync(ROOM))
 })
@@ -457,7 +484,7 @@ it("does not revive an attempt superseded synchronously while send throws", asyn
   act(() => session.result.current.sendJoin(ROOM))
   expect(failed?.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
   act(() => session.socket.receive(ack(failed!)))
-  expect(session.result.current.admittedRoom).toBeNull()
+  expect(session.invalidate).not.toHaveBeenCalled()
   expect(session.socket.sent.map((payload) => JSON.parse(payload))).toEqual([
     { type: "leave", room: ROOM },
   ])
@@ -645,4 +672,9 @@ describe("room admission resync", () => {
       open.unsubscribe()
     }
   )
+
+  it("does not expose admittedRoom from useChatWebSocket", async () => {
+    const session = await connect()
+    expect("admittedRoom" in session.result.current).toBe(false)
+  })
 })

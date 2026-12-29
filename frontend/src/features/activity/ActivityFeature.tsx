@@ -131,7 +131,7 @@ export function ActivityFeature() {
         {/* ── Period Selector ────────────────────────
              refactored from framer-motion layoutId to CSS
             sliding indicator. Same UX, no domMax features. */}
-        <FadeSection delay="100ms">
+        <FadeSection>
           <div
             ref={periodSelectorRef}
             className="relative isolate mb-6 flex w-fit max-w-full items-center gap-1 overflow-x-auto rounded-full border border-border-subtle bg-surface p-1 print:hidden"
@@ -267,7 +267,7 @@ export function ActivityFeature() {
 
         {/* ── Charts ──────────────────────────────── */}
         {hasInitiallyLoaded && hasAnyData && !isError && (
-          <FadeSection delay="140ms">
+          <FadeSection>
             <section aria-label={t("activity:charts.title")} className="mb-8 md:mb-10">
               <h2 className="mb-4 text-lg font-semibold text-text-primary">
                 {t("activity:charts.title")}
@@ -310,7 +310,7 @@ export function ActivityFeature() {
 
         {/* ── Heatmap Calendar ────────────────────── */}
         {hasInitiallyLoaded && hasAnyData && !isError && (
-          <FadeSection delay="180ms">
+          <FadeSection>
             <section className="mb-8 md:mb-10">
               <ActivityHeatmap
                 data={heatmapData}
@@ -324,7 +324,7 @@ export function ActivityFeature() {
 
         {/* ── Comparative Analytics ────────────────── */}
         {hasInitiallyLoaded && hasAnyData && !isError && comparative.hasData && (
-          <FadeSection delay="200ms">
+          <FadeSection>
             <section aria-label={t("activity:comparative.title")} className="mb-8 md:mb-10">
               <h2 className="mb-4 text-lg font-semibold text-text-primary">
                 {t("activity:comparative.title")}

@@ -26,10 +26,8 @@ import { isAxiosError } from "axios"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
   captureSessionEpoch,
-  getServerSessionIdentitySnapshot,
   getSessionIdentitySnapshot,
   isCurrentBrowserSession,
-  subscribeSessionIdentity,
 } from "@/stores/sessionEpoch"
 import { deniesChatAccess } from "@/api/hooks/messenger"
 import {
@@ -445,22 +443,6 @@ export function useChatWebSocket({
   const isConnected = useSyncExternalStore(wsStore.subscribe, wsStore.getSnapshot, () => false)
   const tooManyTabs = useSyncExternalStore(wsStore.subscribe, wsStore.getTooManyTabs, () => false)
 
-  const sessionIdentity = useSyncExternalStore(
-    subscribeSessionIdentity,
-    getSessionIdentitySnapshot,
-    getServerSessionIdentitySnapshot
-  )
-  const [admission, setAdmission] = useState<{
-    room: string
-    identity: string
-    userId: string | undefined
-  } | null>(null)
-  // Membership is scoped to the current browser identity and does not attest
-  // that resume replay has finished.
-  const admittedRoom =
-    enabled && admission?.userId === currentUserId && admission?.identity === sessionIdentity
-      ? admission.room
-      : null
   const [typingUsers, setTypingUsers] = useState<Map<string, TypingUser>>(new Map())
   // Timer ownership must not depend on React executing a state updater during cleanup.
   const typingUsersRef = useRef<Map<string, TypingUser>>(new Map())
@@ -595,11 +577,9 @@ export function useChatWebSocket({
   useIsomorphicLayoutEffect(() => {
     if (!enabled && admissionAttemptRef.current !== null) {
       admissionAttemptRef.current = null
-      setAdmission(null)
     }
     if (seenMessageSessionRef.current !== currentUserId) {
       accountEpochRef.current += 1
-      setAdmission(null)
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
       replayRestRecoveryRef.clear()
@@ -639,7 +619,6 @@ export function useChatWebSocket({
       ) => {
         lastResumeJoinRef.current = null
         admissionAttemptRef.current = null
-        setAdmission(null)
         const socketAdmission = socketAdmissionRef.current
         let nonce: string | undefined
         if (
@@ -753,7 +732,6 @@ export function useChatWebSocket({
             }
             if (admissionAttemptRef.current?.room === revokedRoom) {
               admissionAttemptRef.current = null
-              setAdmission(null)
             }
             void queryClient.invalidateQueries({
               queryKey: ["messages", revokedRoom],
@@ -813,7 +791,6 @@ export function useChatWebSocket({
     lastResumeJoinRef.current = null
     admissionAttemptRef.current = null
     socketAdmissionRef.current = null
-    setAdmission(null)
     clearTimeout(reconnectTimeoutRef.current)
     reconnectTimeoutRef.current = undefined
     heartbeatCleanupRef.current?.()
@@ -1197,11 +1174,6 @@ export function useChatWebSocket({
                 )
                   break
                 attempt.accepted = true
-                setAdmission({
-                  room: attempt.room,
-                  identity: attempt.identity,
-                  userId: currentUserId,
-                })
                 resyncAdmittedRoom(
                   attempt.room,
                   () => ownsTransport() && activeRoomRef.current === attempt.room
@@ -1527,7 +1499,6 @@ export function useChatWebSocket({
 
               case "rate_limit_exceeded": {
                 admissionAttemptRef.current = null
-                setAdmission(null)
                 const resume = lastResumeJoinRef.current
                 const checkpoint =
                   resume === null ? undefined : peekReplayCheckpoint(currentUserId, resume.room)
@@ -1551,7 +1522,6 @@ export function useChatWebSocket({
                   validated.room === admissionAttemptRef.current?.room
                 ) {
                   admissionAttemptRef.current = null
-                  setAdmission(null)
                 }
                 if (validated.code === "room_access_revoked" && validated.room !== undefined) {
                   // A notice, not a fault: the member left or was removed, the chat is
@@ -1764,7 +1734,6 @@ export function useChatWebSocket({
   const sendLeave = useConstant(() => (roomId: string) => {
     if (activeRoomRef.current === roomId) {
       admissionAttemptRef.current = null
-      setAdmission(null)
       activeRoomRef.current = null
       replayRejectionRef.current = null
     }
@@ -1793,7 +1762,6 @@ export function useChatWebSocket({
   return {
     isConnected,
     tooManyTabs,
-    admittedRoom,
     sendTyping,
     sendJoin,
     sendLeave,

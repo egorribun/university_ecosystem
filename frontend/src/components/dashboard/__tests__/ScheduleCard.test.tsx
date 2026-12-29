@@ -615,7 +615,7 @@ describe("ScheduleCard", () => {
     expect(listItems).toHaveLength(2)
     expect(screen.queryByText("dashboard:noClasses")).not.toBeInTheDocument()
     expect(screen.getByRole("list")).toBeInTheDocument()
-    expect(listItems[0]).toHaveClass("dash-list-item", "px-0", "py-0")
+    expect(listItems[0]).toHaveClass("px-0", "py-0")
     expect(listItems[0]?.firstElementChild).toHaveClass(
       "rounded-lg",
       "border-border-subtle",

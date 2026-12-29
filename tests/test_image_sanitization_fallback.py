@@ -3,7 +3,7 @@
 Covers:
 - Pillow resize and re-encode fallback when pyvips is unavailable.
 - libvips integration and fallback under exception gates.
-- SVG sanitization against XXE/malicious payloads.
+- SVG rejection before rasterization.
 - HTML and rich-text sanitization (nh3).
 """
 
@@ -40,14 +40,17 @@ def test_optimize_image_pillow_fallback() -> None:
     assert opt_img.size == (50, 50)
 
 
-def test_optimize_image_svg_sanitization() -> None:
-    # Safe SVG
+def test_optimize_image_rejects_svg() -> None:
+    # Plain SVG
     safe_svg = b'<svg width="100" height="100"><circle cx="50" cy="50" r="40" /></svg>'
-    optimized_data, content_type = optimize_image(
-        safe_svg, content_type="image/svg+xml"
-    )
-    assert content_type == "image/svg+xml"
-    assert optimized_data == safe_svg
+    mock_vips = MagicMock()
+    with (
+        patch.object(images, "VIPS_AVAILABLE", True),
+        patch.object(images, "optimize_image_vips", mock_vips),
+        pytest.raises(ValueError, match="SVG images are not supported"),
+    ):
+        images.optimize_image(safe_svg, content_type="image/svg+xml")
+    mock_vips.assert_not_called()
 
     # Malicious SVG with XXE payload
     malicious_svg = b"""<?xml version="1.0" standalone="no"?>
@@ -59,7 +62,7 @@ def test_optimize_image_svg_sanitization() -> None:
       <text x="0" y="20">&xxe;</text>
     </svg>"""
 
-    with pytest.raises(ValueError, match="Invalid or malicious SVG data"):
+    with pytest.raises(ValueError, match="SVG images are not supported"):
         optimize_image(malicious_svg, content_type="image/svg+xml")
 
 

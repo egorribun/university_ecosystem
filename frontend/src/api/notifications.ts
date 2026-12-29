@@ -117,7 +117,6 @@ export const announcePlatformRelease = async (input: {
   notesRu?: string
   notesEn?: string
 }): Promise<ReleaseAnnouncementResult> => {
-  await import("@/api/client")
   const notesRu = input.notesRu?.trim()
   const notesEn = input.notesEn?.trim()
   const response = await announcePlatformReleaseApiV1PushAdminReleasesPost({

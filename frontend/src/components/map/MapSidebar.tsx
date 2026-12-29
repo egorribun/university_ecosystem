@@ -463,7 +463,7 @@ export function MapSidebar({
 
       {/* Amenities */}
       {building.amenities.length > 0 && (
-        <div className="map-amenities">
+        <div>
           <p className="mb-1.5 text-xs font-medium text-text-secondary">{t("sidebar.amenities")}</p>
           <div className="flex flex-wrap gap-1.5">
             {building.amenities.map((a) => (

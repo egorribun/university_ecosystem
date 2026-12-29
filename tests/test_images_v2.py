@@ -6,26 +6,7 @@ import pytest
 from PIL import Image
 
 import app.utils.images as img_mod
-from app.utils.images import sanitize_svg
 from tests.helpers.log_events import captured_log_events
-
-
-def test_sanitize_svg_valid():
-    svg_data = (
-        b'<svg xmlns="http://www.w3.org/2000/svg">'
-        b'<circle cx="50" cy="50" r="40"/></svg>'
-    )
-    result = img_mod.sanitize_svg(svg_data)
-    assert result == svg_data
-
-
-def test_sanitize_svg_invalid():
-    # Attempting XXE or just malformed XML
-    malicious_svg = (
-        b'<!DOCTYPE svg [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><svg>&xxe;</svg>'
-    )
-    with pytest.raises(ValueError, match="Invalid or malicious SVG data"):
-        img_mod.sanitize_svg(malicious_svg)
 
 
 def test_optimize_image_to_webp():
@@ -42,11 +23,19 @@ def test_optimize_image_to_webp():
     assert b"WEBP" in optimized[:12]
 
 
-def test_optimize_image_svg_passthrough():
+def test_optimize_image_svg_rejected():
     svg_data = b"<svg><circle/></svg>"
-    optimized, mime = img_mod.optimize_image(svg_data, content_type="image/svg+xml")
-    assert mime == "image/svg+xml"
-    assert optimized == svg_data
+    mock_vips = MagicMock()
+    with (
+        patch.object(img_mod, "VIPS_AVAILABLE", True),
+        patch.object(img_mod, "optimize_image_vips", mock_vips),
+        patch.object(img_mod.Image, "open") as mock_open,
+        pytest.raises(ValueError, match="SVG images are not supported"),
+    ):
+        img_mod.optimize_image(svg_data, content_type="image/svg+xml")
+
+    mock_vips.assert_not_called()
+    mock_open.assert_not_called()
 
 
 def test_images_vips_import_error():
@@ -729,13 +718,6 @@ def test_validate_image_dimensions_stays_exact_beyond_float_precision():
     assert exc_info.value.max_pixels == budget
 
 
-def test_sanitize_svg_reports_exact_value_error_message_for_invalid_xml() -> None:
-    with pytest.raises(ValueError) as exc_info:
-        sanitize_svg(b"<svg><unclosed>")
-
-    assert str(exc_info.value) == "Invalid or malicious SVG data"
-
-
 # Exact contracts of dimension checks, fallbacks and metadata re-encoding.
 
 
@@ -851,10 +833,11 @@ def test_a_vips_failure_is_reported_before_the_fallback() -> None:
     ] == [("warning", "pyvips failed, falling back to Pillow: %s", (failure,))]
 
 
-def test_an_indented_svg_document_is_recognised_without_a_content_type() -> None:
+def test_an_indented_svg_document_is_rejected_without_a_content_type() -> None:
     document = b"  \n<svg><circle/></svg>"
 
-    assert img_mod.optimize_image(document) == (document, "image/svg+xml")
+    with pytest.raises(ValueError, match="SVG images are not supported"):
+        img_mod.optimize_image(document)
 
 
 def test_an_unreadable_payload_is_reported_as_invalid() -> None:
@@ -1042,3 +1025,8 @@ def test_transparency_is_the_only_frame_value_that_survives() -> None:
 
     with Image.open(BytesIO(cleaned)) as result:
         assert result.info == {"transparency": 0}
+
+
+def test_optimize_image_rejects_svg_payload() -> None:
+    with pytest.raises(ValueError):
+        img_mod.optimize_image(b"<svg/>", content_type="image/svg+xml")

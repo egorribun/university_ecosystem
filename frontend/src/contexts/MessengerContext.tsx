@@ -192,15 +192,8 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       })
     },
   })
-  const {
-    isConnected,
-    tooManyTabs,
-    admittedRoom,
-    sendTyping,
-    sendJoin,
-    sendLeave,
-    getTypingUsersForChat,
-  } = socketState
+  const { isConnected, tooManyTabs, sendTyping, sendJoin, sendLeave, getTypingUsersForChat } =
+    socketState
 
   const { data: canonicalChats, refetch: refetchChats } = useQuery({
     queryKey: ["chats"],
@@ -276,7 +269,6 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       presenceMap,
       isConnected,
       tooManyTabs,
-      admittedRoom,
       sendTyping,
       sendJoin,
       sendLeave,
@@ -287,7 +279,6 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       presenceMap,
       isConnected,
       tooManyTabs,
-      admittedRoom,
       sendTyping,
       sendJoin,
       sendLeave,

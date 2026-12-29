@@ -252,7 +252,7 @@ const EventsCardContent = memo(function EventsCardContent({
                       duration: 0.2,
                       delay: idx * 0.04,
                     })}
-                    className="dash-list-item px-0 py-0"
+                    className="px-0 py-0"
                   >
                     <button
                       type="button"

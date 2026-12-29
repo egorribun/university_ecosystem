@@ -164,7 +164,7 @@ describe("NavbarOverflowMenu mutation contract", () => {
       "hover:text-(--text-primary)",
       "hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)]"
     )
-    expect(trigger).not.toHaveClass("nav-active", "text-(--nav-active-color)")
+    expect(trigger).not.toHaveClass("text-(--nav-active-color)")
     view.unmount()
   })
 
@@ -172,7 +172,7 @@ describe("NavbarOverflowMenu mutation contract", () => {
     const { view } = await renderMenu({ isActive: (to: string) => to === "/events" })
     const trigger = screen.getByRole("button", { name: "navigation:aria.overflowMenu" })
 
-    expect(trigger).toHaveClass("duration-200", "nav-active", "text-(--nav-active-color)")
+    expect(trigger).toHaveClass("duration-200", "text-(--nav-active-color)")
     expect(trigger).not.toHaveClass("duration-0", "text-(--text-secondary)")
     view.unmount()
   })

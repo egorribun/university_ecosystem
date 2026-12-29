@@ -272,8 +272,10 @@ ws-hub and file-processor as 65532, which read `internal_hmac_secret`,
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password`, plus execute (`x`) for those
 UIDs on `"$S"` and every parent directory. Check the key as UID 10001 before the
-first start (`test -r`): an unreadable `.secrets/jwt_rs256.pem` is not detected at
-startup, and every authenticated request then returns 500.
+first start (`test -r`): outside development, an unreadable
+`.secrets/jwt_rs256.pem` fails closed at startup with `RuntimeError`
+(`Failed to load JWT_PRIVATE_KEY_PATH`); in development, the backend logs a
+warning and falls back to `SECRET_KEY`.
 
 ### Tenant
 
@@ -1003,7 +1005,10 @@ deleted or hidden there.
   - `periodic_task_privacy_cleanup_*` — cleanup of privacy artifacts.
 - The other scheduled cleanups have no dedicated
   `periodic_task_*` metrics.
-- Each job exposes:
+- `periodic_task_event_image_cleanup_*` only increments `*_errors_total` (when
+  cleanup is refused while old uploads look unused).
+- `periodic_task_privacy_cleanup_*` tracks all four series via
+  `track_execution()`:
   - `*_runs_total` — number of successful iterations.
   - `*_errors_total` — number of runs ending with an exception.
   - `*_deleted_total` — total number of deleted records across all time.

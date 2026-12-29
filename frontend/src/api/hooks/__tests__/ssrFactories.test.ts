@@ -24,7 +24,35 @@
  *     4-decimal coordinate precision + staleTime + placeholderData
  *     fallback path (sessionStorage cold-mount)
  */
-import axios, { type AxiosAdapter, type InternalAxiosRequestConfig } from "axios"
+import axios, {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosAdapter,
+  type InternalAxiosRequestConfig,
+} from "axios"
+
+function expectRetryPolicy(retry: unknown, maxRetries: number) {
+  expect(typeof retry).toBe("function")
+  const shouldRetry = retry as (failureCount: number, error: unknown) => boolean
+  const config = { headers: AxiosHeaders.from({}) }
+  const rateLimited = new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 429,
+    statusText: "Too Many Requests",
+    headers: AxiosHeaders.from({}),
+    data: {},
+    config,
+  })
+  const serverError = new AxiosError("Server Error", "ERR_BAD_RESPONSE", undefined, undefined, {
+    status: 500,
+    statusText: "Internal Server Error",
+    headers: AxiosHeaders.from({}),
+    data: {},
+    config,
+  })
+  expect(shouldRetry(0, rateLimited)).toBe(false)
+  expect(shouldRetry(maxRetries - 1, serverError)).toBe(true)
+  expect(shouldRetry(maxRetries, serverError)).toBe(false)
+}
 import { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -70,7 +98,7 @@ describe("eventDetailQueryOptions", () => {
 
   it("retry is 1 (limits SSR loader latency on network blips)", () => {
     const opts = eventDetailQueryOptions("any-id", "ru")
-    expect(opts.retry).toBe(1)
+    expectRetryPolicy(opts.retry, 1)
   })
 
   it("queryFn is a function (callable)", () => {
@@ -151,7 +179,7 @@ describe("newsDetailQueryOptions", () => {
 
   it("retry is 1", () => {
     const opts = newsDetailQueryOptions("any-id", "ru")
-    expect(opts.retry).toBe(1)
+    expectRetryPolicy(opts.retry, 1)
   })
 
   it("queryFn is a function (callable)", () => {
@@ -238,7 +266,7 @@ describe("scheduleGroupsQueryOptions", () => {
 
   it("retry is 2 (mobile flake budget preserved)", () => {
     const opts = scheduleGroupsQueryOptions()
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
   })
 
   it("retryDelay applies exponential backoff capped at 10s", () => {
@@ -279,7 +307,7 @@ describe("pageScheduleQueryOptions", () => {
     const opts = pageScheduleQueryOptions("g1")
     expect(opts.staleTime).toBe(60_000)
     expect(opts.gcTime).toBe(5 * 60_000)
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
     expect(opts.retryDelay(0)).toBe(1000)
   })
 
@@ -417,7 +445,7 @@ describe("currentUserQueryOptions", () => {
 
   it("retry is 2 (mirrors schedule.ts; mobile flakiness)", () => {
     const opts = currentUserQueryOptions()
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
   })
 
   it("retryDelay is exponential (1000 * 2^attempt, capped at 10_000)", () => {

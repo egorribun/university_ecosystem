@@ -2,7 +2,6 @@
 Tests for API validation helpers.
 """
 
-import uuid
 from unittest.mock import MagicMock
 
 import pytest
@@ -235,28 +234,6 @@ def test_raise_not_found_always_404(resource_key: str, locale: str) -> None:
     """``raise_not_found`` raises HTTP 404 regardless of input shape."""
     with pytest.raises(HTTPException) as exc_info:
         raise_not_found(resource_key, locale)
-    assert exc_info.value.status_code == 404
-
-
-@hypo_settings(max_examples=40, suppress_health_check=[HealthCheck.too_slow])
-@given(
-    resource_key=_resource_key_st,
-    locale=_locale_st,
-    resource_id=st.one_of(
-        st.uuids(),
-        st.integers(min_value=-(2**31), max_value=2**31),
-        st.text(max_size=30),
-        st.none(),
-    ),
-)
-def test_raise_not_found_accepts_any_resource_id_shape(
-    resource_key: str,
-    locale: str,
-    resource_id: uuid.UUID | int | str | None,
-) -> None:
-    """``resource_id`` is purely informational — any UUID/int/str/None works."""
-    with pytest.raises(HTTPException) as exc_info:
-        raise_not_found(resource_key, locale, resource_id=resource_id)
     assert exc_info.value.status_code == 404
 
 

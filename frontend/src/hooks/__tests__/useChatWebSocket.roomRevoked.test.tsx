@@ -225,7 +225,10 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       })
 
       await joinAndAdmit(result.current.sendJoin, socket, ROOM)
-      expect(result.current.admittedRoom).toBe(ROOM)
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["messages", ROOM],
+        refetchType: "active",
+      })
 
       seedRoomCaches(queryClient)
       invalidateQueries.mockClear()
@@ -236,7 +239,10 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       expect(onRoomAccessRevoked).toHaveBeenCalledWith(ROOM)
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"] })
       expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["notifications"] })
-      expect(result.current.admittedRoom).toBeNull()
+      expect(invalidateQueries).not.toHaveBeenCalledWith({
+        queryKey: ["messages", ROOM],
+        refetchType: "active",
+      })
       expect(mocks.logError).not.toHaveBeenCalled()
       expect(peekReplayCheckpoint(USER, ROOM)).toStrictEqual({
         sequence: 7,
@@ -278,10 +284,13 @@ describe("useChatWebSocket room_access_revoked handling", () => {
 
     act(() => socket.receive(revokedFrame(ROOM)))
 
-    expect(result.current.admittedRoom).toBeNull()
     expect(onRoomAccessRevoked).toHaveBeenCalledWith(ROOM)
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"] })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["notifications"] })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({
+      queryKey: ["messages", ROOM],
+      refetchType: "active",
+    })
     expect(peekReplayCheckpoint(USER, ROOM)).toStrictEqual({
       sequence: 7,
       resumeToken: "cursor-7",
@@ -303,9 +312,13 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       resume_token: "cursor-7",
     })
 
+    invalidateQueries.mockClear()
     act(() => socket.receive(admissionAck(joins[1]!)))
     await flush()
-    expect(result.current.admittedRoom).toBe(ROOM)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", ROOM],
+      refetchType: "active",
+    })
   })
 
   it.each([
@@ -455,7 +468,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       sequence: 7,
       resumeToken: "cursor-7",
     })
-    expect(result.current.admittedRoom).toBe(ROOM)
     expect(queryClient.getQueryState(["chats"])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["chats", OTHER_ROOM])?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["messages", OTHER_ROOM])?.isInvalidated).toBe(true)
@@ -546,14 +558,13 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       resumeToken: "cursor-7",
     })
     expect(sentJoins(socket)).toHaveLength(1)
-    expect(result.current.admittedRoom).toBe(ROOM)
   })
 
   it("does not send a duplicate join when 200 OK settles after reconnect already rejoined", async () => {
     writeReplayCheckpoint(USER, ROOM, 7, "cursor-7", ROOM)
     const pending = createDeferred<{ data: Chat }>()
     mocks.apiGet.mockReturnValueOnce(pending.promise)
-    const { result, socket: ws1 } = await connect()
+    const { result, socket: ws1, invalidateQueries } = await connect()
 
     await joinAndAdmit(result.current.sendJoin, ws1, ROOM)
     act(() => ws1.receive(revokedFrame(ROOM)))
@@ -570,15 +581,19 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       room: ROOM,
       resume_token: "cursor-7",
     })
+    invalidateQueries.mockClear()
     act(() => ws2.receive(admissionAck(reconnectJoins[0]!)))
     await flush()
-    expect(result.current.admittedRoom).toBe(ROOM)
+    expect(invalidateQueries).toHaveBeenCalledTimes(1)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", ROOM],
+      refetchType: "active",
+    })
 
     act(() => pending.resolve({ data: makeChat(ROOM) }))
     await flush()
 
     expect(sentJoins(ws2)).toHaveLength(1)
-    expect(result.current.admittedRoom).toBe(ROOM)
   })
 
   it("clears a pending reconnect admission attempt when 403 settles after reconnect", async () => {
@@ -604,13 +619,13 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     await flush()
 
     expect(peekReplayCheckpoint(USER, ROOM)).toBeUndefined()
-    expect(result.current.admittedRoom).toBeNull()
     expect(queryClient.getQueryState(["messages", ROOM])?.isInvalidated).toBe(true)
     expect(sentLeaves(ws2)).toStrictEqual([{ type: "leave", room: ROOM }])
 
+    invalidateQueries.mockClear()
     act(() => ws2.receive(admissionAck(pendingJoin)))
     await flush()
-    expect(result.current.admittedRoom).toBeNull()
+    expect(invalidateQueries).not.toHaveBeenCalled()
 
     act(() => ws2.close(1006))
     await flush()
@@ -643,7 +658,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     await flush()
 
     expect(peekReplayCheckpoint(USER, ROOM)).toBeUndefined()
-    expect(result.current.admittedRoom).toBeNull()
     expect(mocks.logError).not.toHaveBeenCalled()
 
     act(() => ws2.close(1006))
@@ -706,9 +720,13 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     })
     expect(queryClient.getQueryState(["messages", ROOM])?.isInvalidated).toBe(true)
 
+    invalidateQueries.mockClear()
     act(() => ws2.receive(admissionAck(otherJoin)))
     await flush()
-    expect(result.current.admittedRoom).toBe(OTHER_ROOM)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", OTHER_ROOM],
+      refetchType: "active",
+    })
   })
 
   it("rejoins on the next socket when the previous socket closed before 200 OK settled", async () => {
@@ -789,7 +807,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     expect(otherSocket).not.toBe(socket)
     act(() => otherSocket.open())
     await joinAndAdmit(result.current.sendJoin, otherSocket, ROOM)
-    expect(result.current.admittedRoom).toBe(ROOM)
 
     seedRoomCaches(queryClient)
     invalidateQueries.mockClear()
@@ -801,7 +818,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       sequence: 9,
       resumeToken: "other-cursor",
     })
-    expect(result.current.admittedRoom).toBe(ROOM)
     expect(queryClient.getQueryState(["messages", ROOM])?.isInvalidated).toBe(false)
   })
 
@@ -826,7 +842,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     await flush()
 
     expect(sentJoins(otherSocket)).toHaveLength(1)
-    expect(result.current.admittedRoom).toBe(ROOM)
     expect(peekReplayCheckpoint(OTHER_USER, ROOM)).toStrictEqual({
       sequence: 9,
       resumeToken: "other-cursor",
@@ -926,7 +941,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     await flush()
 
     expect(peekReplayCheckpoint(USER, ROOM)).toBeUndefined()
-    expect(result.current.admittedRoom).toBeNull()
     expect(queryClient.getQueryState(["messages", ROOM])?.isInvalidated).toBe(true)
   })
 
@@ -940,8 +954,12 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     act(() => socket.receive(revokedFrame(ROOM)))
 
     act(() => result.current.sendLeave(ROOM))
+    invalidateQueries.mockClear()
     await joinAndAdmit(result.current.sendJoin, socket, ROOM)
-    expect(result.current.admittedRoom).toBe(ROOM)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", ROOM],
+      refetchType: "active",
+    })
 
     seedRoomCaches(queryClient)
     invalidateQueries.mockClear()
@@ -953,7 +971,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       sequence: 7,
       resumeToken: "cursor-7",
     })
-    expect(result.current.admittedRoom).toBe(ROOM)
     expect(queryClient.getQueryState(["messages", ROOM])?.isInvalidated).toBe(false)
   })
 
@@ -961,14 +978,17 @@ describe("useChatWebSocket room_access_revoked handling", () => {
     writeReplayCheckpoint(USER, ROOM, 7, "cursor-7", ROOM)
     const pending = createDeferred<{ data: Chat }>()
     mocks.apiGet.mockReturnValueOnce(pending.promise)
-    const { result, socket } = await connect()
+    const { result, socket, invalidateQueries } = await connect()
 
     await joinAndAdmit(result.current.sendJoin, socket, ROOM)
     act(() => socket.receive(revokedFrame(ROOM)))
-    vi.spyOn(socket, "send").mockImplementation(() => {
+    let failedJoin: JoinFrame | undefined
+    vi.spyOn(socket, "send").mockImplementation((payload: string) => {
+      failedJoin = JSON.parse(payload) as JoinFrame
       throw new Error("socket closed")
     })
 
+    invalidateQueries.mockClear()
     act(() => pending.resolve({ data: makeChat(ROOM) }))
     await flush()
 
@@ -976,7 +996,9 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       sequence: 7,
       resumeToken: "cursor-7",
     })
-    expect(result.current.admittedRoom).toBeNull()
+    expect(failedJoin?.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
+    act(() => socket.receive(admissionAck(failedJoin!)))
+    expect(invalidateQueries).not.toHaveBeenCalled()
     expect(mocks.logError).not.toHaveBeenCalled()
 
     act(() => socket.close(1006))
@@ -1010,7 +1032,6 @@ describe("useChatWebSocket room_access_revoked handling", () => {
       sequence: 7,
       resumeToken: "cursor-7",
     })
-    expect(result.current.admittedRoom).toBeNull()
     expect(mocks.apiGet).not.toHaveBeenCalled()
     expect(onRoomAccessRevoked).not.toHaveBeenCalled()
     expect(invalidateQueries).not.toHaveBeenCalled()

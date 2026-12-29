@@ -263,8 +263,9 @@ file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_inte
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password` и право выполнения (`x`) для
 этих UID на `"$S"` и каждый родительский каталог. Проверьте ключ под UID 10001 до
-первого запуска (`test -r`): нечитаемый `.secrets/jwt_rs256.pem` при старте не
-обнаруживается, и каждый аутентифицированный запрос тогда возвращает 500.
+первого запуска (`test -r`): вне development нечитаемый `.secrets/jwt_rs256.pem`
+завершает старт ошибкой `RuntimeError` (`Failed to load JWT_PRIVATE_KEY_PATH`);
+в development backend пишет предупреждение и откатывается на `SECRET_KEY`.
 
 ### Tenant (организация)
 
@@ -1007,7 +1008,10 @@ Workflow проверяет эти права до мутаций и прину�
   - `periodic_task_privacy_cleanup_*` — очистка артефактов приватности.
 - Остальные запланированные очистки не имеют отдельных метрик
   `periodic_task_*`.
-- Для каждой задачи доступны:
+- `periodic_task_event_image_cleanup_*` увеличивает только `*_errors_total`
+  (когда очистка отклоняется, пока старые загрузки выглядят неиспользуемыми).
+- `periodic_task_privacy_cleanup_*` отслеживает все четыре серии через
+  `track_execution()`:
   - `*_runs_total` — количество успешных итераций.
   - `*_errors_total` — количество завершений с исключением.
   - `*_deleted_total` — суммарное число удалённых записей за всё время.

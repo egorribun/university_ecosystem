@@ -10,8 +10,6 @@
  * - Recent searches in localStorage, kept per account
  * - Flat floating surface (solid fill, 1px subtle border)
  * - Accessible: role="dialog", aria-modal, focus trap
- *
- * AI-powered search foundation
  */
 
 import {

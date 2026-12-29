@@ -614,7 +614,7 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
       )
       try {
         await waitFor(() => expect(result.current.current.commentsStatus).toBe("ready"))
-        expect(result.current.other.isLoading).toBe(true)
+        expect(result.current.other.commentsStatus).toBe("loading")
 
         act(() => {
           if (operation === "like")
@@ -630,13 +630,13 @@ describe("useNewsInteraction — optimistic mutations and query scoping", () => 
         const activeSpy = operation === "like" ? post : operation === "edit" ? patch : del
         await waitFor(() => expect(activeSpy).toHaveBeenCalledOnce())
         expect(otherSignal?.aborted).toBe(false)
-        expect(result.current.other.isLoading).toBe(true)
+        expect(result.current.other.commentsStatus).toBe("loading")
 
         await act(async () => {
           otherGetGate.resolve(okResponse(otherData))
           await otherGetGate.promise
         })
-        await waitFor(() => expect(result.current.other.isLoading).toBe(false))
+        await waitFor(() => expect(result.current.other.commentsStatus).toBe("ready"))
         expect(result.current.other.interactions).toEqual(otherData)
       } finally {
         mutationGate.resolve(okResponse({}))

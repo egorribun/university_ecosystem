@@ -1,31 +1,17 @@
-import type { CSSProperties, HTMLAttributes, ReactNode } from "react"
+import type { HTMLAttributes, ReactNode } from "react"
 
 type FadeSectionProps = HTMLAttributes<HTMLDivElement> & {
-  /** Delay value for the fade animation, e.g. "80ms", "140ms" */
-  delay: string
   children: ReactNode
 }
 
 /**
- * Thin wrapper that encapsulates the repeated `data-fade` + `--fade-delay` pattern.
- * Replaces 15+ raw `<div data-fade style={{ "--fade-delay": "XXms" }}>` usages.
+ * Thin wrapper that encapsulates the repeated `data-fade` pattern.
  *
- * All native `<div>` attributes (role, id, aria-*) are forwarded transparently.
+ * All native `<div>` attributes (role, id, aria-*, style) are forwarded transparently.
  */
-export default function FadeSection({
-  delay,
-  className,
-  children,
-  style,
-  ...rest
-}: FadeSectionProps) {
+export default function FadeSection({ className, children, ...rest }: FadeSectionProps) {
   return (
-    <div
-      data-fade
-      style={{ "--fade-delay": delay, ...style } as CSSProperties}
-      className={className}
-      {...rest}
-    >
+    <div data-fade className={className} {...rest}>
       {children}
     </div>
   )

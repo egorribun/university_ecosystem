@@ -219,8 +219,7 @@ class TestNotificationConfig:
         """NotificationConfig loads with defaults."""
         from app.core.config import settings
 
-        # These should exist and have reasonable defaults
-        assert hasattr(settings, "nats_url") or hasattr(settings, "nats_servers")
+        assert settings.nats_url == "nats://127.0.0.1:4222"
 
 
 # ===========================================================================

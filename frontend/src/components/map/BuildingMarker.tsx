@@ -135,7 +135,6 @@ export function BuildingMarker({
             viewBox="0 0 40 50"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
-            className="map-pin-svg"
           >
             {/* Shadow ellipse */}
             <ellipse cx="20" cy="48" rx="8" ry="2" fill="rgba(0,0,0,0.2)" />
@@ -211,7 +210,7 @@ export function BuildingMarker({
               >
                 {building.letter}
               </div>
-              <div className="map-popup-title-block">
+              <div>
                 <p className="map-popup-name">{building.name}</p>
                 <p className="map-popup-structure">{building.structureId}</p>
               </div>

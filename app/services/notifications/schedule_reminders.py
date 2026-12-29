@@ -601,7 +601,6 @@ async def _generate_schedule_reminders(
                     body_translations=body_translations,
                     type="schedule.reminder",
                     url="/schedule",
-                    tag=tag,
                     dedupe_key=key_for_dedupe,
                     actions=[
                         {

@@ -168,7 +168,6 @@ describe("NavbarOverflowMenu", () => {
             isActive={() => false}
             go={vi.fn()}
             prefersReducedMotion={true}
-            isCompact={false}
           />
           <button type="button">Outside</button>
         </nav>
@@ -191,7 +190,7 @@ describe("NavbarOverflowMenu", () => {
   it("marks active items via data-active and highlights the trigger", async () => {
     await renderMenu({ isActive: (to: string) => to === "/news" })
     const trigger = screen.getByRole("button")
-    expect(trigger.className).toContain("nav-active")
+    expect(trigger.className).toContain("text-(--nav-active-color)")
 
     await userEvent.click(trigger)
     const newsLink = screen.getByText("News").closest("a")

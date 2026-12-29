@@ -61,4 +61,8 @@ describe("getUnreadChatCount", () => {
       "useMessenger must be used within MessengerProvider"
     )
   })
+
+  it("omits admittedRoom from DEFAULT_MESSENGER_CONTEXT", () => {
+    expect("admittedRoom" in DEFAULT_MESSENGER_CONTEXT).toBe(false)
+  })
 })

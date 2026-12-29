@@ -46,13 +46,27 @@ describe("chatsQueryKey", () => {
   })
 })
 
+function expectRetryPolicy(retry: unknown, maxRetries: number) {
+  expect(typeof retry).toBe("function")
+  const shouldRetry = retry as (failureCount: number, error: unknown) => boolean
+  const rateLimited = new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 429,
+  } as AxiosResponse)
+  const serverError = new AxiosError("Server Error", "ERR_BAD_RESPONSE", undefined, undefined, {
+    status: 500,
+  } as AxiosResponse)
+  expect(shouldRetry(0, rateLimited)).toBe(false)
+  expect(shouldRetry(maxRetries - 1, serverError)).toBe(true)
+  expect(shouldRetry(maxRetries, serverError)).toBe(false)
+}
+
 describe("chatsQueryOptions", () => {
-  it("preserves baseline (mirror): staleTime 30s, gcTime 5min, online, retry 2", () => {
+  it("preserves baseline (mirror): staleTime 30s, gcTime 5min, online, retry policy 2", () => {
     const opts = chatsQueryOptions()
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
     expect(opts.networkMode).toBe("online")
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
     expect(typeof opts.retryDelay).toBe("function")
   })
 
@@ -113,7 +127,7 @@ describe("chatQueryOptions", () => {
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
     expect(opts.networkMode).toBe("online")
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
   })
 
   it("queryFn throws when chatId is undefined (defensive guard for missing enabled gate)", async () => {
@@ -214,7 +228,7 @@ describe("messagesQueryOptions", () => {
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
     expect(opts.networkMode).toBe("online")
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
   })
 
   it("queryFn returns empty paginated response when chatId is null (defensive, NOT throwing)", async () => {
@@ -265,7 +279,7 @@ describe("reactorsQueryOptions", () => {
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
     expect(opts.networkMode).toBe("online")
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
     expect(typeof opts.queryFn).toBe("function")
   })
 })

@@ -137,16 +137,14 @@ const missedMessage: Message = {
 
 let exposeMissedMessage = false
 let isTransportConnected = false
-let observedAdmittedRoom: string | null = null
 let originalWebSocket: PropertyDescriptor | undefined
 let originalOnline: PropertyDescriptor | undefined
 
 function ConnectionProbe() {
-  const { isConnected, admittedRoom } = useMessenger()
+  const { isConnected } = useMessenger()
   useEffect(() => {
     isTransportConnected = isConnected
-    observedAdmittedRoom = admittedRoom ?? null
-  }, [isConnected, admittedRoom])
+  }, [isConnected])
   return null
 }
 
@@ -183,7 +181,6 @@ beforeEach(() => {
   mocks.chatId = "chat-current"
   exposeMissedMessage = false
   isTransportConnected = false
-  observedAdmittedRoom = null
   ControlledWebSocket.instances = []
   originalWebSocket = Object.getOwnPropertyDescriptor(globalThis, "WebSocket")
   originalOnline = Object.getOwnPropertyDescriptor(navigator, "onLine")
@@ -861,7 +858,7 @@ const admit = (socket: ControlledWebSocket) => {
 const roomFetches = () =>
   mocks.chatApi.getMessages.mock.calls.filter(([chatId]) => chatId === ROOM).length
 
-it("publishes confirmed membership through the real MessengerProvider and resyncs the history once", () =>
+it("resyncs room history once when room admission is confirmed through the real MessengerProvider", () =>
   withUuidRoom(async () => {
     const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
     await waitFor(() => expect(ControlledWebSocket.instances).toHaveLength(1))
@@ -869,9 +866,8 @@ it("publishes confirmed membership through the real MessengerProvider and resync
     await act(async () => socket.open())
     await waitFor(() => expect(session.result.current.messagesLoading).toBe(false))
     const before = roomFetches()
-    expect(observedAdmittedRoom).toBeNull()
+    expect(roomFetches()).toBe(before)
     await admit(socket)
-    await waitFor(() => expect(observedAdmittedRoom).toBe(ROOM))
     await waitFor(() => expect(roomFetches()).toBe(before + 1))
     session.unmount()
   }))

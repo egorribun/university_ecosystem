@@ -6,8 +6,10 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.logs import DataAccessLog
 from app.repositories.audit_repository import AuditRepository
 
 
@@ -53,33 +55,42 @@ async def test_prune_logs_removes_multiple_entries_before_cutoff_only(
 ) -> None:
     repo = AuditRepository(db_session)
     cutoff = datetime.now(UTC) - timedelta(minutes=30)
-    await repo.batch_create(
+    db_session.add_all(
         [
-            {
-                "resource_type": "user",
-                "action": "older_first",
-                "created_at": cutoff - timedelta(minutes=10),
-            },
-            {
-                "resource_type": "event",
-                "action": "older_second",
-                "created_at": cutoff - timedelta(microseconds=1),
-            },
-            {
-                "resource_type": "user",
-                "action": "at_cutoff",
-                "created_at": cutoff,
-            },
-            {
-                "resource_type": "user",
-                "action": "after_cutoff",
-                "created_at": cutoff + timedelta(minutes=5),
-            },
+            DataAccessLog(
+                resource_type="user",
+                action="older_first",
+                created_at=cutoff - timedelta(minutes=10),
+            ),
+            DataAccessLog(
+                resource_type="event",
+                action="older_second",
+                created_at=cutoff - timedelta(microseconds=1),
+            ),
+            DataAccessLog(
+                resource_type="user",
+                action="at_cutoff",
+                created_at=cutoff,
+            ),
+            DataAccessLog(
+                resource_type="user",
+                action="after_cutoff",
+                created_at=cutoff + timedelta(minutes=5),
+            ),
         ]
     )
+    await db_session.flush()
 
     deleted = await repo.prune_logs(cutoff)
-    remaining = await repo.list_logs()
+    remaining = (
+        (
+            await db_session.execute(
+                select(DataAccessLog).order_by(DataAccessLog.created_at.desc())
+            )
+        )
+        .scalars()
+        .all()
+    )
 
     assert deleted == 2
     assert type(deleted) is int

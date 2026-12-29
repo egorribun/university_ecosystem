@@ -236,4 +236,29 @@ describe("MapFeature — week offset independence", () => {
       expect(within(guk106Button).getByText("Free")).toBeInTheDocument()
     }
   )
+
+  it("registers a single schedule clock interval when mounted", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] })
+    vi.setSystemTime(new Date("2026-06-15T09:30:00.000Z"))
+    const setIntervalSpy = vi.spyOn(globalThis, "setInterval")
+
+    const owner = makeUser({ id: "student-map-single-clock", role: "student", group_id: GROUP_ID })
+    useAuthStore.setState({ user: owner, loading: false })
+    setQueryCacheIdentity(owner.id)
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { gcTime: Infinity },
+      },
+    })
+    client.setQueryData(scheduleGroupsQueryOptions(false, "en").queryKey, [
+      { id: GROUP_ID, name: "Group A" },
+    ])
+    client.setQueryData(pageScheduleQueryOptions(GROUP_ID, false, "en").queryKey, WEEK_LESSONS)
+
+    renderMapFeature(client)
+    await waitFor(() => expect(mapProps.current).not.toBeNull())
+
+    const scheduleClockCalls = setIntervalSpy.mock.calls.filter(([, delay]) => delay === 30_000)
+    expect(scheduleClockCalls).toHaveLength(1)
+  })
 })

@@ -104,7 +104,7 @@ The owner decided to remove the unused notification dead-letter queue backed by
 `notification_queue_jobs`. `GET /api/v1/notifications/admin/dead-letter`,
 `POST /api/v1/notifications/admin/dead-letter/retry`, and
 `POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
-dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
+dead-letter queue (`/api/v1/admin/dlq`, `dead_letter_jobs`) stays. Revision
 `202612270002` erases the rows of `notification_queue_jobs`; a later release
 drops the empty table. This exception is specific to these three routes.
 

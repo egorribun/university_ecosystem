@@ -43,12 +43,11 @@ type MessageReplayMetadata struct {
 
 // Message represents a WebSocket message.
 type Message struct {
-	Type     string            `json:"type"`
-	Room     string            `json:"room,omitempty"`
-	Payload  json.RawMessage   `json:"payload"`
-	From     string            `json:"from,omitempty"`
-	To       string            `json:"to,omitempty"`
-	TraceCtx map[string]string `json:"trace_ctx,omitempty"`
+	Type    string          `json:"type"`
+	Room    string          `json:"room,omitempty"`
+	Payload json.RawMessage `json:"payload"`
+	From    string          `json:"from,omitempty"`
+	To      string          `json:"to,omitempty"`
 	// audience metadata is parsed only at the trusted NATS ingress. It is
 	// intentionally private so client input cannot set it and JSON output cannot
 	// expose the recipient list.
@@ -1570,9 +1569,6 @@ func (h *Hub) isOversized(bctx context.Context, msg *Message, data []byte, span 
 
 func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 	bctx := parentCtx
-	if len(msg.TraceCtx) > 0 {
-		bctx = otel.GetTextMapPropagator().Extract(parentCtx, propagation.MapCarrier(msg.TraceCtx))
-	}
 
 	tr := otel.Tracer("hub")
 	_, span := tr.Start(bctx, "Hub.broadcastMessage",
@@ -2732,11 +2728,6 @@ func (h *Hub) roomMembershipLock(userID, roomID string) *roomMembershipLock {
 
 const roomMembershipWriteDrainTimeout = 10 * time.Second
 
-func (h *Hub) evictRoomMembership(ctx context.Context, userID, roomID string) error {
-	return h.evictRoomMembershipAt(ctx, userID, roomID,
-		roomRevocationPublication{publishedAt: time.Now()})
-}
-
 func (h *Hub) evictRoomMembershipAt(
 	ctx context.Context,
 	userID string,
@@ -2818,21 +2809,6 @@ func (h *Hub) drainRoomMembershipWrites(
 	}
 }
 
-func (h *Hub) failClosedRoomMembershipDrain(
-	lock *roomMembershipLock,
-	epoch *roomMembershipEpoch,
-	userID string,
-	roomID string,
-) {
-	h.failClosedRoomMembershipDrainAt(
-		lock,
-		epoch,
-		userID,
-		roomID,
-		roomRevocationPublication{publishedAt: time.Now()},
-	)
-}
-
 func (h *Hub) failClosedRoomMembershipDrainAt(
 	lock *roomMembershipLock,
 	epoch *roomMembershipEpoch,
@@ -2902,26 +2878,6 @@ func (h *Hub) refreshRoomAuthorizationForRevocation(
 func (h *Hub) roomAuthorizationRefresherAvailable() bool {
 	_, ok := h.authClient.(RoomAuthorizationRefresher)
 	return ok
-}
-
-func (h *Hub) finishRoomMembershipRevocation(
-	lock *roomMembershipLock,
-	epoch *roomMembershipEpoch,
-	userID string,
-	roomID string,
-	allowed bool,
-	authErr error,
-) {
-	h.finishRoomMembershipRevocationAt(
-		lock,
-		epoch,
-		userID,
-		roomID,
-		allowed,
-		authErr,
-		h.roomAuthorizationRefresherAvailable(),
-		roomRevocationPublication{publishedAt: time.Now()},
-	)
 }
 
 func (h *Hub) finishRoomMembershipRevocationAt(
@@ -3264,9 +3220,8 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	}
 }
 
-// disconnectSessionContext is the context-aware implementation used by
-// lifecycle consumers. The exported compatibility wrapper above keeps the
-// existing no-context API for callers that do not have a request context.
+// disconnectSessionContext disconnects all active clients matching jti
+// after releasing Hub.mu so transport teardown never blocks hub locks.
 func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCode int, reason string) {
 	if h == nil || jti == "" {
 		return
@@ -3518,16 +3473,9 @@ func (h *Hub) HasJWKSCache() bool {
 	return h.jwksCache != nil
 }
 
-// authorizeRoomJoin performs external authorization without holding the keyed
-// membership mutex. The caller validates its captured revocation epoch before
-// committing the local membership change.
-func (h *Hub) authorizeRoomJoin(ctx context.Context, userID, room string, pending bool) (allowed, refreshed bool) {
-	allowed, refreshed, _ = h.authorizeRoomJoinStatus(ctx, userID, room, pending)
-	return allowed, refreshed
-}
-
-// authorizeRoomJoinStatus is authorizeRoomJoin plus whether a refusal only means
-// the authorization backend could not answer. That refusal must not leave an
+// authorizeRoomJoinStatus performs external authorization without holding the
+// keyed membership mutex and reports whether a refusal only means the
+// authorization backend could not answer. That refusal must not leave an
 // eligible member silently outside the room, so the caller asks the client to
 // reconnect and join again.
 func (h *Hub) authorizeRoomJoinStatus(ctx context.Context, userID, room string, pending bool) (allowed, refreshed, unavailable bool) {
@@ -3551,14 +3499,4 @@ func (h *Hub) authorizeRoomJoinStatus(ctx context.Context, userID, room string, 
 		return allowed, false, unavailable
 	}
 	return h.authClient.CanJoinRoom(ctx, userID, room), false, false
-}
-
-// authorizeRoomJoinLocked remains for the existing lock-contract test helper;
-// production joins use authorizeRoomJoin and validate their epoch afterward.
-func (h *Hub) authorizeRoomJoinLocked(ctx context.Context, userID, room string) bool {
-	allowed, refreshed := h.authorizeRoomJoin(ctx, userID, room, h.isRoomRevocationPending(userID, room))
-	if refreshed {
-		h.clearRoomRevocationPending(userID, room)
-	}
-	return allowed
 }

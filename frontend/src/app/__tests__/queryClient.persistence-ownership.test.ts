@@ -1939,53 +1939,30 @@ describe("request-hydrated cache during auth bootstrap", () => {
 describe("release-scoped persistence", () => {
   it.each([
     {
-      label: "discards a prior release even when the legacy version stays unchanged",
+      label: "discards a prior release across a reload",
       initialRelease: "release-a",
       nextRelease: "release-b",
-      initialVersion: "1.0.0",
-      nextVersion: "1.0.0",
       restored: false,
     },
     {
       label: "retains the same release across a reload",
       initialRelease: "release-a",
       nextRelease: "release-a",
-      initialVersion: "1.0.0",
-      nextVersion: "1.0.0",
       restored: true,
     },
     {
-      label: "uses the release rather than an unrelated legacy version change",
-      initialRelease: "release-a",
-      nextRelease: "release-a",
-      initialVersion: "1.0.0",
-      nextVersion: "2.0.0",
-      restored: true,
-    },
-    {
-      label: "preserves legacy version invalidation when no release is supplied",
+      label: "keeps the development fallback stable when no release is supplied",
       initialRelease: "",
       nextRelease: "",
-      initialVersion: "1.0.0",
-      nextVersion: "2.0.0",
-      restored: false,
-    },
-    {
-      label: "keeps the development fallback stable without either build identifier",
-      initialRelease: "",
-      nextRelease: "",
-      initialVersion: "",
-      nextVersion: "",
       restored: true,
     },
-  ])("$label", async ({ initialRelease, nextRelease, initialVersion, nextVersion, restored }) => {
+  ])("$label", async ({ initialRelease, nextRelease, restored }) => {
     const storageKey = "persistence:release-cache"
     const queryKey = ["persistence", "persisted-release-data"] as const
     const data = { title: "Snapshot from the first build" }
     const clients: ReturnType<typeof createQueryClient>[] = []
-    const loadBuild = async (release: string, version: string) => {
+    const loadBuild = async (release: string) => {
       vi.stubEnv("VITE_APP_RELEASE", release)
-      vi.stubEnv("VITE_APP_VERSION", version)
       vi.resetModules()
       const build = await import("../queryClient")
       clients.push(build.queryClient)
@@ -1993,7 +1970,7 @@ describe("release-scoped persistence", () => {
     }
 
     try {
-      const first = await loadBuild(initialRelease, initialVersion)
+      const first = await loadBuild(initialRelease)
       const source = first.createQueryClient()
       clients.push(source)
       source.setQueryData(queryKey, data)
@@ -2006,7 +1983,7 @@ describe("release-scoped persistence", () => {
       expect(saved?.clientState.queries).toHaveLength(1)
       expect(saved?.clientState.queries[0]?.state.data).toEqual(data)
 
-      const second = await loadBuild(nextRelease, nextVersion)
+      const second = await loadBuild(nextRelease)
       const target = second.createQueryClient()
       clients.push(target)
       await persistQueryClientRestore({

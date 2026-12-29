@@ -19,24 +19,6 @@ import { initPushHandlers } from "./sw/push"
 import * as offline from "./sw/offline"
 import { handleMediaRequest } from "./sw/media"
 
-// Re-exports for test compatibility
-export const queueStores = {
-  storePendingNavigation: offline.storePendingNavigation,
-  readPendingNavigations: offline.readPendingNavigations,
-  storePendingReport: offline.storePendingReport,
-  readPendingReports: offline.readPendingReports,
-}
-
-export const queueProcessors = {
-  processPendingNavigations: offline.processPendingNavigations,
-  processPendingReports: offline.processPendingReports,
-  processAllQueues: offline.processOfflineQueues,
-}
-
-export const queueSanitizers = {
-  sanitizeReportPayload: offline.sanitizeReportPayload,
-}
-
 export const queueSyncTags = {
   offlineMutations: "sync-offline-mutations",
 }
@@ -63,8 +45,6 @@ async function bootstrap() {
       storePendingReport: offline.storePendingReport,
       readPendingNavigations: offline.readPendingNavigations,
       readPendingReports: offline.readPendingReports,
-      processPendingNavigations: offline.processPendingNavigations,
-      processPendingReports: offline.processPendingReports,
       processAllQueues: offline.processOfflineQueues,
       handleMediaRequest,
     }
