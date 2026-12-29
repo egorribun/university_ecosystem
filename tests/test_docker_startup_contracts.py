@@ -3832,3 +3832,57 @@ def test_launcher_and_chart_start_the_file_processor_only_on_request() -> None:
     assert "value: {{ .Values.fileProcessor.enabled | quote }}" in _read(
         f"{chart}/templates/gateway-deployment.yaml"
     )
+
+
+def test_core_mode_optional_stop_selects_temporal_profile() -> None:
+    script = _read("start-docker.ps1")
+    optional_match = re.search(
+        r"\$CoreOptionalComposeServices = \[string\[\]\]@\((.*?)\)",
+        script,
+        re.DOTALL,
+    )
+    assert optional_match is not None
+    optional_services = re.findall(r'"([^"]+)"', optional_match.group(1))
+    assert optional_services
+
+    compose_services = _compose("docker-compose.full.yml")["services"]
+    optional_profiles = {
+        profile
+        for name in optional_services
+        for profile in compose_services[name].get("profiles", ())
+    }
+    assert "temporal" in optional_profiles
+
+    core_stop_match = re.search(
+        r"elseif \(\$Core\) \{[^{}]*?"
+        r"(docker compose [^\r\n]*stop @CoreOptionalComposeServices)",
+        script,
+    )
+    assert core_stop_match is not None
+    stop_line = core_stop_match.group(1)
+    assert "--profile temporal" in stop_line
+    assert stop_line.index("--profile temporal") < stop_line.index("--env-file")
+    assert "if ($Temporal -or $Down -or $Logs) {" in script
+
+
+def test_launcher_down_resets_file_processing_enabled_after_compose_succeeds() -> None:
+    script = _read("start-docker.ps1")
+    section_start = script.index("# -- Handle -Down")
+    block_start = script.index("if ($Down) {", section_start)
+    block_end = script.index("# -- Handle -Logs", block_start)
+    down_block = script[block_start:block_end]
+
+    failure_start = down_block.index("if ($composeExitCode -ne 0) {")
+    failure_end = down_block.index("}", failure_start)
+    after_failure = down_block[failure_end + 1 :]
+
+    test_path_match = re.search(
+        r"if\s*\(\s*Test-Path\b[^)]*\$EnvFile[^)]*\)\s*\{([^{}]*)\}",
+        after_failure,
+        re.DOTALL,
+    )
+    assert test_path_match is not None
+    assert (
+        'Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value "false"'
+        in test_path_match.group(1)
+    )

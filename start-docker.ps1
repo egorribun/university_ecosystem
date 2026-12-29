@@ -3067,6 +3067,9 @@ if ($Down) {
         Write-Err "Failed to stop containers."
         exit $composeExitCode
     }
+    if (Test-Path -LiteralPath $EnvFile -PathType Leaf) {
+        Set-EnvEntry -Path $EnvFile -Key "FILE_PROCESSING_ENABLED" -Value "false"
+    }
     Write-Ok "All containers stopped"
     exit $composeExitCode
 }
@@ -3540,7 +3543,7 @@ if ($script:LiveAcceptanceCore) {
     # `stop` preserves their named volumes and makes switching back to the
     # default full mode lossless; no image, network, or data is deleted here.
     Write-Status "Stopping optional search, Temporal, and observability containers (volumes preserved)..."
-    docker compose @ComposeArgs --env-file $EnvFile stop @CoreOptionalComposeServices
+    docker compose @ComposeArgs --profile temporal --env-file $EnvFile stop @CoreOptionalComposeServices
     if ($LASTEXITCODE -ne 0) {
         Write-Err "Failed to stop optional containers; refusing to start core mode."
         exit 1
