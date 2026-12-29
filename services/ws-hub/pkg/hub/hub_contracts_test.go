@@ -32,6 +32,15 @@ func contractChatJSMsg(seq uint64) *nats.Msg {
 	}
 }
 
+func contractCacheInvalidationJSMsg(seq uint64) *nats.Msg {
+	return &nats.Msg{
+		Subject: "cache.invalidate",
+		Reply:   fmt.Sprintf("$JS.ACK.CACHE_EVENTS.ws-hub-cache.1.%d.%d.1700000000000000000.0", seq, seq),
+		Data:    []byte(`{"data":{},"signature":""}`),
+		Sub:     &nats.Subscription{},
+	}
+}
+
 func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 	oldTerm, oldNak := jetStreamTermFunc, jetStreamNakFunc
 	t.Cleanup(func() {
@@ -48,12 +57,16 @@ func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 
 		h.handleNATSCallbackPanicFor(t.Context(), contractChatJSMsg(15), "chat", nil)
 		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
+		h.handleNATSCallbackPanicFor(t.Context(), contractCacheInvalidationJSMsg(10), "cache.invalidate", nil)
+		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
 	})
 
 	t.Run("term success advances chat seq only", func(t *testing.T) {
 		jetStreamTermFunc = func(*nats.Msg) error { return nil }
 
 		h := setupTestHub()
+		h.handleNATSCallbackPanicFor(t.Context(), contractCacheInvalidationJSMsg(30), "cache.invalidate", nil)
+		assert.Equal(t, uint64(0), h.effectiveLastChatSeq())
 		h.handleNATSCallbackPanicFor(t.Context(), contractChatJSMsg(30), "chat", nil)
 		assert.Equal(t, uint64(30), h.effectiveLastChatSeq())
 	})
