@@ -807,7 +807,9 @@ isolated restored database, the command checks the exact Alembic revision and
 the current schema's allowlisted storage reference columns before updating any
 rows. It maps exact source-base/source-key pairs in `user_profiles.avatar_url`,
 `stories.cover_url`, `events.image_url`,
-`event_files.file_url`, `news.image_url`, and `attachments.url` to the same
+`event_files.file_url`, `news.image_url`, `news_media_assets.storage_url`, and
+`attachments.url` (plus legacy dropped `user_profiles.cover_url` in pre-drop
+snapshots) to the same
 target bucket keys and target public base. External URLs remain unchanged. A
 source-base reference missing from the manifest, incompatible schema, or
 target URL exceeding a finite database column limit fails closed. Unprocessed

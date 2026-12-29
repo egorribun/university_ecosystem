@@ -22,14 +22,16 @@ malformed keys, missing protocol fields, or unsafe entries keep admission closed
 
 ## Capacity and retention
 
-`pending`, `stored`, and `deleting` rows all consume quota. Only acknowledged
-`stored` writes receive automatic TTL expiry. Expired objects move to `deleting`;
+`pending`, `stored`, and `deleting` rows all consume quota. Both acknowledged `stored` writes (after `STORAGE_QUARANTINE_RETENTION_DAYS`)
+and `pending` reservations (after a 15-minute lease) expire automatically and
+move to `deleting`;
 their charge is released only after verified absence of the exact managed key.
 Unknown deletion outcomes retain the charge and can be retried by the sweeper.
 
-Ambiguous `pending` writes never expire automatically. A late remote PUT can
-arrive after an absence observation, so age or a single HEAD/list result cannot
-justify releasing capacity. For operator reconciliation, first fence and drain
+Expired `pending` reservations move to `deleting` during the API sweeper run,
+though capacity is still released only after verified absence of the exact
+managed key; a late remote PUT can arrive after an absence observation, so age
+or a single HEAD/list result alone cannot justify manual release. For operator reconciliation, first fence and drain
 all writers and outstanding remote requests, preserve the ledger and inventory
 evidence, and establish the exact object's final state. There is no automated
 pending-release command. Do not delete rows merely to restore upload capacity;

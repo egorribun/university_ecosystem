@@ -26,7 +26,8 @@ python -I scripts/quality/alpine_apk_mirror.py validate --manifest quality/alpin
 This is offline. `tests/test_alpine_apk_mirror_manifest.py` also requires every
 exact apk pin in every Dockerfile to be listed, the pins of each consuming stage to
 equal its set, and no `apk` option that accepts untrusted packages to appear
-anywhere.
+in scanned root Dockerfiles and Compose files or under `scripts/`, `.github/`,
+`containers/`, `infrastructure/`, `services/`, and `k8s/`.
 
 ## Verify the pins against the official mirror
 

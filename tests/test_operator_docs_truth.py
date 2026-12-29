@@ -194,3 +194,71 @@ def test_deploy_guides_match_internal_tls_hops_keys_and_ssr_cache_headers() -> N
         assert "/fonts/" in text, relative
         assert "no-store, private, max-age=0" in text, relative
         assert "no-store, no-cache, must-revalidate, max-age=0" in text, relative
+
+
+def test_backup_runbook_lists_all_storage_reference_columns() -> None:
+    backup_script = _read("scripts/backup_db.py")
+    runbook = _collapse(_read("docs/runbooks/database-backup-restore.md"))
+
+    assert '"news_media_assets"' in backup_script
+    assert '"storage_url"' in backup_script
+    assert "_DROPPED_STORAGE_REFERENCE_COLUMNS" in backup_script
+    assert '"user_profiles"' in backup_script
+    assert '"cover_url"' in backup_script
+    assert "`news_media_assets.storage_url`" in runbook
+    assert "`user_profiles.cover_url`" in runbook
+
+
+def test_upload_quarantine_runbook_matches_pending_reservation_lease() -> None:
+    quarantine = _read("app/services/quarantine.py")
+    runbook = _collapse(_read("docs/runbooks/upload-quarantine.md"))
+
+    assert "_PENDING_RESERVATION_TTL = timedelta(minutes=15)" in quarantine
+    assert (
+        "Only acknowledged `stored` writes receive automatic TTL expiry." not in runbook
+    )
+    assert "Ambiguous `pending` writes never expire automatically." not in runbook
+    assert "15-minute" in runbook
+    assert "`deleting`" in runbook
+    assert "There is no automated pending-release command." in runbook
+
+
+def test_kind_envoy_runbook_matches_pathless_access_log_format() -> None:
+    gateway_class = _read("deploy/kind/edge/00-gateway-class.yaml")
+    kind_script = _read("deploy/kind/ue-kind.sh")
+    runbook = _collapse(_read("docs/runbooks/kind-envoy-deployment.md"))
+
+    assert '"%REQ(:METHOD)% %PROTOCOL%" "%ROUTE_NAME%"' in gateway_class
+    assert 'probe_line=\'"GET HTTP/1.1" "\'' in kind_script
+    assert "Envoy logs the WebSocket probe as `GET /ws`" not in runbook
+    assert '"GET HTTP/1.1"' in runbook
+
+
+def test_seaweedfs_cutover_runbook_matches_caddy_storage_status_codes() -> None:
+    for caddyfile in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
+        content = _read(caddyfile)
+        assert "respond @non_public_storage 404" in content
+    runbook = _collapse(_read("docs/runbooks/s3-seaweedfs-cutover.md"))
+
+    assert "Caddy's `/storage/*` route returns 403, so public media" not in runbook
+    assert "404" in runbook
+    assert "403" in runbook
+    assert "five public prefixes" in runbook
+
+
+def test_alpine_mirror_runbook_matches_trust_surface_directories() -> None:
+    mirror_test = _read("tests/test_alpine_apk_mirror_manifest.py")
+    runbook = _collapse(_read("docs/runbooks/alpine-apk-mirror.md"))
+
+    expected_roots = (
+        "scripts",
+        ".github",
+        "containers",
+        "infrastructure",
+        "services",
+        "k8s",
+    )
+    for root_name in expected_roots:
+        assert f'"{root_name}"' in mirror_test
+        assert f"`{root_name}/`" in runbook
+    assert "accepts untrusted packages to appear anywhere." not in runbook
