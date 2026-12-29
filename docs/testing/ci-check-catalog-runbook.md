@@ -114,14 +114,12 @@ runs `python -m app.cli migrate-passwords assert-none` inside that image by ID.
 The job uses only its pinned, disposable PostgreSQL service. That service uses
 passwordless trust authentication inside the isolated CI runner; the helper
 refuses a non-local endpoint, a password-bearing URL, or a database other than
-the disposable migration database. It creates a dedicated non-superuser,
-`NOBYPASSRLS`, `NOINHERIT` reader with `SELECT` on `users`, verifies the CLI
-fails with exit code 2 before `ue_rls_bypass` is granted, runs
-`GRANT ue_rls_bypass`, checks the clean result (exit 0), inserts a random
-synthetic active row with a non-verifiable bcrypt prefix sentinel and requires
-exit 1, verifies the row is unchanged, removes it, then requires exit 0 again.
-The sentinel is only used to exercise the
-CLI's prefix predicate and is never passed to authentication code.
+the disposable migration database. It creates a non-superuser, `NOBYPASSRLS`,
+`NOINHERIT` reader with `SELECT` on `users`, expects exit 2 before
+`GRANT ue_rls_bypass`, verifies exit 0 afterward, inserts a synthetic active
+row with a non-verifiable bcrypt prefix sentinel (exit 1), confirms it is
+unchanged, deletes it, and verifies exit 0 again. The sentinel only exercises
+the CLI's prefix predicate and is never passed to authentication code.
 
 This catalog entry proves the CI image and CLI wiring plus fail-closed behavior
 against disposable PostgreSQL. It does not use protected credentials or a
@@ -160,16 +158,13 @@ The reusable security workflow starts with the required `Security policy
 integrity` job. On pull requests it compares every scanner configuration,
 ignore list, suppression ledger, and release-quality policy against the
 immutable base commit; all dependency, container, Go vulnerability, SBOM, and
-secrets-baseline consumers in that workflow declare that job in `needs` before
-reading the checkout. Owner-authored
+secrets-baseline consumers in that workflow declare that job in `needs` before reading the checkout. Owner-authored
 policy changes remain visible for review, while external policy changes fail
 closed. Non-pull-request invocations pass this prerequisite without a base
 comparison because no untrusted merge ref is involved.
 
 `expected_duration_seconds` is currently an explicit upper-budget placeholder
-(at least `expected_timeout_minutes * 60`; currently equal for every job except
-`manual-mutation-stats` and `npm-audit`, which use `1800` s over a 25-minute
-timeout) until the CI timing ledger has enough history
+(at least `expected_timeout_minutes * 60`) until the CI timing ledger has enough history
 to replace it with measured p50/p95 data.  The distinction is intentional and
 must remain visible in reviews.  This is an open observability task, not a
 claim that CI speed is already fully optimized: the accountable owner is
