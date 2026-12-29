@@ -66,7 +66,7 @@ func TestEmpirical_SingleUseTicket_ConcurrentRace(t *testing.T) {
 
 			identity, err := h.validateUpgradeTicketIdentity(context.Background(), empiricalTicket)
 			if err == nil {
-				if identity.UserID == "user-race-77" && identity.TenantID == "" {
+				if identity.UserID == "user-race-77" {
 					successCount.Add(1)
 				}
 			} else {
@@ -181,25 +181,23 @@ func TestEmpirical_MessageDispatch(t *testing.T) {
 	secondSend := make(chan []byte, 10)
 
 	first := &Client{
-		ID:       "client-1",
-		UserID:   "user-1",
-		Identity: &ClientIdentity{TenantID: "tenant-1"},
-		Send:     firstSend,
-		Hub:      h,
-		Rooms:    make(map[string]bool),
-		ctx:      firstCtx,
-		cancel:   firstCancel,
+		ID:     "client-1",
+		UserID: "user-1",
+		Send:   firstSend,
+		Hub:    h,
+		Rooms:  make(map[string]bool),
+		ctx:    firstCtx,
+		cancel: firstCancel,
 	}
 
 	second := &Client{
-		ID:       "client-2",
-		UserID:   "user-2",
-		Identity: &ClientIdentity{TenantID: "tenant-1"},
-		Send:     secondSend,
-		Hub:      h,
-		Rooms:    make(map[string]bool),
-		ctx:      secondCtx,
-		cancel:   secondCancel,
+		ID:     "client-2",
+		UserID: "user-2",
+		Send:   secondSend,
+		Hub:    h,
+		Rooms:  make(map[string]bool),
+		ctx:    secondCtx,
+		cancel: secondCancel,
 	}
 
 	// Register both clients

@@ -29,7 +29,7 @@ def _mock_nats_client(mock_js: MagicMock) -> MagicMock:
 
 @pytest.mark.asyncio
 async def test_connect_creates_required_streams() -> None:
-    """NatsTaskBroker.connect() provisions all 4 file streams with 7-day retention."""
+    """NatsTaskBroker.connect() provisions all 3 file streams with 7-day retention."""
     broker = NatsTaskBroker()
 
     mock_js = MagicMock()
@@ -40,8 +40,8 @@ async def test_connect_creates_required_streams() -> None:
     with patch("app.core.nats_broker.NATS", return_value=mock_nc):
         await broker.connect()
 
-    assert mock_js.add_stream.await_count == 4, (
-        f"Expected 4 add_stream calls, got {mock_js.add_stream.await_count}"
+    assert mock_js.add_stream.await_count == 3, (
+        f"Expected 3 add_stream calls, got {mock_js.add_stream.await_count}"
     )
 
     calls = mock_js.add_stream.call_args_list
@@ -53,11 +53,8 @@ async def test_connect_creates_required_streams() -> None:
     assert configs[1].name == "CHAT_EVENTS"
     assert configs[1].subjects == ["chat.*"]
 
-    assert configs[2].name == "NOTIFICATIONS_EVENTS"
-    assert configs[2].subjects == ["notifications.*"]
-
-    assert configs[3].name == "CACHE_INVALIDATIONS"
-    assert configs[3].subjects == ["cache.invalidate", "cache.revoke"]
+    assert configs[2].name == "CACHE_INVALIDATIONS"
+    assert configs[2].subjects == ["cache.invalidate", "cache.revoke"]
 
 
 @pytest.mark.asyncio
@@ -99,8 +96,8 @@ async def test_connect_idempotent_when_streams_exist() -> None:
         # not invoked again.
         await broker.connect()
 
-    assert mock_js.add_stream.await_count == 4, (
-        "Second connect() should short-circuit; add_stream should still be 4 total"
+    assert mock_js.add_stream.await_count == 3, (
+        "Second connect() should short-circuit; add_stream should still be 3 total"
     )
 
 

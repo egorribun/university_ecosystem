@@ -129,8 +129,10 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 		return &nats.Subscription{}, nil
 	}}
 	const room = "detached-replay-stop-room"
-	replayCtx, state := client.prepareRoomReplay(ctx, room)
-	client.runRoomReplay(replayCtx, room, 0, "", state)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(ctx, room)
+	h.mu.Unlock()
+	client.runRoomReplay(state.ctx, room, 0, state)
 	require.Eventually(t, func() bool {
 		select {
 		case <-pullStarted:
@@ -172,7 +174,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 	require.True(t, h.stopped.Load(), "late replay setup must observe sealed shutdown admission")
 	require.NoError(t, lateParentCtx.Err(), "late replay caller must remain live to exercise shutdown admission")
 	require.NoError(t, lateStateContext.Err(), "prepared replay state must remain live before admission")
-	client.runRoomReplay(lateParentCtx, room+"-late", 0, "", lateState)
+	client.runRoomReplay(lateParentCtx, room+"-late", 0, lateState)
 	client.replayMu.Lock()
 	_, retainedLateState := client.replays[room+"-late"]
 	client.replayMu.Unlock()
@@ -195,7 +197,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 
 	cancelledReplayContext, cancelReplay := context.WithCancel(context.Background())
 	cancelReplay()
-	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0, "")
+	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0)
 	require.False(t, completed, "cancelled replay must stop before creating a pull subscription")
 	require.Equal(t, int32(1), pullCalls.Load(), "a replay cancelled before setup must not create another pull subscription")
 	require.False(t, stopReturnedBeforeReplayCleanup, "Stop returned while a detached replay worker still owned its PullSubscribe setup")
@@ -1521,66 +1523,6 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		}
 	})
 
-	t.Run("in-flight notification during Stop is not broadcast or acked", func(t *testing.T) {
-		acks.Store(0)
-		server := newReplyMockNatsServer(t)
-		nc, err := nats.Connect(server.Addr())
-		require.NoError(t, err)
-		t.Cleanup(nc.Close)
-
-		h := setupTestHub()
-		h.Nats = nc
-		h.enableJetStream = true
-
-		var entered atomic.Bool
-		notifEntered := make(chan struct{})
-		releaseNotif := make(chan struct{})
-		var releaseOnce sync.Once
-		release := func() { releaseOnce.Do(func() { close(releaseNotif) }) }
-		t.Cleanup(release)
-
-		oldUnmarshal := hubJSONUnmarshalFunc
-		t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
-		hubJSONUnmarshalFunc = func(data []byte, v any) error {
-			if entered.CompareAndSwap(false, true) {
-				close(notifEntered)
-				<-releaseNotif
-			}
-			return json.Unmarshal(data, v)
-		}
-
-		sub, err := nc.Subscribe("notifications.user-1", h.handleNotifications(context.Background()))
-		require.NoError(t, err)
-		h.subs = append(h.subs, sub)
-		require.NoError(t, nc.Flush())
-
-		require.NoError(t, nc.PublishMsg(&nats.Msg{
-			Subject: "notifications.user-1",
-			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.58.58.1700000000000000000.0",
-			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
-		}))
-		require.NoError(t, nc.Flush())
-
-		waitForSignal(t, notifEntered, "notification to enter unmarshal")
-
-		stopDone := make(chan struct{})
-		go func() {
-			h.Stop()
-			close(stopDone)
-		}()
-		require.Eventually(t, func() bool { return h.stopped.Load() }, 2*time.Second, time.Millisecond)
-
-		release()
-		select {
-		case <-stopDone:
-		case <-time.After(2 * time.Second):
-			t.Fatal("Hub.Stop did not finish after releasing notification")
-		}
-
-		assert.Empty(t, h.Broadcast)
-		assert.Zero(t, acks.Load())
-	})
-
 	t.Run("direct callbacks after Stop are not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
@@ -1592,38 +1534,12 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.56.56.1700000000000000000.0",
 			Data:    []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"late"}}`),
 		}
-		notifMsg := &nats.Msg{
-			Subject: "notifications.user-1",
-			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
-			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
-		}
 
 		h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(chatMsg)
-		h.handleNotifications(context.Background())(notifMsg)
 
 		assert.Empty(t, h.Broadcast)
 		assert.Zero(t, acks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
-	})
-
-	t.Run("handleNotifications after stopped flag set before drain closes is not broadcast or acked", func(t *testing.T) {
-		acks.Store(0)
-		h := setupTestHub()
-		require.NotNil(t, h.dedupCache)
-		h.dedupCache.Add("dup-stopped-id", time.Now())
-		h.stopped.Store(true)
-
-		notifMsg := &nats.Msg{
-			Subject: "notifications.user-1",
-			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
-			Header:  nats.Header{"Nats-Msg-Id": []string{"dup-stopped-id"}},
-			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
-		}
-
-		h.handleNotifications(context.Background())(notifMsg)
-
-		assert.Empty(t, h.Broadcast)
-		assert.Zero(t, acks.Load())
 	})
 
 	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {

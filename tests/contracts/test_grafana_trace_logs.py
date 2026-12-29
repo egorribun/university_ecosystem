@@ -50,3 +50,35 @@ def test_trace_to_logs_range_contains_short_span(duration_us: int) -> None:
     assert range_start_ms <= span_start_ms
     assert range_end_ms >= span_end_ms
     assert range_start_ms < range_end_ms
+
+
+def test_tempo_datasource_and_prometheus_omit_unused_links_and_receiver() -> None:
+    source = (
+        ROOT
+        / "infrastructure/observability/grafana/provisioning"
+        / "datasources/datasources.yaml"
+    )
+    document = yaml.safe_load(source.read_text(encoding="utf-8"))
+    matches = [
+        datasource
+        for datasource in document["datasources"]
+        if datasource["uid"] == "tempo"
+    ]
+    assert len(matches) == 1
+    json_data = matches[0]["jsonData"]
+    assert "serviceMap" not in json_data
+    assert "tracesToMetrics" not in json_data
+    assert "nodeGraph" in json_data
+    assert "tracesToLogs" in json_data
+
+    for compose_name in ("docker-compose.observability.yml", "docker-compose.full.yml"):
+        raw = (ROOT / compose_name).read_text(encoding="utf-8")
+        compose = yaml.safe_load(raw.replace("!override", "").replace("!reset", ""))
+        prometheus = compose["services"]["prometheus"]
+        command = prometheus.get("command", "")
+        command_text = (
+            "\n".join(str(part) for part in command)
+            if isinstance(command, list)
+            else str(command)
+        )
+        assert "--web.enable-remote-write-receiver" not in command_text, compose_name

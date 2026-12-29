@@ -556,7 +556,7 @@ func TestIntegration_HandleWebSocketPrecheckMaxClients(t *testing.T) {
 	setTicket(t, tok2, uid2)
 	setTicket(t, tok3, uid3)
 
-	// Configure allowed origins so upgrader.CheckOrigin (handlers.go:40-53)
+	// Configure allowed origins so isUpgradeOriginAllowed (handlers.go)
 	// accepts httptest.Server's 127.0.0.1 origin. Reset on cleanup so other
 	// tests see the default empty list.
 	prevOrigins := allowedOrigins

@@ -440,7 +440,7 @@ func TestSupersededRoomReplayCannotCloseLiveClient(t *testing.T) {
 		}
 	})
 
-	client.runRoomReplay(clientCtx, "room", 7, "", oldState)
+	client.runRoomReplay(clientCtx, "room", 7, oldState)
 	workerStarted = true
 	waitRoomMembershipSignal(t, fetchStarted, "old replay did not reach its blocked pull")
 	replacementCtx, cancelReplacement = context.WithCancel(context.Background())
@@ -488,7 +488,7 @@ func TestSubscribeOfflineReplayWithoutJetStreamFailsClosed(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			client := &Client{Hub: testCase.hub}
-			sub, subscribed := client.subscribeOfflineReplay(context.Background(), "room", 7, "")
+			sub, subscribed := client.subscribeOfflineReplay(context.Background(), "room", 7)
 
 			require.Nil(t, sub)
 			require.False(t, subscribed)
@@ -529,7 +529,7 @@ func TestReplayOfflineMessagesUnsubscribesWhenCanceledBeforeFirstFetch(t *testin
 		return nil
 	}
 
-	maxSequence, completed := client.replayOfflineMessagesContext(replayCtx, "room", 7, "")
+	maxSequence, completed := client.replayOfflineMessagesContext(replayCtx, "room", 7)
 
 	require.Equal(t, uint64(7), maxSequence)
 	require.False(t, completed, "cancellation after subscription must stop replay")
@@ -582,7 +582,7 @@ func TestReplayOfflineMessagesStopsAtLoopBoundaryAfterSuccessfulBatch(t *testing
 		return nil
 	}
 
-	maxSequence, completed := client.replayOfflineMessagesContext(replayCtx, "room", 7, "")
+	maxSequence, completed := client.replayOfflineMessagesContext(replayCtx, "room", 7)
 
 	require.Equal(t, uint64(8), maxSequence)
 	require.False(t, completed, "cancellation after a successful batch must stop the next fetch")

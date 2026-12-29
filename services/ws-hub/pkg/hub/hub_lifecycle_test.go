@@ -8,8 +8,6 @@ import (
 	"errors"
 	"hash"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -505,7 +503,6 @@ func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 	hubJSONUnmarshalFunc = func([]byte, any) error { panic("synthetic decoder panic") }
 	assert.NotPanics(t, func() {
 		h.handleChatDeliveryFor(ctx, h.enableJetStream, nil)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
-		h.handleNotifications(ctx)(&nats.Msg{Subject: "notifications.user", Data: []byte(`{"type":"message"}`)})
 		h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: []byte(`{"data":{},"signature":""}`)})
 		h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: []byte(`{"data":{},"signature":""}`)})
 	})
@@ -676,7 +673,7 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
 
-	for _, subject := range []string{"notifications.*", "ws_hub.control"} {
+	for _, subject := range []string{"ws_hub.control"} {
 		t.Run(subject, func(t *testing.T) {
 			oldSubscribe := coreNATSSubscribeFunc
 			t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })
@@ -693,62 +690,6 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 			h.Stop()
 		})
 	}
-
-	t.Run("keys rotation subscription failure is advisory", func(t *testing.T) {
-		oldSubscribe := coreNATSSubscribeFunc
-		t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })
-		coreNATSSubscribeFunc = func(conn *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
-			if subject == "keys.rotated" {
-				return nil, errors.New("rotation subscription unavailable")
-			}
-			return conn.Subscribe(subject, handler)
-		}
-		h := setupTestHub()
-		h.Nats = nc
-		require.NoError(t, h.SubscribeToNATS(context.Background()))
-		h.Stop()
-	})
-
-	t.Run("keys rotation callback", func(t *testing.T) {
-		oldSubscribe := coreNATSSubscribeFunc
-		previousRefresh := _lastJWKSForceRefreshUnix.Load()
-		t.Cleanup(func() {
-			coreNATSSubscribeFunc = oldSubscribe
-			_lastJWKSForceRefreshUnix.Store(previousRefresh)
-		})
-		var rotationHandler nats.MsgHandler
-		coreNATSSubscribeFunc = func(conn *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
-			if subject == "keys.rotated" {
-				rotationHandler = handler
-			}
-			return conn.Subscribe(subject, handler)
-		}
-		var hits atomic.Int32
-		jwksServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			hits.Add(1)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"keys":[]}`))
-		}))
-		t.Cleanup(jwksServer.Close)
-
-		var logBuf bytes.Buffer
-		h := setupTestHub()
-		t.Cleanup(h.Stop)
-		h.Nats = nc
-		h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
-		require.NoError(t, h.SetupJWKS(context.Background(), jwksServer.URL))
-		hits.Store(0)
-		logBuf.Reset()
-		_lastJWKSForceRefreshUnix.Store(0)
-
-		require.NoError(t, h.SubscribeToNATS(context.Background()))
-		require.NotNil(t, rotationHandler)
-		rotationHandler(&nats.Msg{})
-		h.Stop()
-
-		assert.GreaterOrEqual(t, hits.Load(), int32(1))
-		assert.Contains(t, logBuf.String(), "JWKS rotation event received")
-	})
 }
 
 // Stop has no count of its own of running callbacks: it relies on nats.go

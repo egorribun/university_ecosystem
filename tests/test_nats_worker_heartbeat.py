@@ -563,7 +563,7 @@ async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub
     assert broker._nc is mock_nc
     mock_nc.close.assert_not_awaited()
     mock_nc.jetstream.assert_called_once()
-    assert mock_js.add_stream.await_count == 4
+    assert mock_js.add_stream.await_count == 3
     assert mock_js.pull_subscribe.await_count == 2
     assert sub1.fetch.await_count == 1
     sub1.unsubscribe.assert_awaited_once()

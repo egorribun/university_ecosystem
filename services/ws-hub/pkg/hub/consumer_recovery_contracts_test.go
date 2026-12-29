@@ -424,7 +424,7 @@ func TestResubscribeChatAndNotificationsNormalizesStreamCreatedToUTC(t *testing.
 		LastSeq:  12,
 	})
 
-	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	require.NoError(t, h.resubscribeChat(ctx))
 
 	chatCfg := recorder.consumerForFilter(t, "chat.*")
 	assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])

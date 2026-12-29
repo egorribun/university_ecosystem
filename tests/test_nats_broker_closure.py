@@ -74,16 +74,14 @@ async def test_connect_registers_streams_and_lifecycle_callbacks() -> None:
         await kwargs["reconnected_cb"]()
         await kwargs["disconnected_cb"]()
 
-    assert mock_js.add_stream.await_count == 4
+    assert mock_js.add_stream.await_count == 3
     configs = [c.kwargs["config"] for c in mock_js.add_stream.await_args_list]
     assert configs[0].name == "TASK_QUEUE"
     assert configs[0].subjects == ["tasks.>"]
     assert configs[1].name == "CHAT_EVENTS"
     assert configs[1].subjects == ["chat.*"]
-    assert configs[2].name == "NOTIFICATIONS_EVENTS"
-    assert configs[2].subjects == ["notifications.*"]
-    assert configs[3].name == "CACHE_INVALIDATIONS"
-    assert configs[3].subjects == ["cache.invalidate", "cache.revoke"]
+    assert configs[2].name == "CACHE_INVALIDATIONS"
+    assert configs[2].subjects == ["cache.invalidate", "cache.revoke"]
 
 
 async def test_concurrent_connects_share_one_initialization() -> None:
@@ -118,7 +116,7 @@ async def test_concurrent_connects_share_one_initialization() -> None:
             await asyncio.wait_for(asyncio.gather(first, second), timeout=1)
             assert client_factory.call_count + legacy_connect.await_count == 1
             assert mock_nc.connect.await_count + legacy_connect.await_count == 1
-            assert mock_js.add_stream.await_count == 4
+            assert mock_js.add_stream.await_count == 3
     finally:
         release.set()
         tasks = [task for task in (first, second) if task is not None]
@@ -1109,7 +1107,6 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
     assert [(config.name, config.subjects) for config in configs] == [
         ("TASK_QUEUE", ["tasks.>"]),
         ("CHAT_EVENTS", ["chat.*"]),
-        ("NOTIFICATIONS_EVENTS", ["notifications.*"]),
         ("CACHE_INVALIDATIONS", ["cache.invalidate", "cache.revoke"]),
     ]
     for config in configs:
@@ -1118,7 +1115,7 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         assert config.max_age == 7 * 24 * 60 * 60
 
     assert [(event["event"], event["log_level"]) for event in events] == [
-        ("Connected to NATS JetStream (4 file-backed streams provisioned)", "info"),
+        ("Connected to NATS JetStream (3 file-backed streams provisioned)", "info"),
         ("NATS reconnected to server", "warning"),
         ("NATS disconnected from server", "warning"),
         ("NATS connection event: %s", "warning"),

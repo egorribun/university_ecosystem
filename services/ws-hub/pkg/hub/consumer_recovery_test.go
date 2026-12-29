@@ -43,7 +43,7 @@ func reportConsumerInfo(t *testing.T, sub *nats.Subscription, err error) {
 }
 
 func TestConsumerKindNamesTheConsumersInLogs(t *testing.T) {
-	assert.Equal(t, "chat and notification", consumerChat.String())
+	assert.Equal(t, "chat", consumerChat.String())
 	assert.Equal(t, "cache invalidation", consumerInvalidation.String())
 	assert.Equal(t, "room revocation", consumerRevocation.String())
 	assert.Equal(t, "unknown", consumerKind(1<<9).String())
@@ -73,8 +73,8 @@ func TestStaleConsumerMarksAccumulateAndClearIndividually(t *testing.T) {
 }
 
 // consumerProbeHub returns a started hub plus real, valid subscriptions that
-// stand in for the four consumers, and a switchboard for what the server reports.
-func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nats.Subscription, *nats.Subscription) {
+// stand in for the three consumers, and a switchboard for what the server reports.
+func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nats.Subscription) {
 	t.Helper()
 	recorder := &consumerRecorder{events: &eventLog{}}
 	h, _, _ := admissionHub(t, recorder, nil)
@@ -89,19 +89,18 @@ func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nat
 		consumerRevocation:   subscribe("probe.revoke"),
 		consumerChat:         subscribe("probe.chat"),
 	}
-	notif := subscribe("probe.notifications")
 	h.subsMu.Lock()
 	h.invalidationSub = subs[consumerInvalidation]
 	h.revocationSub = subs[consumerRevocation]
-	h.chatSub, h.notifSub = subs[consumerChat], notif
+	h.chatSub = subs[consumerChat]
 	h.subsMu.Unlock()
 
 	for _, sub := range []*nats.Subscription{
-		subs[consumerInvalidation], subs[consumerRevocation], subs[consumerChat], notif,
+		subs[consumerInvalidation], subs[consumerRevocation], subs[consumerChat],
 	} {
 		reportConsumerInfo(t, sub, nil)
 	}
-	return h, subs, notif
+	return h, subs
 }
 
 // The recovery loop calls probeAndMarkLostConsumers on every tick. With every
@@ -110,14 +109,14 @@ func consumerProbeHub(t *testing.T, jetStream bool) (*Hub, map[consumerKind]*nat
 // were already pending.
 func TestProbeAndMarkLostConsumersClosesAdmissionOnlyForLostConsumers(t *testing.T) {
 	t.Run("every consumer present", func(t *testing.T) {
-		h, _, _ := consumerProbeHub(t, true)
+		h, _ := consumerProbeHub(t, true)
 
 		assert.Zero(t, h.probeAndMarkLostConsumers(t.Context()))
 		assert.Zero(t, h.staleConsumers.Load(), "no consumer is marked stale")
 	})
 
 	t.Run("a dropped consumer is marked and joins the pending set", func(t *testing.T) {
-		h, subs, _ := consumerProbeHub(t, true)
+		h, subs := consumerProbeHub(t, true)
 		reportConsumerInfo(t, subs[consumerRevocation], nats.ErrConsumerNotFound)
 		h.markConsumersStale(uint32(consumerChat))
 
@@ -133,7 +132,7 @@ func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 	notFound := nats.ErrConsumerNotFound
 
 	t.Run("all present", func(t *testing.T) {
-		h, _, _ := consumerProbeHub(t, true)
+		h, _ := consumerProbeHub(t, true)
 		assert.Zero(t, h.probeConsumers())
 	})
 
@@ -143,42 +142,35 @@ func TestProbeConsumersReportsOnlyConsumersTheServerDropped(t *testing.T) {
 			consumerRevocation:   uint32(consumerRevocation),
 			consumerChat:         uint32(consumerChat),
 		} {
-			h, subs, _ := consumerProbeHub(t, true)
+			h, subs := consumerProbeHub(t, true)
 			reportConsumerInfo(t, subs[kind], notFound)
 			assert.Equal(t, want, h.probeConsumers(), kind.String())
 		}
 	})
 
-	t.Run("a lost notification consumer recreates the chat pair", func(t *testing.T) {
-		h, _, notif := consumerProbeHub(t, true)
-		reportConsumerInfo(t, notif, notFound)
-		assert.Equal(t, uint32(consumerChat), h.probeConsumers())
-	})
-
 	t.Run("an invalid subscription is a lost consumer", func(t *testing.T) {
-		h, subs, _ := consumerProbeHub(t, true)
+		h, subs := consumerProbeHub(t, true)
 		require.NoError(t, subs[consumerRevocation].Unsubscribe())
 		assert.Equal(t, uint32(consumerRevocation), h.probeConsumers())
 	})
 
 	t.Run("a transient API error does not mark a consumer lost", func(t *testing.T) {
-		h, subs, notif := consumerProbeHub(t, true)
+		h, subs := consumerProbeHub(t, true)
 		reportConsumerInfo(t, subs[consumerInvalidation], errors.New("request timeout"))
-		reportConsumerInfo(t, notif, nats.ErrTimeout)
+		reportConsumerInfo(t, subs[consumerChat], nats.ErrTimeout)
 		assert.Zero(t, h.probeConsumers())
 	})
 
 	t.Run("core delivery has no chat consumer to probe", func(t *testing.T) {
-		h, subs, notif := consumerProbeHub(t, false)
+		h, subs := consumerProbeHub(t, false)
 		reportConsumerInfo(t, subs[consumerChat], notFound)
-		reportConsumerInfo(t, notif, notFound)
 		assert.Zero(t, h.probeConsumers())
 	})
 
 	t.Run("consumers that were never created are skipped", func(t *testing.T) {
-		h, _, _ := consumerProbeHub(t, true)
+		h, _ := consumerProbeHub(t, true)
 		h.subsMu.Lock()
-		h.invalidationSub, h.revocationSub, h.chatSub, h.notifSub = nil, nil, nil, nil
+		h.invalidationSub, h.revocationSub, h.chatSub = nil, nil, nil
 		h.subsMu.Unlock()
 		assert.Zero(t, h.probeConsumers())
 	})
@@ -223,7 +215,7 @@ func TestResubscribeConsumersNamesTheFailingConsumer(t *testing.T) {
 
 	remaining, err := h.resubscribeConsumers(context.Background(), uint32(consumerChat))
 
-	require.ErrorContains(t, err, "recreate chat and notification consumer")
+	require.ErrorContains(t, err, "recreate chat consumer")
 	assert.Equal(t, uint32(consumerChat), remaining)
 }
 
@@ -308,55 +300,53 @@ func chatRecoveryHub(t *testing.T, created time.Time) (*Hub, *scriptedSubscribeJ
 	return h, js, &subjects
 }
 
-func TestResubscribeChatAndNotificationsSwapsBothConsumers(t *testing.T) {
+func TestResubscribeChatSwapsConsumer(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	h, _, subjects := chatRecoveryHub(t, created)
-	previousChat, previousNotif := &nats.Subscription{}, &nats.Subscription{}
+	previousChat := &nats.Subscription{}
 	h.subsMu.Lock()
-	h.chatSub, h.notifSub = previousChat, previousNotif
-	h.subs = []*nats.Subscription{previousChat, previousNotif}
+	h.chatSub = previousChat
+	h.subs = []*nats.Subscription{previousChat}
 	h.subsMu.Unlock()
 
-	require.NoError(t, h.resubscribeChatAndNotifications(context.Background()))
+	require.NoError(t, h.resubscribeChat(context.Background()))
 
-	assert.Equal(t, []string{"chat.*", "notifications.*"}, *subjects)
+	assert.Equal(t, []string{"chat.*"}, *subjects)
 	h.subsMu.Lock()
 	defer h.subsMu.Unlock()
 	assert.NotSame(t, previousChat, h.chatSub)
-	assert.NotSame(t, previousNotif, h.notifSub)
-	require.Len(t, h.subs, 2)
+	require.Len(t, h.subs, 1)
 	assert.Same(t, h.chatSub, h.subs[0])
-	assert.Same(t, h.notifSub, h.subs[1])
 	assert.True(t, h.chatReplayAvailable.Load(), "the same stream keeps resume replay on")
 }
 
-func TestResubscribeChatAndNotificationsDisablesReplayForARecreatedStream(t *testing.T) {
+func TestResubscribeChatDisablesReplayForARecreatedStream(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	h, js, _ := chatRecoveryHub(t, created)
 	js.streamInfo = func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
 		return &nats.StreamInfo{Created: created.Add(time.Hour)}, nil
 	}
 
-	require.NoError(t, h.resubscribeChatAndNotifications(context.Background()))
+	require.NoError(t, h.resubscribeChat(context.Background()))
 
 	assert.False(t, h.chatReplayAvailable.Load(), "resume positions of a recreated stream are meaningless")
 	assert.True(t, h.chatReplayPermanentlyDisabled.Load())
 	assert.Equal(t, created.Add(time.Hour).UTC().Format(time.RFC3339Nano), h.currentChatStreamIncarnation())
 }
 
-func TestResubscribeChatAndNotificationsFailureModes(t *testing.T) {
+func TestResubscribeChatFailureModes(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 
 	t.Run("stream metadata unavailable", func(t *testing.T) {
 		h, js, _ := chatRecoveryHub(t, created)
 		js.streamInfo = func(string, ...nats.JSOpt) (*nats.StreamInfo, error) { return nil, errors.New("down") }
-		require.ErrorContains(t, h.resubscribeChatAndNotifications(context.Background()), "load chat stream metadata")
+		require.ErrorContains(t, h.resubscribeChat(context.Background()), "load chat stream metadata")
 	})
 
 	t.Run("stream incarnation unavailable", func(t *testing.T) {
 		h, js, _ := chatRecoveryHub(t, created)
 		js.streamInfo = func(string, ...nats.JSOpt) (*nats.StreamInfo, error) { return &nats.StreamInfo{}, nil }
-		require.ErrorContains(t, h.resubscribeChatAndNotifications(context.Background()), "incarnation is unavailable")
+		require.ErrorContains(t, h.resubscribeChat(context.Background()), "incarnation is unavailable")
 	})
 
 	t.Run("subscribe failure", func(t *testing.T) {
@@ -364,13 +354,13 @@ func TestResubscribeChatAndNotificationsFailureModes(t *testing.T) {
 		js.subscribe = func(string, nats.MsgHandler, ...nats.SubOpt) (*nats.Subscription, error) {
 			return nil, errors.New("synthetic subscribe failure")
 		}
-		require.ErrorContains(t, h.resubscribeChatAndNotifications(context.Background()), "resubscribe chat and notifications")
+		require.ErrorContains(t, h.resubscribeChat(context.Background()), "resubscribe chat")
 	})
 
 	t.Run("hub stopping", func(t *testing.T) {
 		h, _, _ := chatRecoveryHub(t, created)
 		h.stopped.Store(true)
-		require.ErrorContains(t, h.resubscribeChatAndNotifications(context.Background()), "hub is stopping")
+		require.ErrorContains(t, h.resubscribeChat(context.Background()), "hub is stopping")
 		h.subsMu.Lock()
 		defer h.subsMu.Unlock()
 		assert.Empty(t, h.subs)

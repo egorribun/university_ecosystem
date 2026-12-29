@@ -30,7 +30,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 
 - **JWKS Key Rotation & Hot Pre-Warming**:
   - Go Gateway executes `StartJWKSRefresher` for background polling and atomic key swaps.
-  - Go `ws-hub` subscribes to `keys.rotated` NATS subject for instant JWKS pre-warming.
+  - Go `ws-hub` initializes `SetupJWKS` with `jwk.Cache` for periodic background JWKS refresh (minimum 1-hour interval).
 - **Rate Limiting & Circuit Breakers**:
   - `RedisCircuitBreaker` in `app/core/ratelimit/circuit_breaker.py` operates a 3-state machine with exponential backoff.
   - When rate-limit Redis is unavailable, the Go Gateway falls back to an in-memory limit of 3 requests per client key per 60-second window per process instance; excess requests receive HTTP 429. On non-exempt requests, the Gateway applies a client-IP front-door bucket; after JWT validation, authenticated requests also consume a separate verified user-ID bucket. This is a bounded local fallback, not a shared limit.

@@ -184,8 +184,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 		termOfflineMessageFunc = func(*nats.Msg) error { return errors.New("term failed") }
 		naks := 0
 		nakOfflineMessageFunc = func(*nats.Msg, time.Duration) error { naks++; return nil }
-		found, maxSequence := true, uint64(9)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence))
+		maxSequence := uint64(9)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, &maxSequence))
 		assert.Equal(t, 1, naks)
 	})
 
@@ -201,8 +201,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 			t.Fatal("permanent cross-room poison must not be redelivered")
 			return nil
 		}
-		found, maxSequence := true, uint64(9)
-		assert.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence))
+		maxSequence := uint64(9)
+		assert.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, &maxSequence))
 		assert.Equal(t, uint64(9), maxSequence)
 	})
 
@@ -212,8 +212,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 		poison := replayMessage(11)
 		poison.Data = []byte("not-json")
 		termOfflineMessageFunc = func(*nats.Msg) error { return nil }
-		found, maxSequence := true, uint64(10)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence))
+		maxSequence := uint64(10)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, &maxSequence))
 	})
 
 	t.Run("poison checkpoint marshal failure is contained", func(t *testing.T) {
@@ -229,8 +229,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 			}
 			return nil, errors.New("checkpoint marshal failed")
 		}
-		found, maxSequence := true, uint64(11)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence))
+		maxSequence := uint64(11)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, &maxSequence))
 	})
 
 	t.Run("terminated poison is delayed when checkpoint queue is full", func(t *testing.T) {
@@ -244,8 +244,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 		naks := 0
 		nakOfflineMessageFunc = func(*nats.Msg, time.Duration) error { naks++; return nil }
 		hubJSONMarshalFunc = json.Marshal
-		found, maxSequence := true, uint64(12)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, "", &found, &maxSequence))
+		maxSequence := uint64(12)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{poison}, &maxSequence))
 		assert.Equal(t, 1, naks)
 	})
 
@@ -261,8 +261,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 			}
 			return nil, errors.New("frame marshal failed")
 		}
-		found, maxSequence := true, uint64(13)
-		assert.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{authorizedReplayMessage(t, 14, "room")}, "", &found, &maxSequence))
+		maxSequence := uint64(13)
+		assert.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{authorizedReplayMessage(t, 14, "room")}, &maxSequence))
 		assert.Equal(t, 1, terms)
 	})
 
@@ -276,8 +276,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 		naks := 0
 		nakOfflineMessageFunc = func(*nats.Msg, time.Duration) error { naks++; return nil }
 		hubJSONMarshalFunc = json.Marshal
-		found, maxSequence := true, uint64(14)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &found, &maxSequence))
+		maxSequence := uint64(14)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 		assert.Equal(t, 1, naks)
 	})
 
@@ -285,8 +285,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 		h := setupTestHub()
 		client := &Client{UserID: "user", Hub: h, Send: make(chan []byte, 1), ctx: context.Background()}
 		hubJSONMarshalFunc = json.Marshal
-		found, maxSequence := true, uint64(15)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{replayMessage(16)}, "", &found, &maxSequence))
+		maxSequence := uint64(15)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{replayMessage(16)}, &maxSequence))
 	})
 
 	t.Run("frame marshal and term failures preserve redelivery", func(t *testing.T) {
@@ -302,8 +302,8 @@ func TestReplayDeliveryFailsClosedAcrossPoisonAndMarshalFailures(t *testing.T) {
 			}
 			return nil, errors.New("frame marshal failed")
 		}
-		found, maxSequence := true, uint64(16)
-		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{authorizedReplayMessage(t, 17, "room")}, "", &found, &maxSequence))
+		maxSequence := uint64(16)
+		assert.False(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{authorizedReplayMessage(t, 17, "room")}, &maxSequence))
 		assert.Equal(t, 1, naks)
 	})
 }
@@ -470,7 +470,7 @@ func TestReplayCancellationAdaptersAndConnectionFailurePaths(t *testing.T) {
 
 func TestReplayHelpersCoverFailClosedEdgeContracts(t *testing.T) {
 	t.Run("subscription without checkpoint binds the canonical stream", func(t *testing.T) {
-		opts := offlineReplaySubscriptionOptions("", 0, "")
+		opts := offlineReplaySubscriptionOptions("", 0)
 		assert.Len(t, opts, 1)
 	})
 
@@ -538,7 +538,7 @@ func TestReplayContextCancellationAndGenerationReplacement(t *testing.T) {
 	send := make(chan []byte, 1)
 	send <- []byte("existing")
 	client := &Client{UserID: "user", Hub: h, Send: send, ctx: context.Background()}
-	_, completed := client.replayOfflineMessagesContext(cancelled, "room", 1, "")
+	_, completed := client.replayOfflineMessagesContext(cancelled, "room", 1)
 	assert.False(t, completed)
 	assert.Zero(t, fetchCalls, "a cancelled replay must not fetch another batch")
 	retryDone := make(chan bool, 1)
@@ -563,8 +563,10 @@ func TestReplayContextCancellationAndGenerationReplacement(t *testing.T) {
 		<-releaseFetch
 		return nil, nats.ErrTimeout
 	}
-	_, state := client.prepareRoomReplay(client.ctx, "room")
-	client.runRoomReplay(client.ctx, "room", 1, "", state)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(client.ctx, "room")
+	h.mu.Unlock()
+	client.runRoomReplay(client.ctx, "room", 1, state)
 	<-fetchStarted
 	client.replayMu.Lock()
 	client.replays["room"] = newReplayState()
@@ -588,34 +590,6 @@ func TestSubscribeToNATSTransactionalJetStreamBranches(t *testing.T) {
 		assert.ErrorContains(t, err, "initialize JetStream")
 	})
 
-	t.Run("notification failure rolls back chat subscription", func(t *testing.T) {
-		server := newMockNatsServer(t)
-		nc, err := nats.Connect(server.Addr())
-		require.NoError(t, err)
-		t.Cleanup(nc.Close)
-		chatSub, err := nc.SubscribeSync("rollback.chat")
-		require.NoError(t, err)
-		h := setupTestHub()
-		h.Nats = nc
-		h.enableJetStream = true
-		h.internalSecret = "secret" // pragma: allowlist secret -- inert unit-test fixture
-		h.js = &scriptedSubscribeJetStream{
-			streamInfo: func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
-				return &nats.StreamInfo{Created: time.Now()}, nil
-			},
-			subscribe: func(subject string, _ nats.MsgHandler, _ ...nats.SubOpt) (*nats.Subscription, error) {
-				if subject == "chat.*" {
-					return chatSub, nil
-				}
-				return nil, errors.New("notification failed")
-			},
-		}
-		err = h.SubscribeToNATS(context.Background())
-		assert.ErrorContains(t, err, "notification events")
-		assert.False(t, chatSub.IsValid())
-		assert.Empty(t, h.subs)
-	})
-
 	t.Run("success enables replay only after all subscriptions", func(t *testing.T) {
 		h := setupTestHub()
 		h.Nats = &nats.Conn{}
@@ -635,6 +609,6 @@ func TestSubscribeToNATSTransactionalJetStreamBranches(t *testing.T) {
 		require.NoError(t, h.SubscribeToNATS(context.Background()))
 		assert.True(t, h.chatReplayAvailable.Load())
 		assert.Equal(t, created.Format(time.RFC3339Nano), h.chatStreamIncarnation)
-		assert.Len(t, h.subs, 7, "chat, notifications, pure cache, room revocation, control, JWKS, and presence")
+		assert.Len(t, h.subs, 5, "chat, pure cache, room revocation, control, and presence")
 	})
 }

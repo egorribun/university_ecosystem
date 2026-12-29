@@ -52,15 +52,15 @@ func TestUpgradeOriginChecks_AllowOnlyExplicitOrigins(t *testing.T) {
 	t.Cleanup(func() { SetAllowedOrigins(nil) })
 
 	noOrigin := httptest.NewRequest(http.MethodGet, "/ws", nil)
-	assert.True(t, upgrader.CheckOrigin(noOrigin))
+	assert.True(t, isUpgradeOriginAllowed(noOrigin))
 
 	configured := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	configured.Header.Set("Origin", "https://allowed.example")
-	assert.True(t, upgrader.CheckOrigin(configured))
+	assert.True(t, isUpgradeOriginAllowed(configured))
 
 	unknown := httptest.NewRequest(http.MethodGet, "/ws", nil)
 	unknown.Header.Set("Origin", "https://blocked.example")
-	assert.False(t, upgrader.CheckOrigin(unknown))
+	assert.False(t, isUpgradeOriginAllowed(unknown))
 }
 
 func TestUpgradeHandlers_RejectEmptyValidatedUser(t *testing.T) {
@@ -84,42 +84,6 @@ func TestNewConnectionID_IsUniqueAndNotUserDerived(t *testing.T) {
 	assert.NotEmpty(t, first)
 	assert.NotEqual(t, first, second)
 	assert.NotEqual(t, "user-1", first)
-}
-
-// A rotation notice can still arrive after the shutdown has cleared the address.
-func TestTryForceRefreshJWKS_WithoutAddressKeepsTheCooldown(t *testing.T) {
-	previous := _lastJWKSForceRefreshUnix.Load()
-	t.Cleanup(func() { _lastJWKSForceRefreshUnix.Store(previous) })
-	_lastJWKSForceRefreshUnix.Store(0)
-
-	h := setupTestHub()
-	t.Cleanup(h.Stop)
-	h.tryForceRefreshJWKS(context.Background())
-
-	assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
-}
-
-func TestTryForceRefreshJWKS_EmptyURLReturnsEarly(t *testing.T) {
-	previous := _lastJWKSForceRefreshUnix.Load()
-	oldCAS := jwksForceRefreshCASFunc
-	t.Cleanup(func() {
-		_lastJWKSForceRefreshUnix.Store(previous)
-		jwksForceRefreshCASFunc = oldCAS
-	})
-
-	_lastJWKSForceRefreshUnix.Store(0)
-
-	var casCalls int
-	jwksForceRefreshCASFunc = func(old, updated int64) bool {
-		casCalls++
-		return oldCAS(old, updated)
-	}
-
-	h := setupTestHub()
-	h.tryForceRefreshJWKS(context.Background())
-
-	assert.Zero(t, casCalls)
-	assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
 }
 
 func TestHandleUpgrade_NilConfigAndLoggerSafetyAndAuthMetrics(t *testing.T) {

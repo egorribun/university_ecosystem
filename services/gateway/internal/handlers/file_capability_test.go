@@ -3,6 +3,11 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -30,16 +35,29 @@ func (c *capabilityCaptureClient) ProcessFile(ctx context.Context, _ *pb.Process
 	return &pb.ProcessFileResponse{JobId: "capability-job"}, nil
 }
 
+func mintTestCapability(secret []byte, claims pb.ProcessingCapabilityClaims) string {
+	encode := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
+	payload := strings.Join([]string{
+		"v1",
+		encode(claims.ID), encode(claims.Type), encode(claims.SourceKey),
+		encode(claims.DestKey), encode(claims.UserID), encode(claims.SessionID),
+		encode(claims.TenantID), fmt.Sprintf("%d", claims.ExpiresAt), encode(claims.Nonce),
+	}, ".")
+	mac := hmac.New(sha256.New, secret)
+	mac.Write([]byte("university-ecosystem/file-processing-capability/v1"))
+	mac.Write([]byte{0})
+	mac.Write([]byte(payload))
+	return payload + "." + hex.EncodeToString(mac.Sum(nil))
+}
+
 func gatewayCapabilityToken(t *testing.T, req *pb.ProcessFileRequest, user, session string) string {
 	t.Helper()
 	now := time.Now().UTC()
-	token, err := pb.MintProcessingCapabilityAt([]byte(gatewayCapabilityKey), pb.ProcessingCapabilityClaims{
+	return mintTestCapability([]byte(gatewayCapabilityKey), pb.ProcessingCapabilityClaims{
 		ID: req.Id, Type: req.Type, SourceKey: req.SourceKey, DestKey: req.DestKey,
 		UserID: user, SessionID: session, ExpiresAt: now.Add(5 * time.Minute).Unix(),
 		Nonce: "gateway-capability-nonce",
-	}, now)
-	require.NoError(t, err)
-	return token
+	})
 }
 
 func TestFileProcessSyncHandler_RejectsMissingCapabilityWhenConfigured(t *testing.T) {
