@@ -247,8 +247,8 @@ function MessengerFeatureContent() {
   } = useMessengerController()
 
   // Surface WS connection status. useMessenger().isConnected
-  // flips false when ws-hub disconnects (e.g., backend down, network blip,
-  // or MAX_RECONNECT_ATTEMPTS cap reached). Banner gives user
+  // flips false when ws-hub disconnects (e.g., backend down or network blip).
+  // Banner gives user
   // visual feedback that messages may be delayed; ARIA live region
   // announces status change to screen-reader users.
   const { isConnected, tooManyTabs } = useMessenger()

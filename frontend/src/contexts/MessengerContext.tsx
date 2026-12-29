@@ -95,6 +95,7 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
     // For the hook's self-echo guard (drops the sender's own
     // new_message/read echo that the room fan-out sends back).
     currentUserId: user?.id,
+    onAuthError: endExpiredSession,
     onRoomAccessRevoked: announceRoomRevocation,
     onPresenceUpdate: (userId, active, lastSeen) => {
       if (!realtimeEnabledRef.current) return

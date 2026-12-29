@@ -554,12 +554,10 @@ it("reconciles a delivered replay record and a REST-only tail after an untyped c
   }
 })
 
-it("bounds rejected replay recovery through the real provider and controller", async () => {
+it("keeps retrying rejected replay recovery at capped backoff through the real provider and controller", async () => {
   const { clearReplayCheckpoints, peekReplayCheckpoint, writeReplayCheckpoint } =
     await import("@/hooks/chatReplayCheckpoints")
   const { withExpectedConsole } = await import("@/tests/strictConsole")
-  const retryLimitMessage =
-    "[ws] Max reconnect attempts reached; giving up. Manual reconnect required."
   vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
   clearReplayCheckpoints(mocks.user.id)
   const session = renderHook(() => useMessengerController(), { wrapper: createWrapper() })
@@ -582,89 +580,79 @@ it("bounds rejected replay recovery through the real provider and controller", a
     await withExpectedConsole(
       "error",
       (args) => {
-        if (args[0] !== retryLimitMessage) return false
-        expect(args).toStrictEqual([retryLimitMessage, { attempts: 10, lastCode: 4002 }])
+        if (args[0] !== "[WebSocket] Server error:") return false
+        expect(args).toStrictEqual([
+          "[WebSocket] Server error:",
+          { type: "error", room: chat.id, code: "replay_unavailable" },
+        ])
         return true
       },
-      () =>
-        withExpectedConsole(
-          "error",
-          (args) => {
-            if (args[0] !== "[WebSocket] Server error:") return false
-            expect(args).toStrictEqual([
-              "[WebSocket] Server error:",
-              { type: "error", room: chat.id, code: "replay_unavailable" },
-            ])
-            return true
-          },
-          async () => {
-            for (let reconnects = 0; reconnects <= 10; reconnects += 1) {
-              const socket = ControlledWebSocket.instances.at(-1)!
-              expect(ControlledWebSocket.instances).toHaveLength(reconnects + 1)
-              expect(isTransportConnected).toBe(true)
-              expect(framesOfType(socket, "join")).toEqual([
-                { type: "join", room: chat.id, resume_token: "composition-rejected-cursor" },
-              ])
+      async () => {
+        for (let reconnects = 0; reconnects <= 10; reconnects += 1) {
+          const socket = ControlledWebSocket.instances.at(-1)!
+          expect(ControlledWebSocket.instances).toHaveLength(reconnects + 1)
+          expect(isTransportConnected).toBe(true)
+          expect(framesOfType(socket, "join")).toEqual([
+            { type: "join", room: chat.id, resume_token: "composition-rejected-cursor" },
+          ])
 
-              await act(() => vi.advanceTimersByTimeAsync(30_000))
-              expect(mocks.chatApi.getMessages.mock.calls.slice(lastFetchCount)).toContainEqual([
-                chat.id,
-                undefined,
-                50,
-                expect.any(AbortSignal),
-              ])
-              lastFetchCount = mocks.chatApi.getMessages.mock.calls.length
-              const pings = socket.sent
-                .map((value) => JSON.parse(value) as { type: string; nonce?: string })
-                .filter(({ type }) => type === "heartbeat_ping")
-              expect(pings).toHaveLength(1)
-              expect(pings[0]!.nonce).toMatch(/^[0-9a-f]{32}$/)
-              await act(async () =>
-                socket.onmessage?.({
-                  data: JSON.stringify({ type: "heartbeat_pong", nonce: pings[0]!.nonce }),
-                } as MessageEvent)
-              )
-              await act(() => vi.advanceTimersByTimeAsync(10_001))
-              expect(socket.readyState).toBe(ControlledWebSocket.OPEN)
-              expect(isTransportConnected).toBe(true)
-              expect(peekReplayCheckpoint(mocks.user.id, chat.id)).toEqual({
-                sequence: 12,
-                resumeToken: "composition-rejected-cursor",
-              })
+          await act(() => vi.advanceTimersByTimeAsync(30_000))
+          expect(mocks.chatApi.getMessages.mock.calls.slice(lastFetchCount)).toContainEqual([
+            chat.id,
+            undefined,
+            50,
+            expect.any(AbortSignal),
+          ])
+          lastFetchCount = mocks.chatApi.getMessages.mock.calls.length
+          const pings = socket.sent
+            .map((value) => JSON.parse(value) as { type: string; nonce?: string })
+            .filter(({ type }) => type === "heartbeat_ping")
+          expect(pings).toHaveLength(1)
+          expect(pings[0]!.nonce).toMatch(/^[0-9a-f]{32}$/)
+          await act(async () =>
+            socket.onmessage?.({
+              data: JSON.stringify({ type: "heartbeat_pong", nonce: pings[0]!.nonce }),
+            } as MessageEvent)
+          )
+          await act(() => vi.advanceTimersByTimeAsync(10_001))
+          expect(socket.readyState).toBe(ControlledWebSocket.OPEN)
+          expect(isTransportConnected).toBe(true)
+          expect(peekReplayCheckpoint(mocks.user.id, chat.id)).toEqual({
+            sequence: 12,
+            resumeToken: "composition-rejected-cursor",
+          })
 
-              await act(async () =>
-                socket.onmessage?.({
-                  data: JSON.stringify({
-                    type: "error",
-                    room: chat.id,
-                    code: "replay_unavailable",
-                  }),
-                } as MessageEvent)
-              )
-              expect(socket.readyState).toBe(ControlledWebSocket.CLOSED)
-              expect(isTransportConnected).toBe(false)
-              if (reconnects < 10) {
-                await act(() => vi.advanceTimersByTimeAsync(60_000))
-                expect(ControlledWebSocket.instances).toHaveLength(reconnects + 2)
-                await act(async () => ControlledWebSocket.instances.at(-1)!.open())
-              }
-            }
-
+          await act(async () =>
+            socket.onmessage?.({
+              data: JSON.stringify({
+                type: "error",
+                room: chat.id,
+                code: "replay_unavailable",
+              }),
+            } as MessageEvent)
+          )
+          expect(socket.readyState).toBe(ControlledWebSocket.CLOSED)
+          expect(isTransportConnected).toBe(false)
+          if (reconnects < 10) {
             await act(() => vi.advanceTimersByTimeAsync(60_000))
-            expect(ControlledWebSocket.instances).toHaveLength(11)
-            expect(isTransportConnected).toBe(false)
-            expect(mocks.ticketPost).toHaveBeenCalledTimes(11)
-            expect(mocks.chatApi.getMessages.mock.calls.length).toBeGreaterThanOrEqual(
-              initialFetchCount + 11
-            )
-            expect(peekReplayCheckpoint(mocks.user.id, chat.id)).toEqual({
-              sequence: 12,
-              resumeToken: "composition-rejected-cursor",
-            })
-          },
-          11
-        ),
-      1
+            expect(ControlledWebSocket.instances).toHaveLength(reconnects + 2)
+            await act(async () => ControlledWebSocket.instances.at(-1)!.open())
+          }
+        }
+
+        await act(() => vi.advanceTimersByTimeAsync(60_000))
+        expect(ControlledWebSocket.instances).toHaveLength(12)
+        expect(isTransportConnected).toBe(false)
+        expect(mocks.ticketPost).toHaveBeenCalledTimes(12)
+        expect(mocks.chatApi.getMessages.mock.calls.length).toBeGreaterThanOrEqual(
+          initialFetchCount + 11
+        )
+        expect(peekReplayCheckpoint(mocks.user.id, chat.id)).toEqual({
+          sequence: 12,
+          resumeToken: "composition-rejected-cursor",
+        })
+      },
+      11
     )
   } finally {
     try {

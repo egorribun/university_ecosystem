@@ -104,6 +104,11 @@ const GROUP_GAP_MS = 5 * 60 * 1000
 
 const mergeMessageVersions = (live: ApiMessage, fetched: ApiMessage): ApiMessage => {
   const merged = { ...fetched, ...live }
+  const reply = merged.reply_to
+  const replyDeletedAt = live.reply_to?.deleted_at ?? fetched.reply_to?.deleted_at
+  if (reply && replyDeletedAt) {
+    merged.reply_to = { ...reply, content: "", deleted_at: replyDeletedAt }
+  }
   const deletedAt = live.deleted_at ?? fetched.deleted_at
   if (deletedAt) {
     // Deletion is terminal, even if a stale REST/cache snapshot still contains

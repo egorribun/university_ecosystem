@@ -21,7 +21,7 @@ import type { ReactNode } from "react"
  *  - getTypingUsersForChat returns empty array when no typing state.
  *
  * Deferred to (would require MockWebSocket + fake timers):
- *  - Reconnect backoff with MAX_RECONNECT_ATTEMPTS cap.
+ *  - Reconnect backoff with capped delay.
  *  - TYPING_INDICATOR_TIMEOUT_MS firing after timeout.
  *  - parseWsMessage invalid-frame logError path.
  *  - ws.onmessage handling for typing/read/new_message/presence frames.
