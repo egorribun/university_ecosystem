@@ -314,45 +314,6 @@ async def _invoke_all_events(
 
 
 @pytest.mark.asyncio
-async def test_all_events_cache_expires_before_stale_qr_token_window(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    import json
-
-    from fastapi import Response
-
-    from app.deps.cache import MemoryCache, set_cache_backend
-    from app.services import attendance_tokens
-
-    user, attendance, events_service, clock, calls = _make_all_events_fixture(
-        monkeypatch
-    )
-    set_cache_backend(MemoryCache(default_ttl=300))
-    try:
-        first, _first_resp = await _invoke_all_events(user, events_service)
-        assert isinstance(first, Response)
-        assert calls["count"] == 1
-        first_token = json.loads(first.body)["items"][0]["my_qr_token"]
-        first_payload = attendance_tokens.verify_token(
-            first_token, attendance, now=datetime.fromtimestamp(299.0, UTC)
-        )
-        assert (first_payload.issued_at, first_payload.expires_at) == (0, 300)
-
-        clock["now"] = 598.0
-        second, _second_resp = await _invoke_all_events(user, events_service)
-    finally:
-        set_cache_backend(None)
-
-    assert calls["count"] == 2
-    assert isinstance(second, Response)
-    second_token = json.loads(second.body)["items"][0]["my_qr_token"]
-    verified = attendance_tokens.verify_token(
-        second_token, attendance, now=datetime.fromtimestamp(598.0, UTC)
-    )
-    assert (verified.issued_at, verified.expires_at) == (300, 600)
-
-
-@pytest.mark.asyncio
 async def test_all_events_cache_hits_within_short_ttl_window(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

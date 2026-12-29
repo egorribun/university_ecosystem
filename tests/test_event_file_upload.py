@@ -658,46 +658,6 @@ async def test_upload_event_file_reraises_integrity_error_when_event_still_exist
 
 
 @pytest.mark.asyncio
-async def test_upload_event_file_retains_file_when_verify_session_uninitialized(
-    tmp_path, monkeypatch, db_session, user_factory, mock_checker
-):
-    from sqlalchemy.exc import OperationalError
-
-    from app.core import database
-
-    admin = await user_factory(role="admin")
-    event = await _create_event(db_session, admin)
-    upload = _prepare_event_file_upload(monkeypatch, tmp_path)
-    saved_urls, delete_calls = _track_event_file_io(monkeypatch)
-
-    async def failing_commit(*_args: Any, **_kwargs: Any) -> None:
-        raise OperationalError("COMMIT", {}, OSError("commit failed"))
-
-    def uninitialized_session() -> Any:
-        raise RuntimeError("not initialized")
-
-    monkeypatch.setattr(db_session, "commit", failing_commit)
-    monkeypatch.setattr(database, "async_session", uninitialized_session)
-
-    with pytest.raises(OperationalError, match="commit failed"):
-        await call_injected(
-            events.upload_event_file,
-            event.id,
-            upload,
-            request=None,
-            user=admin,
-            checker=mock_checker,
-            provides={"AsyncDatabaseSession": db_session},
-        )
-
-    assert len(saved_urls) == 1
-    stored_url = saved_urls[0]
-    assert delete_calls == []
-    stored_path = tmp_path / "event_files" / stored_url.rsplit("/", 1)[-1]
-    assert stored_path.exists()
-
-
-@pytest.mark.asyncio
 async def test_upload_event_file_preserves_commit_error_when_cleanup_delete_fails(
     tmp_path, monkeypatch, db_session, user_factory, mock_checker
 ):

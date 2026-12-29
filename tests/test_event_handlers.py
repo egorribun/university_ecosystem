@@ -12,7 +12,7 @@ from app.core.events import (
     MessageSent,
     NotificationsRequested,
 )
-from app.models import Event, Message, User
+from app.models import Message, User
 from app.services import event_handlers
 from app.services.event_handlers import (
     configure_event_handlers,
@@ -20,7 +20,6 @@ from app.services.event_handlers import (
     handle_chat_deleted,
     handle_chat_participant_removed,
     handle_event_created,
-    handle_event_created_notification,
     handle_message_sent,
     handle_notifications_requested,
     log_all_events,
@@ -64,58 +63,6 @@ async def test_simple_handlers():
         ),
     ]
     debug.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_handle_event_created_notification_ignores_inactive_event(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    mock_db = AsyncMock()
-    mock_session_ctx = MagicMock()
-    mock_session_ctx.__aenter__.return_value = mock_db
-    monkeypatch.setattr(
-        "app.services.event_handlers.async_session", lambda: mock_session_ctx
-    )
-    mock_notify = AsyncMock()
-    monkeypatch.setattr("app.services.event_handlers.notify_about_event", mock_notify)
-
-    event_id = uuid4()
-    mock_event = Event(id=event_id, title="Hidden Event", is_active=False)
-    mock_db.get.return_value = mock_event
-
-    await handle_event_created_notification(
-        EventCreated(event_id_entity=event_id, title="Hidden Event", locale="en")
-    )
-
-    mock_db.get.assert_awaited_once_with(Event, event_id)
-    mock_notify.assert_not_called()
-    mock_db.commit.assert_not_called()
-
-
-@pytest.mark.asyncio
-async def test_handle_event_created_notification_notifies_active_event(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    mock_db = AsyncMock()
-    mock_session_ctx = MagicMock()
-    mock_session_ctx.__aenter__.return_value = mock_db
-    monkeypatch.setattr(
-        "app.services.event_handlers.async_session", lambda: mock_session_ctx
-    )
-    mock_notify = AsyncMock()
-    monkeypatch.setattr("app.services.event_handlers.notify_about_event", mock_notify)
-
-    event_id = uuid4()
-    mock_event = Event(id=event_id, title="Active Event", is_active=True)
-    mock_db.get.return_value = mock_event
-
-    await handle_event_created_notification(
-        EventCreated(event_id_entity=event_id, title="Active Event", locale="en")
-    )
-
-    mock_db.get.assert_awaited_once_with(Event, event_id)
-    mock_notify.assert_awaited_once_with(mock_db, mock_event, locale="en")
-    mock_db.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio

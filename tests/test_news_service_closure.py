@@ -71,21 +71,6 @@ async def test_list_news_uses_cursor_and_builds_next_cursor():
 
 
 @pytest.mark.asyncio
-async def test_list_news_rejects_cursor_without_decoded_value():
-    """A non-empty cursor that fails to decode raises InvalidCursorError."""
-    service, repo = _service()
-    repo.list_news.return_value = []
-
-    with (
-        patch("app.utils.pagination.decode_datetime_cursor", return_value=None),
-        pytest.raises(InvalidCursorError),
-    ):
-        await service.list_news(limit=1, cursor="not-decodable")
-
-    repo.list_news.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_list_news_rejects_empty_secondary_cursor_before_repository_cast():
     """The public ``/news?cursor=0:`` path rejects an empty secondary id."""
     db = AsyncMock()

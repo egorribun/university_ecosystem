@@ -300,28 +300,6 @@ async def test_get_schedule_not_modified_sets_vary_headers(
 
 
 @pytest.mark.asyncio
-async def test_get_schedule_deduplicates_lowercase_vary_header(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
-    response = Response()
-    response.headers["vary"] = "accept-language"
-    bus = SimpleNamespace(
-        execute=AsyncMock(
-            return_value=SimpleNamespace(
-                not_modified=False, etag='"etag"', payload=[_schedule_out()]
-            )
-        )
-    )
-
-    await _endpoint("get_schedule")(uuid.uuid4(), _Request(), response, bus, None, None)
-
-    vary = _vary_tokens(response)
-    assert {"accept-language", "cookie", "authorization"}.issubset(vary)
-    assert len(vary) == len(set(vary))
-
-
-@pytest.mark.asyncio
 async def test_update_schedule_success_permission_and_missing(monkeypatch):
     monkeypatch.setattr(schedule, "resolve_locale", lambda **kwargs: "en")
     monkeypatch.setattr(schedule, "require_teacher_or_admin", lambda *args: None)

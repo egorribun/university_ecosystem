@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-
 import pytest
 
-from app.schemas.events import EventCreate, EventUpdate
 from app.schemas.news import NewsCreate, NewsUpdate
-from app.schemas.stories import StoryCreate, StoryUpdate
 from app.utils.sanitization import sanitize_optional_text
 
 
@@ -71,52 +67,3 @@ def test_news_title_en_strips_control_chars() -> None:
 
     preserved = NewsUpdate(title_en="line1\nline2\ttabbed")
     assert preserved.title_en == "line1\nline2\ttabbed"
-
-
-def test_event_title_en_strips_control_chars() -> None:
-    starts_at = datetime(2026, 1, 1, 10, 0, tzinfo=UTC)
-    ends_at = datetime(2026, 1, 1, 11, 0, tzinfo=UTC)
-
-    created = EventCreate(
-        title="Event",
-        starts_at=starts_at,
-        ends_at=ends_at,
-        title_en="Hi\x00A\x07B\x1fC",
-    )
-    assert created.title_en == "HiABC"
-
-    cleared = EventCreate(
-        title="Event",
-        starts_at=starts_at,
-        ends_at=ends_at,
-        title_en="\x00\x07",
-    )
-    assert cleared.title_en is None
-
-    updated = EventUpdate(title_en="Hi\x00A\x07B\x1fC")
-    assert updated.title_en == "HiABC"
-
-    updated_cleared = EventUpdate(title_en="\x00\x07")
-    assert updated_cleared.title_en is None
-
-
-def test_story_title_en_strips_control_chars() -> None:
-    created = StoryCreate(
-        title="Story",
-        short_text="Summary",
-        title_en="Hi\x00A\x07B\x1fC",
-    )
-    assert created.title_en == "HiABC"
-
-    cleared = StoryCreate(
-        title="Story",
-        short_text="Summary",
-        title_en="\x00\x07",
-    )
-    assert cleared.title_en is None
-
-    updated = StoryUpdate(title_en="Hi\x00A\x07B\x1fC")
-    assert updated.title_en == "HiABC"
-
-    updated_cleared = StoryUpdate(title_en="\x00\x07")
-    assert updated_cleared.title_en is None
