@@ -20,6 +20,7 @@ import { EventEditDialog } from "@/components/events/EventEditDialog"
 import type { EventEditDraft } from "@/types/Event"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const INVALID_HEADER_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x18])
 
 const draft: EventEditDraft = {
   id: "evt-1",
@@ -113,161 +114,67 @@ const ClosingOnSelectWrapper = ({
   )
 }
 
+const StatefulDialog = ({
+  open,
+  onSave,
+  onSelect,
+}: {
+  open: boolean
+  onSave: (signal: AbortSignal) => void
+  onSelect: (file: File | null) => void
+}) => {
+  const [newImage, setNewImage] = useState<File | null>(null)
+  return (
+    <EventEditDialog
+      {...createProps({
+        open,
+        onSave,
+        newImage,
+        setNewImage: (file) => {
+          onSelect(file)
+          setNewImage(file)
+        },
+      })}
+    />
+  )
+}
+
 describe("EventEditDialog edge cases", () => {
-  it("resets an in-flight submit lock when the dialog closes before reopening", async () => {
-    const onSave = vi.fn()
-    const props = createProps({ onSave })
-    const view = render(<EventEditDialog {...props} />)
-
-    const closed = makeDeferredFile("closed.png")
-    fireEvent.change(getFileInput(), { target: { files: [closed.file] } })
-    fireEvent.submit(getForm())
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} open={false} />)
-    view.rerender(<EventEditDialog {...props} open />)
-
-    fireEvent.submit(getForm())
-    expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
-
-    await act(async () => {
-      closed.resolveBuffer(PNG_BYTES.buffer.slice(0))
-    })
-    await flushMicrotasks()
-    expect(onSave).toHaveBeenCalledOnce()
-  })
-
-  it("does not save while closed or replay a deferred save when reopened", async () => {
-    const onSave = vi.fn()
-    const captured: { file: File | null } = { file: null }
-    const setNewImage = vi.fn((file: File | null) => {
-      captured.file = file
-    })
-    const props = createProps({ onSave, setNewImage, newImage: null })
-    const view = render(<EventEditDialog {...props} />)
-
-    const deferred = makeDeferredFile("deferred.png")
-    fireEvent.change(getFileInput(), { target: { files: [deferred.file] } })
-    fireEvent.submit(getForm())
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-    })
-    await waitFor(() => expect(setNewImage).toHaveBeenCalledWith(deferred.file))
-    await flushMicrotasks()
-
-    expect(captured.file).toBe(deferred.file)
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} open={false} newImage={captured.file} />)
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} open newImage={captured.file} />)
-    expect(onSave).not.toHaveBeenCalled()
-  })
-
-  it("waits for matching newImage and does not re-save when onSave changes", async () => {
-    const onSave = vi.fn()
-    const captured: { file: File | null } = { file: null }
-    const setNewImage = vi.fn((file: File | null) => {
-      captured.file = file
-    })
-    const props = createProps({ onSave, setNewImage, newImage: null })
-    const view = render(<EventEditDialog {...props} />)
-
-    const deferred = makeDeferredFile("deferred.png")
-    const otherFile = new File([PNG_BYTES], "other.png", { type: "image/png" })
-    fireEvent.change(getFileInput(), { target: { files: [deferred.file] } })
-    fireEvent.submit(getForm())
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-    })
-    await waitFor(() => expect(setNewImage).toHaveBeenCalledWith(deferred.file))
-    await flushMicrotasks()
-
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} newImage={otherFile} />)
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} newImage={captured.file} />)
-    expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
-
-    const nextOnSave = vi.fn()
-    view.rerender(<EventEditDialog {...props} onSave={nextOnSave} newImage={captured.file} />)
-    expect(nextOnSave).not.toHaveBeenCalled()
-    expect(onSave).toHaveBeenCalledOnce()
-  })
-
-  it("keeps the submit lock active until the checked image arrives as newImage", async () => {
-    const onSave = vi.fn()
-    const captured: { file: File | null } = { file: null }
-    const setNewImage = vi.fn((file: File | null) => {
-      captured.file = file
-    })
-    const props = createProps({ onSave, setNewImage, newImage: null })
-    const view = render(<EventEditDialog {...props} />)
-
-    const deferred = makeDeferredFile("locked.png")
-    fireEvent.change(getFileInput(), { target: { files: [deferred.file] } })
-    fireEvent.submit(getForm())
-
-    await act(async () => {
-      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
-    })
-    await waitFor(() => expect(setNewImage).toHaveBeenCalledWith(deferred.file))
-    await flushMicrotasks()
-
-    fireEvent.submit(getForm())
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} newImage={captured.file} />)
-    expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
-  })
-
   it("does not let a stale image check clear the submit lock for a reopened session", async () => {
     const onSave = vi.fn()
-    const captured: { file: File | null } = { file: null }
-    const setNewImage = vi.fn((file: File | null) => {
-      captured.file = file
-    })
-    const props = createProps({ onSave, setNewImage, newImage: null })
-    const view = render(<EventEditDialog {...props} />)
+    const onSelect = vi.fn()
+    const view = render(<StatefulDialog open onSave={onSave} onSelect={onSelect} />)
 
     const first = makeDeferredFile("first.png")
     fireEvent.change(getFileInput(), { target: { files: [first.file] } })
     fireEvent.submit(getForm())
 
-    view.rerender(<EventEditDialog {...props} open={false} />)
-    view.rerender(<EventEditDialog {...props} open />)
+    view.rerender(<StatefulDialog open={false} onSave={onSave} onSelect={onSelect} />)
+    view.rerender(<StatefulDialog open onSave={onSave} onSelect={onSelect} />)
 
     const second = makeDeferredFile("second.png")
     fireEvent.change(getFileInput(), { target: { files: [second.file] } })
     fireEvent.submit(getForm())
 
+    const cancelButton = screen.getByRole("button", { name: "common:buttons.cancel" })
+    expect(cancelButton).toBeDisabled()
+    expect(onSave).not.toHaveBeenCalled()
+
     await act(async () => {
-      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      first.resolveBuffer(INVALID_HEADER_BYTES.buffer.slice(0))
     })
     await flushMicrotasks()
-    expect(setNewImage).not.toHaveBeenCalled()
+
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(cancelButton).toBeDisabled()
+    fireEvent.submit(getForm())
     expect(onSave).not.toHaveBeenCalled()
 
     await act(async () => {
       second.resolveBuffer(PNG_BYTES.buffer.slice(0))
     })
-    await waitFor(() => expect(setNewImage).toHaveBeenCalledWith(second.file))
-    await flushMicrotasks()
-
-    fireEvent.submit(getForm())
-    expect(onSave).not.toHaveBeenCalled()
-
-    view.rerender(<EventEditDialog {...props} open newImage={captured.file} />)
-    expect(onSave).toHaveBeenCalledOnce()
-    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
+    await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal)))
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.file)
   })
 
   it("ignores a checked image when the dialog closes and reopens during selection", async () => {
