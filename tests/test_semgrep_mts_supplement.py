@@ -49,6 +49,16 @@ def _completed(
     )
 
 
+def test_every_declaration_file_of_the_scripts_is_a_reviewed_target() -> None:
+    # The gate fails closed on an unknown one; this says so before the scan.
+    declared = {
+        f"frontend/scripts/{path.name}"
+        for path in (REPOSITORY_ROOT / "frontend/scripts").glob("*.d.mts")
+    }
+
+    assert declared <= gate.REVIEWED_UNIGNORED_MTS_TARGETS
+
+
 def test_mts_target_set_is_exact_and_obeys_reviewed_ignore_policy(
     tmp_path: Path,
 ) -> None:
