@@ -34,7 +34,9 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
     }
     let counter = 0
     if (globalThis.crypto) {
-      globalThis.crypto.randomUUID = () => `stress-uuid-${++counter}` as any
+      vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(
+        () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`
+      )
     }
 
     onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true)
@@ -59,25 +61,13 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
   })
 
   describe("1. RxDB Collection Operations", () => {
-    it("initializes RxDB database with schedule, notes, and messages collections", async () => {
-      // Expecting getDatabase() to succeed or fail cleanly
-      let db: AppDatabase | null = null
-      let err: any = null
-      try {
-        await withExpectedConsole("warn", /RxDB Open Core RxStorage/i, () => getDatabase()).then(
-          (value) => {
-            db = value
-          }
-        )
-      } catch (e) {
-        err = e
-      }
-      if (err) {
-        expect(err.message || String(err)).toMatch(/schema validator|dev-mode/i)
-      } else {
-        expect(db).toBeDefined()
-        expect(db!.collections.schedule).toBeDefined()
-      }
+    it("initializes RxDB database with schedule and messages collections", async () => {
+      const db: AppDatabase = await withExpectedConsole("warn", /RxDB Open Core RxStorage/i, () =>
+        getDatabase()
+      )
+      expect(db).toBeDefined()
+      expect(db.collections.schedule).toBeDefined()
+      expect(db.collections.messages).toBeDefined()
     })
   })
 
