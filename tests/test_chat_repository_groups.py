@@ -476,6 +476,26 @@ async def test_group_heir_excludes_erased_earlier_member(
 
 
 @pytest.mark.asyncio
+async def test_group_heir_keeps_inactive_non_erased_member_eligible(
+    db_session: AsyncSession, user_factory: Any
+) -> None:
+    creator = await user_factory()
+    inactive = await user_factory()
+    live = await user_factory()
+    repo = ChatRepository(db_session)
+    dto = await repo.create_group(creator, "Team", [inactive, live])
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await _set_joined_at(db_session, dto.id, inactive.id, base + timedelta(hours=1))
+    await _set_joined_at(db_session, dto.id, live.id, base + timedelta(hours=2))
+    await db_session.execute(
+        update(User).where(User.id == inactive.id).values(is_active=False)
+    )
+
+    assert inactive.hashed_password != ANONYMIZED_USER_CREDENTIAL
+    assert await repo.select_group_heir(dto.id, creator.id) == inactive.id
+
+
+@pytest.mark.asyncio
 async def test_group_heir_is_none_when_all_remaining_members_are_erased(
     db_session: AsyncSession, user_factory: Any
 ) -> None:

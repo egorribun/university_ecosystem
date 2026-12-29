@@ -189,6 +189,10 @@ async def test_notification_redelivery_filters_journal_and_skips_unsupported_top
         journal_query.whereclause
     )
     assert [notification.id] in journal_query.compile().params.values()
+    assert "notification_deliveries.subscription_id IN" in str(
+        journal_query.whereclause
+    )
+    assert [subscription.id] in journal_query.compile().params.values()
     assert outcome.terminal_failures == 1
 
 
