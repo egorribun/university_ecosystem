@@ -83,8 +83,9 @@ apply an incomplete raw bundle, recreating the audited outage risk.
 
 Helm is the **sole canonical producer** and **single canonical deployment
 artifact** for application workloads in staging and production. The chart
-owns exactly these first-party workloads: `backend`, `frontend`, `gateway`,
-`ws-hub`, `file-processor` and `outbox-worker`.
+owns exactly these seven first-party workloads: `backend`, `frontend`,
+`gateway`, `ws-hub`, `file-processor`, `outbox-worker` and
+`notifications-worker`.
 
 The raw k8s tree (`k8s/`) intentionally does not duplicate the Go service
 Deployments or Services. It may be used only for explicitly approved
@@ -118,7 +119,7 @@ application subdirectories is not a staging or production release path.
   the raw README, chart README and infrastructure contract tests state the
   boundary and reject contradictory documentation.
 - **Risk:** the chart omits a workload. **Mitigation:** the contract test
-  asserts the exact six-template inventory; Helm lint/template, kubeconform
+  asserts the exact seven-workload inventory; Helm lint/template, kubeconform
   and Kyverno checks remain release gates.
 - **Risk:** a chart release is not proven in a cluster. **Mitigation:** fresh
   current-SHA Helm render and production-like staging smoke remain required
@@ -134,7 +135,7 @@ application subdirectories is not a staging or production release path.
   file-processor, mTLS and ingress behavior.
 - Every current-SHA certification must run `helm dependency build`,
   `helm lint --strict`, `helm template`, kubeconform/Kyverno validation and a
-  staging smoke proving that all six workloads belong to one Helm release.
+  staging smoke proving that all seven workloads belong to one Helm release.
 
 ## Related Decisions
 
