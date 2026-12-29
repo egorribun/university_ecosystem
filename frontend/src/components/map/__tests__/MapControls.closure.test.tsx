@@ -29,10 +29,16 @@ const createMapFixture = () => {
     value: requestFullscreen,
   })
 
+  let pitch = 45
   const map = {
-    easeTo: vi.fn(),
+    easeTo: vi.fn((opts?: { pitch?: number }) => {
+      if (typeof opts?.pitch === "number") pitch = opts.pitch
+    }),
     flyTo: vi.fn(),
     getContainer: vi.fn(() => container),
+    getPitch: vi.fn(() => pitch),
+    on: vi.fn(),
+    off: vi.fn(),
     zoomIn: vi.fn(),
     zoomOut: vi.fn(),
   }
@@ -130,7 +136,12 @@ describe("MapControls closure", () => {
   it("does nothing when the map container is outside the fullscreen root", async () => {
     const user = userEvent.setup()
     const mapContainer = document.createElement("div")
-    const map = { getContainer: vi.fn(() => mapContainer) }
+    const map = {
+      getContainer: vi.fn(() => mapContainer),
+      getPitch: vi.fn(() => 0),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>
@@ -143,7 +154,12 @@ describe("MapControls closure", () => {
 
   it("does nothing when the live map has no container", async () => {
     const user = userEvent.setup()
-    const map = { getContainer: vi.fn(() => null) }
+    const map = {
+      getContainer: vi.fn(() => null),
+      getPitch: vi.fn(() => 0),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>

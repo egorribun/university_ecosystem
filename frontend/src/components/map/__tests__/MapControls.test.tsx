@@ -1,5 +1,5 @@
 import type { MutableRefObject } from "react"
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 
@@ -54,7 +54,7 @@ describe("MapControls", () => {
     await user.click(screen.getByRole("button", { name: "controls.pitchToggle" }))
     await user.click(screen.getByRole("button", { name: "zoom.reset" }))
 
-    expect(ref.current?.getMap).toHaveBeenCalledTimes(5)
+    expect(ref.current?.getMap).toHaveBeenCalledTimes(6)
   })
 
   it("uses the map namespace and responsive media-query contracts", () => {
@@ -78,7 +78,15 @@ describe("MapControls", () => {
 
   it("toggles a restored flat viewport to 3D on the first click", async () => {
     const user = userEvent.setup()
-    const map = { easeTo: vi.fn() }
+    let pitch = 0
+    const map = {
+      easeTo: vi.fn((opts?: { pitch?: number }) => {
+        if (typeof opts?.pitch === "number") pitch = opts.pitch
+      }),
+      getPitch: vi.fn(() => pitch),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>
@@ -98,7 +106,15 @@ describe("MapControls", () => {
 
   it("uses zero-duration camera transitions when prefers-reduced-motion is enabled", async () => {
     const user = userEvent.setup()
-    const map = { zoomIn: vi.fn(), zoomOut: vi.fn(), easeTo: vi.fn(), flyTo: vi.fn() }
+    const map = {
+      zoomIn: vi.fn(),
+      zoomOut: vi.fn(),
+      easeTo: vi.fn(),
+      flyTo: vi.fn(),
+      getPitch: vi.fn(() => 45),
+      on: vi.fn(),
+      off: vi.fn(),
+    }
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>
@@ -122,5 +138,39 @@ describe("MapControls", () => {
     } finally {
       mockUseMediaQuery.mockImplementation(() => false)
     }
+  })
+
+  it("syncs the 3D toggle button when the map pitch changes externally", async () => {
+    const user = userEvent.setup()
+    let pitch = 45
+    const listeners = new Map<string, Set<() => void>>()
+    const map = {
+      getPitch: vi.fn(() => pitch),
+      on: vi.fn((event: string, handler: () => void) => {
+        const set = listeners.get(event) ?? new Set<() => void>()
+        set.add(handler)
+        listeners.set(event, set)
+      }),
+      off: vi.fn((event: string, handler: () => void) => {
+        listeners.get(event)?.delete(handler)
+      }),
+      easeTo: vi.fn(),
+    }
+    const ref = {
+      current: { getMap: vi.fn(() => map) },
+    } as unknown as MutableRefObject<MapRef | null>
+    render(<MapControls mapRef={ref} initialPitch={45} />)
+
+    const pitchButton = screen.getByRole("button", { name: "controls.pitchToggle" })
+    pitch = 0
+    act(() => {
+      for (const event of ["pitch", "pitchend"]) {
+        for (const handler of listeners.get(event) ?? []) handler()
+      }
+    })
+
+    expect(pitchButton).toHaveAttribute("aria-pressed", "false")
+    await user.click(pitchButton)
+    expect(map.easeTo).toHaveBeenCalledWith({ pitch: 45, duration: 400 })
   })
 })
