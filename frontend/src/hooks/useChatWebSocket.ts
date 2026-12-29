@@ -597,6 +597,7 @@ export function useChatWebSocket({
     new Map()
   )
   const seenMessageSessionRef = useRef(currentUserId)
+  const notificationInvalidationQueuedRef = useRef(false)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
   useIsomorphicLayoutEffect(() => {
@@ -1169,6 +1170,15 @@ export function useChatWebSocket({
           queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
         }
 
+        const invalidateNotifications = () => {
+          if (notificationInvalidationQueuedRef.current) return
+          notificationInvalidationQueuedRef.current = true
+          queueMicrotask(() => {
+            notificationInvalidationQueuedRef.current = false
+          })
+          queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+        }
+
         ws.onopen = () => {
           if (!ownsTransport()) return
           const isReconnect = lastConnectedAccountEpochRef.current === accountEpoch
@@ -1365,7 +1375,7 @@ export function useChatWebSocket({
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
                 if (!selfAuthored) {
-                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+                  invalidateNotifications()
                 }
                 break
               }
@@ -1413,17 +1423,26 @@ export function useChatWebSocket({
                 // churn). The SENDER (user_id !== me) DOES process it → their
                 // sent bubbles flip to "Seen · HH:MM" live.
                 if (validated.user_id === currentUserId) {
+                  const readEpoch = validated.read_at
+                    ? messageEpochMicroseconds(validated.read_at)
+                    : null
                   queryClient.setQueryData<ChatsListResponse>(["chats"], (old) => {
                     if (!old) return old
                     let changed = false
                     const items = old.items.map((chat) => {
                       if (chat.id !== validated.chat_id || chat.unread_count === 0) return chat
+                      if (chat.last_message) {
+                        const lastEpoch = messageEpochMicroseconds(chat.last_message.created_at)
+                        if (readEpoch === null || lastEpoch === null || readEpoch < lastEpoch) {
+                          return chat
+                        }
+                      }
                       changed = true
                       return { ...chat, unread_count: 0 }
                     })
                     return changed ? { ...old, items } : old
                   })
-                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+                  invalidateNotifications()
                   break
                 }
                 // A group keeps one receipt per member instead of one chat-level read_at:

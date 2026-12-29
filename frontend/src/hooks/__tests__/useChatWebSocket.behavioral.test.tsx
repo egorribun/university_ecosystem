@@ -1295,6 +1295,108 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
 
+  it("coalesces synchronous non-self new_message notification invalidations and refreshes after microtask flush", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    act(() => {
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "burst-1",
+          chat_id: CHAT,
+          sender_id: "peer",
+          created_at: "2026-08-25T12:00:01.000Z",
+        }),
+      })
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "burst-2",
+          chat_id: CHAT,
+          sender_id: "peer",
+          created_at: "2026-08-25T12:00:02.000Z",
+        }),
+      })
+    })
+
+    const notificationCallsAfterBurst = invalidateSpy.mock.calls.filter(
+      ([filters]) =>
+        Array.isArray(filters?.queryKey) &&
+        filters.queryKey[0] === NOTIFICATIONS_QUERY_KEY[0] &&
+        filters.queryKey[1] === NOTIFICATIONS_QUERY_KEY[1]
+    )
+    expect(notificationCallsAfterBurst).toHaveLength(1)
+
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    act(() => {
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "burst-3",
+          chat_id: CHAT,
+          sender_id: "peer",
+          created_at: "2026-08-25T12:00:03.000Z",
+        }),
+      })
+    })
+
+    const notificationCallsAfterFlush = invalidateSpy.mock.calls.filter(
+      ([filters]) =>
+        Array.isArray(filters?.queryKey) &&
+        filters.queryKey[0] === NOTIFICATIONS_QUERY_KEY[0] &&
+        filters.queryKey[1] === NOTIFICATIONS_QUERY_KEY[1]
+    )
+    expect(notificationCallsAfterFlush).toHaveLength(2)
+  })
+
+  it("keeps unread_count on a delayed self-echo read older than last_message and zeroes it once caught up", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const latestMessage = makeMessage({
+      id: "peer-newer",
+      chat_id: "chat-1",
+      sender_id: "peer",
+      created_at: "2026-12-01T12:00:00.123600Z",
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: "chat-1", chat_type: "dm", unread_count: 2, last_message: latestMessage }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123400Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123600Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(0)
+  })
+
   it("orders message_edited frames by microseconds within the same millisecond", async () => {
     const { socket, queryClient } = await connected({ currentUserId: "me" })
     const initialMessage = makeMessage({
