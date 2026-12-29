@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,19 +15,6 @@ import (
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
-
-// Rate-limit forced JWKS refreshes.
-// When a kid is not found in the cached JWKS, we trigger an immediate refresh —
-// this handles key rotation without waiting for the 1-hour cache TTL.
-// Rate-limited to once per 30s to prevent amplification under burst traffic
-// (e.g., 10 000 reconnects after a deploy with rotated keys).
-var _lastJWKSForceRefreshUnix atomic.Int64 // unix seconds, zero = never refreshed
-
-const _jwksForceRefreshCooldown = 30 * time.Second
-
-var jwksForceRefreshCASFunc = func(old, updated int64) bool {
-	return _lastJWKSForceRefreshUnix.CompareAndSwap(old, updated)
-}
 
 type contextKey string
 
@@ -394,26 +380,4 @@ func (h *Hub) validateUpgradeTicketIdentity(ctx context.Context, ticket string) 
 		return upgradeTicketIdentity{}, err
 	}
 	return identity, nil
-}
-
-// tryForceRefreshJWKS triggers an immediate JWKS refresh when a kid is not
-// found in the cached key set (key rotation scenario).  Rate-limited to once
-// per _jwksForceRefreshCooldown to prevent amplification under burst traffic.
-func (h *Hub) tryForceRefreshJWKS(ctx context.Context) {
-	jwksURL := h.jwksURLSnapshot()
-	if jwksURL == "" {
-		return
-	}
-	now := time.Now().Unix()
-	last := _lastJWKSForceRefreshUnix.Load()
-	if now-last < int64(_jwksForceRefreshCooldown.Seconds()) {
-		return // rate-limited — another goroutine refreshed recently
-	}
-	if !jwksForceRefreshCASFunc(last, now) {
-		return // another goroutine won the CAS race
-	}
-	h.Logger.InfoContext(ctx, "JWKS: unknown kid — forcing cache refresh", "url", jwksURL)
-	if err := h.refreshJWKS(ctx); err != nil {
-		h.Logger.ErrorContext(ctx, "JWKS force-refresh failed", "err", err)
-	}
 }

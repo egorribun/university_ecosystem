@@ -182,7 +182,7 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	}
 	subjects := []string{
 		"chat.*", "notifications.*", "cache.invalidate", "cache.revoke",
-		"ws_hub.control", "keys.rotated", "ws_hub.presence",
+		"ws_hub.control", "ws_hub.presence",
 	}
 	for _, h := range hubs {
 		t.Cleanup(h.Stop)

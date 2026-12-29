@@ -902,14 +902,6 @@ func (h *Hub) refreshJWKS(ctx context.Context) error {
 	return err
 }
 
-// jwksURLSnapshot returns the configured URL while respecting cache lifecycle
-// updates protected by jwksMu.
-func (h *Hub) jwksURLSnapshot() string {
-	h.jwksMu.Lock()
-	defer h.jwksMu.Unlock()
-	return h.jwksURL
-}
-
 // closeJWKSCacheLocked shuts down the v3 JWKS cache and its httprc workers.
 // The caller must hold jwksMu. Cancel first so refresh callers and HTTP fetches
 // stop before the bounded worker join begins.
@@ -1728,7 +1720,6 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 	if err := h.subscribeControl(appCtx); err != nil {
 		return err
 	}
-	h.subscribeKeyRotation(appCtx)
 	h.subscribePresence(appCtx)
 	h.recordRevocationSubscription(revocationSub)
 	h.watchRevocationCatchUp(appCtx, revocationSub)
@@ -2126,22 +2117,6 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 	h.subs = append(h.subs, ctrlSub)
 	h.subsMu.Unlock()
 	return nil
-}
-
-// subscribeKeyRotation pre-warms the JWKS cache on key rotation. Failure
-// is not fatal: the hub falls back to on-demand JWKS refresh.
-func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
-	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
-		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
-		h.tryForceRefreshJWKS(appCtx)
-	})
-	if err != nil {
-		h.Logger.WarnContext(appCtx, "NATS keys.rotated subscription failed — falling back to on-demand refresh", "err", err)
-		return
-	}
-	h.subsMu.Lock()
-	h.subs = append(h.subs, jwksSub)
-	h.subsMu.Unlock()
 }
 
 func (h *Hub) handleChat(appCtx context.Context) nats.MsgHandler {

@@ -4,8 +4,6 @@ package hub
 import (
 	"context"
 	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -71,84 +69,6 @@ func TestSetupJWKS_Scenarios(t *testing.T) {
 		// v3 validates the trusted JWKS URL at registration and rejects malformed input.
 		err := h.SetupJWKS(ctx, "::invalid-url-scheme::")
 		assert.Error(t, err)
-	})
-}
-
-// TestTryForceRefreshJWKS_CooldownAndRace tests tryForceRefreshJWKS cooldown rate limit.
-func TestTryForceRefreshJWKS_CooldownAndRace(t *testing.T) {
-	var hits atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		hits.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"keys":[]}`))
-	}))
-	t.Cleanup(server.Close)
-
-	h := setupTestHub()
-	t.Cleanup(h.Stop)
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	previous := _lastJWKSForceRefreshUnix.Load()
-	oldCAS := jwksForceRefreshCASFunc
-	t.Cleanup(func() {
-		_lastJWKSForceRefreshUnix.Store(previous)
-		jwksForceRefreshCASFunc = oldCAS
-	})
-
-	require.NoError(t, h.SetupJWKS(ctx, server.URL))
-
-	t.Run("rate-limited cooldown path", func(t *testing.T) {
-		hits.Store(0)
-		var casCalls int
-		jwksForceRefreshCASFunc = func(old, updated int64) bool {
-			casCalls++
-			return oldCAS(old, updated)
-		}
-		cooldownStamp := time.Now().Unix()
-		_lastJWKSForceRefreshUnix.Store(cooldownStamp)
-
-		h.tryForceRefreshJWKS(ctx)
-
-		assert.Zero(t, casCalls)
-		assert.Zero(t, hits.Load())
-		assert.Equal(t, cooldownStamp, _lastJWKSForceRefreshUnix.Load())
-	})
-
-	t.Run("CAS race path", func(t *testing.T) {
-		hits.Store(0)
-		var casCalls int
-		_lastJWKSForceRefreshUnix.Store(0)
-		jwksForceRefreshCASFunc = func(int64, int64) bool {
-			casCalls++
-			return false
-		}
-
-		h.tryForceRefreshJWKS(ctx)
-
-		assert.Equal(t, 1, casCalls)
-		assert.Zero(t, hits.Load())
-		assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
-	})
-}
-
-// TestSubscribeToNATS_KeysRotated covers keys.rotated topic subscription registration.
-func TestSubscribeToNATS_KeysRotated(t *testing.T) {
-	server := newMockNatsServer(t)
-	nc, err := nats.Connect(server.Addr())
-	require.NoError(t, err)
-	defer nc.Close()
-
-	h := setupTestHub()
-	h.Nats = nc
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	newTestJWKSCache(t, h, ctx, "http://127.0.0.1:1/invalid")
-	h.jwksURL = "http://127.0.0.1:1/invalid"
-
-	assert.NotPanics(t, func() {
-		require.NoError(t, h.SubscribeToNATS(ctx))
 	})
 }
 
