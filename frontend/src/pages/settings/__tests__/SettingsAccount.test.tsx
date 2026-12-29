@@ -52,6 +52,7 @@ import { SettingsAccount } from "../SettingsAccount"
 // No toast and nothing announced: only the Snackbar's empty live region remains.
 function expectNoProfileFeedback() {
   expect(screen.getByTestId("profile-save-feedback").textContent).toBe("")
+  expect(document.body.querySelector(".z-toast")).toBeNull()
 }
 
 const user = {
@@ -419,7 +420,7 @@ describe("SettingsAccount", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
     })
-    expect(screen.getByTestId("profile-save-feedback")).toHaveTextContent(/error/iu)
+    expect(screen.getByRole("alert")).toHaveTextContent(/error/iu)
   })
 
   it("ignores a completed clipboard write after the session changes", async () => {

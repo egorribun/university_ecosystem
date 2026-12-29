@@ -406,9 +406,11 @@ describe("ExportDropdown — branches", () => {
     await user.click(trigger())
     expect(removeSpy).toHaveBeenCalledWith("mousedown", expect.any(Function))
     expect(addSpy.mock.calls.filter(([type]) => type === "mousedown")).toHaveLength(1)
-    expect(addLocalSpy.mock.calls.filter(([type]) => type === "keydown")).toHaveLength(1)
-    const keyHandler = addLocalSpy.mock.calls.find(([type]) => type === "keydown")?.[1]
-    expect(removeLocalSpy).toHaveBeenCalledWith("keydown", keyHandler)
+    // The menu is placed after the first render, which attaches the keys anew.
+    const keyHandlers = (calls: typeof addLocalSpy.mock.calls) =>
+      calls.filter(([type]) => type === "keydown").map(([, handler]) => handler)
+    expect(keyHandlers(addLocalSpy.mock.calls)).not.toHaveLength(0)
+    expect(keyHandlers(removeLocalSpy.mock.calls)).toEqual(keyHandlers(addLocalSpy.mock.calls))
     addLocalSpy.mockRestore()
     removeLocalSpy.mockRestore()
     addSpy.mockRestore()

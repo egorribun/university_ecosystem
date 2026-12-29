@@ -2,13 +2,15 @@
  * The dialog loads the translations of what it names itself: the fallback title
  * of a chat must not depend on what another source happened to load.
  */
-import { fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
-import { describe, expect, it, vi } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import commonEn from "@/i18n/locales/en/common.json"
 import messengerEn from "@/i18n/locales/en/messenger.json"
+import { useAuthStore } from "@/stores/useAuthStore"
+import { testUser } from "@/tests/mocks/handlers"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 vi.mock("framer-motion", async () =>
@@ -47,8 +49,16 @@ vi.mock("@/api/client", () => ({
   },
 }))
 
+const initialAuthState = useAuthStore.getInitialState()
+
+afterEach(() => {
+  cleanup()
+  useAuthStore.setState(initialAuthState, true)
+})
+
 describe("search dialog translations", () => {
   it("names a group chat without a title in the reader's language", async () => {
+    useAuthStore.setState({ user: testUser, loading: false })
     const i18n = createLazyI18n(
       { common: commonEn, messenger: messengerEn },
       { loading: "microtask" }

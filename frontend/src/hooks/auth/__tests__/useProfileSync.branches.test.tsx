@@ -1836,6 +1836,8 @@ describe("useProfileSync — handleUnauthorized / clearProfile / setUser", () =>
   it("continues without localStorage in restricted browser mode", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
     const originalStorage = globalThis.localStorage
+    // The stored entity tags cannot be cleared either, which only warns.
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
     vi.stubGlobal("localStorage", undefined)
 
     try {
