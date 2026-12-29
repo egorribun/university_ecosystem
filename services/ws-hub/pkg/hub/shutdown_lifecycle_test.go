@@ -129,8 +129,10 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 		return &nats.Subscription{}, nil
 	}}
 	const room = "detached-replay-stop-room"
-	replayCtx, state := client.prepareRoomReplay(ctx, room)
-	client.runRoomReplay(replayCtx, room, 0, "", state)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(ctx, room)
+	h.mu.Unlock()
+	client.runRoomReplay(state.ctx, room, 0, "", state)
 	require.Eventually(t, func() bool {
 		select {
 		case <-pullStarted:

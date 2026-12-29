@@ -74,7 +74,9 @@ func TestSupersededReplayAdmissionDefersToSuccessor(t *testing.T) {
 	client := newAdmissionClient(h, session, ctx, cancel)
 	t.Cleanup(func() { safeClose(client.Send) })
 
-	_, superseded := client.prepareRoomReplay(ctx, admissionRoom)
+	h.mu.Lock()
+	superseded := client.prepareRoomReplayLocked(ctx, admissionRoom)
+	h.mu.Unlock()
 	// Replace the map entry without cancelling the old state, so the refusal
 	// reaches removeRoomReplay with a state that is no longer current.
 	client.replayMu.Lock()
@@ -100,7 +102,9 @@ func TestRefusedReplayAdmissionRacesCancellationWithoutDoubleOwnership(t *testin
 		ctx, cancel := context.WithCancel(context.Background())
 		session := &recordingSession{}
 		client := newAdmissionClient(h, session, ctx, cancel)
-		_, state := client.prepareRoomReplay(ctx, admissionRoom)
+		h.mu.Lock()
+		state := client.prepareRoomReplayLocked(ctx, admissionRoom)
+		h.mu.Unlock()
 
 		start := make(chan struct{})
 		var wg sync.WaitGroup

@@ -514,7 +514,6 @@ type roomJoinDecision struct {
 	replayUnavailable bool
 	reconnectOnReject bool
 	replaySeq         uint64
-	replayCtx         context.Context
 	replayState       *roomReplayState
 	tokenErr          error
 }
@@ -538,7 +537,7 @@ func (c *Client) handleJoin(ctx context.Context, msg Message) {
 			c.cancelConnection()
 			return
 		}
-		c.rejectUnauthorizedRoomJoin(ctx, msg.Room)
+		c.rejectUnauthorizedRoomJoin(ctx)
 		return
 	}
 	c.finishAuthorizedRoomJoin(ctx, msg, decision)
@@ -653,7 +652,7 @@ func (c *Client) prepareAuthorizedRoomJoin(
 	if decision.tokenErr != nil {
 		return true
 	}
-	if !c.allowReplayJoin(msg.Room) {
+	if !c.allowReplayJoin() {
 		decision.replayLimited = true
 		decision.reconnectOnReject = c.cancelJoinedReplayForRetry(msg.Room)
 		if decision.reconnectOnReject {
@@ -661,7 +660,7 @@ func (c *Client) prepareAuthorizedRoomJoin(
 		}
 		return false
 	}
-	decision.replayCtx, decision.replayState = c.prepareRoomReplayLocked(ctx, msg.Room)
+	decision.replayState = c.prepareRoomReplayLocked(ctx, msg.Room)
 	return false
 }
 
@@ -677,8 +676,7 @@ func parseRoomJoinPayload(payload []byte, decision *roomJoinDecision) {
 	decision.legacyCursor = request.LastSeq > 0 || request.LastMsgID != ""
 }
 
-// Keep the join contract's room argument out of the diagnostic.
-func (c *Client) rejectUnauthorizedRoomJoin(ctx context.Context, _ string) {
+func (c *Client) rejectUnauthorizedRoomJoin(ctx context.Context) {
 	AuthFailuresTotal.WithLabelValues("room_join_denied").Inc() // wire existing metric
 	if c.Hub.Logger != nil {
 		c.Hub.Logger.WarnContext(ctx, "Unauthorized room join rejected")
@@ -767,17 +765,12 @@ func (c *Client) roomJoinAdmissionCurrent(admission roomJoinAdmission) bool {
 	return !admission.tracked || c.Hub.natsReconnects() == admission.reconnects
 }
 
-// authorizeRoomJoin runs backend authorization outside the keyed mutex. A
+// authorizeRoomJoinWithStatus runs backend authorization outside the keyed mutex. A
 // revocation epoch check prevents a stale backend response from committing a
 // membership after an invalidation; invalidated joins retry only after the
 // current revocation barrier has completed. commitMembership is invoked only
 // after the authorization result is current and may decline membership for a
 // replay that will join after catch-up.
-func (c *Client) authorizeRoomJoin(ctx context.Context, room string, commitMembership func() bool) bool {
-	authorized, _ := c.authorizeRoomJoinWithStatus(ctx, room, commitMembership)
-	return authorized
-}
-
 func (c *Client) authorizeRoomJoinWithStatus(
 	ctx context.Context,
 	room string,
@@ -915,7 +908,7 @@ func (c *Client) sendReplayJoinError(room, code, detail string) {
 	}
 }
 
-func (c *Client) allowReplayJoin(_ string) bool {
+func (c *Client) allowReplayJoin() bool {
 	c.replayMu.Lock()
 	if c.replayJoinLimiter == nil {
 		c.replayJoinLimiter = newReplayJoinLimiterFunc()
@@ -929,17 +922,10 @@ func (c *Client) allowReplayJoin(_ string) bool {
 	return false
 }
 
-// prepareRoomReplay installs the replay barrier and membership without starting
-// network work. Join authorization calls it while the keyed epoch is current,
-// then launches runRoomReplay only after releasing the membership mutex.
-func (c *Client) prepareRoomReplay(ctx context.Context, room string) (context.Context, *roomReplayState) {
-	c.Hub.mu.Lock()
-	defer c.Hub.mu.Unlock()
-	return c.prepareRoomReplayLocked(ctx, room)
-}
-
 // prepareRoomReplayLocked installs replay and membership while Hub.mu is held.
-func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) (context.Context, *roomReplayState) {
+// Join authorization calls it while the keyed epoch is current, then launches
+// runRoomReplay only after releasing the membership mutex.
+func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) *roomReplayState {
 	replayCtx, cancelReplay := context.WithCancel(ctx)
 	state := &roomReplayState{
 		ctx:      replayCtx,
@@ -959,7 +945,7 @@ func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) (cont
 	// Membership is established only after the replay barrier exists. Live
 	// messages are then buffered by enqueueRoomBroadcast until replay drains.
 	c.joinRoomLocked(room)
-	return replayCtx, state
+	return state
 }
 
 func (c *Client) runRoomReplay(

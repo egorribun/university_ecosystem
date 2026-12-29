@@ -61,9 +61,11 @@ func TestSupersededReplayRefusalKeepsCurrentOwnerThroughBlockedRevocation(t *tes
 	waitRoomMembershipSignal(t, session.writeStarted, "first room frame did not enter the blocked socket write")
 
 	// Two replays for the same room: the second supersedes the first, which is
-	// cancelled by prepareRoomReplay.
-	_, superseded := client.prepareRoomReplay(ctx, roomID)
-	_, current := client.prepareRoomReplay(ctx, roomID)
+	// cancelled by prepareRoomReplayLocked.
+	h.mu.Lock()
+	superseded := client.prepareRoomReplayLocked(ctx, roomID)
+	current := client.prepareRoomReplayLocked(ctx, roomID)
+	h.mu.Unlock()
 	client.replayMu.Lock()
 	require.Same(t, current, client.replays[roomID], "the newer replay must own the room")
 	client.replayMu.Unlock()
