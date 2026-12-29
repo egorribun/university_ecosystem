@@ -92,7 +92,7 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         # Weekday and parity are closed vocabularies, so these two checks also
         # bound the length of their columns.
         CheckConstraint(
-            "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')",
+            "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday')",
             name="ck_schedule_weekday_valid",
         ),
         CheckConstraint(

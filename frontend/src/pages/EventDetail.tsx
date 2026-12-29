@@ -296,7 +296,7 @@ function EventDetailContent({ id }: { id: string }) {
       )}
 
       {/* Attendee check-in ticket (QR + manual code), loaded on demand */}
-      {ticketOpen && registration.isRegistered && !isAdmin && !registrationClosed && (
+      {ticketOpen && registration.isRegistered && !registrationClosed && (
         <Suspense fallback={null}>
           <EventTicketDialog
             open

@@ -21,6 +21,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
 	"github.com/university-ecosystem/services/pkg/logging"
@@ -551,6 +552,23 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	assert.Contains(t, allowedHeaders, "x-requested-with")
 	// A browser on another origin may send the version its edit was made from.
 	assert.Contains(t, allowedHeaders, "if-match")
+	assert.NotContains(t, allowedHeaders, "x-tenant-id")
+	assert.NotContains(t, allowedHeaders, strings.ToLower(pb.ProcessingCapabilityHeader))
+
+	for _, header := range []string{"X-Tenant-ID", pb.ProcessingCapabilityHeader} {
+		deniedPreflight, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, server.URL+"/ws/ticket", nil)
+		require.NoError(t, err)
+		deniedPreflight.Header.Set("Origin", "http://localhost")
+		deniedPreflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
+		deniedPreflight.Header.Set("Access-Control-Request-Headers", header)
+		deniedResponse, err := server.Client().Do(deniedPreflight)
+		require.NoError(t, err)
+		require.NotNil(t, deniedResponse)
+		t.Cleanup(func() { require.NoError(t, deniedResponse.Body.Close()) })
+		deniedAllowed := strings.ToLower(deniedResponse.Header.Get("Access-Control-Allow-Headers"))
+		assert.NotContains(t, deniedAllowed, strings.ToLower(header))
+	}
+
 	assert.Equal(t, 2, backendHits)
 	assert.Equal(t, 1, wsHubHits)
 }

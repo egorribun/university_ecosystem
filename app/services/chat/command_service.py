@@ -622,6 +622,12 @@ class ChatMessageDispatcher:
                         raise cast(HTTPException, leaves[0]) from None
                     raise
 
+                processed_total_size = sum(
+                    int(str(meta.get("size") or 0)) for meta in processed_attachments
+                )
+                if processed_total_size > settings.chat_attachment_max_total_bytes:
+                    raise_validation_error("errors.files.total_size_exceeded", locale)
+
         except asyncio.CancelledError:
 
             async def _cleanup_cancelled_uploads() -> None:
@@ -1021,6 +1027,12 @@ class ChatMessageDispatcher:
                     )
                     copied_urls.append(str(metadata["url"]))
                     copied[mid].append(metadata)
+
+            copied_total_size = sum(
+                int(metadata["size"]) for items in copied.values() for metadata in items
+            )
+            if copied_total_size > settings.chat_attachment_max_total_bytes:
+                raise_validation_error("errors.files.total_size_exceeded", locale)
 
             for mid in ordered_ids:
                 src = sources[mid]

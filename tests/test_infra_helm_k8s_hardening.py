@@ -121,7 +121,11 @@ def test_helm_rbac_maps_camelcase_values_and_assigns_job_service_accounts() -> N
         "partitionMaintenance",
     ):
         assert f'"{key}"' in rbac
-    assert "rules: []" in rbac
+    assert "kind: Role" not in rbac
+    assert "kind: RoleBinding" not in rbac
+    assert "backend-role" not in rbac
+    assert "rules: []" not in rbac
+    assert "automountServiceAccountToken: false" in rbac
     assert '"partition-maintenance"' in rbac
 
     # migration-job is a Helm pre-install/pre-upgrade hook that runs before

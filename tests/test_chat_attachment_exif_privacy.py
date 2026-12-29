@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import struct
 from io import BytesIO
 from unittest.mock import AsyncMock
 from uuid import uuid4
@@ -638,3 +639,334 @@ def test_metadata_stripping_enforces_aggregate_pixel_and_frame_budgets(
     monkeypatch.setattr(images, "_MAX_METADATA_SANITIZATION_FRAMES", 1)
     with pytest.raises(ValueError, match="frame count"):
         images.strip_image_metadata(animation, content_type="image/gif", max_pixels=100)
+
+
+def _riff_chunk(fourcc: bytes, payload: bytes) -> bytes:
+    padding = b"\x00" if len(payload) % 2 else b""
+    return fourcc + struct.pack("<I", len(payload)) + payload + padding
+
+
+def _webp_container(*chunks: bytes) -> bytes:
+    body = b"WEBP" + b"".join(chunks)
+    return b"RIFF" + struct.pack("<I", len(body)) + body
+
+
+def _parse_webp_chunks(data: bytes) -> list[tuple[bytes, bytes]]:
+    assert data[:4] == b"RIFF"
+    assert data[8:12] == b"WEBP"
+    riff_size = struct.unpack_from("<I", data, 4)[0]
+    assert riff_size + 8 == len(data)
+    chunks: list[tuple[bytes, bytes]] = []
+    offset = 12
+    while offset < len(data):
+        assert offset + 8 <= len(data)
+        fourcc = data[offset : offset + 4]
+        size = struct.unpack_from("<I", data, offset + 4)[0]
+        start = offset + 8
+        end = start + size
+        assert end <= len(data)
+        chunks.append((fourcc, data[start:end]))
+        offset = end + (size & 1)
+    return chunks
+
+
+def _anmf_sub_chunks(payload: bytes) -> list[tuple[bytes, bytes]]:
+    assert len(payload) >= 16
+    chunks: list[tuple[bytes, bytes]] = []
+    offset = 16
+    while offset < len(payload):
+        assert offset + 8 <= len(payload)
+        fourcc = payload[offset : offset + 4]
+        size = struct.unpack_from("<I", payload, offset + 4)[0]
+        start = offset + 8
+        end = start + size
+        assert end <= len(payload)
+        chunks.append((fourcc, payload[start:end]))
+        offset = end + (size & 1)
+    return chunks
+
+
+def _synthetic_photo(size: tuple[int, int] = (256, 256)) -> Image.Image:
+    width, height = size
+    pixels = bytearray(width * height * 3)
+    for y in range(height):
+        for x in range(width):
+            offset = (y * width + x) * 3
+            pixels[offset] = (x + (y // 2) + ((x * 7 + y * 13) % 19)) % 256
+            pixels[offset + 1] = (y + (x // 3) + ((x * 5 + y * 11) % 23)) % 256
+            pixels[offset + 2] = ((x + y) // 2 + ((x * 3 + y * 17) % 29)) % 256
+    return Image.frombytes("RGB", size, bytes(pixels))
+
+
+def _mean_abs_diff(first: Image.Image, second: Image.Image) -> float:
+    a = first.convert("RGB")
+    b = second.convert("RGB")
+    assert a.size == b.size
+    diff = ImageChops.difference(a, b).tobytes()
+    return sum(diff) / len(diff)
+
+
+def test_lossy_static_webp_stays_lossy_without_bloat_or_metadata() -> None:
+    photo = _synthetic_photo((256, 256))
+    payload = BytesIO()
+    photo.save(
+        payload,
+        format="WEBP",
+        lossless=False,
+        quality=85,
+        method=4,
+        exif=_gps_exif(),
+        xmp=b"<x:xmpmeta>lossy-xmp</x:xmpmeta>",
+        icc_profile=TEST_ICC_PROFILE,
+    )
+    original = payload.getvalue()
+    with Image.open(BytesIO(original)) as source:
+        expected = ImageOps.exif_transpose(source).convert("RGB").copy()
+
+    cleaned = images.strip_image_metadata(
+        original, content_type="image/webp", max_pixels=1_000_000
+    )
+
+    chunk_types = [fourcc for fourcc, _ in _parse_webp_chunks(cleaned)]
+    assert b"VP8 " in chunk_types
+    assert b"VP8L" not in chunk_types
+    assert len(cleaned) <= int(len(original) * 1.25)
+    assert b"lossy-xmp" not in cleaned
+    with Image.open(BytesIO(cleaned)) as sanitized:
+        assert sanitized.format == "WEBP"
+        assert sanitized.size == expected.size
+        assert ExifTags.IFD.GPSInfo not in sanitized.getexif()
+        assert ExifTags.Base.Orientation not in sanitized.getexif()
+        assert "exif" not in sanitized.info
+        assert "xmp" not in sanitized.info
+        assert sanitized.info.get("icc_profile") == TEST_ICC_PROFILE
+        assert _mean_abs_diff(expected, sanitized) <= 5.0
+
+
+def test_lossy_static_webp_preserves_alpha_and_strips_metadata() -> None:
+    image = Image.new("RGBA", (64, 64), color=(0, 0, 0, 0))
+    opaque_block = Image.new("RGBA", (64, 32), color=(220, 40, 80, 255))
+    image.paste(opaque_block, (0, 32))
+    payload = BytesIO()
+    image.save(
+        payload,
+        format="WEBP",
+        lossless=False,
+        quality=85,
+        exif=_gps_exif(),
+        xmp=b"<x:xmpmeta>alpha-xmp</x:xmpmeta>",
+    )
+    original = payload.getvalue()
+    with Image.open(BytesIO(original)) as source:
+        expected = ImageOps.exif_transpose(source).convert("RGBA").copy()
+
+    cleaned = images.strip_image_metadata(
+        original, content_type="image/webp", max_pixels=1_000_000
+    )
+
+    chunk_types = [fourcc for fourcc, _ in _parse_webp_chunks(cleaned)]
+    assert b"VP8 " in chunk_types
+    assert b"VP8L" not in chunk_types
+    assert b"alpha-xmp" not in cleaned
+    with Image.open(BytesIO(cleaned)) as sanitized:
+        assert sanitized.format == "WEBP"
+        assert sanitized.size == expected.size
+        assert ExifTags.IFD.GPSInfo not in sanitized.getexif()
+        assert ExifTags.Base.Orientation not in sanitized.getexif()
+        assert "exif" not in sanitized.info
+        assert "xmp" not in sanitized.info
+        actual = sanitized.convert("RGBA")
+        # Orientation 6 rotates the top transparent half to the right and the
+        # bottom opaque half to the left.
+        assert expected.getpixel((10, 32))[3] == 255
+        assert expected.getpixel((54, 32))[3] == 0
+        assert actual.getpixel((10, 32))[3] >= 250
+        assert actual.getpixel((54, 32))[3] <= 5
+
+
+def test_lossy_animated_webp_keeps_vp8_frames_timing_and_strips_metadata() -> None:
+    first = _synthetic_photo((128, 128)).convert("RGBA")
+    first.paste(Image.new("RGBA", (32, 32), color=(0, 0, 0, 0)), (0, 0))
+    second = _synthetic_photo((128, 128)).transpose(Image.Transpose.FLIP_LEFT_RIGHT)
+    payload = BytesIO()
+    first.save(
+        payload,
+        format="WEBP",
+        save_all=True,
+        append_images=[second],
+        duration=[50, 90],
+        loop=3,
+        lossless=False,
+        quality=85,
+        exif=_gps_exif(),
+        xmp=b"<x:xmpmeta>anim-xmp</x:xmpmeta>",
+        icc_profile=TEST_ICC_PROFILE,
+    )
+    original = payload.getvalue()
+
+    cleaned = images.strip_image_metadata(
+        original, content_type="image/webp", max_pixels=1_000_000
+    )
+
+    anmf_payloads = [
+        chunk_data
+        for fourcc, chunk_data in _parse_webp_chunks(cleaned)
+        if fourcc == b"ANMF"
+    ]
+    assert len(anmf_payloads) == 2
+    for anmf_payload in anmf_payloads:
+        sub_types = [fourcc for fourcc, _ in _anmf_sub_chunks(anmf_payload)]
+        assert b"VP8 " in sub_types
+        assert b"VP8L" not in sub_types
+    assert len(cleaned) <= int(len(original) * 1.35)
+    assert b"anim-xmp" not in cleaned
+    with Image.open(BytesIO(cleaned)) as sanitized:
+        assert sanitized.format == "WEBP"
+        assert sanitized.n_frames == 2
+        assert sanitized.info.get("loop") == 3
+        assert sanitized.info.get("icc_profile") == TEST_ICC_PROFILE
+        assert ExifTags.IFD.GPSInfo not in sanitized.getexif()
+        assert ExifTags.Base.Orientation not in sanitized.getexif()
+        assert "exif" not in sanitized.info
+        assert "xmp" not in sanitized.info
+        actual_durations = []
+        for frame_index in range(sanitized.n_frames):
+            sanitized.seek(frame_index)
+            sanitized.load()
+            actual_durations.append(sanitized.info.get("duration", 0))
+        assert actual_durations == [50, 90]
+
+
+def test_lossless_static_and_animated_webp_stay_vp8l_and_pixel_exact() -> None:
+    static_image = Image.new("RGBA", (8, 6), color=(15, 110, 200, 180))
+    static_payload = BytesIO()
+    static_image.save(
+        static_payload,
+        format="WEBP",
+        lossless=True,
+        exif=_gps_exif(),
+        xmp=b"<x:xmpmeta>lossless-static-xmp</x:xmpmeta>",
+    )
+    static_original = static_payload.getvalue()
+    with Image.open(BytesIO(static_original)) as source:
+        expected_static = ImageOps.exif_transpose(source).convert("RGBA").copy()
+
+    static_cleaned = images.strip_image_metadata(
+        static_original, content_type="image/webp", max_pixels=1_000_000
+    )
+
+    static_types = [fourcc for fourcc, _ in _parse_webp_chunks(static_cleaned)]
+    assert b"VP8L" in static_types
+    assert b"VP8 " not in static_types
+    assert b"lossless-static-xmp" not in static_cleaned
+    with Image.open(BytesIO(static_cleaned)) as sanitized:
+        assert ExifTags.IFD.GPSInfo not in sanitized.getexif()
+        assert ExifTags.Base.Orientation not in sanitized.getexif()
+        assert "exif" not in sanitized.info
+        assert "xmp" not in sanitized.info
+        assert (
+            ImageChops.difference(expected_static, sanitized.convert("RGBA")).getbbox(
+                alpha_only=False
+            )
+            is None
+        )
+
+    first = Image.new("RGB", (4, 3), color=(200, 15, 15))
+    second = Image.new("RGB", (4, 3), color=(15, 15, 200))
+    anim_payload = BytesIO()
+    first.save(
+        anim_payload,
+        format="WEBP",
+        save_all=True,
+        append_images=[second],
+        duration=[40, 80],
+        loop=2,
+        lossless=True,
+        exif=_gps_exif(),
+        xmp=b"<x:xmpmeta>lossless-anim-xmp</x:xmpmeta>",
+    )
+    anim_original = anim_payload.getvalue()
+    with Image.open(BytesIO(anim_original)) as source:
+        expected_frames = []
+        for frame_index in range(source.n_frames):
+            source.seek(frame_index)
+            expected_frames.append(
+                ImageOps.exif_transpose(source).convert("RGBA").copy()
+            )
+
+    anim_cleaned = images.strip_image_metadata(
+        anim_original, content_type="image/webp", max_pixels=1_000_000
+    )
+
+    anmf_payloads = [
+        chunk_data
+        for fourcc, chunk_data in _parse_webp_chunks(anim_cleaned)
+        if fourcc == b"ANMF"
+    ]
+    assert len(anmf_payloads) == 2
+    for anmf_payload in anmf_payloads:
+        sub_types = [fourcc for fourcc, _ in _anmf_sub_chunks(anmf_payload)]
+        assert b"VP8L" in sub_types
+        assert b"VP8 " not in sub_types
+    assert b"lossless-anim-xmp" not in anim_cleaned
+    with Image.open(BytesIO(anim_cleaned)) as sanitized:
+        assert sanitized.n_frames == 2
+        assert "exif" not in sanitized.info
+        assert "xmp" not in sanitized.info
+        for frame_index in range(sanitized.n_frames):
+            sanitized.seek(frame_index)
+            assert (
+                ImageChops.difference(
+                    expected_frames[frame_index], sanitized.convert("RGBA")
+                ).getbbox(alpha_only=False)
+                is None
+            )
+
+
+@pytest.mark.parametrize(
+    ("data", "expected"),
+    [
+        (b"", False),
+        (b"RIFF1234XXXX", False),
+        (b"WEBP", False),
+        (_webp_container(b"VP8L"), False),
+        (_webp_container(b"VP8L" + struct.pack("<I", 10) + b"short"), False),
+        (
+            _webp_container(_riff_chunk(b"ICCP", b"abc"), _riff_chunk(b"VP8L", b"d")),
+            True,
+        ),
+        (
+            _webp_container(_riff_chunk(b"ICCP", b"abc"), _riff_chunk(b"VP8 ", b"d")),
+            False,
+        ),
+        (
+            _webp_container(
+                _riff_chunk(
+                    b"ANMF", b"\x00" * 16 + b"VP8L" + struct.pack("<I", 8) + b"a"
+                )
+            ),
+            False,
+        ),
+        (
+            _webp_container(
+                _riff_chunk(b"ANMF", b"\x00" * 16 + _riff_chunk(b"VP8L", b"ab")),
+                _riff_chunk(b"ANMF", b"\x00" * 16 + _riff_chunk(b"VP8 ", b"cd")),
+            ),
+            False,
+        ),
+        (
+            _webp_container(
+                _riff_chunk(b"ANMF", b"\x00" * 16 + _riff_chunk(b"VP8L", b"ab")),
+                _riff_chunk(b"ANMF", b"\x00" * 16 + _riff_chunk(b"VP8L", b"cd")),
+            ),
+            True,
+        ),
+        (_webp_container(_riff_chunk(b"VP8 ", b"data")), False),
+        (_webp_container(_riff_chunk(b"VP8L", b"data")), True),
+        (_webp_container(_riff_chunk(b"VP8X", b"\x00" * 10)), False),
+    ],
+)
+def test_webp_is_lossless_handles_container_edge_cases(
+    data: bytes, expected: bool
+) -> None:
+    assert images._webp_is_lossless(data) is expected

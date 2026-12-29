@@ -32,7 +32,7 @@ SCHEDULE_CHANGE_TOPIC = "schedule.changed"
 # The registered template scenario, also stored as the notification type.
 _SCHEDULE_CHANGE_TYPE = "schedule.change"
 _WEEKDAYS = frozenset(
-    {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+    {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 )
 
 

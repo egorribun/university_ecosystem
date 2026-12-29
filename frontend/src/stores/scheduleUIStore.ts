@@ -14,7 +14,7 @@ interface ScheduleUIState {
   /** Current week offset from today (0 = current week) */
   weekOffset: number
 
-  /** Hidden weekday indices (0 = Monday, 6 = Sunday) */
+  /** Hidden weekday indices (0 = Monday, 5 = Saturday) */
   hiddenWeekdays: number[]
 
   /** Whether to show past lessons */

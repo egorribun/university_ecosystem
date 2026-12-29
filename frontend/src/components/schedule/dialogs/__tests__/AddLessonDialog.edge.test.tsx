@@ -143,7 +143,10 @@ describe("AddLessonDialog time validation helpers", () => {
   it("enforces start and end anchors in recurringLessonDateTime", () => {
     expect(recurringLessonDateTime("monday", "00:00")).toBe("1970-01-05T00:00:00")
     expect(recurringLessonDateTime("monday", "20:00")).toBe("1970-01-05T20:00:00")
-    expect(recurringLessonDateTime("sunday", "23:59")).toBe("1970-01-11T23:59:00")
+    expect(recurringLessonDateTime("saturday", "23:59")).toBe("1970-01-10T23:59:00")
+    expect(() => recurringLessonDateTime("sunday", "09:00")).toThrow(
+      "Invalid recurring lesson time"
+    )
 
     expect(() => recurringLessonDateTime("monday", "x09:00")).toThrow(
       "Invalid recurring lesson time"

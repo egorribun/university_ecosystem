@@ -130,17 +130,104 @@ describe("EventDetailHeader", () => {
     await user.click(screen.getByRole("button", { name: "events:ticket.open" }))
     expect(onTicketOpen).toHaveBeenCalledOnce()
 
-    for (const props of [
-      { isRegistered: false },
-      { isRegistered: true, isEnded: true },
-      { isRegistered: true, isAdmin: true },
-    ]) {
+    for (const props of [{ isRegistered: false }, { isRegistered: true, isEnded: true }]) {
       rerender(<EventDetailHeader {...baseProps} {...props} onTicketOpen={onTicketOpen} />)
       expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
     }
 
     rerender(<EventDetailHeader {...baseProps} isRegistered />)
     expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])(
+    "shows ticket and unregister for registered staff when canManage is %s",
+    async (canManage) => {
+      const user = userEvent.setup()
+      const onTicketOpen = vi.fn()
+      const onUnregister = vi.fn()
+      render(
+        <EventDetailHeader
+          {...baseProps}
+          isRegistered
+          isAdmin
+          canManage={canManage}
+          onTicketOpen={onTicketOpen}
+          onUnregister={onUnregister}
+        />
+      )
+
+      const ticketButton = screen.getByRole("button", { name: "events:ticket.open" })
+      const unregisterButton = screen.getByRole("button", {
+        name: "events:card.actions.unregister",
+      })
+      expect(
+        screen.queryByRole("button", { name: "events:card.actions.register" })
+      ).not.toBeInTheDocument()
+
+      await user.click(ticketButton)
+      await user.click(unregisterButton)
+      expect(onTicketOpen).toHaveBeenCalledTimes(1)
+      expect(onUnregister).toHaveBeenCalledTimes(1)
+
+      ticketButton.focus()
+      await user.keyboard("{Enter}")
+      await user.keyboard(" ")
+      expect(onTicketOpen).toHaveBeenCalledTimes(3)
+
+      unregisterButton.focus()
+      await user.keyboard("{Enter}")
+      await user.keyboard(" ")
+      expect(onUnregister).toHaveBeenCalledTimes(3)
+    }
+  )
+
+  it("keeps register hidden for unregistered staff", () => {
+    render(<EventDetailHeader {...baseProps} isRegistered={false} isAdmin onTicketOpen={vi.fn()} />)
+    expect(
+      screen.queryByRole("button", { name: "events:card.actions.register" })
+    ).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "events:card.actions.unregister" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+  })
+
+  it("hides ticket and unregister for registered staff when the event has ended", () => {
+    render(<EventDetailHeader {...baseProps} isRegistered isAdmin isEnded onTicketOpen={vi.fn()} />)
+    expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: "events:card.actions.unregister" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("hides ticket while keeping unregister for registered staff when registration is closed before end", () => {
+    render(
+      <EventDetailHeader
+        {...baseProps}
+        isRegistered
+        isAdmin
+        isEnded={false}
+        registrationClosed
+        onTicketOpen={vi.fn()}
+      />
+    )
+    expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "events:card.actions.unregister" })
+    ).toBeInTheDocument()
+  })
+
+  it("keeps flex-wrap on the action button container so buttons wrap at 320 px width", () => {
+    render(
+      <EventDetailHeader {...baseProps} isRegistered isAdmin canManage onTicketOpen={vi.fn()} />
+    )
+    const shareButton = screen.getByRole("button", { name: "events:detail.actions.share" })
+    const ticketButton = screen.getByRole("button", { name: "events:ticket.open" })
+    const unregisterButton = screen.getByRole("button", { name: "events:card.actions.unregister" })
+    const container = shareButton.parentElement
+    expect(container).toHaveClass("flex", "flex-wrap")
+    expect(ticketButton.parentElement).toBe(container)
+    expect(unregisterButton.parentElement).toBe(container)
   })
 
   it("disables the register action while registration is pending", () => {

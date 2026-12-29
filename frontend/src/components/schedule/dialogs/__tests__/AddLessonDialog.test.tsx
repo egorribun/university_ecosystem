@@ -726,24 +726,19 @@ describe("AddLessonDialog", () => {
 })
 
 describe("recurring lesson datetime contract", () => {
-  it.each(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"])(
+  it.each(["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"])(
     "uses a valid reference date for %s",
     (weekday) => {
-      const index = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-      ].indexOf(weekday)
+      const index = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(
+        weekday
+      )
       const value = recurringLessonDateTime(weekday, "09:15")
       expect(value).toBe(`1970-01-${String(5 + index).padStart(2, "0")}T09:15:00`)
       expect(new Date(`${value}Z`).getUTCDay()).toBe((index + 1) % 7)
     }
   )
   it.each([
+    ["sunday", "09:15"],
     ["unknown", "09:00"],
     ["monday", "24:00"],
     ["tuesday", "09:60"],

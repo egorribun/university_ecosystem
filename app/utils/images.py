@@ -6,6 +6,7 @@ automatic fallback to Pillow for Windows or when pyvips is not installed.
 
 from __future__ import annotations
 
+import struct
 from io import BytesIO
 from typing import Any
 
@@ -86,6 +87,45 @@ _IMAGE_FORMATS_BY_MIME: dict[str, str] = {
     "image/gif": "GIF",
 }
 _MAX_METADATA_SANITIZATION_FRAMES = 10_000
+_LOSSY_WEBP_QUALITY = 85
+
+
+def _webp_is_lossless(data: bytes) -> bool:
+    """Return True when a RIFF/WEBP container stores lossless VP8L bitstreams."""
+    if len(data) < 12 or data[:4] != b"RIFF" or data[8:12] != b"WEBP":
+        return False
+
+    saw_lossless_frame = False
+    offset = 12
+    total_length = len(data)
+    while offset + 8 <= total_length:
+        fourcc = data[offset : offset + 4]
+        size = struct.unpack_from("<I", data, offset + 4)[0]
+        start = offset + 8
+        end = start + size
+        if end > total_length:
+            return False
+        if fourcc == b"VP8L":
+            return True
+        if fourcc == b"VP8 ":
+            return False
+        if fourcc == b"ANMF":
+            # Each animation frame chunk starts with a 16-byte header.
+            sub_offset = start + 16
+            while sub_offset + 8 <= end:
+                sub_fourcc = data[sub_offset : sub_offset + 4]
+                sub_size = struct.unpack_from("<I", data, sub_offset + 4)[0]
+                sub_start = sub_offset + 8
+                sub_end = sub_start + sub_size
+                if sub_end > end:
+                    return False
+                if sub_fourcc == b"VP8 ":
+                    return False
+                if sub_fourcc == b"VP8L":
+                    saw_lossless_frame = True
+                sub_offset = sub_end + (sub_size & 1)
+        offset = end + (size & 1)
+    return saw_lossless_frame
 
 
 def strip_image_metadata(
@@ -178,15 +218,18 @@ def strip_image_metadata(
                     save_options["loop"] = original_info["loop"]
                 gif_frames[0].save(output, **save_options)
             elif expected_format == "WEBP":
+                lossless = _webp_is_lossless(data)
                 save_options.update(
                     save_all=frame_count > 1,
                     append_images=frames[1:],
                     duration=durations,
-                    lossless=True,
+                    lossless=lossless,
                     method=6,
                     exif=b"",
                     xmp=b"",
                 )
+                if not lossless:
+                    save_options["quality"] = _LOSSY_WEBP_QUALITY
                 save_options["loop"] = original_info.get("loop", 0)
                 save_options["background"] = original_info.get(
                     "background", (0, 0, 0, 0)

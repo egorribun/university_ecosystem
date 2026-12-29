@@ -263,9 +263,9 @@ describe("schedule calendar export boundary ordering — AUD coverage", () => {
   it("fails closed when the selected occurrence crosses the supported four-digit year", () => {
     const selection = selectGoogleCalendarLesson(
       input({
-        schedule: [lesson({ weekday: "sunday" })],
-        weekdayConfigs: [{ id: "sun", backend: ["sunday"], long: "Sunday", short: "Sun" }],
-        visibleWeekdays: ["sunday"],
+        schedule: [lesson({ weekday: "saturday" })],
+        weekdayConfigs: [{ id: "sat", backend: ["saturday"], long: "Saturday", short: "Sat" }],
+        visibleWeekdays: ["saturday"],
         now: new Date("9999-12-31T12:00:00.000Z"),
         timeZone: "UTC",
         weekOffset: 0,
@@ -273,6 +273,18 @@ describe("schedule calendar export boundary ordering — AUD coverage", () => {
     )
 
     expect(selection).toEqual({ status: "unavailable" })
+  })
+
+  it("returns empty for a sunday lesson even with a synthetic weekday config", () => {
+    const selection = selectGoogleCalendarLesson(
+      input({
+        schedule: [lesson({ weekday: "sunday" })],
+        weekdayConfigs: [{ id: "sun", backend: ["sunday"], long: "Sunday", short: "Sun" }],
+        visibleWeekdays: ["sunday"],
+      })
+    )
+
+    expect(selection).toEqual({ status: "empty" })
   })
 })
 

@@ -21,7 +21,11 @@ from app.services.notifications.schedule_reminders import (
     schedule_occurrences_in_window,
     schedule_window_weekdays,
 )
-from tests.helpers.schedule_lessons import reference_week_fields
+from tests.helpers.schedule_lessons import (
+    FIXED_MONDAY_UTC,
+    freeze_api_clock,
+    reference_week_fields,
+)
 from tests.helpers.synthetic_credentials import make_test_password
 
 MOSCOW = ZoneInfo("Europe/Moscow")
@@ -129,11 +133,12 @@ async def test_route_reminds_only_for_lessons_inside_the_window(
     token = login.cookies.get("access_token_v2")
     async_client.cookies.delete("access_token_v2")
     await async_client.get("/auth/csrf-cookie")
+    freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
     db_session.add(
         Schedule(
             group_id=group.id,
             subject="Algebra",
-            **reference_week_fields(datetime.now(UTC) + timedelta(minutes=minutes)),
+            **reference_week_fields(FIXED_MONDAY_UTC + timedelta(minutes=minutes)),
         )
     )
     await db_session.commit()

@@ -647,3 +647,15 @@ def test_first_start_creates_the_namespace_with_a_live_admin_profile(
 
 def test_neither_credential_working_fails_the_start(tmp_path: Path) -> None:
     assert _run_namespace_init(tmp_path) == 1
+
+
+def test_temporal_config_omits_pprof_and_matches_chart_copy() -> None:
+    source_path = ROOT / "services/temporal/config.yaml"
+    chart_path = FILES / "config.yaml"
+    source_bytes = source_path.read_bytes()
+    assert chart_path.read_bytes() == source_bytes
+    for path in (source_path, chart_path):
+        text = path.read_text(encoding="utf-8")
+        config = yaml.safe_load(text)
+        assert "pprof" not in config["global"]
+        assert "7936" not in text

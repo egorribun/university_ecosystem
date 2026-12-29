@@ -16,7 +16,11 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
 
-from tests.helpers.schedule_lessons import lesson_starting_in
+from tests.helpers.schedule_lessons import (
+    FIXED_MONDAY_UTC,
+    freeze_api_clock,
+    lesson_starting_in,
+)
 
 
 def _make_request(
@@ -394,10 +398,12 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
         schedule_occurrences_in_window,
     )
 
-    before = dt.datetime.now(dt.UTC)
+    before = FIXED_MONDAY_UTC
+    freeze_api_clock(monkeypatch, before)
     lessons = [
         lesson_starting_in(
             5 + i,
+            now=before,
             subject=f"Lesson {i}",
             room="101",
             teacher="Prof",

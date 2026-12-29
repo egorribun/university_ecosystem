@@ -67,8 +67,6 @@ global:
     # the membership ring must advertise loopback too. External clients reach
     # the authenticated frontend on 0.0.0.0:7233 and never use membership.
     broadcastAddress: "127.0.0.1"
-  pprof:
-    port: 7936
   metrics:
     prometheus:
       framework: "tally"
@@ -123,8 +121,7 @@ global:
 # HTTP API (7243) use bindOnIP 0.0.0.0. Public frontend RPC requests and HTTP
 # API calls forwarded to RPC handlers use the configured JWT authorization.
 # Prometheus metrics on 0.0.0.0:8000 are separate and have no Temporal JWT
-# authorization. Pprof port 7936 defaults to localhost when its host is omitted
-# in Temporal Server v1.30.7.
+# authorization.
 #
 # The internal-frontend, history, matching, and worker listeners configured
 # below bind to 127.0.0.1 at ports 6934, 6935, 6936, 6939, 7234, 7235, 7236,

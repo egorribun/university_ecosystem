@@ -48,14 +48,14 @@ describe("campus building data helpers", () => {
     // Keep the deterministic test vector readable while avoiding a false
     // high-entropy secret finding on one long hexadecimal literal.
     const expectedDigest = [
-      "0c98d3ff",
-      "5455519f",
-      "d5f3e8c7",
-      "06988bd4",
-      "27e0fe30",
-      "adfbe1df",
-      "f3a89270",
-      "2f80bc81",
+      "e53fab6e",
+      "c1400021",
+      "b6c38aee",
+      "15321c4c",
+      "3e9ad604",
+      "05236c16",
+      "d8ae644b",
+      "fe42faec",
     ].join("")
 
     expect(digest).toBe(expectedDigest)
@@ -66,14 +66,14 @@ describe("campus building data helpers", () => {
       "academic",
       CAMPUS_STRUCTURE_ACADEMIC,
       [
-        "de4eebab",
-        "a563b857",
-        "f4163ff5",
-        "ff57409b",
-        "0eda5334",
-        "0e5af123",
-        "7470636f",
-        "b27e8e05",
+        "cbd7978b",
+        "9aaad8c9",
+        "7c88bc0d",
+        "651c4d4e",
+        "b4092b5c",
+        "6b071a00",
+        "f64b514b",
+        "b907754b",
       ].join(""),
     ],
     [

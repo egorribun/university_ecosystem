@@ -7,7 +7,7 @@ export function createResidentialStructure(): BuildingStructure[] {
     {
       letter: "О2",
       structureId: "стр. 2",
-      tags: ["housing", "events"],
+      tags: ["housing", "food", "events"],
       geoCoords: [55.71384, 37.81577],
       floorCount: 16,
       floors: [

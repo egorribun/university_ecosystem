@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+import yaml
 
 from app.core.config.notifications import validate_api_smtp_configuration
 from tests.test_s3_cutover_compose_contract import (
@@ -298,11 +299,15 @@ def test_production_profile_renders_only_file_backed_secret_sources(
             assert environment["ENVIRONMENT"] == "production"
             assert environment["SPICEDB_ENDPOINT"] == overrides["SPICEDB_ENDPOINT"]
             assert str(environment["EVENT_FILE_SCANNER_ENABLED"]).lower() == "true"
-            assert (
-                environment["EVENT_FILE_SCANNER_HOST"]
-                == (overrides["EVENT_FILE_SCANNER_HOST"])
-            )
-            assert str(environment["EVENT_FILE_SCANNER_PORT"]) == "3310"
+            if service_name == "backend":
+                assert (
+                    environment["EVENT_FILE_SCANNER_HOST"]
+                    == overrides["EVENT_FILE_SCANNER_HOST"]
+                )
+                assert str(environment["EVENT_FILE_SCANNER_PORT"]) == "3310"
+            else:
+                assert "EVENT_FILE_SCANNER_HOST" not in environment
+                assert "EVENT_FILE_SCANNER_PORT" not in environment
             assert not set(_SECRET_PLAINTEXT_ENVIRONMENT).intersection(environment)
 
     for service_name, expected_environment in _SERVICE_FILE_ENVIRONMENT.items():
@@ -572,3 +577,22 @@ def test_dropped_setting_checker_flags_a_production_api_without_csrf_key(
         "outbox-worker: receives unused CSRF_HMAC_SECRET",
         "notifications-worker: inherits an env_file",
     ]
+
+
+def test_prod_compose_scanner_endpoint_only_on_backend() -> None:
+    raw = (Path(__file__).resolve().parents[1] / "docker-compose.prod.yml").read_text(
+        encoding="utf-8"
+    )
+    cleaned = raw.replace("!override", "").replace("!reset", "")
+    services = yaml.safe_load(cleaned)["services"]
+
+    backend_env = services["backend"]["environment"]
+    assert backend_env["EVENT_FILE_SCANNER_ENABLED"] == "true"
+    assert "EVENT_FILE_SCANNER_HOST" in backend_env
+    assert "EVENT_FILE_SCANNER_PORT" in backend_env
+
+    for service_name in ("notifications-worker", "outbox-worker", "migrations"):
+        env = services[service_name]["environment"]
+        assert env["EVENT_FILE_SCANNER_ENABLED"] == "true", service_name
+        assert "EVENT_FILE_SCANNER_HOST" not in env, service_name
+        assert "EVENT_FILE_SCANNER_PORT" not in env, service_name
