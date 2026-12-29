@@ -211,7 +211,7 @@ export const OtpEntry = ({
   // A code that has been through an attempt is not sent again by itself: an
   // attempt that ends without clearing the boxes (a locked challenge, a refusal
   // with no error) would otherwise repeat for ever. Any change sends again.
-  const attemptedRef = useRef(false)
+  const attemptedRef = useRef<boolean>(undefined)
   useEffect(() => {
     attemptedRef.current = false
   }, [code])
