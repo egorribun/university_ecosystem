@@ -164,6 +164,13 @@ def schedule_occurrences_in_window(
     return found
 
 
+def legacy_schedule_reminder_tag(tag: str, dedupe_key: str) -> str | None:
+    """Return the pre-timestamped reminder tag when ``dedupe_key`` extends it."""
+    if tag and ":" in tag and tag != dedupe_key and dedupe_key.startswith(f"{tag}:"):
+        return tag
+    return None
+
+
 def _active_users_in_scope(
     stmt: Select[Any], *, tenant: uuid.UUID | None, group_id: uuid.UUID
 ) -> Select[Any]:
@@ -500,6 +507,12 @@ async def _generate_schedule_reminders(
         )
         if key not in (None, "")
     }
+    legacy_tag_by_schedule: dict[uuid.UUID, str] = {}
+    for schedule_id, payload in message_payloads.items():
+        key_for_dedupe = str(payload[6] or payload[2] or payload[0])
+        legacy_tag = legacy_schedule_reminder_tag(payload[2], key_for_dedupe)
+        if legacy_tag is not None:
+            legacy_tag_by_schedule[schedule_id] = legacy_tag
 
     group_ids = list({group_id for group_id, _tenant in schedules_by_group.keys()})
     if not group_ids:
@@ -541,6 +554,7 @@ async def _generate_schedule_reminders(
         # order before querying existing rows to serialize concurrent replicas.
         for key in sorted(dedupe_keys):
             await lock_notification_dedupe(db, key)
+        query_keys = dedupe_keys | set(legacy_tag_by_schedule.values())
         notification_columns = (
             (
                 Notification.user_id,
@@ -556,7 +570,7 @@ async def _generate_schedule_reminders(
                 Notification.user_id.in_(all_user_ids),
                 Notification.url == "/schedule",
                 Notification.created_at >= dup_since,
-                Notification.dedupe_key.in_(dedupe_keys),
+                Notification.dedupe_key.in_(query_keys),
             )
             .distinct()
         )
@@ -586,6 +600,11 @@ async def _generate_schedule_reminders(
             ) = message_payloads[schedule.id]
             key_for_dedupe = dedupe_key or tag or title
             already_notified = existing_by_dedupe.get((key_for_dedupe, tenant), set())
+            legacy_tag = legacy_tag_by_schedule.get(schedule.id)
+            if legacy_tag is not None:
+                already_notified = already_notified | existing_by_dedupe.get(
+                    (legacy_tag, tenant), set()
+                )
             to_notify = [uid for uid in user_ids if uid not in already_notified]
             if not to_notify:
                 continue
