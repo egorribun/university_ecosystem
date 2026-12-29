@@ -245,6 +245,7 @@ func TestTemporalTrustDirPreservesSystemBundle(t *testing.T) {
 		case "bundle-and-dir":
 			resp, getErr := defaultJWKSHTTPClient(nil).Get(systemURL)
 			require.NoError(t, getErr)
+			require.NotNil(t, resp)
 			require.NoError(t, resp.Body.Close())
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
