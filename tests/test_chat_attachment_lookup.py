@@ -429,7 +429,7 @@ async def test_s3_relative_base_url_saves_canonical_chat_attachment_and_download
         "/api;p/img",
         "/api/%2e%2e/img",
         "https://cdn.example.com/api/../img",
-        f"https://{'user'}:{'pass'}@cdn.example.com/img",
+        "https://reader@cdn.example.com/img",
     ],
 )
 def test_s3_canonical_file_url_rejects_invalid_base_url(base_url: str) -> None:
