@@ -361,6 +361,10 @@ type Hub struct {
 	chatSeqMu                     sync.Mutex
 	pendingChatSeqs               map[uint64]struct{}
 	lastChatSeq                   atomic.Uint64
+	chatRecoveryActive            bool
+	chatRecoveryMaxSeq            uint64
+	chatRecoveryPending           map[uint64]struct{}
+	pendingChatReconnect          atomic.Bool
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -2281,6 +2285,12 @@ func (h *Hub) recordChatStreamSeq(seq uint64) {
 	if seq > h.lastChatSeq.Load() {
 		h.lastChatSeq.Store(seq)
 	}
+	if h.chatRecoveryActive {
+		delete(h.chatRecoveryPending, seq)
+		if seq > h.chatRecoveryMaxSeq {
+			h.chatRecoveryMaxSeq = seq
+		}
+	}
 	h.chatSeqMu.Unlock()
 }
 
@@ -2294,6 +2304,12 @@ func (h *Hub) recordChatStreamSeqNak(seq uint64) {
 		h.pendingChatSeqs = make(map[uint64]struct{})
 	}
 	h.pendingChatSeqs[seq] = struct{}{}
+	if h.chatRecoveryActive {
+		if h.chatRecoveryPending == nil {
+			h.chatRecoveryPending = make(map[uint64]struct{})
+		}
+		h.chatRecoveryPending[seq] = struct{}{}
+	}
 	h.chatSeqMu.Unlock()
 }
 
@@ -2326,6 +2342,48 @@ func (h *Hub) advanceChatStreamSeqPastGap(seq uint64) {
 	if seq > h.lastChatSeq.Load() {
 		h.lastChatSeq.Store(seq)
 	}
+	h.chatSeqMu.Unlock()
+}
+
+// beginChatRecoveryWindow starts recording arrivals and NAKs observed while
+// replacement chat consumers are being subscribed.
+func (h *Hub) beginChatRecoveryWindow() {
+	h.chatSeqMu.Lock()
+	h.chatRecoveryActive = true
+	h.chatRecoveryMaxSeq = 0
+	h.chatRecoveryPending = nil
+	h.chatSeqMu.Unlock()
+}
+
+// endChatRecoveryWindow closes the recovery window without altering sequence
+// state.
+func (h *Hub) endChatRecoveryWindow() {
+	h.chatSeqMu.Lock()
+	h.chatRecoveryActive = false
+	h.chatRecoveryMaxSeq = 0
+	h.chatRecoveryPending = nil
+	h.chatSeqMu.Unlock()
+}
+
+// finishChatRecovery reconciles lastChatSeq and pending NAKs after a gap or
+// stream recreation while keeping newer arrivals and NAKs observed during the
+// recovery window.
+func (h *Hub) finishChatRecovery(seq uint64, resetLast bool) {
+	h.chatSeqMu.Lock()
+	if resetLast {
+		h.lastChatSeq.Store(max(seq, h.chatRecoveryMaxSeq))
+	} else if seq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(seq)
+	}
+	clear(h.pendingChatSeqs)
+	for pending := range h.chatRecoveryPending {
+		if pending > seq {
+			h.pendingChatSeqs[pending] = struct{}{}
+		}
+	}
+	h.chatRecoveryActive = false
+	h.chatRecoveryMaxSeq = 0
+	h.chatRecoveryPending = nil
 	h.chatSeqMu.Unlock()
 }
 

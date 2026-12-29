@@ -1196,3 +1196,173 @@ func TestScheduleRecoveryDisconnectsSkipsAlreadyScheduledClient(t *testing.T) {
 	assert.True(t, alreadyConnected)
 	assert.False(t, pendingConnected)
 }
+
+func TestResubscribeChatAndNotificationsPartialFailurePreservesPurgedGap(t *testing.T) {
+	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	stubInstantRecoveryDelay(t)
+	stubJetStreamCallbacks(t)
+	h := setupTestHub()
+	h.Nats = &nats.Conn{}
+	h.enableJetStream = true
+	enableSecureReplayForTest(h)
+	h.chatStreamIncarnation = created.UTC().Format(time.RFC3339Nano)
+	h.lastChatSeq.Store(10)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	_, peerConn := attachTestClient(t, h, ctx, "client-partial-gap", "user-1")
+
+	var attempt atomic.Int32
+	var chatHandler nats.MsgHandler
+	msgData := []byte(`{"type":"new_message","room":"room-1",` +
+		`"payload":{"chat_id":"room-1"}}`)
+	js := &scriptedSubscribeJetStream{
+		streamInfo: func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
+			if attempt.Add(1) == 1 {
+				return &nats.StreamInfo{
+					Created: created,
+					State:   nats.StreamState{Msgs: 5, FirstSeq: 20, LastSeq: 24},
+				}, nil
+			}
+			return &nats.StreamInfo{
+				Created: created,
+				State:   nats.StreamState{Msgs: 6, FirstSeq: 20, LastSeq: 25},
+			}, nil
+		},
+		subscribe: func(
+			subject string,
+			cb nats.MsgHandler,
+			_ ...nats.SubOpt,
+		) (*nats.Subscription, error) {
+			if subject == "chat.*" {
+				chatHandler = cb
+				return &nats.Subscription{}, nil
+			}
+			if attempt.Load() == 1 {
+				if chatHandler != nil {
+					chatHandler(jetStreamChatMsg(25, "chat.room-1", msgData, "msg-25"))
+				}
+				return nil, errors.New("synthetic notification subscribe failure")
+			}
+			return &nats.Subscription{}, nil
+		},
+	}
+	h.js = js
+
+	err := h.resubscribeChatAndNotifications(ctx)
+	require.ErrorContains(t, err, "resubscribe chat and notifications")
+
+	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	assertPeerClosedWithTryAgainLater(t, peerConn)
+	h.clientEvictionWG.Wait()
+}
+
+func TestResubscribeChatAndNotificationsPreservesNewerPendingNakAndSeq(t *testing.T) {
+	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
+	msgData := []byte(`{"type":"new_message","room":"room-1",` +
+		`"payload":{"chat_id":"room-1"}}`)
+
+	newHub := func() (*Hub, context.Context) {
+		stubInstantRecoveryDelay(t)
+		stubJetStreamCallbacks(t)
+		h := setupTestHub()
+		h.Nats = &nats.Conn{}
+		h.enableJetStream = true
+		enableSecureReplayForTest(h)
+		h.chatStreamIncarnation = created.UTC().Format(time.RFC3339Nano)
+		h.lastChatSeq.Store(10)
+		h.Broadcast = make(chan *Message, 1)
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		return h, ctx
+	}
+
+	t.Run("purged gap preserves newer pending NAK arriving before apply", func(t *testing.T) {
+		h, ctx := newHub()
+		h.recordChatStreamSeqNak(11)
+		var chatHandler nats.MsgHandler
+		h.js = &scriptedSubscribeJetStream{
+			streamInfo: func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
+				return &nats.StreamInfo{
+					Created: created,
+					State:   nats.StreamState{Msgs: 5, FirstSeq: 20, LastSeq: 24},
+				}, nil
+			},
+			subscribe: func(
+				subject string,
+				cb nats.MsgHandler,
+				_ ...nats.SubOpt,
+			) (*nats.Subscription, error) {
+				if subject == "chat.*" {
+					chatHandler = cb
+					return &nats.Subscription{}, nil
+				}
+				if chatHandler != nil {
+					h.Broadcast <- &Message{Type: "filler"}
+					chatHandler(jetStreamChatMsg(25, "chat.room-1", msgData, "msg-25"))
+					<-h.Broadcast
+					chatHandler(jetStreamChatMsg(26, "chat.room-1", msgData, "msg-26"))
+				}
+				return &nats.Subscription{}, nil
+			},
+		}
+
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		h.clientEvictionWG.Wait()
+
+		assert.Equal(t, uint64(26), h.lastChatSeq.Load(),
+			"lastChatSeq must not regress behind the arrived message")
+		assert.Equal(t, uint64(24), h.effectiveLastChatSeq(),
+			"newer pending NAK above state.LastSeq must remain tracked")
+		h.chatSeqMu.Lock()
+		_, hasOld := h.pendingChatSeqs[11]
+		_, hasNew := h.pendingChatSeqs[25]
+		h.chatSeqMu.Unlock()
+		assert.False(t, hasOld, "pre-gap pending NAK must be cleared")
+		assert.True(t, hasNew, "newer pending NAK must not be wiped")
+	})
+
+	t.Run("recreated stream preserves arrived seq and newer pending NAK", func(t *testing.T) {
+		h, ctx := newHub()
+		h.recordChatStreamSeqNak(9)
+		recreatedAt := created.Add(time.Hour)
+		var chatHandler nats.MsgHandler
+		h.js = &scriptedSubscribeJetStream{
+			streamInfo: func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
+				return &nats.StreamInfo{
+					Created: recreatedAt,
+					State:   nats.StreamState{Msgs: 2, FirstSeq: 1, LastSeq: 2},
+				}, nil
+			},
+			subscribe: func(
+				subject string,
+				cb nats.MsgHandler,
+				_ ...nats.SubOpt,
+			) (*nats.Subscription, error) {
+				if subject == "chat.*" {
+					chatHandler = cb
+					return &nats.Subscription{}, nil
+				}
+				if chatHandler != nil {
+					h.Broadcast <- &Message{Type: "filler"}
+					chatHandler(jetStreamChatMsg(3, "chat.room-1", msgData, "msg-3"))
+					<-h.Broadcast
+					chatHandler(jetStreamChatMsg(4, "chat.room-1", msgData, "msg-4"))
+				}
+				return &nats.Subscription{}, nil
+			},
+		}
+
+		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		h.clientEvictionWG.Wait()
+
+		assert.Equal(t, uint64(4), h.lastChatSeq.Load(),
+			"lastChatSeq must not regress behind the arrived message")
+		assert.Equal(t, uint64(2), h.effectiveLastChatSeq(),
+			"newer pending NAK above state.LastSeq must remain tracked")
+		h.chatSeqMu.Lock()
+		_, hasNew := h.pendingChatSeqs[3]
+		h.chatSeqMu.Unlock()
+		assert.True(t, hasNew, "newer pending NAK must not be wiped")
+	})
+}
