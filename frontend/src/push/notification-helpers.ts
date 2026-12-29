@@ -155,7 +155,6 @@ export function buildNotificationDetails(payload: PushPayload): {
   title: string
   options: ExtendedNotificationOptions
   data: NotificationData
-  payloadType?: string
 } {
   const rawData =
     payload.data && typeof payload.data === "object"
@@ -238,10 +237,5 @@ export function buildNotificationDetails(payload: PushPayload): {
     }
   }
 
-  const payloadType = (() => {
-    const rawType = rawData && typeof rawData.type === "string" ? rawData.type.trim() : undefined
-    return rawType || undefined
-  })()
-
-  return { title, options, data, payloadType }
+  return { title, options, data }
 }

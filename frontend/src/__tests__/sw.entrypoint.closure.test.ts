@@ -8,7 +8,6 @@ const mocks = vi.hoisted(() => ({
   suspendSessionCaches: vi.fn(),
   purgeLegacyCaches: vi.fn(),
   setSessionHash: vi.fn(),
-  log: vi.fn(),
   error: vi.fn(),
   initMediaCaching: vi.fn(),
   handleMediaRequest: vi.fn(),
@@ -33,7 +32,7 @@ vi.mock("../sw/api", () => ({
   purgeLegacyCaches: mocks.purgeLegacyCaches,
   setSessionHash: mocks.setSessionHash,
 }))
-vi.mock("../sw/logger", () => ({ log: mocks.log, error: mocks.error }))
+vi.mock("../sw/logger", () => ({ error: mocks.error }))
 vi.mock("../sw/media", () => ({
   initMediaCaching: mocks.initMediaCaching,
   handleMediaRequest: mocks.handleMediaRequest,
@@ -145,23 +144,12 @@ describe("service-worker entrypoint", () => {
     expect(module.queueSanitizers.sanitizeReportPayload).toBe(mocks.sanitizeReportPayload)
   })
 
-  it("runs initial synchronization and development logging outside test mode", async () => {
+  it("runs initial synchronization outside test mode", async () => {
     vi.stubEnv("MODE", "production")
-    vi.stubEnv("DEV", true)
 
     await loadServiceWorker()
 
     expect(mocks.processOfflineQueues).toHaveBeenCalledOnce()
-    expect(mocks.log).toHaveBeenCalledWith("Bootstrap complete")
-  })
-
-  it("stays quiet about the finished bootstrap outside development", async () => {
-    vi.stubEnv("MODE", "production")
-
-    await loadServiceWorker()
-    await vi.waitFor(() => expect(mocks.processOfflineQueues).toHaveBeenCalledOnce())
-
-    expect(mocks.log).not.toHaveBeenCalled()
   })
 
   it("reports bootstrap failures without registering incomplete helpers", async () => {

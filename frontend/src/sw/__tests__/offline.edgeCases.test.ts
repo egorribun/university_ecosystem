@@ -35,7 +35,7 @@ import {
 } from "../replayPolicy"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 
 const NOW = 1_800_000_000_000
 const SESSION = "session-edge"

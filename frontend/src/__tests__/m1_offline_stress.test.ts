@@ -18,7 +18,6 @@ import { reportRecord } from "@/tests/helpers/offlineQueue"
 // Expected terminal queue outcomes are asserted as data below; keep logger
 // output from being mistaken for an unhandled test diagnostic by strictConsole.
 vi.mock("../sw/logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))

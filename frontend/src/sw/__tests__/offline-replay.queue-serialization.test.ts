@@ -11,7 +11,7 @@ import {
   STORES,
 } from "../offline"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 vi.mock("idb", async (importOriginal) => {
   const original = await importOriginal<Record<string, unknown>>()
   return {
