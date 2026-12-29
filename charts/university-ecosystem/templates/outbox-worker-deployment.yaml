@@ -135,7 +135,7 @@ spec:
             - name: STORAGE_S3_ENDPOINT_URL
               value: {{ .Values.backend.config.storageS3EndpointURL | quote }}
             - name: STORAGE_S3_BASE_URL
-              value: {{ .Values.backend.config.storageS3BaseURL | quote }}
+              value: {{ include "university-ecosystem.storageBaseURL" . | quote }}
             {{- if has .Values.backend.config.storageBackend (list "s3" "minio") }}
             - name: STORAGE_S3_ACCESS_KEY_ID_FILE
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-access-key" | quote }}

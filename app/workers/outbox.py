@@ -159,6 +159,10 @@ class PermanentOutboxError(RuntimeError):
     """An invalid stored event that cannot become valid after a retry."""
 
 
+class InvalidMfaDeliveryIdError(RuntimeError):
+    """Raised when a terminal MFA email event carries an invalid delivery id."""
+
+
 class OutboxWorker:
     """
     Worker that picks up unprocessed StoredEvents and publishes them
@@ -685,12 +689,13 @@ class OutboxWorker:
         ):
             try:
                 await self._move_to_dlq(db, row, error_text)
-            except RuntimeError:
-                # Poison-pill terminal row (e.g. invalid MFA delivery_id)
-                # must not abort earlier dispatched events.
+            except InvalidMfaDeliveryIdError:
+                # Poison-pill terminal row (invalid MFA delivery_id) cannot be
+                # moved to the DLQ; mark it failed so successors and backlog
+                # counts are not blocked forever.
                 row.error_count = max(row.error_count, self.max_retries)
-                _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                deferred_delta = 1
+                row.status = "failed"
+                row.processed_at = datetime.now(UTC)
                 metric_status = "failed"
             else:
                 metric_status = "dead_lettered"
@@ -792,7 +797,7 @@ class OutboxWorker:
                     "OutboxWorker: terminal MFA event has invalid delivery id",
                     extra={"event_id": str(se.id)},
                 )
-                raise RuntimeError("invalid MFA delivery id") from None
+                raise InvalidMfaDeliveryIdError("invalid MFA delivery id") from None
 
         from app.models.failed_outbox_events import FailedOutboxEvent
 

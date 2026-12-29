@@ -806,13 +806,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         The member who joined first wins. Members who joined at the same instant
         (the creation cohort, and rows backfilled from the chat's created_at) go to
         the lowest user id, the oldest account. The leaving member is never chosen;
-        None means nobody else is in the group.
+        None means no other non-erased member is in the group.
         """
+        erased = exists().where(
+            User.id == chat_participants.c.user_id, _account_erased()
+        )
         result = await self.db.execute(
             select(chat_participants.c.user_id)
             .where(
                 chat_participants.c.chat_id == chat_id,
                 chat_participants.c.user_id != leaving_user_id,
+                ~erased,
             )
             .order_by(chat_participants.c.joined_at, chat_participants.c.user_id)
             .limit(1)

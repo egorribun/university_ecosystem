@@ -800,7 +800,15 @@ def test_staging_backend_uses_external_s3_storage_with_secret_credentials() -> N
     assert env["STORAGE_S3_ENDPOINT_URL"]["value"] == (
         "https://minio.staging.internal:443"
     )
-    assert env["STORAGE_S3_BASE_URL"]["value"] == "/api/v1/img"
+    # The database takes a chat file only with a full address.
+    worker = _component_resource(resources, "Deployment", "outbox-worker")
+    worker_env = worker["spec"]["template"]["spec"]["containers"][0]["env"]
+    for environment in (env.values(), worker_env):
+        assert {
+            "name": "STORAGE_S3_BASE_URL",
+            "value": f"{env['FRONTEND_ORIGIN']['value']}/api/v1/img",
+        } in environment
+    assert env["FRONTEND_ORIGIN"]["value"].startswith("https://")
     _assert_projected_secret_file(
         container,
         pod_spec,
