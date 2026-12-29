@@ -398,7 +398,7 @@ async def retry_dlq_job(
     job.updated_at = datetime.now(UTC)
 
     await db.flush()
-    replayed, _failed = await DeadLetterQueue(db).auto_replay_jobs(
+    replayed, failed = await DeadLetterQueue(db).auto_replay_jobs(
         broker.replay_dead_letter,
         batch_size=1,
         max_batches=1,
@@ -406,6 +406,13 @@ async def retry_dlq_job(
         force=True,
         job_id=job.id,
     )
+    if replayed == 0 and failed == 0:
+        await db.rollback()
+        raise_http_error(
+            http_status.HTTP_503_SERVICE_UNAVAILABLE,
+            "errors.dlq.publish_failed",
+            locale,
+        )
     await db.commit()
     if replayed != 1:
         raise_http_error(
