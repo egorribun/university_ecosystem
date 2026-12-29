@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from fastapi import status
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app import models
@@ -426,3 +426,64 @@ async def test_event_create_rejects_null_is_active(async_client, user_factory) -
         },
     )
     assert response.status_code == status.HTTP_422_UNPROCESSABLE_CONTENT
+
+
+@pytest.mark.asyncio
+async def test_reactivating_preexisting_or_previously_published_event_after_retention_emits_no_notice(
+    db_session: AsyncSession,
+    user_factory,
+    delivery: None,
+) -> None:
+    await register_event_listeners()
+    creator = await user_factory(is_active=True)
+    await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    starts_at = datetime(2035, 6, 8, 10, 0, tzinfo=UTC)
+    ends_at = starts_at + timedelta(hours=1)
+
+    legacy = models.Event(
+        title="Pre-existing hidden",
+        starts_at=starts_at,
+        ends_at=ends_at,
+        created_by=creator.id,
+        is_active=False,
+        is_published=None,
+    )
+    db_session.add(legacy)
+    await db_session.commit()
+
+    await repo.update(legacy.id, {"is_active": True}, locale="en")
+    await db_session.commit()
+    assert await _created_outbox_rows(db_session, legacy.id) == []
+    assert await _event_notifications(db_session, legacy.id) == []
+
+    published = await repo.create(
+        {
+            "title": "Previously published",
+            "starts_at": starts_at,
+            "ends_at": ends_at,
+            "created_by": creator.id,
+            "is_active": True,
+        },
+        locale="en",
+    )
+    await db_session.commit()
+    await repo.update(published.id, {"is_active": False})
+    await db_session.execute(
+        delete(StoredEvent).where(StoredEvent.aggregate_id == str(published.id))
+    )
+    await db_session.execute(
+        delete(models.Notification).where(
+            models.Notification.dedupe_key == f"events.created:{published.id}"
+        )
+    )
+    await db_session.commit()
+
+    await repo.update(published.id, {"is_active": True}, locale="en")
+    await db_session.commit()
+
+    reloaded = await db_session.get(models.Event, published.id, populate_existing=True)
+    assert reloaded is not None
+    assert reloaded.is_published is True
+    assert await _created_outbox_rows(db_session, published.id) == []
+    assert await _event_notifications(db_session, published.id) == []

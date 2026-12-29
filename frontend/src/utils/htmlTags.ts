@@ -73,6 +73,7 @@ type Attributes = {
   angled: boolean
   multiline: boolean
   ended: boolean
+  readonly end: number
 }
 
 type PendingAttribute = {
@@ -170,6 +171,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
           angled: false,
           multiline: gap.includes("\n"),
           ended: !BLANK_LINE.test(gap),
+          end: TAG_END.lastIndex,
         }
       } else {
         found = {
@@ -179,6 +181,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
           angled: false,
           multiline: false,
           ended: false,
+          end: position,
         }
       }
       state.seen.set(position, found)
@@ -214,6 +217,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
       angled: found.angled || angled,
       multiline: found.multiline || source.slice(start, linesEnd).includes("\n"),
       ended: found.ended && !BLANK_LINE.test(source.slice(start, blankEnd)),
+      end: found.end,
     }
     state.seen.set(start, found)
   }
@@ -229,9 +233,11 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
   let localNameFrom = 0
   let localNameEnd = -1
   let localOtherInName = -1
+  let pastTagEnd = 0
 
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
     const offset = match.index
+    if (offset < pastTagEnd) continue
     const closing = source[offset + 1] === "/"
     const start = offset + (closing ? 2 : 1)
     if (start > localNameEnd || start < localNameFrom) {
@@ -251,15 +257,26 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
       }
     }
     const name = source.slice(start, Math.min(localNameEnd, start + 32)).toLowerCase()
-    if (
-      OTHER_ELEMENTS.has(name) ||
-      start <= localOtherInName ||
-      DANGEROUS_SCHEME.test(name) ||
-      !WORD_TEXT_ELEMENTS.has(name)
-    ) {
+    if (start <= localOtherInName || DANGEROUS_SCHEME.test(name)) {
+      continue
+    }
+    const isWordText = WORD_TEXT_ELEMENTS.has(name)
+    const tracksTagEnd = !closing && (OTHER_ELEMENTS.has(name) || COMPARABLE_ELEMENTS.has(name))
+    if (!tracksTagEnd && !isWordText) {
       continue
     }
     const read = readAttributes(source, localNameEnd, state)
+    if (
+      tracksTagEnd &&
+      read.ended &&
+      !read.angled &&
+      (!read.multiline || read.active || read.quoted)
+    ) {
+      pastTagEnd = Math.max(pastTagEnd, read.end)
+    }
+    if (!isWordText) {
+      continue
+    }
     if (closing) {
       if (read.ended && !read.angled) {
         const openCount = realOpen.get(name) ?? 0

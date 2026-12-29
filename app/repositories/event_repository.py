@@ -106,8 +106,9 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         if existing is None:
             return None
         was_active = bool(existing.is_active)
+        was_unpublished = existing.is_published is False
         data = {k: v for k, v in obj_in.items() if k != "is_published"}
-        if data.get("is_active") is True and existing.is_published is False:
+        if data.get("is_active") is True and was_unpublished:
             data["is_published"] = True
         result = await super().update(id, data)
         if result is not None:
@@ -118,6 +119,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
                 )
                 if (
                     not was_active
+                    and was_unpublished
                     and record.is_active
                     and not await self._has_prior_creation_notice(record.id)
                 ):

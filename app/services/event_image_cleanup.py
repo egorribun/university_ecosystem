@@ -105,7 +105,7 @@ _DELETE_BATCH = 200
 _NEW_BATCHES_WITHIN_S = 15.0
 _ABANDONED_DRAFT_RETENTION = timedelta(hours=24)
 _MAX_DRAFTS_PER_RUN = 500
-_DRAFT_NEW_BATCHES_WITHIN_S = 10.0
+_DRAFT_NEW_BATCHES_WITHIN_S = 5.0
 _EVENT_IMAGE_OWNER_RE = re.compile(
     r"event_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
     r"_[0-9a-f]{32}\.(?:jpg|png|webp)",
@@ -479,6 +479,17 @@ async def cleanup_abandoned_event_drafts(
                 if candidate_key not in draft_keys:
                     draft_keys.append(candidate_key)
 
+        file_urls = list(
+            dict.fromkeys(
+                url
+                for url in (
+                    await db.scalars(
+                        select(EventFile.file_url).where(EventFile.event_id == draft_id)
+                    )
+                ).all()
+                if url
+            )
+        )
         await db.execute(delete(EventFile).where(EventFile.event_id == draft_id))
         result = await db.execute(
             delete(Event)
@@ -504,6 +515,20 @@ async def cleanup_abandoned_event_drafts(
                 except OSError as exc:
                     logger.warning(
                         "abandoned_event_draft_image_delete_failed",
+                        event_id=str(draft_id),
+                        error_type=type(exc).__name__,
+                    )
+
+        for file_url in file_urls:
+            still_used = await db.scalar(
+                select(EventFile.id).where(EventFile.file_url == file_url).limit(1)
+            )
+            if still_used is None:
+                try:
+                    await storage.delete_file(file_url)
+                except (FileNotFoundError, OSError) as exc:
+                    logger.warning(
+                        "abandoned_event_draft_file_delete_failed",
                         event_id=str(draft_id),
                         error_type=type(exc).__name__,
                     )

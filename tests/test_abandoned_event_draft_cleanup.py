@@ -136,7 +136,12 @@ async def test_draft_age_threshold_and_pictures(db_session: AsyncSession) -> Non
         .all()
     )
     assert remaining_files == []
-    assert set(backend.deleted) == {key_boundary, key_old_unlinked, key_old_linked}
+    assert set(backend.deleted) == {
+        key_boundary,
+        key_old_unlinked,
+        key_old_linked,
+        "/api/v1/files/event/doc.pdf",
+    }
     assert key_young not in backend.deleted
     assert old_no_pic.id not in await _event_ids(db_session)
 
@@ -533,3 +538,42 @@ async def test_draft_cleanup_time_budget_stops_and_logs_remaining(
         and entry.get("remaining") == 1
         for entry in events
     )
+
+
+@pytest.mark.asyncio
+async def test_abandoned_draft_deletes_unreferenced_event_files_and_keeps_shared(
+    db_session: AsyncSession,
+) -> None:
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    unique_file_url = "event_files/unique_draft_doc.pdf"
+    shared_file_url = "event_files/shared_doc.pdf"
+
+    draft = await repo.create(_draft_data("Draft with files", old_time))
+    other = await repo.create(
+        _draft_data("Active event with shared file", old_time, is_active=True)
+    )
+    db_session.add_all(
+        [
+            EventFile(event_id=draft.id, file_url=unique_file_url),
+            EventFile(event_id=draft.id, file_url=shared_file_url),
+            EventFile(event_id=other.id, file_url=shared_file_url),
+        ]
+    )
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert await _event_ids(db_session) == {other.id}
+    remaining_files = (await db_session.execute(sa.select(EventFile))).scalars().all()
+    assert [(item.event_id, item.file_url) for item in remaining_files] == [
+        (other.id, shared_file_url)
+    ]
+    assert unique_file_url in backend.deleted
+    assert shared_file_url not in backend.deleted

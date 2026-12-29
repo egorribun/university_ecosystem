@@ -730,6 +730,38 @@ def test_nested_and_broken_tags_after_words_remain_safe() -> None:
         assert sanitize_rich_text(dangerous) == "foo"
 
 
+@pytest.mark.parametrize(
+    ("typed", "escaped", "expected_cleaned"),
+    [
+        (
+            'List<B> <i title="</b>">ok</i>',
+            'List&lt;B> <i title="</b>">ok</i>',
+            'List<B> <i title="&lt;/b>">ok</i>',
+        ),
+        (
+            'List<B> <div title="</b>">ok</div>',
+            'List&lt;B> <div title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<A> <a title="</b>" href="https://example.com">link</a>',
+            'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+            'List<A> <a title="&lt;/b>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+        (
+            'List<B> <a title="List<A>" href="https://example.com">link</a>',
+            'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+            'List<B> <a title="List&lt;A>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+    ],
+)
+def test_closing_tag_inside_quoted_attribute_does_not_drop_word_tag_text(
+    typed: str, escaped: str, expected_cleaned: str
+) -> None:
+    assert sanitization.escape_text_angles(typed) == escaped
+    assert sanitize_rich_text(typed) == expected_cleaned
+
+
 @pytest.mark.parametrize("sample", ["List<A> ", "List<B> "])
 def test_generic_type_angles_take_work_in_proportion_to_the_length(
     monkeypatch: pytest.MonkeyPatch, sample: str

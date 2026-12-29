@@ -444,4 +444,19 @@ describe("word-adjacent bare tag-like text", () => {
       )
     }
   )
+
+  it.each([
+    ['List<B> <i title="</b>">ok</i>', 'List&lt;B> <i title="</b>">ok</i>'],
+    ['List<B> <div title="</b>">ok</div>', 'List&lt;B> <div title="</b>">ok</div>'],
+    [
+      'List<A> <a title="</b>" href="https://example.com">link</a>',
+      'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+    ],
+    [
+      'List<B> <a title="List<A>" href="https://example.com">link</a>',
+      'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+    ],
+  ])("ignores tag-like text inside quoted attributes for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+  })
 })
