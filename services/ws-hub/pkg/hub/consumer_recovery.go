@@ -56,7 +56,7 @@ type scheduledClientDisconnect struct {
 type consumerKind uint32
 
 const (
-	consumerChat consumerKind = 1 << iota // chat.* and notifications.* push consumers
+	consumerChat consumerKind = 1 << iota // chat.* push consumer
 	consumerInvalidation
 	consumerRevocation
 )
@@ -67,7 +67,7 @@ var consumerKinds = []consumerKind{consumerInvalidation, consumerRevocation, con
 func (k consumerKind) String() string {
 	switch k {
 	case consumerChat:
-		return "chat and notification"
+		return "chat"
 	case consumerInvalidation:
 		return "cache invalidation"
 	case consumerRevocation:
@@ -78,9 +78,9 @@ func (k consumerKind) String() string {
 }
 
 // recreatableConsumers is the set the hub can lose without losing its NATS
-// connection. Chat and notification consumers are JetStream consumers only when
-// JetStream delivery is enabled; Core NATS subscriptions are restored by the
-// client library itself.
+// connection. The chat consumer is a JetStream consumer only when JetStream
+// delivery is enabled; Core NATS subscriptions are restored by the client
+// library itself.
 func (h *Hub) recreatableConsumers() uint32 {
 	mask := uint32(consumerInvalidation | consumerRevocation)
 	if h.enableJetStream {
@@ -127,10 +127,8 @@ func (h *Hub) probeConsumers() uint32 {
 		consumerRevocation:   h.revocationSub,
 	}
 	if h.enableJetStream {
-		// One missing chat or notification consumer is enough to recreate both.
 		live[consumerChat] = h.chatSub
 	}
-	notif := h.notifSub
 	h.subsMu.Unlock()
 
 	var lost uint32
@@ -140,11 +138,6 @@ func (h *Hub) probeConsumers() uint32 {
 		}
 		if _, err := revocationConsumerInfoFunc(sub); consumerLost(sub, err) {
 			lost |= uint32(kind)
-		}
-	}
-	if notif != nil && h.enableJetStream && lost&uint32(consumerChat) == 0 {
-		if _, err := revocationConsumerInfoFunc(notif); consumerLost(notif, err) {
-			lost |= uint32(consumerChat)
 		}
 	}
 	return lost
@@ -177,7 +170,7 @@ func (h *Hub) resubscribeConsumers(ctx context.Context, pending uint32) (uint32,
 		case consumerRevocation:
 			err = h.resubscribeCacheRevocation(ctx)
 		case consumerChat:
-			err = h.resubscribeChatAndNotifications(ctx)
+			err = h.resubscribeChat(ctx)
 		}
 		if err != nil {
 			return pending, fmt.Errorf("recreate %s consumer: %w", kind, err)
@@ -370,16 +363,16 @@ func (h *Hub) applyChatRecoveryState(
 	}
 }
 
-// resubscribeChatAndNotifications replaces both live push consumers. When the
-// chat stream incarnation is unchanged and the next sequence is still retained,
-// the chat consumer resumes from the effective last handled sequence + 1 so
-// connected clients stay attached without missing messages. If the stream was
-// recreated or messages were purged past that sequence, it falls back to
-// DeliverNew and disconnects active clients in parallel with close code 1013
-// and jitter so they reconnect and resynchronize. A recreated stream also
-// stores the new incarnation, resets the tracked sequence, and disables resume
-// replay until the hub restarts.
-func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
+// resubscribeChat replaces the live chat push consumer. When the chat stream
+// incarnation is unchanged and the next sequence is still retained, the chat
+// consumer resumes from the effective last handled sequence + 1 so connected
+// clients stay attached without missing messages. If the stream was recreated
+// or messages were purged past that sequence, it falls back to DeliverNew and
+// disconnects active clients in parallel with close code 1013 and jitter so
+// they reconnect and resynchronize. A recreated stream also stores the new
+// incarnation, resets the tracked sequence, and disables resume replay until
+// the hub restarts.
+func (h *Hub) resubscribeChat(ctx context.Context) error {
 	streamInfo, err := h.js.StreamInfo(h.streamChat)
 	if err != nil {
 		return fmt.Errorf("load chat stream metadata: %w", err)
@@ -392,29 +385,25 @@ func (h *Hub) resubscribeChatAndNotifications(ctx context.Context) error {
 	incarnationChanged := newIncarnation != h.currentChatStreamIncarnation()
 	chatStartOpt, mustReconnect := chatRecoveryStartOpt(lastChatSeq, incarnationChanged, streamInfo.State)
 
-	freshChat, freshNotif, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt)
+	freshChat, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt)
 	if err != nil {
-		return fmt.Errorf("resubscribe chat and notifications: %w", err)
+		return fmt.Errorf("resubscribe chat: %w", err)
 	}
 	h.subsMu.Lock()
 	if h.stopped.Load() {
 		h.subsMu.Unlock()
 		h.unsubscribeReplaced(ctx, freshChat, "chat")
-		h.unsubscribeReplaced(ctx, freshNotif, "notification")
 		return errors.New("hub is stopping")
 	}
-	previousChat, previousNotif := h.chatSub, h.notifSub
-	h.chatSub, h.notifSub = freshChat, freshNotif
-	for _, previous := range []*nats.Subscription{previousChat, previousNotif} {
-		if previous != nil {
-			h.subs = removeSubscription(h.subs, previous)
-		}
+	previousChat := h.chatSub
+	h.chatSub = freshChat
+	if previousChat != nil {
+		h.subs = removeSubscription(h.subs, previousChat)
 	}
-	h.subs = append(h.subs, freshChat, freshNotif)
+	h.subs = append(h.subs, freshChat)
 	h.subsMu.Unlock()
 
 	h.applyChatRecoveryState(ctx, newIncarnation, incarnationChanged, mustReconnect, lastChatSeq, streamInfo.State)
 	h.unsubscribeReplaced(ctx, previousChat, "chat")
-	h.unsubscribeReplaced(ctx, previousNotif, "notification")
 	return nil
 }

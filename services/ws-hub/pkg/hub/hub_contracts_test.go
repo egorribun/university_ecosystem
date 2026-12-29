@@ -32,15 +32,6 @@ func contractChatJSMsg(seq uint64) *nats.Msg {
 	}
 }
 
-func contractNotifJSMsg(seq uint64) *nats.Msg {
-	return &nats.Msg{
-		Subject: "notifications.user-contract",
-		Reply:   fmt.Sprintf("$JS.ACK.NOTIFICATIONS_EVENTS.ws-hub-notif.1.%d.%d.1700000000000000000.0", seq, seq),
-		Data:    []byte(`{"type":"notification","to":"user-contract","payload":{"id":"n-1"}}`),
-		Sub:     &nats.Subscription{},
-	}
-}
-
 func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 	oldTerm, oldNak := jetStreamTermFunc, jetStreamNakFunc
 	t.Cleanup(func() {
@@ -57,18 +48,12 @@ func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 
 		h.handleNATSCallbackPanic(t.Context(), contractChatJSMsg(15), "chat")
 		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
-
-		h.handleNATSCallbackPanic(t.Context(), contractNotifJSMsg(10), "notifications")
-		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
 	})
 
 	t.Run("term success advances chat seq only", func(t *testing.T) {
 		jetStreamTermFunc = func(*nats.Msg) error { return nil }
 
 		h := setupTestHub()
-		h.handleNATSCallbackPanic(t.Context(), contractNotifJSMsg(30), "notifications")
-		assert.Equal(t, uint64(0), h.effectiveLastChatSeq())
-
 		h.handleNATSCallbackPanic(t.Context(), contractChatJSMsg(30), "chat")
 		assert.Equal(t, uint64(30), h.effectiveLastChatSeq())
 	})
@@ -378,9 +363,6 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 				return []byte(`{"type":"io.nats.jetstream.api.v1.stream_names_response","error":{"code":400,"description":"bad request"}}`)
 			}
 			stream := "CHAT_EVENTS"
-			if req.Subject == "notifications.*" {
-				stream = "NOTIFICATIONS_EVENTS"
-			}
 			return []byte(`{"type":"io.nats.jetstream.api.v1.stream_names_response","total":1,"offset":0,"limit":1024,"streams":["` + stream + `"]}`)
 		case strings.HasPrefix(subject, "$JS.API.CONSUMER.CREATE."):
 			var req struct {
@@ -428,11 +410,10 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 	h.internalSecret = strings.Repeat("s", 32)
 	t.Cleanup(h.Stop)
 
-	chatSub, notifSub, err := h.subscribeJetStreamChatAndNotifications(t.Context())
+	chatSub, err := h.subscribeJetStreamChat(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, chatSub.Unsubscribe())
-		assert.NoError(t, notifSub.Unsubscribe())
 	})
 
 	assert.Equal(t, uint64(42), h.effectiveLastChatSeq())
@@ -441,12 +422,10 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, stream := range []string{"CHAT_EVENTS", "NOTIFICATIONS_EVENTS"} {
-		cfg, ok := createdConfigs[stream]
-		require.True(t, ok, "missing consumer create request for %s", stream)
-		assert.Equal(t, "new", cfg["deliver_policy"], stream)
-		assert.Equal(t, "explicit", cfg["ack_policy"], stream)
-	}
+	cfg, ok := createdConfigs["CHAT_EVENTS"]
+	require.True(t, ok, "missing consumer create request for CHAT_EVENTS")
+	assert.Equal(t, "new", cfg["deliver_policy"], "CHAT_EVENTS")
+	assert.Equal(t, "explicit", cfg["ack_policy"], "CHAT_EVENTS")
 }
 
 func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) {
@@ -476,25 +455,6 @@ func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) 
 		assert.Zero(t, h.effectiveLastChatSeq())
 	})
 
-	t.Run("stopped hub ignores duplicate notification", func(t *testing.T) {
-		var acks int
-		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
-
-		h := setupTestHub()
-		h.enableJetStream = true
-		h.dedupCache.Add("dup-notif", time.Now())
-		h.Stop()
-
-		msg := contractNotifJSMsg(58)
-		msg.Header = nats.Header{"Nats-Msg-Id": []string{"dup-notif"}}
-		beforeDedup := testutil.ToFloat64(JetStreamDedupHitsTotal)
-
-		h.handleNotifications(t.Context())(msg)
-
-		assert.Zero(t, acks)
-		assert.Equal(t, beforeDedup, testutil.ToFloat64(JetStreamDedupHitsTotal))
-	})
-
 	t.Run("chat malformed unmarshal racing stop does not ack or advance seq", func(t *testing.T) {
 		var acks int
 		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
@@ -508,21 +468,6 @@ func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) 
 
 		assert.Zero(t, acks)
 		assert.Zero(t, h.effectiveLastChatSeq())
-	})
-
-	t.Run("notification malformed unmarshal racing stop does not ack", func(t *testing.T) {
-		var acks int
-		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
-		h := setupTestHub()
-		hubJSONUnmarshalFunc = func([]byte, any) error {
-			h.stopped.Store(true)
-			return errors.New("malformed")
-		}
-
-		got, valid := h.decodeNotification(t.Context(), contractNotifJSMsg(59))
-		assert.Nil(t, got)
-		assert.False(t, valid)
-		assert.Zero(t, acks)
 	})
 }
 

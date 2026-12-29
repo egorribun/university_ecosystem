@@ -107,11 +107,8 @@ func streamNamesResponse(payload []byte) []byte {
 		panic(err)
 	}
 	stream := "CACHE_INVALIDATIONS"
-	switch req.Subject {
-	case "chat.*":
+	if req.Subject == "chat.*" {
 		stream = "CHAT_EVENTS"
-	case "notifications.*":
-		stream = "NOTIFICATIONS_EVENTS"
 	}
 	data, err := json.Marshal(map[string]any{
 		"type":    "io.nats.jetstream.api.v1.stream_names_response",
@@ -171,7 +168,7 @@ func newWireChatRecoveryHub(t *testing.T, created time.Time, initialState nats.S
 	enableSecureReplayForTest(h)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	require.NoError(t, h.subscribeChatAndNotifications(ctx))
+	require.NoError(t, h.subscribeChat(ctx))
 	recorder.resetCreates()
 	return h, recorder, ctx
 }
@@ -262,13 +259,11 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			LastSeq:  15,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
-		notifCfg := recorder.consumerForFilter(t, "notifications.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
 		assert.Equal(t, float64(11), chatCfg["opt_start_seq"])
-		assert.Equal(t, "new", notifCfg["deliver_policy"])
 		h.mu.RLock()
 		_, stillConnected := h.Clients[client.ID]
 		h.mu.RUnlock()
@@ -299,7 +294,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 40,
 			LastSeq:  44,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -323,7 +318,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 48,
 			LastSeq:  52,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -346,7 +341,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 48,
 			LastSeq:  52,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -370,7 +365,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 48,
 			LastSeq:  52,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -394,7 +389,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 11,
 			LastSeq:  60,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -405,7 +400,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 		require.Equal(t, int32(1), acks.Load())
 
 		recorder.resetCreates()
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg = recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -437,7 +432,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			FirstSeq: 11,
 			LastSeq:  65,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -457,7 +452,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			LastSeq:  10,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -472,7 +467,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 		h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{})
 		client, _ := attachTestClient(t, h, ctx, "client-fresh-stream", "user-1")
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -491,7 +486,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 			LastSeq:  3,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -525,7 +520,7 @@ func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.
 			LastSeq:  24,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "new", chatCfg["deliver_policy"])
@@ -537,7 +532,7 @@ func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.
 
 		recorder.resetCreates()
 		stayClient, _ := attachTestClient(t, h, ctx, "client-after-gap", "user-2")
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 		secondCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", secondCfg["deliver_policy"])
 		assert.Equal(t, float64(25), secondCfg["opt_start_seq"])
@@ -561,7 +556,7 @@ func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.
 			LastSeq:  12,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "new", chatCfg["deliver_policy"])
@@ -581,7 +576,7 @@ func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.
 			LastSeq:  10,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "new", chatCfg["deliver_policy"])
@@ -605,7 +600,7 @@ func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.
 			LastSeq:  2,
 		})
 
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "new", chatCfg["deliver_policy"])
@@ -670,13 +665,11 @@ func TestSubscribeJetStreamChatAndNotificationsSeedsLastSeqWithoutRegressing(t *
 	require.NoError(t, h.SubscribeToNATS(ctx))
 	assert.Equal(t, uint64(42), h.lastChatSeq.Load(), "SubscribeToNATS resets stale seq and seeds from stream metadata")
 	assert.Equal(t, "new", recorder.consumerForFilter(t, "chat.*")["deliver_policy"])
-	assert.Equal(t, "new", recorder.consumerForFilter(t, "notifications.*")["deliver_policy"])
 
 	h.lastChatSeq.Store(50)
-	chatSub, notifSub, err := h.subscribeJetStreamChatAndNotifications(ctx)
+	chatSub, err := h.subscribeJetStreamChat(ctx)
 	require.NoError(t, err)
 	require.NoError(t, chatSub.Unsubscribe())
-	require.NoError(t, notifSub.Unsubscribe())
 	assert.Equal(t, uint64(50), h.lastChatSeq.Load(), "startup seeding must not regress a concurrent higher sequence")
 }
 
@@ -708,7 +701,7 @@ func TestProcessChatDeliveryPanicRecordsSeqOnlyOnTerm(t *testing.T) {
 	t.Run("non-chat callback term does not advance chat sequence", func(t *testing.T) {
 		_, naks, terms := stubJetStreamCallbacks(t)
 		h := setupTestHub()
-		h.handleNATSCallbackPanic(ctx, jetStreamChatMsg(99, "notifications.u1", nil, ""), "notifications")
+		h.handleNATSCallbackPanic(ctx, jetStreamChatMsg(99, "cache.invalidate", nil, ""), "cache.invalidate")
 		assert.Equal(t, int32(1), terms.Load())
 		assert.Zero(t, naks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
@@ -893,7 +886,7 @@ func TestResubscribeChatAndNotificationsRecreatedStreamAllowsRejoinWithOldAndNew
 		FirstSeq: 1,
 		LastSeq:  2,
 	})
-	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	require.NoError(t, h.resubscribeChat(ctx))
 
 	assertPeerClosedWithTryAgainLater(t, peer1)
 	h.clientEvictionWG.Wait()
@@ -954,7 +947,7 @@ func TestResubscribeChatAndNotificationsSecondRecoveryAfterRecreationResumesWith
 		FirstSeq: 1,
 		LastSeq:  2,
 	})
-	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	require.NoError(t, h.resubscribeChat(ctx))
 	h.clientEvictionWG.Wait()
 
 	stayClient, _ := attachTestClient(t, h, ctx, "client-after-recreate", "user-2")
@@ -964,7 +957,7 @@ func TestResubscribeChatAndNotificationsSecondRecoveryAfterRecreationResumesWith
 		LastSeq:  5,
 	})
 	recorder.resetCreates()
-	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	require.NoError(t, h.resubscribeChat(ctx))
 
 	chatCfg := recorder.consumerForFilter(t, "chat.*")
 	assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -1017,7 +1010,7 @@ func TestResubscribeChatAndNotificationsDoesNotSkipNakedSequenceFollowedByAckedS
 			FirstSeq: 1,
 			LastSeq:  13,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
@@ -1028,7 +1021,7 @@ func TestResubscribeChatAndNotificationsDoesNotSkipNakedSequenceFollowedByAckedS
 		require.Equal(t, int32(2), acks.Load())
 
 		recorder.resetCreates()
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 		chatCfg = recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])
 		assert.Equal(t, float64(13), chatCfg["opt_start_seq"])
@@ -1060,7 +1053,7 @@ func TestResubscribeChatAndNotificationsDoesNotSkipNakedSequenceFollowedByAckedS
 			FirstSeq: 12,
 			LastSeq:  14,
 		})
-		require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+		require.NoError(t, h.resubscribeChat(ctx))
 
 		chatCfg := recorder.consumerForFilter(t, "chat.*")
 		assert.Equal(t, "new", chatCfg["deliver_policy"])

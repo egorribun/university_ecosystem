@@ -2,8 +2,7 @@ package hub
 
 // Coverage tests (testing session 16) for the NATS-handler branches the existing
 // hub_nats_test.go leaves out: the appCtx.Done() early-return in
-// handleNotifications + handleCacheInvalidation, and the broadcast-full drop in
-// handleNotifications. Mirrors the handleChat cancelled/full tests.
+// handleCacheInvalidation. Mirrors the handleChat cancelled/full tests.
 
 import (
 	"context"
@@ -29,37 +28,6 @@ func (s *scriptedJetStream) StreamInfo(name string, opts ...nats.JSOpt) (*nats.S
 
 func (s *scriptedJetStream) Subscribe(subject string, handler nats.MsgHandler, opts ...nats.SubOpt) (*nats.Subscription, error) {
 	return s.subscribe(subject, handler, opts...)
-}
-
-func TestHandleNotifications_CancelledContextReturnsEarly(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	handler := h.handleNotifications(ctx)
-
-	handler(&nats.Msg{Subject: "notifications.user-1", Data: []byte(`{"to":"user-1"}`)})
-
-	select {
-	case msg := <-h.Broadcast:
-		t.Fatalf("expected no broadcast after context cancel, got %+v", msg)
-	default:
-	}
-}
-
-func TestHandleNotifications_FullChannelDrops(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleNotifications(context.Background())
-
-	handler(&nats.Msg{Subject: "notifications.u", Data: []byte(`{"to":"u","payload":{"n":1}}`)})
-	handler(&nats.Msg{Subject: "notifications.u", Data: []byte(`{"to":"u","payload":{"n":2}}`)})
-
-	first := recvBroadcast(t, h)
-	assert.Equal(t, "notification", first.Type)
-	select {
-	case msg := <-h.Broadcast:
-		t.Fatalf("second notification should have been dropped, got %+v", msg)
-	default:
-	}
 }
 
 func TestHandleCacheInvalidation_CancelledContextReturnsEarly(t *testing.T) {

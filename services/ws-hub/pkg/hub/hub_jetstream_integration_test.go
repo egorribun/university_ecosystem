@@ -155,11 +155,9 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	nc, js := startJetStreamNATSContainer(t)
 	namespace := integrationNamespace(t)
 	chatStream := "CHAT_" + strings.ToUpper(namespace)
-	notificationStream := "NOTIFICATIONS_" + strings.ToUpper(namespace)
 	cacheInvalidationStream := "CACHE_INVALIDATIONS_" + strings.ToUpper(namespace)
 	room := "multi-replica-" + strings.ToLower(namespace)
 	addOwnedMemoryStream(t, js, chatStream, "chat."+room)
-	addOwnedMemoryStream(t, js, notificationStream, "notifications."+strings.ToLower(namespace))
 	addOwnedMemoryStream(t, js, cacheInvalidationStream, "cache.invalidate", "cache.revoke")
 
 	cfg := &config.Config{
@@ -181,7 +179,7 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 		trackTestHub(mustNewTestHub(t, nc, logger, cacheAuthClients[1], cfg, nil)),
 	}
 	subjects := []string{
-		"chat.*", "notifications.*", "cache.invalidate", "cache.revoke",
+		"chat.*", "cache.invalidate", "cache.revoke",
 		"ws_hub.control", "ws_hub.presence",
 	}
 	for _, h := range hubs {

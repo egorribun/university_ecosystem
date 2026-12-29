@@ -503,7 +503,6 @@ func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 	hubJSONUnmarshalFunc = func([]byte, any) error { panic("synthetic decoder panic") }
 	assert.NotPanics(t, func() {
 		h.handleChat(ctx)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
-		h.handleNotifications(ctx)(&nats.Msg{Subject: "notifications.user", Data: []byte(`{"type":"message"}`)})
 		h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: []byte(`{"data":{},"signature":""}`)})
 		h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: []byte(`{"data":{},"signature":""}`)})
 	})
@@ -674,7 +673,7 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
 
-	for _, subject := range []string{"notifications.*", "ws_hub.control"} {
+	for _, subject := range []string{"ws_hub.control"} {
 		t.Run(subject, func(t *testing.T) {
 			oldSubscribe := coreNATSSubscribeFunc
 			t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })

@@ -198,7 +198,7 @@ func TestFailedPanicTerminationNeverAcknowledges(t *testing.T) {
 				return nil
 			}
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, rand.Text(), 10)
-			h.handleNotifications(context.Background())(&nats.Msg{Subject: "notifications.user", Data: []byte("{}")})
+			h.handleChatDelivery(context.Background(), false)(&nats.Msg{Subject: "chat.room", Data: []byte("{}")})
 			assert.Equal(t, []string{"term", "nak"}, dispositions, "failed disposition must never produce a false ACK")
 		})
 	}

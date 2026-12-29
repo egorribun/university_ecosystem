@@ -389,8 +389,8 @@ def test_scrape_checks_real_gauge_without_returning_body(
 def test_authenticated_stream_setup_only_creates_empty_streams(
     monkeypatch, capsys, tmp_path
 ):
-    stream_names = ["CHAT_EVENTS", "NOTIFICATIONS_EVENTS", "CACHE_INVALIDATIONS"]
-    subjects = [["chat.*"], ["notifications.*"], ["cache.invalidate", "cache.revoke"]]
+    stream_names = ["CHAT_EVENTS", "CACHE_INVALIDATIONS"]
+    subjects = [["chat.*"], ["cache.invalidate", "cache.revoke"]]
     responses = []
     for item in subjects:
         payload = json.dumps({"config": {"subjects": item}}).encode()

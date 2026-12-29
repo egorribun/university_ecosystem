@@ -32,8 +32,8 @@ outbound-frame authorization at or after that cutoff. Legacy two-field tickets
 are rejected; deploy the issuer and consumers together (unused tickets
 normally live for 15 seconds).
 
-Inbound actions always check the dedicated security Redis. All outbound live,
-replay and notification frames share the same final authorization boundary.
+Inbound actions always check the dedicated security Redis. All outbound live
+and replay frames share the same final authorization boundary.
 Successful delivery checks may be reused for at most one second per connection,
 so broadcast volume does not cause one Redis request per frame. A missed Pub/Sub
 notice leaves at most this bounded window before subsequent delivery must

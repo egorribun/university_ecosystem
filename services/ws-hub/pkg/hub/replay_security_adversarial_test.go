@@ -588,34 +588,6 @@ func TestSubscribeToNATSTransactionalJetStreamBranches(t *testing.T) {
 		assert.ErrorContains(t, err, "initialize JetStream")
 	})
 
-	t.Run("notification failure rolls back chat subscription", func(t *testing.T) {
-		server := newMockNatsServer(t)
-		nc, err := nats.Connect(server.Addr())
-		require.NoError(t, err)
-		t.Cleanup(nc.Close)
-		chatSub, err := nc.SubscribeSync("rollback.chat")
-		require.NoError(t, err)
-		h := setupTestHub()
-		h.Nats = nc
-		h.enableJetStream = true
-		h.internalSecret = "secret" // pragma: allowlist secret -- inert unit-test fixture
-		h.js = &scriptedSubscribeJetStream{
-			streamInfo: func(string, ...nats.JSOpt) (*nats.StreamInfo, error) {
-				return &nats.StreamInfo{Created: time.Now()}, nil
-			},
-			subscribe: func(subject string, _ nats.MsgHandler, _ ...nats.SubOpt) (*nats.Subscription, error) {
-				if subject == "chat.*" {
-					return chatSub, nil
-				}
-				return nil, errors.New("notification failed")
-			},
-		}
-		err = h.SubscribeToNATS(context.Background())
-		assert.ErrorContains(t, err, "notification events")
-		assert.False(t, chatSub.IsValid())
-		assert.Empty(t, h.subs)
-	})
-
 	t.Run("success enables replay only after all subscriptions", func(t *testing.T) {
 		h := setupTestHub()
 		h.Nats = &nats.Conn{}
@@ -635,6 +607,6 @@ func TestSubscribeToNATSTransactionalJetStreamBranches(t *testing.T) {
 		require.NoError(t, h.SubscribeToNATS(context.Background()))
 		assert.True(t, h.chatReplayAvailable.Load())
 		assert.Equal(t, created.Format(time.RFC3339Nano), h.chatStreamIncarnation)
-		assert.Len(t, h.subs, 6, "chat, notifications, pure cache, room revocation, control, and presence")
+		assert.Len(t, h.subs, 5, "chat, pure cache, room revocation, control, and presence")
 	})
 }
