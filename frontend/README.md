@@ -21,7 +21,8 @@ servers as public production servers.
 
 **NEVER** use "magic values" (arbitrary pixels or percentages) in your code.
 Always use the design tokens defined in the CSS layers under `src/styles/tokens/`
-and `src/styles/partials/` (mirrored in the generated `src/theme/tokens.ts`; see
+and `src/styles/partials/` (with breakpoints and `motion` durations exported in
+the generated `src/theme/tokens.ts`; see
 [`src/styles/tokens/README.md`](src/styles/tokens/README.md)).
 
 - **Good**: `w-(--size-icon-sm)`

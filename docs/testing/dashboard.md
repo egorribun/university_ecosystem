@@ -31,10 +31,12 @@ and the `total`, `component:<name>` and `tier0` scopes derived from them. An
 incomplete record carries no score, never passes the regression check and is
 never a baseline.
 
-`mutation_regression.py compare` fails when any scope falls by more than one
-percentage point against the previous complete run (ADR-047 decision 3). The
-previous run is chosen by `select_mutation_baseline_cli.py` from the artifacts
-of earlier runs, or from a local directory with `--baseline-dir`.
+`mutation_regression.py compare` fails when any scope (overall or across files
+whose mutant set is byte-identical in both runs) falls by more than one
+percentage point against the last passing complete run (ADR-047 decision 3). The
+baseline is chosen by `select_mutation_baseline_cli.py` from the artifacts of
+earlier runs, or passed directly from a local directory via
+`mutation_regression.py compare --baseline-dir`.
 
 The scheduled **Mutation Score Record** workflow
 (`.github/workflows/mutation-score-record.yml`) runs these scripts. It reads the

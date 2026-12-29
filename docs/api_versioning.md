@@ -34,6 +34,10 @@ document marks it `deprecated` because the next change removes it: the website
 reads `totp_enrollments` of the profile instead. The routes that enrol, cancel
 and disable an authenticator stay.
 
+Also marked `deprecated` in OpenAPI is `GET /api/v1/admin/feature-flags`
+(`PATCH /api/v1/admin/feature-flags/{name}` is `deprecated=True` with
+`include_in_schema=False`, returning HTTP 405).
+
 ## Removed in 1.1 (2026-12-28)
 
 These operations are gone. The OpenAPI document marked them `deprecated` one
@@ -263,5 +267,5 @@ leave the product
 served, no replacement is offered, and the site never called them. Both were
 marked `deprecated` in the change before the removal. Their old addresses are
 answered like any other request without an operation of its own: HTTP 404.
-Administrators keep `DELETE /api/v1/users/{id}`. This exception is limited to
+Administrators keep `DELETE /api/v1/users/{user_id}`. This exception is limited to
 these two operations and does not authorize other breaking v1 changes.
