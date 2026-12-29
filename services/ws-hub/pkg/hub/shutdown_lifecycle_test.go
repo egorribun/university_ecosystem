@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -1627,4 +1629,25 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		assert.Zero(t, acks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
+}
+
+func TestHandleWebSocket_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	const ticketKey = "ott:ws:shutdown-ticket"
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	h.Stop()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws?ticket=shutdown-ticket", nil)
+	h.HandleWebSocket(rec, req, cfg)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
 }
