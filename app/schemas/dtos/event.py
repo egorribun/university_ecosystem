@@ -49,3 +49,4 @@ class EventSearchResultDTO(DTOModel):
     event: EventDTO
     participant_count: int
     user_attendance: EventAttendanceDTO | None
+    files: tuple[EventFileDTO, ...] = ()
