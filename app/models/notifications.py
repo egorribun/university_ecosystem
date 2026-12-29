@@ -106,7 +106,7 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         index=True,
     )
     notification_created_at: Mapped[datetime] = mapped_column(  # Was Mapped[DateTime]
-        DateTime(timezone=True), nullable=False
+        DateTime(timezone=True), nullable=False, index=True
     )
     channel: Mapped[str] = mapped_column(
         String(),

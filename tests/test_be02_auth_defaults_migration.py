@@ -124,6 +124,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612290001_add_event_is_published.py",
         "202612290002_enforce_unique_dm_chat_per_pair.py",
         "202612290003_restrict_schedule_weekday_mon_sat.py",
+        "202612290004_add_notification_deliveries_created_at_index.py",
     ]
 
 
