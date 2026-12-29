@@ -1056,7 +1056,7 @@ export const ChatWindow = memo(function ChatWindow({
                           received reply/forward controls keep opacity-medium. Hover
                           and focus bring controls to full opacity. The icon remains
                           size-4 within the shared 44px hit area. */}
-                          {onStartReply || onForward || message.isMe ? (
+                          {!message.isPending && (onStartReply || onForward || message.isMe) ? (
                             <div className="flex items-center gap-0.5">
                               {/* Reply affordance on ALL bubbles (not just
                               own). On the accent sent bubble it uses text-inverse +
@@ -1197,6 +1197,7 @@ export const ChatWindow = memo(function ChatWindow({
                       reactedByMe pills get the accent tint; clicking a pill toggles
                       that emoji. data-reaction-ui marks the outside-click exemptions. */}
                     {!message.deletedAt &&
+                    !message.isPending &&
                     editingMessageId !== message.id &&
                     ((message.reactions && message.reactions.length > 0) || onToggleReaction) ? (
                       <div

@@ -189,6 +189,7 @@ describe("useMessengerController — optimistic message chat scoping", () => {
     await waitFor(() => {
       const pending = result.current.messages.find((item) => item.text === "Pending photo")
       expect(pending).toBeDefined()
+      expect(pending?.isPending).toBe(true)
       expect(pending?.attachments).toEqual([
         expect.objectContaining({
           url: "blob:photo-1",
@@ -220,6 +221,7 @@ describe("useMessengerController — optimistic message chat scoping", () => {
 
     const stillPending = result.current.messages.find((item) => item.text === "Pending photo")
     expect(stillPending).toBeDefined()
+    expect(stillPending?.isPending).toBe(true)
     expect(stillPending?.attachments).toEqual([
       expect.objectContaining({
         url: "blob:photo-1",
@@ -252,6 +254,7 @@ describe("useMessengerController — optimistic message chat scoping", () => {
       const matching = result.current.messages.filter((item) => item.text === "Pending photo")
       expect(matching).toHaveLength(1)
       expect(matching[0]?.id).toBe("server-photo")
+      expect(matching[0]?.isPending).toBeUndefined()
       expect(matching[0]?.attachments).toEqual([
         expect.objectContaining({
           id: "att-photo-1",

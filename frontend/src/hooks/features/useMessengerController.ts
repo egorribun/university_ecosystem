@@ -1511,6 +1511,7 @@ export const useMessengerController = () => {
       timestamp: formatMessageTime(now.toISOString(), displayTimeZone),
       isMe: true,
       status: "sent",
+      isPending: true,
       // Optimistic reply preview from the in-compose replyingTo state
       // (copied verbatim; the server-confirmed message replaces this with the real
       // ReplyPreview). isMe is the QUOTED message's isMe so the bubble renders the
