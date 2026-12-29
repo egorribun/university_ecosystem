@@ -336,10 +336,16 @@ func TestConnectTemporal_ExhaustsRetriesWithoutWaiting(t *testing.T) {
 		dialTemporalFunc = oldDial
 		temporalRetryWaitFunc = oldWait
 	})
+	var attempts int
+	var waits int
+	var totalWait time.Duration
 	dialTemporalFunc = func(client.Options) (client.Client, error) {
+		attempts++
 		return nil, errors.New("synthetic Temporal dial failure")
 	}
-	temporalRetryWaitFunc = func(time.Duration) <-chan time.Time {
+	temporalRetryWaitFunc = func(d time.Duration) <-chan time.Time {
+		waits++
+		totalWait += d
 		ready := make(chan time.Time)
 		close(ready)
 		return ready
@@ -348,6 +354,9 @@ func TestConnectTemporal_ExhaustsRetriesWithoutWaiting(t *testing.T) {
 	c, err := connectTemporal(context.Background(), &config.Config{TemporalHost: "temporal:7233"}, discardLogger())
 	assert.Nil(t, c)
 	require.ErrorContains(t, err, "after multiple attempts")
+	assert.Equal(t, 10, attempts)
+	assert.Equal(t, 9, waits)
+	assert.Equal(t, 90*time.Second, totalWait)
 }
 
 func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
