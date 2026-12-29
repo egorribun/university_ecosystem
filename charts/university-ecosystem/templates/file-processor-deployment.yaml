@@ -21,7 +21,7 @@ metadata:
     {{- include "university-ecosystem.labels" . | nindent 4 }}
     app.kubernetes.io/component: file-processor
 spec:
-  {{- if not (and .Values.keda.enabled .Values.keda.fileProcessor.enabled) }}
+  {{- if not (and .Values.keda.enabled .Values.keda.fileProcessor.enabled .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled) }}
   replicas: {{ .Values.fileProcessor.replicaCount }}
   {{- end }}
   selector:

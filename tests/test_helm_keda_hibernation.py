@@ -420,6 +420,48 @@ def test_a_hibernated_file_processor_scales_on_its_schedule_alone() -> None:
     assert [item["type"] for item in triggers] == ["cron", "cron"]
 
 
+@pytest.mark.parametrize(
+    ("extra", "scaled"),
+    [
+        pytest.param(("--set", "keda.enabled=true"), False, id="keda-only"),
+        pytest.param(
+            (
+                *HIBERNATION_OVERRIDES,
+                "--set",
+                "hibernation.workloads.fileProcessor.enabled=false",
+            ),
+            False,
+            id="workload-not-hibernated",
+        ),
+        pytest.param(
+            (*HIBERNATION_OVERRIDES, "--set", "keda.fileProcessor.enabled=false"),
+            False,
+            id="scaler-off",
+        ),
+        pytest.param(HIBERNATION_OVERRIDES, True, id="hibernated"),
+    ],
+)
+def test_the_file_processor_gives_up_its_replica_count_only_to_a_scaler(
+    extra: tuple[str, ...], scaled: bool
+) -> None:
+    resources = _render_staging(*extra)
+
+    deployment = next(
+        item
+        for item in resources
+        if item.get("kind") == "Deployment"
+        and item["metadata"]["name"].endswith("-file-processor")
+    )
+    has_scaler = any(
+        item.get("kind") == "ScaledObject"
+        and item["spec"]["scaleTargetRef"]["name"] == deployment["metadata"]["name"]
+        for item in resources
+    )
+    assert has_scaler is scaled
+    replicas = _values(CHART / "values.yaml")["fileProcessor"]["replicaCount"]
+    assert deployment["spec"].get("replicas") == (None if scaled else replicas)
+
+
 def test_the_keda_operator_reaches_only_the_ports_its_scalers_read() -> None:
     resources = _render_staging("--set", "keda.enabled=true")
 
