@@ -781,3 +781,109 @@ async def test_upload_news_image_retains_file_when_verification_fails() -> None:
     assert exc_info.value is error
     verify_db.scalar.assert_awaited_once()
     delete_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_retains_file_when_session_uninitialized() -> None:
+    user = _user(UserRole.ADMIN)
+    upload = SimpleNamespace(size=12)
+    error = _operational_error()
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = error
+    request = _stub_request(AsyncMock(return_value=False))
+
+    with (
+        patch.object(news_api, "resolve_locale", return_value="en"),
+        patch.object(news_api, "scan_for_malware", AsyncMock()),
+        patch.object(news_api, "save_upload", AsyncMock(return_value=NEWS_IMAGE_URL)),
+        patch(
+            "app.core.database.async_session",
+            side_effect=RuntimeError("not initialized"),
+        ),
+        patch(
+            "app.utils.files.delete_static_file", new_callable=AsyncMock
+        ) as delete_file,
+        pytest.raises(OperationalError) as exc_info,
+    ):
+        await call_injected(
+            news_api.upload_news_image,
+            upload,
+            request=request,
+            user=user,
+            provides={"NewsService": service},
+        )
+
+    assert exc_info.value is error
+    delete_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_preserves_error_when_orphan_delete_fails() -> None:
+    user = _user(UserRole.ADMIN)
+    upload = SimpleNamespace(size=12)
+    error = _operational_error()
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = error
+    verify_db = AsyncMock()
+    verify_db.scalar.return_value = None
+    request = _stub_request(AsyncMock(return_value=False))
+
+    with (
+        patch.object(news_api, "resolve_locale", return_value="en"),
+        patch.object(news_api, "scan_for_malware", AsyncMock()),
+        patch.object(news_api, "save_upload", AsyncMock(return_value=NEWS_IMAGE_URL)),
+        patch(
+            "app.core.database.async_session",
+            _verify_session_factory(verify_db),
+        ),
+        patch(
+            "app.utils.files.delete_static_file",
+            new_callable=AsyncMock,
+            side_effect=OSError("disk busy"),
+        ) as delete_file,
+        pytest.raises(OperationalError) as exc_info,
+    ):
+        await call_injected(
+            news_api.upload_news_image,
+            upload,
+            request=request,
+            user=user,
+            provides={"NewsService": service},
+        )
+
+    assert exc_info.value is error
+    verify_db.scalar.assert_awaited_once()
+    delete_file.assert_awaited_once_with(NEWS_IMAGE_URL)
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_retains_noncanonical_url_without_db_check() -> None:
+    user = _user(UserRole.ADMIN)
+    upload = SimpleNamespace(size=12)
+    error = _operational_error()
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = error
+    request = _stub_request(AsyncMock(return_value=False))
+    legacy_url = "/static/news_images/legacy.jpg"
+
+    with (
+        patch.object(news_api, "resolve_locale", return_value="en"),
+        patch.object(news_api, "scan_for_malware", AsyncMock()),
+        patch.object(news_api, "save_upload", AsyncMock(return_value=legacy_url)),
+        patch("app.core.database.async_session") as session_factory,
+        patch(
+            "app.utils.files.delete_static_file", new_callable=AsyncMock
+        ) as delete_file,
+        pytest.raises(OperationalError) as exc_info,
+    ):
+        await call_injected(
+            news_api.upload_news_image,
+            upload,
+            request=request,
+            user=user,
+            provides={"NewsService": service},
+        )
+
+    assert exc_info.value is error
+    session_factory.assert_not_called()
+    delete_file.assert_not_awaited()

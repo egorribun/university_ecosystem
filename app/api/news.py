@@ -3,6 +3,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
+from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -519,11 +520,21 @@ async def _cleanup_unreferenced_news_image(url: str) -> None:
                 .where(models.NewsMediaAsset.storage_url == url)
                 .limit(1)
             )
-    except (SQLAlchemyError, ConnectionError, OSError):
+    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
         logger.warning("news_image_reference_check_failed")
         return
     if existing_id is None:
-        await files_utils.delete_static_file(url)
+        try:
+            await files_utils.delete_static_file(url)
+        except (
+            OSError,
+            ConnectionError,
+            TimeoutError,
+            ValueError,
+            BotoCoreError,
+            ClientError,
+        ):
+            logger.warning("news_image_cleanup_delete_failed")
 
 
 @router.post(
