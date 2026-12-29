@@ -894,28 +894,45 @@ async def test_ensure_partitions_strict_raises_on_a_timed_out_delete_and_defers_
     monkeypatch.setattr(settings, "partition_warmup_months", -1)
     monkeypatch.setattr(settings, "partition_retention_days", retention_days)
 
-    async with engine.connect() as blocker:
-        # A delete that runs into the statement bound is a failure, not a busy lock.
-        await blocker.execute(text(f"LOCK TABLE ONLY {later_deliveries} IN SHARE MODE"))
-        with pytest.raises(partition_manager.PartitionMaintenanceError, match="prune"):
-            await asyncio.wait_for(
-                partition_manager.ensure_partitions_exist(strict=True),
-                timeout=10,
+    # A delete that runs into the statement bound is a failure, not a busy lock.
+    async with engine.begin() as connection:
+        await connection.execute(
+            text(
+                "CREATE FUNCTION slow_delete() RETURNS trigger LANGUAGE plpgsql AS "
+                "$$ BEGIN PERFORM pg_catalog.pg_sleep(8); RETURN OLD; END $$"
             )
-        await blocker.rollback()
+        )
+        await connection.execute(
+            text(
+                f"CREATE TRIGGER slow_delete BEFORE DELETE ON {later_deliveries} "
+                "FOR EACH ROW EXECUTE FUNCTION slow_delete()"
+            )
+        )
+    with pytest.raises(partition_manager.PartitionMaintenanceError, match="prune"):
+        await asyncio.wait_for(
+            partition_manager.ensure_partitions_exist(strict=True),
+            timeout=10,
+        )
+    async with engine.begin() as connection:
+        await connection.execute(text("DROP FUNCTION slow_delete() CASCADE"))
 
-        # A NOWAIT conflict on the partition defers the prune to the next run.
-        await blocker.execute(
-            text(f"LOCK TABLE ONLY {expired_notifications} IN ACCESS SHARE MODE")
-        )
-        assert (
-            await asyncio.wait_for(
-                partition_manager.ensure_partitions_exist(strict=True),
-                timeout=10,
+    # A busy partition, of the deliveries or its own, defers the prune.
+    for busy_table, lock_mode in (
+        (later_deliveries, "SHARE"),
+        (expired_notifications, "ACCESS SHARE"),
+    ):
+        async with engine.connect() as blocker:
+            await blocker.execute(
+                text(f"LOCK TABLE ONLY {busy_table} IN {lock_mode} MODE")
             )
-            is True
-        )
-        await blocker.rollback()
+            assert (
+                await asyncio.wait_for(
+                    partition_manager.ensure_partitions_exist(strict=True),
+                    timeout=10,
+                )
+                is True
+            )
+            await blocker.rollback()
 
     async with engine.connect() as connection:
         assert await _exists(connection, schema, expired_notifications)
