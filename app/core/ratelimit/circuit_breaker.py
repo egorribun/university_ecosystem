@@ -61,6 +61,8 @@ class RedisCircuitBreaker:
         failure_threshold: Consecutive failures before opening the circuit.
         recovery_timeout: Initial seconds before transitioning OPEN → HALF_OPEN.
         max_recovery_timeout: Upper bound for exponential backoff.
+        record_metrics: Whether to emit rate-limit Prometheus metrics.
+        transition_event: Structured log event name emitted on state transitions.
     """
 
     def __init__(
@@ -69,10 +71,14 @@ class RedisCircuitBreaker:
         failure_threshold: int = 5,
         recovery_timeout: float = 30.0,
         max_recovery_timeout: float = 300.0,
+        record_metrics: bool = True,
+        transition_event: str = "rate_limit_circuit_breaker_transition",
     ) -> None:
         self._failure_threshold = failure_threshold
         self._base_recovery_timeout = recovery_timeout
         self._max_recovery_timeout = max_recovery_timeout
+        self._record_metrics = record_metrics
+        self._transition_event = transition_event
 
         self._state = CircuitState.CLOSED
         self._failure_count = 0
@@ -84,7 +90,8 @@ class RedisCircuitBreaker:
         self._active_half_open_admission: CircuitAdmission | None = None
         self._lock = threading.RLock()
 
-        circuit_state_gauge.set(CircuitState.CLOSED)
+        if self._record_metrics:
+            circuit_state_gauge.set(CircuitState.CLOSED)
 
     # -- Public API --------------------------------------------------------
 
@@ -209,7 +216,8 @@ class RedisCircuitBreaker:
             self._half_open_probe_sent = False
             self._state_generation += 1
             self._active_half_open_admission = None
-            circuit_state_gauge.set(CircuitState.CLOSED)
+            if self._record_metrics:
+                circuit_state_gauge.set(CircuitState.CLOSED)
 
     # -- Internal ----------------------------------------------------------
 
@@ -249,12 +257,13 @@ class RedisCircuitBreaker:
         if old_state == CircuitState.HALF_OPEN or new_state != CircuitState.HALF_OPEN:
             self._active_half_open_admission = None
             self._half_open_probe_sent = False
-        circuit_state_gauge.set(new_state)
-        circuit_transitions_total.labels(
-            from_state=old_state.name, to_state=new_state.name
-        ).inc()
+        if self._record_metrics:
+            circuit_state_gauge.set(new_state)
+            circuit_transitions_total.labels(
+                from_state=old_state.name, to_state=new_state.name
+            ).inc()
         _log.info(
-            "rate_limit_circuit_breaker_transition",
+            self._transition_event,
             extra={
                 "from_state": old_state.name,
                 "to_state": new_state.name,

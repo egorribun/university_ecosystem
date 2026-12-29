@@ -91,7 +91,8 @@ async def cleanup_stale_notifications(
         if not delivery_ids:
             break
         deliveries_stmt = delete(NotificationDelivery).where(
-            NotificationDelivery.id.in_(delivery_ids)
+            NotificationDelivery.id.in_(delivery_ids),
+            NotificationDelivery.attempted_at < cutoff,
         )
         deliveries_result = await db.execute(deliveries_stmt)
         deliveries_deleted += int(deliveries_result.rowcount or 0)  # type: ignore[attr-defined]
@@ -119,7 +120,8 @@ async def cleanup_stale_notifications(
         if not notification_ids:
             break
         notifications_stmt = delete(Notification).where(
-            Notification.id.in_(notification_ids)
+            Notification.id.in_(notification_ids),
+            Notification.created_at < cutoff,
         )
         notifications_result = await db.execute(notifications_stmt)
         notifications_deleted += int(notifications_result.rowcount or 0)  # type: ignore[attr-defined]

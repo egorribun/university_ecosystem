@@ -1168,7 +1168,7 @@ async def fetch_offhost(config: AgentConfig, destination: Path) -> None:
             temporary = target.with_name(f".{target.name}.partial")
             try:
                 digest = await _download(client, offhost.bucket, key, temporary)
-            except (BackupArtifactError, ClientError) as error:
+            except (BackupArtifactError, BotoCoreError, ClientError) as error:
                 temporary.unlink(missing_ok=True)
                 bad.append(f"{relative} cannot be read ({type(error).__name__})")
                 continue

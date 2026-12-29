@@ -197,6 +197,9 @@ async def test_retry_dlq_job_returns_503_when_replay_lock_is_held(
                 status=JobStatus.FAILED.value,
                 retry_count=2,
             )
+            seeded_row = await seed_session.get(DeadLetterJob, job_id)
+            assert seeded_row is not None
+            seeded_next_retry_at = seeded_row.next_retry_at
 
         broker = _FakeBroker()
         await lock.acquire()
@@ -225,9 +228,9 @@ async def test_retry_dlq_job_returns_503_when_replay_lock_is_held(
         async with session_factory() as observer:
             row = await observer.get(DeadLetterJob, job_id)
         assert row is not None
-        assert row.status == JobStatus.PENDING.value
-        assert row.retry_count == 0
-        assert row.next_retry_at is not None
+        assert row.status == JobStatus.FAILED.value
+        assert row.retry_count == 2
+        assert row.next_retry_at == seeded_next_retry_at
     finally:
         await engine.dispose()
 

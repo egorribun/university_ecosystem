@@ -94,6 +94,7 @@ class RateLimitMiddleware:
             return
 
         path_limit, path_window, path_pattern = self._get_limits_for_path(path)
+        effective_limit = path_limit
         base_identifier = self._build_identifier(request, path)
         identifier = (
             f"{base_identifier}:{path_pattern}" if path_pattern else base_identifier
@@ -111,6 +112,7 @@ class RateLimitMiddleware:
                 )
                 _rate_limit_fallback_total.labels(reason="circuit_open").inc()
                 fallback_limit = max(path_limit // 2, 1)
+                effective_limit = fallback_limit
                 fallback_strategy = MemorySlidingWindowStrategy(
                     f"{self._namespace}:fallback"
                 )
@@ -136,6 +138,7 @@ class RateLimitMiddleware:
                     _rate_limit_fallback_total.labels(reason="redis_unavailable").inc()
                     # Stricter local limit to prevent resource exhaustion during Redis outage
                     fallback_limit = max(path_limit // 2, 1)
+                    effective_limit = fallback_limit
                     fallback_strategy = MemorySlidingWindowStrategy(
                         f"{self._namespace}:fallback"
                     )
@@ -179,12 +182,12 @@ class RateLimitMiddleware:
                 "Rate limit exceeded: identifier=%s, path=%s, limit=%d",
                 identifier,
                 path,
-                path_limit,
+                effective_limit,
             )
             retry_after_seconds = max(0, info.retry_after)
             headers = {"Retry-After": str(retry_after_seconds)}
             if self._headers_enabled:
-                headers["X-RateLimit-Limit"] = str(path_limit)
+                headers["X-RateLimit-Limit"] = str(effective_limit)
                 headers["X-RateLimit-Remaining"] = "0"
                 headers["X-RateLimit-Reset"] = str(
                     int(time.time()) + retry_after_seconds
@@ -204,7 +207,7 @@ class RateLimitMiddleware:
 
         if self._headers_enabled:
             remaining = str(max(0, info.remaining))
-            limit_str = str(path_limit)
+            limit_str = str(effective_limit)
 
             async def send_with_headers(message: Message) -> None:
                 if message["type"] == "http.response.start":
