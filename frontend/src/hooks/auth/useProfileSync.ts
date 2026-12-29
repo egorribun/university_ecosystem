@@ -162,9 +162,7 @@ export type CacheSignaturePayload = Pick<CachedProfileEnvelope, "version" | "exp
 
 type ProfileBroadcastMessage =
   // The flags are optional so receivers of either version accept the other's message.
-  | { type: "unauthorized"; unconfirmed?: true; signedOut?: true }
-  | { type: "mfa-pending"; payload: PendingMfaState }
-  | { type: "mfa-cleared" }
+  { type: "unauthorized"; unconfirmed?: true; signedOut?: true } | { type: "mfa-cleared" }
 
 type UpdatePendingMfa = (value: PendingMfaState | null, options?: { broadcast?: boolean }) => void
 
@@ -192,19 +190,18 @@ type ProfileBroadcastOptions = {
 }
 
 /**
- * Build the only pending-MFA messages that may cross the tab boundary.
- * Keeping the transition policy pure makes disabled/duplicate transitions
- * deterministic and prevents the hook's ref-backed callback from growing a
- * mutation-test-sensitive branch with observable side effects.
+ * Build the only pending-MFA message that may cross the tab boundary: that a
+ * challenge is over. The challenge itself belongs to the sign-in or step-up of
+ * the tab that asked for it. Another tab cannot verify it, would show it under
+ * its own e-mail address, or would let it replace the challenge of its open
+ * step-up dialog.
  */
 export const buildPendingMfaBroadcast = (
   previous: PendingMfaState | null,
   value: PendingMfaState | null,
   broadcast = true
-): ProfileBroadcastMessage | null => {
-  if (!broadcast || (!previous && !value)) return null
-  return value ? { type: "mfa-pending", payload: value } : { type: "mfa-cleared" }
-}
+): ProfileBroadcastMessage | null =>
+  broadcast && previous && !value ? { type: "mfa-cleared" } : null
 
 const noBroadcastOptions = { broadcast: false } as const
 const noPersistenceOptions = { persist: false } as const
@@ -862,17 +859,16 @@ export const fetchCurrentUser = async ({ signal }: FetchCurrentUserOptions = {})
  *     real cached user.
  *  3. ``fetchCurrentUser({ signal })`` — calls ``/users/me`` with
  *     the previous envelope as ``X-Profile-Cache-Envelope`` header
- *     for backend-side cache validation. On 401 invokes
- *     ``handleUnauthorized``; any other error logs and leaves the
- *     cached state intact.
+ *     for backend-side cache validation. A signed-out answer (401, or a
+ *     revoked session) invokes ``handleUnauthorized``; any other error
+ *     logs and leaves the cached state intact.
  *  4. ``VITE_LHCI=true`` short-circuit synthesises a mock user
  *     (``id: "lhci-mock-user"``) so Lighthouse can score
  *     authenticated routes. Tree-shaken from prod builds.
  *
  * Cross-tab sync: ``window.addEventListener("storage", …)`` mirrors
  * cache mutations + ``BroadcastChannel("ecosystem.profile.sync")``
- * propagates ``unauthorized`` / ``mfa-pending`` / ``mfa-cleared``
- * events between tabs.
+ * propagates ``unauthorized`` / ``mfa-cleared`` events between tabs.
  *
  * Auth-store mirror: every change pushes ``user`` / ``loading`` /
  * ``pendingMfa`` / ``authOperation`` into ``useAuthStore`` via
@@ -1508,11 +1504,6 @@ export const useProfileSync = (
         // The tabs share one cookie jar, so another tab's unconfirmed sign-out
         // leaves the same doubt here. An older sender omits the flag.
         if (data.unconfirmed === true) markLogoutUnconfirmed()
-        return
-      }
-
-      if (data.type === "mfa-pending" && data.payload) {
-        updatePendingMfa(data.payload, noBroadcastOptions)
         return
       }
 

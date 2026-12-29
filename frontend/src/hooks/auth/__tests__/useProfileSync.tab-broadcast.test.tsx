@@ -30,17 +30,14 @@ const openOtherTab = () => {
   return { channel, received }
 }
 
-let probes = 0
-
 /**
- * A channel gets its messages in posting order: once this tab shows the probe,
- * it has handled everything that was posted to it before.
+ * A channel gets its messages in posting order: once this tab has dropped the
+ * challenge it was given, it has handled everything that was posted to it before.
  */
-const settle = async (other: BroadcastChannel, readPendingMfa: () => unknown) => {
-  probes += 1
-  const probe = { ticket: `probe-${probes}`, methods: [] }
-  other.postMessage({ type: "mfa-pending", payload: probe })
-  await waitFor(() => expect(readPendingMfa()).toEqual(probe))
+const settle = async (other: BroadcastChannel, tab: () => ReturnType<typeof useProfileSync>) => {
+  act(() => tab().updatePendingMfa({ ticket: "probe", methods: [] } as never, { broadcast: false }))
+  other.postMessage({ type: "mfa-cleared" })
+  await waitFor(() => expect(tab().pendingMfa).toBeNull())
 }
 
 const renderTab = (hook = useProfileSync, options: { reactStrictMode?: boolean } = {}) => {
@@ -82,7 +79,7 @@ describe("the profile broadcast reaches other tabs only", () => {
 
     act(() => tab.result.current.handleUnauthorized())
     const signedOutEpoch = getSessionEpoch()
-    await settle(other.channel, () => tab.result.current.pendingMfa)
+    await settle(other.channel, () => tab.result.current)
 
     expect(signedOutEpoch).toBeGreaterThan(before)
     expect(getSessionEpoch()).toBe(signedOutEpoch)
@@ -103,11 +100,11 @@ describe("the profile broadcast reaches other tabs only", () => {
 
     act(() => first.result.current.handleUnauthorized())
     const firstRise = getSessionEpoch() - firstBefore
-    await settle(other.channel, () => second.result.current.pendingMfa)
+    await settle(other.channel, () => second.result.current)
 
     expect(second.updateSessionSigningKey).toHaveBeenCalledOnce()
     expect(secondStore.getSessionEpoch() - secondBefore).toBe(firstRise)
-    await settle(other.channel, () => first.result.current.pendingMfa)
+    await settle(other.channel, () => first.result.current)
     expect(first.updateSessionSigningKey).toHaveBeenCalledOnce()
   })
 
@@ -118,14 +115,14 @@ describe("the profile broadcast reaches other tabs only", () => {
     const other = openOtherTab()
 
     act(() => leaving.result.current.handleUnauthorized())
-    await settle(other.channel, () => staying.result.current.pendingMfa)
+    await settle(other.channel, () => staying.result.current)
     expect(staying.updateSessionSigningKey).not.toHaveBeenCalled()
     expect(other.received).toEqual([{ type: "unauthorized" }])
 
     leaving.unmount()
     expect(close).not.toHaveBeenCalled()
     other.channel.postMessage({ type: "unauthorized" })
-    await settle(other.channel, () => staying.result.current.pendingMfa)
+    await settle(other.channel, () => staying.result.current)
     expect(staying.updateSessionSigningKey).toHaveBeenCalledOnce()
     expect(leaving.updateSessionSigningKey).toHaveBeenCalledOnce()
 
@@ -138,7 +135,7 @@ describe("the profile broadcast reaches other tabs only", () => {
     // Before the first mount: whoever subscribes afterwards must not get it.
     broadcastProfileEvent({ type: "unauthorized", signedOut: true })
     const tab = renderTab()
-    await settle(other.channel, () => tab.result.current.pendingMfa)
+    await settle(other.channel, () => tab.result.current)
     expect(tab.updateSessionSigningKey).not.toHaveBeenCalled()
 
     // After the last unmount the shared channel is closed.
@@ -150,6 +147,16 @@ describe("the profile broadcast reaches other tabs only", () => {
         { type: "mfa-cleared" },
       ])
     )
+  })
+
+  it("keeps a challenge in the tab that asked for it and announces only its end", async () => {
+    const tab = renderTab()
+    const other = openOtherTab()
+
+    act(() => tab.result.current.updatePendingMfa({ ticket: "own", methods: [] } as never))
+    act(() => tab.result.current.updatePendingMfa(null))
+
+    await waitFor(() => expect(other.received).toEqual([{ type: "mfa-cleared" }]))
   })
 
   it("closes the channel it opened only to tell the other tabs", () => {
@@ -165,12 +172,12 @@ describe("the profile broadcast reaches other tabs only", () => {
     const other = openOtherTab()
 
     act(() => tab.result.current.handleUnauthorized())
-    await settle(other.channel, () => tab.result.current.pendingMfa)
+    await settle(other.channel, () => tab.result.current)
     expect(tab.updateSessionSigningKey).toHaveBeenCalledOnce()
     expect(other.received).toEqual([{ type: "unauthorized" }])
 
     other.channel.postMessage({ type: "unauthorized" })
-    await settle(other.channel, () => tab.result.current.pendingMfa)
+    await settle(other.channel, () => tab.result.current)
     expect(tab.updateSessionSigningKey).toHaveBeenCalledTimes(2)
   })
 
@@ -220,7 +227,7 @@ describe("the profile broadcast reaches other tabs only", () => {
     act(() => {
       signIn = result.current.login("student@example.test", "not-a-real-password")
     })
-    await settle(other.channel, () => result.current.pendingMfa)
+    await settle(other.channel, () => result.current)
     expect(result.current.authOperation).toBe(true)
     await act(async () => {
       answer.resolve({ status: 202, data: { ticket: "second-factor", methods: [] } })

@@ -2207,7 +2207,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     }
   })
 
-  it("a BroadcastChannel 'mfa-pending' message surfaces the pending challenge", async () => {
+  it("keeps its own challenge when another tab announces a sign-in challenge", async () => {
     let inbound: { emit: (data: unknown) => void } | undefined
     class DeterministicBroadcastChannel {
       private listener?: (event: MessageEvent) => void
@@ -2231,13 +2231,21 @@ describe("useProfileSync — cross-tab sync effect", () => {
 
     await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
 
-    const payload = { ticket: "broadcast-ticket", methods: ["totp"] } as any
+    // The challenge of this tab's open step-up dialog.
+    const own = { ticket: "own-ticket", methods: ["totp"], reason: "step-up" } as any
     await act(async () => {
-      inbound?.emit({ type: "mfa-pending", payload })
+      result.current.updatePendingMfa(own, { broadcast: false })
+    })
+    // Someone else's sign-in in another tab, as an older version still sends it.
+    await act(async () => {
+      inbound?.emit({
+        type: "mfa-pending",
+        payload: { ticket: "broadcast-ticket", methods: ["totp"], reason: "login" },
+      })
       await Promise.resolve()
     })
 
-    await waitFor(() => expect(result.current.pendingMfa).toEqual(payload))
+    expect(result.current.pendingMfa).toEqual(own)
   })
 
   it("a BroadcastChannel 'mfa-cleared' message clears the pending challenge", async () => {
@@ -2313,16 +2321,15 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
     await act(async () => {
-      channels[0]!.emit({
-        type: "mfa-pending",
-        payload: { ticket: "remote", methods: [] },
+      view.result.current.updatePendingMfa({ ticket: "own", methods: [] } as any, {
+        broadcast: false,
       })
+    })
+    await act(async () => {
+      channels[0]!.emit({ type: "mfa-cleared" })
       await Promise.resolve()
     })
-    expect(view.result.current.pendingMfa).toEqual({
-      ticket: "remote",
-      methods: [],
-    })
+    expect(view.result.current.pendingMfa).toBeNull()
     expect(channels[0]!.posts).toEqual([])
     view.unmount()
   })
@@ -2346,24 +2353,20 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
 
+    const local = { ticket: "local", methods: [] } as any
     await act(async () => {
-      view.result.current.updatePendingMfa({ ticket: "local", methods: [] } as any, {
-        broadcast: false,
-      })
+      view.result.current.updatePendingMfa(local, { broadcast: false })
+      view.result.current.updatePendingMfa(null, { broadcast: false })
       await Promise.resolve()
     })
-    expect(channels[0]!.posts).toEqual([])
+    expect(channels.flatMap((channel) => channel.posts)).toEqual([])
 
     await act(async () => {
-      view.result.current.updatePendingMfa({
-        ticket: "local",
-        methods: [],
-      } as any)
+      view.result.current.updatePendingMfa(local)
+      view.result.current.updatePendingMfa(null)
       await Promise.resolve()
     })
-    expect(channels.at(-1)?.posts).toEqual([
-      { type: "mfa-pending", payload: { ticket: "local", methods: [] } },
-    ])
+    expect(channels.flatMap((channel) => channel.posts)).toEqual([{ type: "mfa-cleared" }])
     view.unmount()
   })
 
@@ -3037,6 +3040,11 @@ describe("useProfileSync — cross-tab sync effect", () => {
           expect(result.current.pendingMfa).toMatchObject({
             ticket: "channel-error",
           })
+          // Only the end of a challenge is announced to other tabs.
+          await act(async () => {
+            result.current.updatePendingMfa(null)
+          })
+          expect(result.current.pendingMfa).toBeNull()
           unmount()
         })
       }
