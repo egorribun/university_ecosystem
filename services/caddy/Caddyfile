@@ -68,7 +68,7 @@
 	# --- WebSocket upgrade rate limit --------------------------------
 	# Throttle WebSocket connection creation to 120 upgrades / minute per IP unless
 	# WS_UPGRADE_RATE_PER_MINUTE sets another budget.
-	# This is a network-layer guard before the request reaches the Python backend,
+	# This is a network-layer guard before the request reaches ws-hub,
 	# which applies its own /ws rate limit as defense-in-depth.
 	# Requires the caddy-ratelimit plugin (see services/caddy/Dockerfile).
 	@ws_upgrade {
