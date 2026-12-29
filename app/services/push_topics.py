@@ -294,7 +294,10 @@ async def synchronize_user_topics(
     subscriptions = (
         (
             await db.execute(
-                select(PushSubscription).where(PushSubscription.user_id == user_id)
+                select(PushSubscription)
+                .where(PushSubscription.user_id == user_id)
+                .order_by(PushSubscription.id)
+                .with_for_update()
             )
         )
         .scalars()
