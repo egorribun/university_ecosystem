@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { pushOwnerStorage } from "@/utils/storage"
+import { pushConsentStorage, pushOwnerStorage } from "@/utils/storage"
 
 const mocks = vi.hoisted(() => ({
   post: vi.fn(),
@@ -103,6 +103,18 @@ describe("sign-out", () => {
     expect(subscription.unsubscribe).not.toHaveBeenCalled()
     expect(stored()).toEqual(['"owner-a"', null, null])
     expect(mocks.logWarning.mock.calls).toEqual([["Push code could not be loaded for sign-out"]])
+  })
+
+  it("keeps an explicit opt-out when the code cannot be fetched", async () => {
+    pushOwnerStorage.set("owner-a")
+    pushConsentStorage.set("denied")
+    installBrowser()
+    const { releasePushOnSignOut } = await load(unavailable)
+
+    await releasePushOnSignOut()
+
+    expect(pushConsentStorage.get()).toBe("denied")
+    expect(pushOwnerStorage.get()).toBe("owner-a")
   })
 
   it("revokes the endpoint in the browser when the server cannot be told", async () => {

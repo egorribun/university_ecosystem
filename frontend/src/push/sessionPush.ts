@@ -45,7 +45,7 @@ async function currentSubscription() {
  * endpoint on the server, and revokes it in the browser only if that fails.
  */
 async function releaseWithoutPushCode(): Promise<void> {
-  pushConsentStorage.remove()
+  if (pushConsentStorage.get() === "granted") pushConsentStorage.remove()
   pushSubStorage.remove()
   const subscription = await currentSubscription()
   if (!subscription) return
