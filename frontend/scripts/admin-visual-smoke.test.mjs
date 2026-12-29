@@ -405,7 +405,7 @@ test("admin smoke workflow summarizes all locale/theme captures and uploads only
     "utf8"
   )
 
-  assert.match(workflow, /5 admin routes × 2 locales × 2 themes = 20 expected/u)
+  assert.match(workflow, /4 admin routes × 2 locales × 2 themes = 16 expected/u)
   assert.match(workflow, /Bootstrap \/dashboard HTTP/u)
   assert.match(workflow, /r\.pageReadiness\?\.ready\s*===\s*true/u)
   assert.match(workflow, /Boolean\(r\.screenshotPath\)/u)

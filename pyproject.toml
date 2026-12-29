@@ -55,7 +55,7 @@ dependencies = [
   "pillow>=13.0.0,<14",                                # SEC-09: cap imaging API major upgrades
   "pillow-avif-plugin>=1.5.5,<2",  # TD-26-04: upper bound
   "prometheus-client>=0.25.0,<1",                      # SEC-09: cap metrics API major upgrades
-  "protobuf>=6.33.6,<8",  # Shared compatible line: flagd, Authzed, and OTEL support protobuf 7
+  "protobuf>=6.33.6,<8",  # Shared compatible line: Authzed and OTEL support protobuf 7
   "psutil>=7.2.2,<8",                                  # SEC-09: cap process metrics API major upgrades
   "psycopg[binary]>=3.3.3,<4",                         # SEC-09: cap PostgreSQL driver major upgrades
   "pydantic>=2.12.0,<2.14.0",  # FIX-41-01: Python 3.14 Field.__init__(doc=) support requires 2.13+; retain the tested cap
@@ -81,8 +81,6 @@ dependencies = [
   "zxcvbn>=4.5.0,<5",                                  # SEC-09: cap password-strength API major upgrades
   "authzed>=1.24.4,<2",                                # SEC-09: cap SpiceDB client major upgrades
   "dishka>=1.9.1,<2",                                  # MOD-W10-01: upper bound; dishka 2.0 may restructure DI container API
-  "openfeature-sdk>=0.8.4,<1",                         # SEC-09: cap feature-flag API major upgrades
-  "openfeature-provider-flagd>=0.5.0,<0.5.3",  # 0.5.1+ requires protobuf 7, incompatible with Authzed/OTEL
   "rust_ext",
   # RZ-11 (audit 2026-03-05): virtualenv moved to [dependency-groups.dev] —
   # it is a developer tooling package that ships pip/setuptools/wheel and
@@ -148,12 +146,6 @@ check_untyped_defs = false
 # Routers must now adhere to strict typing standards using Annotated.
 # Temporarily exempt only the services with the most complex Depends() chains.
 # All other services must be fully annotated.
-[[tool.mypy.overrides]]
-module = "app.core.feature_flags"
-warn_unused_ignores = false
-# redis.asyncio exposes aclose() at runtime but stubs lag behind; suppress until
-# types-redis ships the correct async API surface.
-disable_error_code = ["misc", "attr-defined", "type-arg"]
 
 
 # TD-20-06 (audit 2026-03-24): Each exemption below has a tracking comment
@@ -216,7 +208,6 @@ module = [
   "uvicorn",
   "prometheus_client.*",
   "sentry_sdk.*",
-  "openfeature.*",
   "asyncpg.*",
   "httpx",
   "pillow_avif",
@@ -506,7 +497,7 @@ known_first_party = ["app"]
 # aiosqlite - SQLAlchemy "sqlite+aiosqlite" driver of the default local URL;
 # email-validator - pydantic EmailStr; python-multipart - FastAPI forms;
 # gunicorn - production server command; python-dotenv - seed scripts in the
-# backend image; protobuf - flagd/Authzed gRPC runtime (feature-flag contract).
+# backend image; protobuf - Authzed gRPC runtime.
 # minio - read-only scripts/s3_cutover_preflight.py mounted into the backend
 # image by docs/runbooks/s3-seaweedfs-cutover.md; it must remain in --no-dev installs.
 # uvloop - event loop of the server workers: app.server.spiffe_worker.BackendWorker
@@ -670,9 +661,6 @@ also_copy = [
     # Its narrow directory also creates the destination parent for mutmut.
     "k8s/gateway-api",
     "k8s/backend",
-    # test_feature_flag_architecture_contract reads the flagd deployment,
-    # service, network policy, and GitOps flag definitions.
-    "k8s/flagd",
     # test_spire_manifests reads the agent DaemonSet and ConfigMap directly.
     "k8s/spire",
     # test_quality_workflow_contract reads the three Go service Dockerfiles;

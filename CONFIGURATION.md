@@ -305,8 +305,6 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `FLAGD_HOST` | Flagd host. Defined in `app/core/config/integrations.py`. | `localhost` |
-| `FLAGD_PORT` | Flagd port. Defined in `app/core/config/integrations.py`. | `8013` |
 
 ### `app/core/config/mixins/cors_settings.py`
 

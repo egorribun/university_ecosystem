@@ -244,10 +244,6 @@ backend:
     # Leave empty to derive https://<ingress.hosts[0].host>; staging/production
     # require it to equal that ingress origin.
     frontendOrigin: ""
-    # OpenFeature RPC provider endpoint. The flagd Service is deployed from
-    # k8s/flagd/ in the same namespace by the GitOps stack.
-    flagdHost: "flagd"
-    flagdPort: 8013
     # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and both
     # workers (backend.env must stay empty in staging/production). Empty keeps
     # the application default, UTC. The production release sets Europe/Moscow

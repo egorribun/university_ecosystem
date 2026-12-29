@@ -19,7 +19,7 @@ Security policies apply. Before rendering or installing the application:
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
 4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
-   S3 object storage, OTLP, SpiceDB, and flagd (and Temporal when
+   S3 object storage, OTLP, and SpiceDB (and Temporal when
    `fileProcessor.enabled=true`) reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
@@ -114,9 +114,9 @@ Every pod template the chart renders (all Deployments, the migration Job and the
 partition-maintenance and backup CronJobs) sets `enableServiceLinks: false`, and
 so do the NATS and Redis subchart pods. Kubernetes would otherwise inject
 `<SERVICE>_PORT=tcp://...` and `<SERVICE>_SERVICE_HOST` variables for every Service
-of the namespace, which collide with application settings of the same name (a
-`flagd` Service shadowed `FLAGD_PORT` and broke the migration Job). No component
-reads those variables; address dependencies through explicit settings.
+of the namespace, which can collide with application settings of the same name.
+No component reads those variables; address dependencies through explicit
+settings.
 
 Certificate issuer scope is typed. Staging must set `ingress.issuer.kind` to
 `Issuer`, producing only the namespaced `cert-manager.io/issuer` annotation.

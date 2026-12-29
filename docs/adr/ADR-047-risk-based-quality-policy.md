@@ -4573,3 +4573,22 @@ in `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes
 of the bound files and of both ledgers. The inventory remains 238 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.
+
+### Feature flags removed
+
+The owner had the feature flags removed completely: the OpenFeature wrapper, the
+flagd provider and workload, `GET` and `PATCH /admin/feature-flags`, the
+diagnostics page with its live spec, and the flagd settings, dependencies,
+manifests and registry allow-list entry. No flag had been registered, so no
+behaviour depended on one. The two former flagd pods stay as rejected Kyverno
+fixtures: `.trivyignore.yaml` lists them and its digest is pinned, so the files
+and those lines go together at the next rebind of that policy.
+`scripts/live_stand.py` and `.github/workflows/deploy.yml` are
+companions of reviewed Semgrep rows, so their digests and the identities of
+their policy records (495 and 476) are rebound one to one under the 2026-12-22
+approval for v1.1; reason, category, approval date and expiry are unchanged. The
+newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory remains 242 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.

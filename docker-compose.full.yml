@@ -49,8 +49,6 @@ services:
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       SPICEDB_ENDPOINT: "spicedb:50051"
       SPICEDB_INSECURE: "true"
-      FLAGD_HOST: "flagd"
-      FLAGD_PORT: "8013"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       OTEL_SERVICE_NAME: "backend"
       # Authenticate ws-hub's exact room-participant callback with the same
@@ -87,8 +85,6 @@ services:
         condition: service_completed_successfully
       minio-init:
         condition: service_completed_successfully
-      flagd-healthprobe:
-        condition: service_healthy
     # bind to loopback only — backend should only be reached via the gateway
     ports:
       - "127.0.0.1:8000:8000"
@@ -127,70 +123,6 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
-    restart: unless-stopped
-
-  # OpenFeature evaluation service. The source file is shared with the K8s
-  # kustomization so local Docker and production evaluate identical flags.
-  flagd:
-    image: ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df
-    labels:
-      com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
-    command:
-      - start
-      - --uri
-      - file:/etc/flagd/flags.json
-      - --port
-      - "8013"
-      - --management-port
-      - "8014"
-    volumes:
-      - ./k8s/flagd/flags.json:/etc/flagd/flags.json:ro
-    expose:
-      - "8013"
-      - "8014"
-    networks:
-      - internal
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          cpus: "0.20"
-          memory: 128M
-    restart: unless-stopped
-
-  # flagd is distroless and intentionally contains no shell or HTTP client.
-  # Probe its official readiness endpoint from the same network namespace.
-  flagd-healthprobe:
-    image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
-    labels:
-      com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
-    network_mode: "service:flagd"
-    depends_on:
-      flagd:
-        condition: service_started
-    command: ["sleep", "infinity"]
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8014/readyz"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          cpus: "0.05"
-          memory: 32M
     restart: unless-stopped
 
   frontend:

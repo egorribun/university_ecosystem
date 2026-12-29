@@ -60,7 +60,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": ("https://minio.staging.internal:443"),
         "backend.config.mfaTotpActiveEncryptionKeyId": MFA_TOTP_ACTIVE_KEY_ID,
         "gateway.config.otelEndpoint": "otel-collector.staging.internal:4317",
@@ -3725,28 +3724,6 @@ def test_validate_config_handles_absent_global_security_without_nil_pointer() ->
         release_name="nil-security-guard",
     )
     assert any(resource.get("kind") == "Deployment" for resource in resources)
-
-
-def test_backend_network_policy_allows_flagd() -> None:
-    """INFRA-011: backend-policy permits flagd gRPC."""
-    resources = _render_staging(
-        "--set",
-        "backend.config.flagdPort=8014",
-        release_name="backend-egress-contract",
-    )
-    backend_policy = next(
-        resource
-        for resource in resources
-        if resource.get("kind") == "NetworkPolicy"
-        and resource["metadata"]["name"] == "backend-egress-contract-backend-policy"
-    )
-    egress = backend_policy["spec"]["egress"]
-    assert any(
-        peer.get("podSelector", {}).get("matchLabels") == {"app": "flagd"}
-        and {"protocol": "TCP", "port": 8014} in rule.get("ports", [])
-        for rule in egress
-        for peer in rule.get("to", [])
-    )
 
 
 def test_deployment_contract_includes_migration_database_url_key_when_needed() -> None:

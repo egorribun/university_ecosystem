@@ -208,10 +208,6 @@ spec:
               value: {{ .Values.backend.config.eventFileScannerHost | quote }}
             - name: EVENT_FILE_SCANNER_PORT
               value: {{ .Values.backend.config.eventFileScannerPort | quote }}
-            - name: FLAGD_HOST
-              value: {{ .Values.backend.config.flagdHost | quote }}
-            - name: FLAGD_PORT
-              value: {{ .Values.backend.config.flagdPort | quote }}
             {{- with .Values.backend.config.campusTimezone }}
             - name: CAMPUS_TIMEZONE
               value: {{ . | quote }}

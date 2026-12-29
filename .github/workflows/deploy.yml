@@ -631,7 +631,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           TEMPORAL_HOST: ${{ vars.TEMPORAL_HOST }}
@@ -665,7 +664,7 @@ jobs:
             HELM_RELEASE_NAME HELM_VALUES_FILE CONNECTIONS_SECRET_NAME
             APPLICATION_SECRETS_NAME APPLICATION_EXTERNAL_SECRET_NAME
             DEPLOYMENT_URL FRONTEND_HOST API_HOST
-            TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME FLAGD_HOST
+            TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME
             OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST GATEWAY_HEALTH_URL
             WS_HUB_HEALTH_URL BACKEND_HEALTH_URL FRONTEND_HEALTH_URL
             DEPLOY_VERSION BACKEND_IMAGE_DIGEST FRONTEND_IMAGE_DIGEST
@@ -742,7 +741,7 @@ jobs:
               exit 1
             fi
           done
-          for name in FRONTEND_HOST API_HOST FLAGD_HOST; do
+          for name in FRONTEND_HOST API_HOST; do
             if [[ ! "${!name}" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$ ]]; then
               echo "::error::$name must be a valid DNS host name."
               exit 1
@@ -976,7 +975,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
@@ -1041,7 +1039,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
@@ -1489,7 +1486,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
@@ -1705,7 +1701,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}

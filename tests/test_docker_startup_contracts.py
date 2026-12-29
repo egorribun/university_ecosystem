@@ -955,8 +955,6 @@ def test_launcher_exposes_an_explicit_bounded_core_mode() -> None:
         "revocation-redis",
         "minio",
         "nats",
-        "flagd",
-        "flagd-healthprobe",
         "postgres-databases-init",
         "minio-init",
         "migrations",

@@ -81,8 +81,6 @@ $script:LiveAcceptanceCoreRoots = [string[]]@(
 $script:LiveAcceptanceCoreClosure = [string[]]@(
     "backend",
     "caddy",
-    "flagd",
-    "flagd-healthprobe",
     "frontend",
     "gateway",
     "mailpit",
@@ -1175,8 +1173,7 @@ $CoreBootstrapServices = [string[]]@(
     "redis",
     "revocation-redis",
     "minio",
-    "nats",
-    "flagd"
+    "nats"
 )
 $CoreInitServices = [string[]]@(
     "postgres-databases-init",
@@ -1186,7 +1183,6 @@ $CoreInitServices = [string[]]@(
     "spicedb-migrate"
 )
 $CoreRuntimeServices = [string[]]@(
-    "flagd-healthprobe",
     "spicedb",
     "backend",
     "frontend",
@@ -2082,7 +2078,6 @@ function Ensure-DockerConfigRevision {
         "infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml",
         "docs/observability/grafana-dashboard.json",
         "docs/observability/ws-hub-dashboard.json",
-        "k8s/flagd/flags.json",
         "infrastructure/Caddyfile"
     )
     $manifest = foreach ($relativePath in $relativePaths) {
@@ -2564,7 +2559,7 @@ function Wait-PrometheusTargets {
     # Storage runs on SeaweedFS, which has no scrape job yet (ADR-042).
     $expectedJobs = @(
         "prometheus", "backend", "notifications-worker", "redis-exporter",
-        "tempo", "loki", "gateway", "flagd"
+        "tempo", "loki", "gateway"
     )
     $deadline = (Get-Date).AddSeconds($Timeout)
     $lastProblems = @("Prometheus target API has not responded yet")
@@ -3474,8 +3469,6 @@ function Get-LiveAcceptanceCoreReadinessInventory {
         backend = @{ type = "docker"; service = "backend"; ready = $false }
         caddy = @{ type = "http"; service = "caddy"; url = (Get-LocalServiceUrl -Name CADDY_HTTP -DefaultPort 80 -Path "/healthz" -ForReadiness); ready = $false }
         site = @{ type = "http"; service = "caddy"; url = (Get-LocalServiceUrl -Name CADDY_HTTP -DefaultPort 80 -Path "/login" -ForReadiness); timeout = 20; ready = $false }
-        flagd = @{ type = "docker"; service = "flagd"; ready = $false }
-        flagdHealth = @{ type = "docker"; service = "flagd-healthprobe"; ready = $false }
         frontend = @{ type = "docker"; service = "frontend"; requireHealth = $true; ready = $false }
         gateway = @{ type = "http"; service = "gateway"; url = (Get-LocalServiceUrl -Name GATEWAY -DefaultPort 8080 -Path "/health" -ForReadiness); ready = $false }
         mailpit = @{ type = "http"; service = "mailpit"; url = (Get-LocalServiceUrl -Name MAILPIT -DefaultPort 8025 -Path "/api/v1/info" -ForReadiness); ready = $false }
@@ -3689,7 +3682,6 @@ if ($script:LiveAcceptanceCore) {
 
     Write-Status "Starting core application services..."
     $coreApplicationServices = @(
-        "flagd-healthprobe",
         "spicedb",
         "backend",
         "frontend",
@@ -3724,7 +3716,7 @@ if ($script:LiveAcceptanceCore) {
         Write-Err "Failed to start containers."
         docker compose @ComposeArgs --env-file $EnvFile ps --all
         if ($Temporal) { Write-TemporalStartupDiagnostic -ComposeArgs $ComposeArgs -EnvFile $EnvFile }
-        docker compose @ComposeArgs --env-file $EnvFile logs --tail=50 migrations postgres-databases-init minio-init spicedb-migrate temporal-admin-tools temporal-namespace-init flagd flagd-healthprobe backend outbox-worker 2>$null
+        docker compose @ComposeArgs --env-file $EnvFile logs --tail=50 migrations postgres-databases-init minio-init spicedb-migrate temporal-admin-tools temporal-namespace-init backend outbox-worker 2>$null
         exit 1
     }
 }
@@ -3738,7 +3730,6 @@ $fullReadiness = [ordered]@{
     postgres      = @{ type = "docker"; service = "postgres"; ready = $false }
     redis         = @{ type = "docker"; service = "redis"; ready = $false }
     redisexporter = @{ type = "docker"; service = "redis-exporter"; ready = $false }
-    flagd         = @{ type = "docker"; service = "flagd-healthprobe"; ready = $false }
     backend       = @{ type = "docker"; service = "backend"; ready = $false }
     gateway       = @{ type = "http"; service = "gateway"; url = (Get-LocalServiceUrl -Name GATEWAY -DefaultPort 8080 -Path "/health" -ForReadiness); ready = $false }
     # SeaweedFS storage publishes no host port; its container healthcheck
