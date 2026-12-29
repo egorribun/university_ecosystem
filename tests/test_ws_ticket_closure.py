@@ -61,7 +61,9 @@ async def test_issue_ws_upgrade_ticket_fails_closed_when_cache_is_unavailable() 
 @pytest.mark.asyncio
 async def test_issue_ws_upgrade_ticket_normalizes_naive_session_expiry() -> None:
     request, user, session = _ticket_identity()
-    session.expires_at = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
+    naive_expiry = (datetime.now(UTC) + timedelta(hours=1)).replace(tzinfo=None)
+    session.expires_at = naive_expiry
+    expected_utc = naive_expiry.replace(tzinfo=UTC)
     cache_client = AsyncMock()
 
     with patch(
@@ -70,8 +72,12 @@ async def test_issue_ws_upgrade_ticket_normalizes_naive_session_expiry() -> None
     ):
         response = await issue_ws_upgrade_ticket(request=request, current_user=user)
 
-    assert response.expires_in > 0
-    cache_client.set.assert_awaited_once()
+    assert response.expires_in == 15
+    cache_client.set.assert_awaited_once_with(
+        f"ott:ws:{response.ticket}",
+        f"{user.id}:{session.jti}:{int(expected_utc.timestamp())}",
+        ex=response.expires_in,
+    )
 
 
 @pytest.mark.asyncio
