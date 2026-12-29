@@ -94,6 +94,11 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
             "next=/events?page=1%26search=alice",
             "next=/events?page=1%26search=REDACTED",
         ),
+        # Unencoded separator with percent-encoded equals signs still hides values.
+        ("next=/events?search%3Dalice", "next=/events?search%3DREDACTED"),
+        ("next=/events?search%3Dalice%26page%3D2", "next=/events?search%3DREDACTED"),
+        ("next=/events?search%253Dalice", "next=/events?search%253DREDACTED"),
+        ("next=/events?search=R%26D&page=2", "next=/events?search=REDACTED&page=2"),
         # Five times over is past the bound.
         (
             "redirect=%252525252Fnews%252525253Fq%252525253Danna",
@@ -260,6 +265,17 @@ async def test_unencoded_nested_search_parameters_are_hidden_in_spans(traced) ->
     if "http.url" in attributes:
         assert "search=REDACTED" in attributes["http.url"]
         assert "alice" not in attributes["http.url"]
+
+
+def test_hide_addresses_redacts_encoded_equals_and_keeps_full_value_redacted() -> None:
+    assert (
+        _hide_addresses("http://testserver/login?next=/events?search%3Dalice")
+        == "http://testserver/login?next=/events?search%3DREDACTED"
+    )
+    assert (
+        _hide_addresses("http://testserver/events?search=R%26D&page=2")
+        == "http://testserver/events?search=REDACTED&page=2"
+    )
 
 
 async def test_a_request_without_search_text_keeps_its_url(traced) -> None:
