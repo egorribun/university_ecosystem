@@ -47,6 +47,7 @@ from app.core.localization import SUPPORTED_LOCALES, translate
 from app.models import Notification
 from app.services.notifications import create_notifications_for_users
 from app.services.notifications.dedupe import lock_notification_dedupe
+from app.services.notifications.delivery import only_active_users
 
 
 async def _already_notified(
@@ -210,6 +211,7 @@ class ChatNotificationService:
                     url=chat_notification_url(message.chat_id),
                     dedupe_key=generic_key,
                     user_ids=other_participants,
+                    user_filter=only_active_users,
                     topic="chat.message.created",
                     push_via_outbox_only=True,
                     payload_data={
@@ -236,6 +238,7 @@ class ChatNotificationService:
                     url=chat_notification_url(message.chat_id),
                     dedupe_key=reply_key,
                     user_ids=[replied.sender_id],
+                    user_filter=only_active_users,
                     topic="chat.message.created",
                     push_via_outbox_only=True,
                     payload_data={

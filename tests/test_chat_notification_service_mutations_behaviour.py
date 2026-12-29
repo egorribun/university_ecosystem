@@ -3,12 +3,20 @@
 from __future__ import annotations
 
 import uuid
+from collections.abc import Awaitable, Callable
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    chat_notification_url,
+)
+from app.models import Notification, User
 from app.services.chat.notification_service import ChatNotificationService
 
 _MODULE = "app.services.chat.notification_service"
@@ -313,3 +321,91 @@ async def test_notify_reply_and_generic_omit_translations_when_stored() -> None:
         assert kwargs["body"] == "Alice: re: hi"
         assert "title_translations" not in kwargs
         assert "body_translations" not in kwargs
+
+
+async def _notify_with_db(
+    db_session: AsyncSession,
+    *,
+    sender: User,
+    participants: list[User],
+    content: str,
+    replied: Any = None,
+    chat_type: str = "group",
+    chat_name: str = "Team",
+) -> list[tuple[uuid.UUID, str | None]]:
+    message = _msg(chat_id=uuid.uuid4(), sender_id=sender.id, content=content)
+    service = ChatNotificationService(db_session)
+
+    with (
+        patch(f"{_MODULE}.build_presence_map", new=AsyncMock(return_value={})),
+        patch(
+            f"{_MODULE}.serialize_message",
+            return_value={"id": str(message.id), "content": content},
+        ),
+        patch(f"{_MODULE}.ws_manager.broadcast_to_chat", new=AsyncMock()),
+    ):
+        await service.notify_new_message(
+            message,
+            participants,
+            sender,
+            replied=replied,
+            chat_type=chat_type,
+            chat_name=chat_name,
+        )
+
+    rows = (
+        await db_session.execute(
+            select(Notification.user_id, Notification.type).where(
+                Notification.url == chat_notification_url(message.chat_id)
+            )
+        )
+    ).all()
+    return [(uid, notif_type) for uid, notif_type in rows]
+
+
+@pytest.mark.asyncio
+async def test_notify_new_message_excludes_inactive_group_member(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    sender = await user_factory(is_active=True, full_name="Alice")
+    inactive_member = await user_factory(is_active=False, full_name="Bob")
+    active_member = await user_factory(is_active=True, full_name="Carol")
+
+    rows = await _notify_with_db(
+        db_session,
+        sender=sender,
+        participants=[sender, inactive_member, active_member],
+        content="hello",
+    )
+
+    assert [kind for uid, kind in rows if uid == inactive_member.id] == []
+    assert [kind for uid, kind in rows if uid == active_member.id] == [
+        CHAT_MESSAGE_NOTIFICATION_TYPE
+    ]
+    assert len(rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_notify_reply_excludes_inactive_quoted_member(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    sender = await user_factory(is_active=True, full_name="Alice")
+    inactive_quoted = await user_factory(is_active=False, full_name="Bob")
+    active_member = await user_factory(is_active=True, full_name="Carol")
+    replied = _replied(message_id=uuid.uuid4(), sender_id=inactive_quoted.id)
+
+    rows = await _notify_with_db(
+        db_session,
+        sender=sender,
+        participants=[sender, inactive_quoted, active_member],
+        content="re: hi",
+        replied=replied,
+    )
+
+    assert [kind for uid, kind in rows if uid == inactive_quoted.id] == []
+    assert [kind for uid, kind in rows if uid == active_member.id] == [
+        CHAT_MESSAGE_NOTIFICATION_TYPE
+    ]
+    assert len(rows) == 1
