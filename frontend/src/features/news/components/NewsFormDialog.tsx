@@ -11,7 +11,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { resetEtagCache } from "@/api/client"
-import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload } from "@/constants/uploads"
 import { cn } from "@/utils/cn"
 import {
   NEWS_CONTENT_MAX_LENGTH,
@@ -95,12 +95,24 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
 
   // Handle image preview
   useEffect(() => {
-    if (imageFile instanceof File) {
-      const url = URL.createObjectURL(imageFile)
-      setImagePreview(url)
-      return () => URL.revokeObjectURL(url)
-    } else {
+    if (!(imageFile instanceof File)) {
       setImagePreview(null)
+      return
+    }
+    let cancelled = false
+    let url: string | null = null
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled) return
+      if (refusal) {
+        setImagePreview(null)
+        return
+      }
+      url = URL.createObjectURL(imageFile)
+      setImagePreview(url)
+    })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
     }
   }, [imageFile])
 

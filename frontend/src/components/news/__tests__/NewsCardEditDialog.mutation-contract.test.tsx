@@ -198,9 +198,11 @@ describe("NewsCardEditDialog mutation contracts", () => {
 
       fireEvent.change(fileInput, { target: { files: [file] } })
       await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(file))
-      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
-        "src",
-        "blob:contract-preview"
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:contract-preview"
+        )
       )
 
       fireEvent.change(fileInput, { target: { files: [] } })

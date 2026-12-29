@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormResolver, type NewsFormValues } from "@/features/news/schema"
-import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
@@ -174,10 +174,21 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   // Handle image preview
   useEffect(() => {
-    if (imageFile instanceof File) {
-      const url = URL.createObjectURL(imageFile)
+    if (!(imageFile instanceof File)) return
+    let cancelled = false
+    let url: string | null = null
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled) return
+      if (refusal) {
+        setImagePreview(null)
+        return
+      }
+      url = URL.createObjectURL(imageFile)
       setImagePreview(url)
-      return () => URL.revokeObjectURL(url)
+    })
+    return () => {
+      cancelled = true
+      if (url) URL.revokeObjectURL(url)
     }
   }, [imageFile])
 
