@@ -55,7 +55,7 @@ function deleteMutationScope(userId: string): MutationScope {
 const isStepUpError = (error: unknown): boolean =>
   isAxiosError(error) && error.response?.status === 428
 
-const userDisplayName = (user: AdminUser) => user.full_name || user.email
+const userDisplayName = (user: AdminUser) => user.full_name?.trim() || user.email
 
 /**
  * AdminUsersFeature — orchestrator.
@@ -237,7 +237,7 @@ export function AdminUsersFeature() {
           <DataTableColumnHeader column={column} title={t("users.table.fullName")} />
         ),
         cell: ({ row }) => (
-          <div className="font-medium text-text-primary">{row.getValue("full_name")}</div>
+          <div className="font-medium text-text-primary">{userDisplayName(row.original)}</div>
         ),
       },
       {

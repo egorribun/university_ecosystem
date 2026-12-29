@@ -513,8 +513,8 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(cancelButton).toBeEnabled()
   })
 
-  it.each([null, ""])(
-    "uses email in delete labels and confirmation when full_name is %j",
+  it.each([null, "", "   "])(
+    "uses email across row, card, and delete labels when full_name is %j",
     async (fullName) => {
       const unnamedUser: AdminUser = {
         id: "u-unnamed",
@@ -533,20 +533,36 @@ describe("AdminUsersFeature behavioral contracts", () => {
       const { user } = renderFeature()
       const table = await screen.findByRole("table")
       const desktopRow = getDesktopRow(table, "noname@example.com")
+      expect(within(desktopRow).getAllByText("noname@example.com")).toHaveLength(2)
+      expect(within(desktopRow).getByRole("img", { name: "noname@example.com" })).toHaveAttribute(
+        "alt",
+        "noname@example.com"
+      )
+      const desktopGroup = within(desktopRow).getByRole("combobox", {
+        name: "Group for noname@example.com",
+      })
+      expect(desktopGroup).toHaveAttribute("aria-label", "Group for noname@example.com")
       const desktopDeleteButton = within(desktopRow).getByRole("button", {
         name: "Delete user noname@example.com",
       })
       expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user noname@example.com")
       expect(desktopDeleteButton).toHaveAttribute("title", "Delete user noname@example.com")
 
-      const deleteButtons = screen.getAllByRole("button", {
+      const mobileCard = getMobileCard("noname@example.com")
+      expect(
+        within(mobileCard).getByRole("heading", { level: 3, name: "noname@example.com" })
+      ).toHaveAttribute("title", "noname@example.com")
+      expect(within(mobileCard).getByRole("img", { name: "noname@example.com" })).toHaveAttribute(
+        "alt",
+        "noname@example.com"
+      )
+      const mobileGroup = within(mobileCard).getByRole("combobox", {
+        name: "Group for noname@example.com",
+      })
+      expect(mobileGroup).toHaveAttribute("aria-label", "Group for noname@example.com")
+      const mobileDeleteButton = within(mobileCard).getByRole("button", {
         name: "Delete user noname@example.com",
       })
-      expect(deleteButtons).toHaveLength(2)
-      const mobileDeleteButton = deleteButtons.find((button) => !table.contains(button))
-      if (!mobileDeleteButton) {
-        throw new Error("Mobile delete button not found for noname@example.com")
-      }
       expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user noname@example.com")
       expect(mobileDeleteButton).toHaveAttribute("title", "Delete user noname@example.com")
 
