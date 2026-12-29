@@ -374,7 +374,7 @@ describe.each(THEMES)("messenger sidebar actions in %s mode", (theme) => {
   const subtleFill = resolveColor("var(--primary-subtle-bg)", tokens)
   // The sticky header and the load-more row are translucent, so check every
   // surface the sidebar can show through.
-  const backdrops = ["--bg-page", "--bg-surface", "--msg-sidebar-bg"]
+  const backdrops = ["--bg-page", "--bg-surface"]
 
   it.each(backdrops)(
     "keeps the new-chat icon at least 3:1 on its brand-subtle fill over %s",
@@ -385,7 +385,7 @@ describe.each(THEMES)("messenger sidebar actions in %s mode", (theme) => {
   )
 
   it("keeps the new-chat icon at least 3:1 on its hover fill", () => {
-    expect(contrast(brand, opaque("var(--msg-sidebar-hover)", tokens))).toBeGreaterThanOrEqual(3)
+    expect(contrast(brand, opaque("var(--bg-surface-hover)", tokens))).toBeGreaterThanOrEqual(3)
   })
 
   it.each(backdrops)("keeps the load-more label at least 4.5:1 over %s", (backdrop) => {
@@ -624,7 +624,7 @@ describe.each(THEMES)("palette fills and their copy in %s mode", (theme) => {
       }
       // The selected bottom-nav pill carries the accent and primary text.
       for (const copy of ["--primary-main", "--text-primary"]) {
-        const fill = onBackdrop("--bottom-pill-bg", backdrop, tokens)
+        const fill = onBackdrop("--bg-surface-hover", backdrop, tokens)
         expect(contrast(opaque(`var(${copy})`, tokens), fill)).toBeGreaterThanOrEqual(4.5)
       }
     }

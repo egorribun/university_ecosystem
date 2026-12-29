@@ -145,18 +145,7 @@ vi.mock("@/components/mfa/StepUpDialog", () => ({
 }))
 
 vi.mock("@/pages/settings/SettingsGeneral", () => ({
-  SettingsGeneral: ({
-    setSnackbar,
-  }: {
-    setSnackbar: (value: { text: string; severity?: "info" }) => void
-  }) => (
-    <div>
-      <h2>general panel</h2>
-      <button type="button" onClick={() => setSnackbar({ text: "info message", severity: "info" })}>
-        show info snackbar
-      </button>
-    </div>
-  ),
+  SettingsGeneral: () => <h2>general panel</h2>,
 }))
 
 vi.mock("@/pages/settings/SettingsAccount", () => ({
@@ -192,7 +181,18 @@ vi.mock("@/pages/settings/SettingsAccount", () => ({
 }))
 
 vi.mock("@/pages/settings/SettingsNotifications", () => ({
-  SettingsNotifications: () => <h2>notifications panel</h2>,
+  SettingsNotifications: ({
+    setSnackbar,
+  }: {
+    setSnackbar: (value: { text: string; severity?: "info" }) => void
+  }) => (
+    <div>
+      <h2>notifications panel</h2>
+      <button type="button" onClick={() => setSnackbar({ text: "info message", severity: "info" })}>
+        show info snackbar
+      </button>
+    </div>
+  ),
 }))
 
 vi.mock("@/pages/settings/SettingsSessions", () => ({
@@ -376,7 +376,7 @@ describe("Settings container closure", () => {
     expect(mocks.action).toHaveBeenCalledTimes(2)
     expect(screen.queryByRole("dialog", { name: "step up" })).not.toBeInTheDocument()
 
-    await user.click(screen.getByRole("tab", { name: "settings:tabs.general" }))
+    await user.click(screen.getByRole("tab", { name: "settings:tabs.notifications" }))
     await user.click(screen.getByRole("button", { name: "show info snackbar" }))
     expect(screen.getByText("info message")).toHaveClass("bg-surface-raised")
     await user.click(screen.getByRole("button", { name: "dismiss snackbar" }))

@@ -243,32 +243,19 @@ const createMockSessions = (): SessionMock[] => {
 
 const challengeExpiresAt = () => new Date(Date.now() + 5 * 60 * 1000).toISOString()
 
-const createMfaChallenge = ({
-  includeTotp = true,
-  defaultMethod = includeTotp ? "totp" : null,
-  sessionId = 1,
-}: {
-  includeTotp?: boolean
-  defaultMethod?: PendingMfaResponse["default_method"]
-  sessionId?: string | number
-} = {}): PendingMfaResponse => {
-  const methods: PendingMfaResponse["methods"] = []
-  if (includeTotp) {
-    methods.push({
+const createMfaChallenge = (sessionId: string): PendingMfaResponse => ({
+  status: "mfa_required",
+  user_id: "uuid-1",
+  session_id: sessionId,
+  default_method: "totp",
+  methods: [
+    {
       method: "totp",
       challenge_token: "totp-challenge-token-32-characters-long",
       challenge_expires_at: challengeExpiresAt(),
-    })
-  }
-
-  return {
-    status: "mfa_required",
-    user_id: "uuid-1",
-    session_id: typeof sessionId === "number" ? `session-${sessionId}` : sessionId,
-    default_method: defaultMethod,
-    methods,
-  }
-}
+    },
+  ],
+})
 
 /**
  * Users returned by `GET /users`: the signed-in profile plus a teacher and a
@@ -435,10 +422,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
     },
     mfa: {
       loginChallenge: null,
-      stepUpChallenge: createMfaChallenge({
-        includeTotp: true,
-        sessionId: "session-42",
-      }),
+      stepUpChallenge: createMfaChallenge("session-42"),
     },
   }
   const adminUserTopics = new Map<string, string[]>()
@@ -893,11 +877,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       }
 
       if (username === "mfa@example.com") {
-        const challenge = createMfaChallenge({
-          includeTotp: true,
-          defaultMethod: "totp",
-          sessionId: "session-84",
-        })
+        const challenge = createMfaChallenge("session-84")
         state.mfa.loginChallenge = challenge
         await route.fulfill({
           status: 202,

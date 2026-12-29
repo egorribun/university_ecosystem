@@ -589,7 +589,7 @@ describe("__root.tsx components", () => {
         window,
         "__UE_STATIC_SPA_DOCUMENT_MOUNT__"
       )
-      const policyCacheKeys = ["__ttAppPolicy", "__ttSanitizePolicy"] as const
+      const policyCacheKeys = ["__ttAppPolicy"] as const
       const previousPolicyCache = policyCacheKeys.map((key) => ({
         key,
         hadOwnProperty: Object.prototype.hasOwnProperty.call(window, key),

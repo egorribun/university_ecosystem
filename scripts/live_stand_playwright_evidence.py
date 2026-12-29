@@ -4228,7 +4228,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "schedule-hydration-i18n.live.spec.ts": (87, 91),
     "search-dialog-keyboard.live.spec.ts": (9, 68, 218, 225, 232),
     "settings-password-change-rollback.live.spec.ts": (142,),
-    "settings-radio-focus.live.spec.ts": (20, 226, 298),
+    "settings-radio-focus.live.spec.ts": (20, 139, 180),
     "settings-tabs-keyboard.live.spec.ts": (5,),
     "settings-theme-roundtrip.live.spec.ts": (75,),
     "ssr-hydration-i18n.live.spec.ts": (442, 454, 468),
