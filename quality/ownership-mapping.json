@@ -19,7 +19,6 @@
     "gen/go/": "@egorribun",
     "frontend/wasm-sanitizer/": "@egorribun",
     "frontend/rust-crypto/": "@egorribun",
-    "infra/": "@egorribun",
     "infrastructure/": "@egorribun",
     "k8s/": "@egorribun",
     "charts/": "@egorribun",

@@ -92138,7 +92138,9 @@ _PR4PLAT_HUNKS = {
 
 # The pr3 layers get the bytes of the pr3 branch.
 def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newest layer restores the baseline from before the unused hero texts left.
+    # The newest layer restores ADR-047 from before the dead ownership entry left.
+    actual = _infraentry_source_if_current(path, actual)
+    # Then the baseline from before the unused hero texts left.
     actual = _herotext_source_if_current(path, actual)
     # The newest layer restores the files from before the renamed TOTP issuer.
     actual = _guuname_source_if_current(path, actual)
@@ -92155,7 +92157,9 @@ def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The platform layers get the bytes of the platform branch.
 def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newest layer restores the baseline from before the unused hero texts left.
+    # The newest layer restores ADR-047 from before the dead ownership entry left.
+    actual = _infraentry_source_if_current(path, actual)
+    # Then the baseline from before the unused hero texts left.
     actual = _herotext_source_if_current(path, actual)
     # The newest layer restores the files from before the renamed TOTP issuer.
     actual = _guuname_source_if_current(path, actual)
@@ -92172,9 +92176,8 @@ def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The root already leaves out a release freeze's own record of the policy.
 def _pr4join_live_bytes(path: str) -> bytes:
-    return _guuname_source_if_current(
-        path, _herotext_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
-    )
+    live = _infraentry_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    return _guuname_source_if_current(path, _herotext_source_if_current(path, live))
 
 
 _PR4JOIN_VIEWS = {
@@ -92522,3 +92525,80 @@ def test_herotext_rebinds_its_records_and_adds_none() -> None:
 
 
 # --- herotext layer: end ---
+
+
+# --- infraentry layer: begin ---
+# ADR-047 records that the owner approved (2026-12-29) removing the ownership
+# entry of a folder that no longer exists. Restore only: the record goes back to
+# its exact predecessor before any older layer reads it. No finding, record,
+# identity or date changes.
+# path -> (exact predecessor digest, exact current digest)
+_INFRAENTRY_PINS = {
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        bytes.fromhex(
+            "6d 18 be ea 45 da dc d4 54 e0 b9 53 8c 15 c6 ff"
+            " 44 0b 67 21 b5 e8 ff 34 a1 8c 4c 2d 3d 15 53 6c"
+        ),
+        bytes.fromhex(
+            "b2 9f 77 1a 7c 16 27 ab 6c 02 9b c7 6a bd eb 50"
+            " 42 6a e9 58 f6 79 10 66 54 65 a6 dd ff f0 31 70"
+        ),
+    ),
+}
+# path -> zlib JSON list of [current start, current count, predecessor lines]
+_INFRAENTRY_HUNKS = {
+    "docs/adr/ADR-047-risk-based-quality-policy.md": bytes.fromhex(
+        "78 da 8b 8e 36 31 35 31 d3 31 34 d6 89 8e 8d 8d 05 00 1a ab 03 b8"
+    ),
+}
+
+
+def _infraentry_source_if_current(path: str, actual: bytes) -> bytes:
+    # Older layers name a renamed source by its previous path.
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _INFRAENTRY_PINS
+        and hashlib.sha256(actual).digest() == _INFRAENTRY_PINS[bound][1]
+    ):
+        return _pr3join_restore(_INFRAENTRY_PINS, _INFRAENTRY_HUNKS, bound, actual)
+    return actual
+
+
+def _infraentry_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_INFRAENTRY_PINS))
+def test_infraentry_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _INFRAENTRY_PINS[path]
+    live = _infraentry_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _infraentry_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _infraentry_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _infraentry_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_INFRAENTRY_PINS))
+def test_infraentry_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _infraentry_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_INFRAENTRY_PINS, _INFRAENTRY_HUNKS, path, changed)
+    previous, _current = _INFRAENTRY_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _INFRAENTRY_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _infraentry_source_if_current(path, changed)
+
+
+def test_infraentry_leaves_other_sources_alone() -> None:
+    assert _infraentry_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- infraentry layer: end ---
