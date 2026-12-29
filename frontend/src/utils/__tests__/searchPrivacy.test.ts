@@ -176,6 +176,19 @@ describe("hideSearchTextInEvent", () => {
   })
 })
 
+describe("hideSearchTextInEvent with shared and self-containing lists", () => {
+  it("copies a list once, however often the event holds it", () => {
+    const list: unknown[] = [`/news?q=${TYPED}`]
+    list.push(list)
+
+    const hidden = hideSearchTextInEvent({ first: list, again: list })
+
+    expect(hidden.first[0]).toBe("/news?q=REDACTED")
+    expect(hidden.first[1]).toBe(hidden.first)
+    expect(hidden.again).toBe(hidden.first)
+  })
+})
+
 describe("reports the Sentry SDK sends", () => {
   const sent: string[] = []
   const referrer = `${window.location.origin}/events?q=${TYPED}`

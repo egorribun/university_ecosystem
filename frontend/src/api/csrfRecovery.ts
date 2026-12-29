@@ -13,7 +13,7 @@ export async function forceRefreshCsrfCookie(signal?: AbortSignal): Promise<bool
 
   const controller = new AbortController()
   const abort = () => controller.abort()
-  signal?.addEventListener("abort", abort, { once: true })
+  signal?.addEventListener("abort", abort)
   const timeout = setTimeout(abort, 8_000)
   try {
     const response = await fetch("/api/v1/auth/csrf-cookie", {

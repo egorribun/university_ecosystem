@@ -767,7 +767,7 @@ function sameOriginHref(value: string): string | null {
 }
 
 function replayBody(record: QueuedRecord): string | undefined {
-  if (record.payload === undefined || record.method === "GET" || record.method === "HEAD") {
+  if (record.method === "GET" || record.method === "HEAD") {
     return undefined
   }
   return JSON.stringify(record.payload)

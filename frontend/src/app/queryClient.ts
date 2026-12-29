@@ -141,10 +141,11 @@ async function getIdbQuotaBytes(): Promise<number> {
 function estimateSerializedSize(value: unknown, limit: number): number {
   const seen = new WeakSet<object>()
   let total = 0
-  const stack: unknown[] = [value]
+  // The walk appends the children it meets to the list it is iterating.
+  const pending: unknown[] = [value]
 
-  while (stack.length > 0 && total <= limit) {
-    const current = stack.pop()
+  for (const current of pending) {
+    if (total > limit) break
     if (current === null || current === undefined) {
       total += 4
       continue
@@ -162,19 +163,16 @@ function estimateSerializedSize(value: unknown, limit: number): number {
       seen.add(obj)
       if (Array.isArray(obj)) {
         total += 2 + Math.max(0, obj.length - 1)
-        for (let i = obj.length - 1; i >= 0; i--) {
-          stack.push(obj[i])
-        }
+        for (const item of obj) pending.push(item)
       } else {
         total += 2
         const entries = Object.entries(obj as Record<string, unknown>)
         let included = 0
-        for (let i = entries.length - 1; i >= 0; i--) {
-          const [k, v] = entries[i]!
+        for (const [k, v] of entries) {
           if (v === undefined || typeof v === "function" || typeof v === "symbol") continue
           total += k.length + 3 + (included > 0 ? 1 : 0)
           included += 1
-          stack.push(v)
+          pending.push(v)
         }
       }
     }
@@ -220,7 +218,6 @@ export function createIDBPersister(idbValidKey: IDBValidKey) {
 }
 
 let cacheIdentity: string | null = null
-let cacheEpoch = 0
 let restoredClient: PersistedClient | undefined
 let persistenceQueue: Promise<void> = Promise.resolve()
 const cacheIdentityListeners = new Set<() => void>()
@@ -272,7 +269,6 @@ export function clearQueryClient(client: QueryClient, { refetchLive = true } = {
 }
 
 const retireBrowserQueryState = (refetchLive: boolean) => {
-  cacheEpoch += 1
   invalidateSessionEpoch()
   // PersistQueryClientProvider hydrates after awaiting restoreClient. Invalidate
   // the returned object too, closing the final restore-to-hydrate microtask gap.
@@ -383,12 +379,9 @@ useAuthStore.subscribe((state, previousState) => {
       if (client?.getQueryData(profileKey) === null) signedOutClients.push(client)
     }
   }
-  const publishSignedOutSnapshots =
-    signedOutClients.length > 0
-      ? () => {
-          for (const client of signedOutClients) client.setQueryData(profileKey, null)
-        }
-      : undefined
+  const publishSignedOutSnapshots = () => {
+    for (const client of signedOutClients) client.setQueryData(profileKey, null)
+  }
   updateQueryCacheIdentity(owner, publishSignedOutSnapshots, settledWithoutOwner)
 })
 
@@ -402,7 +395,6 @@ const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
 const hasPersistedClientShape = (value: unknown): value is PersistedClient => {
   if (
     !isObjectRecord(value) ||
-    typeof value.timestamp !== "number" ||
     !Number.isFinite(value.timestamp) ||
     typeof value.buster !== "string" ||
     !isObjectRecord(value.clientState)
@@ -418,7 +410,6 @@ const hasPersistedClientShape = (value: unknown): value is PersistedClient => {
         isObjectRecord(query) &&
         typeof query.queryHash === "string" &&
         Array.isArray(query.queryKey) &&
-        typeof query.dehydratedAt === "number" &&
         Number.isFinite(query.dehydratedAt) &&
         isObjectRecord(query.state) &&
         (query.meta === undefined || isObjectRecord(query.meta))
@@ -547,9 +538,9 @@ const ownerFromStorageKey = (key: string): string | undefined => {
   // sanitizeStoredSnapshots filters to this prefix before calling the helper.
   try {
     const owner = decodeURIComponent(key.slice(SNAPSHOT_KEY_PREFIX.length))
-    return owner.length > 0 && scopedKey(owner) === key ? owner : undefined
+    return scopedKey(owner) === key ? owner : undefined
   } catch {
-    return undefined
+    // A malformed escape names no owner.
   }
 }
 
@@ -557,7 +548,6 @@ const ownerFromStorageKey = (key: string): string | undefined => {
 async function sanitizeStoredSnapshots(owns: () => boolean): Promise<void> {
   const migration = persistenceQueue.then(async () => {
     const allKeys = await keys()
-    if (!owns()) return
     const v2Keys = allKeys.filter(
       (key): key is string => typeof key === "string" && key.startsWith(SNAPSHOT_KEY_PREFIX)
     )
@@ -590,15 +580,14 @@ async function sanitizeStoredSnapshots(owns: () => boolean): Promise<void> {
 export const idbPersister: Persister = {
   async persistClient(client) {
     const owner = cacheIdentity
-    const epoch = cacheEpoch
-    const session = captureSessionEpoch()
+    // Every identity change also ends the session epoch captured here.
+    const owns = captureSessionEpoch()
     if (!owner || !getBrowserSessionGeneration() || !hasPersistedClientShape(client)) return
     // Check an available profile witness before filtering it out. The current
     // cache identity and per-owner namespace bind new profile-free snapshots.
     if (!belongsToOwner(client, owner)) return
     const persistableClient = withoutNonPersistentMutations(withoutSensitiveQueries(client))
     const key = scopedKey(owner)
-    const owns = () => session() && cacheIdentity === owner && cacheEpoch === epoch
     const write = persistenceQueue.then(async () => {
       if (!owns()) return
       await createIDBPersister(key).persistClient(persistableClient)
@@ -615,9 +604,7 @@ export const idbPersister: Persister = {
     // provider waits. Anonymous/cold workers must not hydrate account data.
     const owner = await waitForConfirmedUserId()
     if (!owner || !getBrowserSessionGeneration() || cacheIdentity !== owner) return undefined
-    const epoch = cacheEpoch
-    const session = captureSessionEpoch()
-    const owns = () => session() && cacheIdentity === owner && cacheEpoch === epoch
+    const owns = captureSessionEpoch()
     await sanitizeStoredSnapshots(owns)
     if (!owns()) return undefined
     const saved = await get<PersistedClient>(scopedKey(owner))

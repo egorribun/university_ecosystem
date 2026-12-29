@@ -309,10 +309,7 @@ const csrfReplayBody = (config: CsrfRecoveryConfig): (() => unknown) | undefined
   if (typeof body !== "string") return
   const contentType = AxiosHeaders.from(config.headers).get("Content-Type")
   if (typeof contentType !== "string") return
-  const separator = contentType.indexOf(";")
-  const mediaType = (separator < 0 ? contentType : contentType.slice(0, separator))
-    .trim()
-    .toLowerCase()
+  const mediaType = contentType.split(";", 1)[0]!.trim().toLowerCase()
   if (mediaType === "application/x-www-form-urlencoded") {
     const requestUrl = new URL(api.getUri(config), window.location.origin)
     if (
@@ -332,7 +329,7 @@ const csrfReplayBody = (config: CsrfRecoveryConfig): (() => unknown) | undefined
     JSON.parse(body)
     return () => body
   } catch {
-    return
+    // A body that is not the JSON it claims to be is not replayed.
   }
 }
 
@@ -349,7 +346,7 @@ const isTrustedCsrfResponse = (config: CsrfRecoveryConfig, error: unknown): bool
   )
     return false
   const responseUrl = candidate.response?.request?.responseURL ?? candidate.request?.responseURL
-  if (typeof responseUrl !== "string" || responseUrl.length === 0) return false
+  if (typeof responseUrl !== "string") return false
   try {
     const requested = new URL(api.getUri(config), window.location.origin)
     const received = new URL(responseUrl)
@@ -494,22 +491,15 @@ export const fetchAnonymousNewsPage = ({
   return (async () => {
     const requestController = new AbortController()
     const abortFromCaller = () => requestController.abort(signal?.reason)
-    let callerAbortListenerAttached = false
-    if (signal?.aborted) {
-      abortFromCaller()
-    } else if (signal) {
-      signal.addEventListener("abort", abortFromCaller, { once: true })
-      callerAbortListenerAttached = true
-    }
+    if (signal?.aborted) abortFromCaller()
+    else signal?.addEventListener("abort", abortFromCaller)
 
     let rejectAbortedRequest: ((reason?: unknown) => void) | undefined
     const abortedRequest = new Promise<never>((_resolve, reject) => {
       rejectAbortedRequest = reject
     })
     const rejectOnAbort = () => rejectAbortedRequest?.(requestController.signal.reason)
-    requestController.signal.addEventListener("abort", rejectOnAbort, {
-      once: true,
-    })
+    requestController.signal.addEventListener("abort", rejectOnAbort)
     if (requestController.signal.aborted) rejectOnAbort()
 
     const timeoutId = setTimeout(() => {
@@ -517,10 +507,7 @@ export const fetchAnonymousNewsPage = ({
     }, ANONYMOUS_NEWS_TIMEOUT_MS)
     const cleanup = () => {
       clearTimeout(timeoutId)
-      requestController.signal.removeEventListener("abort", rejectOnAbort)
-      if (signal && callerAbortListenerAttached) {
-        signal.removeEventListener("abort", abortFromCaller)
-      }
+      signal?.removeEventListener("abort", abortFromCaller)
     }
     const requestInit: RequestInit = {
       method: "GET",
@@ -718,7 +705,7 @@ const resolveSameOriginCanonicalPath = (config: InternalAxiosRequestConfig) => {
   const hasApiVersionBase = rawBaseUrl.replace(/\/+$/u, "").endsWith("/api/v1")
   const combinedUrl = isAbsoluteUrl
     ? rawUrl
-    : rawBaseUrl.replace(/\/+$/u, "") + "/" + rawUrl.replace(/^\/+/, "")
+    : rawBaseUrl.replace(/\/+$/u, "") + "/" + rawUrl.replace(/^\//, "")
 
   let parsed: URL
   try {
@@ -834,7 +821,7 @@ api.interceptors.request.use(async (config) => {
   if (
     !isSsrRuntime &&
     !candidate.__csrfRecoveryAttempted &&
-    ["post", "put", "patch", "delete"].includes(config.method ?? "") &&
+    ["post", "put", "patch", "delete"].some((method) => method === config.method) &&
     config.data instanceof FormData &&
     hasDefaultRequestTransforms(config)
   ) {
@@ -1029,7 +1016,7 @@ api.interceptors.response.use(
         config.data = replay()
         // The first dispatch already ran Axios' default serializer. Preserve
         // exactly those bytes or the captured multipart fields on replay.
-        config.transformRequest = [(data: unknown) => data]
+        config.transformRequest = []
         return await api.request(config)
       } finally {
         if (ownsCsrfRecoveryKey(config)) _cleanupIdempotencyKey(config)
