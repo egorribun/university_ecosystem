@@ -716,7 +716,15 @@ async def test_create_chat_with_erased_account_leaves_dm_key_null_and_reuses_cha
 
     db_session.expunge_all()
     alice_reloaded = await db_session.get(User, alice_id)
-    assert alice_reloaded is not None
+    erased_reloaded = await db_session.get(User, erased_id)
+    assert alice_reloaded is not None and erased_reloaded is not None
+
+    # The conversation is older than the erasure; the service starts no new one.
+    first = await ChatRepository(db_session).create_chat(
+        [alice_reloaded, erased_reloaded]
+    )
+    await db_session.commit()
+    await db_session.refresh(alice_reloaded)
 
     cache, _client, _lock = _fake_cache()
     service = ChatCreationService(uow_from_session(db_session), db_session, cache)
@@ -734,7 +742,6 @@ async def test_create_chat_with_erased_account_leaves_dm_key_null_and_reuses_cha
             new=AsyncMock(return_value={}),
         ),
     ):
-        first = await service.create_chat(alice_reloaded, erased_id, "en")
         second = await service.create_chat(alice_reloaded, erased_id, "en")
 
     assert second.id == first.id

@@ -268,6 +268,86 @@ describe("Service Worker push handler edge cases", () => {
         }
       )
     })
+
+    it.each([
+      { label: "401 signed-out", status: 401, expectedUrl: "/dashboard" },
+      { label: "503 generic", status: 503, expectedUrl: "/" },
+    ])(
+      "preserves silent without vibrate when options.silent is true on $label",
+      async ({ status, expectedUrl }) => {
+        const fetchMock = vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          json: async () => ({}),
+        })
+        vi.stubGlobal("fetch", fetchMock)
+
+        await dispatchPush({
+          title: "Quiet alert",
+          body: "Should stay quiet",
+          url: "/",
+          options: { silent: true },
+          data: {
+            recipientUserId: VALID_USER_ID,
+          },
+        })
+
+        expect(fetchMock).toHaveBeenCalledOnce()
+        expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+          getDefaultNotificationTitle(),
+          expect.objectContaining({
+            body: getDefaultNotificationBody(),
+            silent: true,
+            data: { url: expectedUrl },
+          })
+        )
+        const shownOptions: unknown = mockRegistration.showNotification.mock.calls[0]?.[1]
+        if (typeof shownOptions !== "object" || shownOptions === null) {
+          throw new Error("Expected notification options object")
+        }
+        expect(Object.hasOwn(shownOptions, "vibrate")).toBe(false)
+      }
+    )
+
+    it.each([
+      { label: "401 signed-out", status: 401, expectedUrl: "/dashboard" },
+      { label: "503 generic", status: 503, expectedUrl: "/" },
+    ])(
+      "sets silent without vibrate when data.dnd_suppressed is true on $label",
+      async ({ status, expectedUrl }) => {
+        const fetchMock = vi.fn().mockResolvedValue({
+          ok: false,
+          status,
+          json: async () => ({}),
+        })
+        vi.stubGlobal("fetch", fetchMock)
+
+        await dispatchPush({
+          title: "Quiet alert",
+          body: "Should stay quiet",
+          url: "/",
+          data: {
+            recipientUserId: VALID_USER_ID,
+            dnd_suppressed: true,
+          },
+        })
+
+        expect(fetchMock).toHaveBeenCalledOnce()
+        expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+          getDefaultNotificationTitle(),
+          expect.objectContaining({
+            body: getDefaultNotificationBody(),
+            silent: true,
+            data: { url: expectedUrl },
+          })
+        )
+        const shownOptions: unknown = mockRegistration.showNotification.mock.calls[0]?.[1]
+        if (typeof shownOptions !== "object" || shownOptions === null) {
+          throw new Error("Expected notification options object")
+        }
+        expect(Object.hasOwn(shownOptions, "vibrate")).toBe(false)
+      }
+    )
   })
 
   describe("notification click action resolution and offline reporting", () => {

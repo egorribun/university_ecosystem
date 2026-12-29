@@ -2,19 +2,24 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import urlparse
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, UploadFile
 from sqlalchemy import Select
+from starlette.datastructures import Headers
 
 from app.api import chat as chat_api
 from app.api.chat import _chat_attachment_url_matches_resource
 from app.models.chat import Attachment, Chat, Message
-from app.services.storage import StaticFSStorage
+from app.services.chat.attachment_service import _is_managed_url
+from app.services.storage import S3Storage, StaticFSStorage, get_storage_backend
+from app.utils import files as file_utils
 from tests.conftest import call_injected
 
 
@@ -268,3 +273,206 @@ def test_hierarchical_attachment_url_requires_exact_filename_match() -> None:
         )
         is False
     )
+
+
+class _FakeAsyncS3Body:
+    def __init__(self, data: bytes) -> None:
+        self._data = data
+        self._offset = 0
+
+    async def __aenter__(self) -> _FakeAsyncS3Body:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    async def read(self, amount: int = -1) -> bytes:
+        if amount < 0:
+            chunk = self._data[self._offset :]
+            self._offset = len(self._data)
+            return chunk
+        chunk = self._data[self._offset : self._offset + amount]
+        self._offset += len(chunk)
+        return chunk
+
+
+class _FakeAsyncS3Client:
+    def __init__(self) -> None:
+        self.objects: dict[tuple[str, str], bytes] = {}
+
+    async def put_object(
+        self, *, Bucket: str, Key: str, Body: bytes, **_kwargs: Any
+    ) -> None:
+        self.objects[(Bucket, Key)] = Body
+
+    async def get_object(self, *, Bucket: str, Key: str) -> dict[str, Any]:
+        if (Bucket, Key) not in self.objects:
+            raise FileNotFoundError(Key)
+        return {"Body": _FakeAsyncS3Body(self.objects[(Bucket, Key)])}
+
+    async def delete_object(self, *, Bucket: str, Key: str) -> None:
+        self.objects.pop((Bucket, Key), None)
+
+
+@pytest.mark.asyncio
+async def test_s3_relative_base_url_saves_canonical_chat_attachment_and_downloads(
+    db_session,
+    user_factory,
+    monkeypatch,
+) -> None:
+    member = await user_factory()
+    chat = Chat(participants=[member])
+    db_session.add(chat)
+    await db_session.flush()
+
+    live_message = Message(chat_id=chat.id, sender_id=member.id, content="live")
+    db_session.add(live_message)
+    await db_session.flush()
+
+    fake_s3 = _FakeAsyncS3Client()
+    storage = S3Storage(
+        bucket="uploads",
+        base_url="/api/v1/img",
+        static_origin="https://campus.example",
+        client=fake_s3,
+    )
+    monkeypatch.setattr(file_utils, "_get_storage_backend", lambda: storage)
+    monkeypatch.setattr(chat_api, "_get_storage_backend", lambda: storage)
+    monkeypatch.setattr(file_utils, "scan_for_malware", AsyncMock())
+
+    payload = b"%PDF-1.4\ntarget bytes"
+    upload = UploadFile(
+        file=BytesIO(payload),
+        size=len(payload),
+        filename="report.pdf",
+        headers=Headers({"content-type": "application/pdf"}),
+    )
+    meta = await file_utils.save_attachment(
+        upload,
+        "chat_uploads",
+        f"chat_{chat.id}",
+        locale="en",
+        allowed_mime_types={"application/pdf"},
+        allowed_extensions={"pdf"},
+        max_size_bytes=1024,
+        return_meta=True,
+        canonical_static_url=True,
+    )
+    assert isinstance(meta, dict)
+    canonical_url = str(meta["url"])
+    assert canonical_url.startswith("https://campus.example/api/v1/img/chat_uploads/")
+
+    stored_filename = Path(urlparse(canonical_url).path).name
+    object_key = ("uploads", f"chat_uploads/{stored_filename}")
+    assert fake_s3.objects[object_key] == payload
+
+    db_session.add(
+        Attachment(
+            message_id=live_message.id,
+            url=canonical_url,
+            file_type="file",
+            filename="report.pdf",
+            size=len(payload),
+        )
+    )
+    await db_session.commit()
+
+    response = await call_injected(
+        chat_api.download_chat_attachment,
+        chat.id,
+        stored_filename,
+        current_user=member,
+        locale="en",
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    assert response.status_code == 200
+    assert response.body == payload
+
+    assert _is_managed_url(storage, canonical_url) is True
+    assert (
+        _is_managed_url(
+            storage,
+            f"https://evil.example/api/v1/img/chat_uploads/chat_{chat.id}/other.pdf",
+        )
+        is False
+    )
+
+    await storage.delete_file(canonical_url)
+    assert object_key not in fake_s3.objects
+
+    public_url = await storage.save_file("avatars/pic.webp", b"img")
+    assert public_url == "/api/v1/img/avatars/pic.webp"
+
+    configured_backend = get_storage_backend(
+        SimpleNamespace(
+            storage_backend="s3",
+            storage_s3_bucket="uploads",
+            storage_s3_base_url="/api/v1/img",
+            storage_static_origin="https://campus.example",
+        )
+    )
+    assert isinstance(configured_backend, S3Storage)
+    assert configured_backend.static_origin == "https://campus.example"
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "//evil.example/img",
+        "/api?bad",
+        "/api#bad",
+        "foo:bar",
+        "/api with space",
+        "api/v1/img",
+        "/api/../evil",
+        "/api//img",
+        "/api;p/img",
+        "/api/%2e%2e/img",
+        "https://cdn.example.com/api/../img",
+        "https://reader@cdn.example.com/img",
+    ],
+)
+def test_s3_canonical_file_url_rejects_invalid_base_url(base_url: str) -> None:
+    storage = S3Storage(
+        bucket="uploads",
+        base_url=base_url,
+        static_origin="https://campus.example",
+    )
+    with pytest.raises(ValueError):
+        storage.canonical_file_url("chat_uploads/a.pdf")
+
+
+def test_s3_canonical_file_url_normalizes_uppercase_scheme_and_host() -> None:
+    storage = S3Storage(
+        bucket="uploads",
+        base_url="HTTPS://CDN.EXAMPLE.COM/api/v1/img",
+        static_origin="https://campus.example",
+    )
+    expected = "https://cdn.example.com/api/v1/img/chat_uploads/a.pdf"
+
+    assert storage.canonical_file_url("chat_uploads/a.pdf") == expected
+    assert storage._extract_key(expected) == "chat_uploads/a.pdf"
+
+
+def test_s3_canonical_file_url_trailing_slash_round_trips_cleanly() -> None:
+    storage = S3Storage(
+        bucket="uploads",
+        base_url="https://cdn.example.com/img/",
+        static_origin="https://campus.example",
+    )
+    canonical_url = storage.canonical_file_url("chat_uploads/a.pdf")
+
+    assert canonical_url == "https://cdn.example.com/img/chat_uploads/a.pdf"
+    assert "//" not in urlparse(canonical_url).path
+    assert storage._extract_key(canonical_url) == "chat_uploads/a.pdf"
+
+
+def test_get_storage_backend_s3_rejects_empty_static_origin() -> None:
+    settings = SimpleNamespace(
+        storage_backend="s3",
+        storage_s3_bucket="uploads",
+        storage_s3_base_url="/api/v1/img",
+        storage_static_origin="",
+    )
+    with pytest.raises(ValueError):
+        get_storage_backend(settings)

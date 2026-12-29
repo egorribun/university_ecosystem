@@ -7,13 +7,19 @@ cache invalidation are patched. The real `settings` supply the 3..100 bound.
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import func, select, update
 
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.localization import translate
+from app.models import User
+from app.models.chat import Chat
+from app.repositories.unit_of_work import uow_from_session
 from app.services.chat.creation_service import ChatCreationService
 
 
@@ -87,7 +93,7 @@ async def _create_group_with_total(total: int):
     creator = _mock_user()
     other_ids = [uuid.uuid4() for _ in range(total - 1)]
     uow = _mock_uow()
-    uow.chats.get_users_by_ids = AsyncMock(
+    uow.chats.get_users_not_erased = AsyncMock(
         side_effect=lambda ids: [_mock_user(pid) for pid in ids]
     )
     dto = _mock_group_dto(creator.id, other_ids, name="Team")
@@ -210,7 +216,7 @@ async def test_create_group_happy_path():
     creator = _mock_user()
     m1, m2 = uuid.uuid4(), uuid.uuid4()
     uow = _mock_uow()
-    uow.chats.get_users_by_ids = AsyncMock(
+    uow.chats.get_users_not_erased = AsyncMock(
         side_effect=lambda ids: [_mock_user(pid) for pid in ids]
     )
     dto = _mock_group_dto(creator.id, [m1, m2], name="Team Chat")
@@ -227,3 +233,103 @@ async def test_create_group_happy_path():
     assert len(result.participants) == 3
     uow.chats.create_group.assert_awaited_once()
     uow.commit.assert_awaited_once()
+
+
+def _fake_lock_cache():
+    lock = SimpleNamespace(
+        acquire=AsyncMock(return_value=True),
+        release=AsyncMock(),
+    )
+    client = SimpleNamespace(lock=MagicMock(return_value=lock))
+    return SimpleNamespace(_get_client=AsyncMock(return_value=client))
+
+
+def _db_svc(db_session):
+    return ChatCreationService(
+        uow_from_session(db_session), db_session, _fake_lock_cache()
+    )
+
+
+async def _set_account_state(db_session, user: User, account_state: str) -> None:
+    values: dict[str, object] = {"is_active": False}
+    if account_state == "erased":
+        values["hashed_password"] = ANONYMIZED_USER_CREDENTIAL
+    await db_session.execute(update(User).where(User.id == user.id).values(**values))
+    await db_session.commit()
+    await db_session.refresh(user)
+
+
+@pytest.mark.asyncio
+async def test_create_chat_starts_no_new_chat_with_an_erased_account(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    target = await user_factory()
+    await _set_account_state(db_session, target, "erased")
+    await db_session.refresh(creator)
+    svc = _db_svc(db_session)
+
+    first, second, third = _patched_side_effects()
+    with first, second, third, pytest.raises(HTTPException) as exc:
+        await svc.create_chat(creator, target.id, "en")
+
+    assert exc.value.status_code == 404
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0
+
+
+@pytest.mark.asyncio
+async def test_create_chat_still_reaches_a_deactivated_account(
+    db_session, user_factory
+):
+    creator = await user_factory()
+    target = await user_factory()
+    await _set_account_state(db_session, target, "deactivated")
+    await db_session.refresh(creator)
+    svc = _db_svc(db_session)
+
+    first, second, third = _patched_side_effects()
+    with first, second, third:
+        result = await svc.create_chat(creator, target.id, "en")
+
+    assert {person.id for person in result.participants} == {creator.id, target.id}
+
+
+@pytest.mark.asyncio
+async def test_create_group_takes_a_deactivated_account(db_session, user_factory):
+    creator = await user_factory()
+    active_member = await user_factory()
+    target = await user_factory()
+    await _set_account_state(db_session, target, "deactivated")
+    await db_session.refresh(creator)
+    await db_session.refresh(active_member)
+    svc = _db_svc(db_session)
+
+    first, second, third = _patched_side_effects()
+    with first, second, third:
+        result = await svc.create_group(
+            creator, "Team", [active_member.id, target.id], "en"
+        )
+
+    assert {person.id for person in result.participants} == {
+        creator.id,
+        active_member.id,
+        target.id,
+    }
+
+
+@pytest.mark.asyncio
+async def test_create_group_rejects_an_erased_member(db_session, user_factory):
+    creator = await user_factory()
+    active_member = await user_factory()
+    target = await user_factory()
+    await _set_account_state(db_session, target, "erased")
+    await db_session.refresh(creator)
+    await db_session.refresh(active_member)
+    svc = _db_svc(db_session)
+
+    first, second, third = _patched_side_effects()
+    with first, second, third, pytest.raises(HTTPException) as exc:
+        await svc.create_group(creator, "Team", [active_member.id, target.id], "en")
+
+    assert exc.value.status_code == 404
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0

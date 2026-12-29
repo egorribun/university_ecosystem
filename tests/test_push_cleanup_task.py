@@ -41,7 +41,7 @@ async def test_send_test_processes_results_after_delivery() -> None:
     from app.routers import notifications
     from app.schemas.notifications import PushTestRequest
 
-    target = SimpleNamespace(id=uuid.uuid4())
+    target = SimpleNamespace(id=uuid.uuid4(), is_active=True)
     subscription = SimpleNamespace(
         id=uuid.uuid4(),
         user_id=target.id,

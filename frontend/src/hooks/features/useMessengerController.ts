@@ -784,8 +784,8 @@ export const useMessengerController = () => {
     }),
     enabled: !!selectedChatId && detailNeeded,
     retry: false,
-    // This runs only when the server's list lacks the chat, so a cached copy, even a
-    // fresh one restored on reload, may belong to a chat this user has just lost.
+    // Always revalidate on mount: a missing chat may have been revoked, and a
+    // listed group may carry stale metadata or read receipts from disk cache.
     staleTime: 0,
   })
   const singleChatPage = useMemo(
@@ -894,12 +894,27 @@ export const useMessengerController = () => {
     const detail =
       projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
     if (inList) {
-      return inList.chat_type === "group" && detail
-        ? {
-            ...inList,
-            read_receipts: mergeReadReceipts(inList.read_receipts, detail.read_receipts),
-          }
-        : inList
+      if (inList.chat_type !== "group" || !detail) return inList
+      // A tie keeps the list: a change of the roster does not move updated_at, and the
+      // age of a cached answer says nothing about the age of what it holds.
+      const preferDetailMetadata =
+        Date.parse(detail.updated_at ?? "") > Date.parse(inList.updated_at ?? "")
+      const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
+      if (preferDetailMetadata) {
+        return {
+          ...inList,
+          ...detail,
+          unread_count: inList.unread_count,
+          last_message: inList.last_message,
+          presence: inList.presence ?? detail.presence,
+          read_receipts: readReceipts,
+        }
+      }
+      return {
+        ...inList,
+        presence: inList.presence ?? detail.presence,
+        read_receipts: readReceipts,
+      }
     }
     return detail
   }, [selectedChatId, singleChatData, chats, projectedSingleChat])
