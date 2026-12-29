@@ -7,6 +7,7 @@ rendered with the values the chart README documents.
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -96,6 +97,7 @@ COMPONENTS = {
     "wsHub": "ws-hub",
     "fileProcessor": "file-processor",
     "outboxWorker": "outbox-worker",
+    "notificationsWorker": "notifications-worker",
     "backup": "backup",
     "partitionMaintenance": "partition-maintenance",
 }
@@ -652,6 +654,63 @@ def test_service_account_values_accept_annotations_only() -> None:
         _release("staging", "--set-string", "backend.serviceAccount.name=other")
 
     assert "serviceAccount" in error.value.stderr
+
+
+def test_every_rbac_component_allows_service_account_annotations_in_schema() -> None:
+    """Keep rbac.yaml, values.schema.json and README aligned on ServiceAccounts."""
+    rbac = (ROOT / "charts/university-ecosystem/templates/rbac.yaml").read_text(
+        encoding="utf-8"
+    )
+    dict_match = re.search(
+        r"\$componentValuesKeys\s*:=\s*dict\b(.*?)-?\}\}",
+        rbac,
+        flags=re.DOTALL,
+    )
+    assert dict_match is not None
+    pairs = [
+        (item.group(1), item.group(2))
+        for item in re.finditer(r'"([^"]+)"\s+"([^"]+)"', dict_match.group(1))
+    ]
+    assert pairs
+    values_keys = [values_key for _, values_key in pairs]
+    assert "notificationsWorker" in values_keys
+
+    schema = _mapping(
+        json.loads(
+            (ROOT / "charts/university-ecosystem/values.schema.json").read_text(
+                encoding="utf-8"
+            )
+        )
+    )
+    properties = _mapping(schema["properties"])
+    expected_ref = {"$ref": "#/definitions/componentServiceAccount"}
+    missing_in_schema: list[str] = []
+    for values_key in values_keys:
+        component_props = _mapping(_mapping(properties[values_key])["properties"])
+        if component_props.get("serviceAccount") != expected_ref:
+            missing_in_schema.append(values_key)
+    assert not missing_in_schema, (
+        f"missing componentServiceAccount schema for: {missing_in_schema}"
+    )
+
+    readme = (ROOT / "charts/university-ecosystem/README.md").read_text(
+        encoding="utf-8"
+    )
+    sentence_match = re.search(
+        r"`<component>\.serviceAccount\.annotations`.*?\.\s",
+        readme,
+        flags=re.DOTALL,
+    )
+    assert sentence_match is not None
+    named = {
+        item.group(1) for item in re.finditer(r"`([^`]+)`", sentence_match.group(0))
+    }
+    missing_in_readme = [
+        values_key for values_key in values_keys if values_key not in named
+    ]
+    assert not missing_in_readme, (
+        f"README serviceAccount.annotations sentence omits: {missing_in_readme}"
+    )
 
 
 # --- the deploy script -----------------------------------------------------------

@@ -151,7 +151,7 @@ async def test_quota_rejects_before_writing_and_counts_all_reservations(
 
 
 @pytest.mark.asyncio
-async def test_delayed_put_remains_charged_after_absence_and_late_write(
+async def test_delayed_put_remains_charged_within_pending_lease_after_absence_and_late_write(
     tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
 ) -> None:
     entered = asyncio.Event()
@@ -192,6 +192,67 @@ async def test_delayed_put_remains_charged_after_absence_and_late_write(
         assert late_file.read_bytes() == b"late"
         pending = await _reservations(ledger_factory)
         assert [(row.status, row.size_bytes) for row in pending] == [("pending", 4)]
+        assert await service.sweep_once() == 0
+    finally:
+        finish_put.set()
+        if not store_task.done():
+            completed, _ = await asyncio.wait({store_task}, timeout=2)
+            if not completed:
+                store_task.cancel()
+                completed, _ = await asyncio.wait({store_task}, timeout=2)
+                if not completed:
+                    pytest.fail(
+                        "delayed quarantine PUT task did not stop after cancellation"
+                    )
+        if store_task.done() and not store_task.cancelled():
+            error = store_task.exception()
+            if error is not None and not isinstance(error, QuarantineStoreUnavailable):
+                raise error
+
+
+@pytest.mark.asyncio
+async def test_delayed_put_after_pending_lease_expiry_releases_charge_and_leaves_late_write_untracked(
+    tmp_path: Path, ledger_factory: async_sessionmaker[AsyncSession]
+) -> None:
+    entered = asyncio.Event()
+    finish_put = asyncio.Event()
+
+    class DelayedPutStorage(StaticFSStorage):
+        async def save_file(
+            self, relative_path: str, data: bytes, **kwargs: Any
+        ) -> str:
+            entered.set()
+            await finish_put.wait()
+            await super().save_file(relative_path, data, **kwargs)
+            raise TimeoutError("write reached storage but acknowledgement was lost")
+
+    backend = DelayedPutStorage(tmp_path)
+    service = _service(backend, ledger_factory, retention_days=1)
+    store_task = asyncio.create_task(
+        service.store("quarantine/late-after-lease.bin", b"late")
+    )
+    try:
+        await asyncio.wait_for(entered.wait(), timeout=2)
+
+        pending = await _reservations(ledger_factory)
+        assert [(row.status, row.size_bytes) for row in pending] == [("pending", 4)]
+        async with ledger_factory() as session:
+            await session.execute(
+                update(QuarantineReservation).values(
+                    expires_at=datetime.now(UTC) - timedelta(seconds=1)
+                )
+            )
+            await session.commit()
+        assert await service.sweep_once() == 1
+        assert await _reservations(ledger_factory) == []
+
+        finish_put.set()
+        with pytest.raises(QuarantineStoreUnavailable):
+            await asyncio.wait_for(store_task, timeout=2)
+
+        late_file = tmp_path / "quarantine" / "late-after-lease.bin"
+        assert late_file.read_bytes() == b"late"
+        assert await _reservations(ledger_factory) == []
         assert await service.sweep_once() == 0
     finally:
         finish_put.set()

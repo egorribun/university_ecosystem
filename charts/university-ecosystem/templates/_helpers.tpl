@@ -554,7 +554,7 @@ server, as in docker-compose.prod-tls.yml. Both helpers are empty when it is off
 {{/*
 Mail and Web Push of the two Python workloads that send them. The chart takes
 neither the SMTP password nor the VAPID private key as a value: both are keys of
-the existing application Secret. A password is mounted only for smtp.user and the
+the existing application Secret. A password is mounted only when both smtp.host and smtp.user are set and the
 private key only with a public key, so a release that uses neither needs neither.
 */}}
 {{- define "university-ecosystem.deliverySecretKeys" -}}

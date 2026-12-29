@@ -60,7 +60,7 @@ corresponding plaintext variable.
 | `MVP_TENANT_SLUG` | Slug for the same bootstrap row: 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit. It must not belong to another tenant. | Empty |
 | `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this many seconds | `60` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL in minutes; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this value × 60 seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` for one email from one client address (an IPv6 `/64` counts as one address); see ADR-063. Empty disables them. | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
@@ -142,11 +142,11 @@ local-key operations and S3 behavior are unchanged.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STORAGE_BACKEND` | `static`, `local`, `s3`, `minio`. `docker-compose.prod.yml` sets `minio` for the backend and the outbox worker (credentials through `STORAGE_S3_*_FILE` secrets), the object store that the paired database/object snapshot covers; plain `static` keeps uploads in a Docker volume the snapshot does not read | `static` |
+| `STORAGE_BACKEND` | `static`, `filesystem`, `local`, `s3`, `minio`. `docker-compose.prod.yml` sets `minio` for the backend and the outbox worker (credentials through `STORAGE_S3_*_FILE` secrets), the object store that the paired database/object snapshot covers; plain `static` keeps uploads in a Docker volume the snapshot does not read | `static` |
 | `STORAGE_STATIC_BASE_URL` | Public URL for static files; an absolute HTTP(S) prefix also identifies private StaticFS attachments | `/static` |
 | `STORAGE_STATIC_ORIGIN` | Trusted backend origin with a lowercase HTTP(S) scheme for persisted private StaticFS identities when the public prefix is relative; no path, credentials, query or fragment | `http://localhost:8000` |
 | `STORAGE_QUARANTINE_QUOTA_BYTES` | Charged rejected-upload payload bytes per shared storage scope | `1073741824` |
-| `STORAGE_QUARANTINE_RETENTION_DAYS` | TTL for acknowledged stored quarantine objects; ambiguous pending writes remain charged | `7` |
+| `STORAGE_QUARANTINE_RETENTION_DAYS` | TTL for acknowledged stored quarantine objects; pending reservations expire after a 15-minute lease and are released after verified absence | `7` |
 | `STORAGE_QUARANTINE_SWEEP_INTERVAL_SECONDS` | API quarantine cleanup interval | `300` |
 | `STORAGE_QUARANTINE_INVENTORY_PAGE_SIZE` | Maximum objects per bootstrap inventory page | `100` |
 | `STORAGE_QUARANTINE_SCOPE_ID` | Shared scope override for aliases of one physical store; see [quarantine runbook](docs/runbooks/upload-quarantine.md) | Empty |
@@ -169,7 +169,7 @@ local-key operations and S3 behavior are unchanged.
 | `INTERNAL_AUTH_TOKEN` | Token for ws-hub's exact room-participant callback; managed Compose/Helm/K8s deployments derive it from the existing ws-hub secret | Empty in development |
 | `IDEMPOTENCY_HMAC_SECRET` | HMAC key that signs idempotency keys (`_FILE` supported). An empty key makes keys enumerable from the `Idempotency-Key` header, so startup refuses it outside development/test unless CI | Empty (development only) |
 | `TEMPORAL_JWKS_URL` | Temporal service: the `https://` JWKS endpoint whose keys its default authorizer trusts. `services/temporal/entrypoint.sh` refuses empty or plain-HTTP values; Compose sets `https://caddy:8443/.well-known/jwks.json`, which Caddy serves with its internal CA | Required (no default) |
-| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port. The Helm chart binds `:9108` and admits only the monitoring namespace. The Compose full and observability files bind `ws-hub-metrics:9108`, a name that exists on the `internal` network only | `127.0.0.1:9108` |
+| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port. The Helm chart binds `:9108` and admits only the configured Prometheus pods. The Compose full and observability files bind `ws-hub-metrics:9108`, a name that exists on the `internal` network only | `127.0.0.1:9108` |
 | `WS_REVOCATION_REPLAY_WINDOW_SECONDS` | How far back a late-starting ws-hub replica replays room revocations from `CACHE_INVALIDATIONS`. It must be at least `ACCESS_TOKEN_EXPIRE_MINUTES` × 60; the Helm value `wsHub.config.revocationReplayWindowSeconds` is validated against it | `3600` |
 
 ---
@@ -558,8 +558,8 @@ precedence over the unprefixed name.
 | `NATS_PASSWORD` | NATS password for ws-hub (`_FILE` supported). | Unset |
 | `NATS_STREAM_CHAT` | JetStream stream name for chat events. | `CHAT_EVENTS` |
 | `WS_NATS_ACK_POLICY` | ws-hub NATS consumer ack policy. Only `explicit` is accepted; any other value fails startup. | `explicit` |
-| `WS_NATS_ACK_WAIT_SECONDS` | ws-hub durable consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
-| `WS_NATS_MAX_DELIVER` | ws-hub durable consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |
+| `WS_NATS_ACK_WAIT_SECONDS` | ws-hub ephemeral consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
+| `WS_NATS_MAX_DELIVER` | ws-hub ephemeral consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
 | `ENABLE_JETSTREAM` | Enables JetStream consumers in ws-hub. | `true` |
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
@@ -617,4 +617,4 @@ precedence over the unprefixed name.
 | `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
 | `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Empty |
 
-**Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `GATEWAY_TRUSTED_PROXIES` and `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.
+**Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`; mapped to `TRUSTED_PROXIES` for ws-hub), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.

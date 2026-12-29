@@ -304,11 +304,19 @@ def test_deploy_guides_match_jwt_key_startup_and_jwks_consumers() -> None:
     ].split("try:", maxsplit=1)[0]
     go_compose = _load_compose("docker-compose.go.yml")["services"]
 
-    assert "Failed to load JWT_PRIVATE_KEY_PATH" in jwt_settings
-    assert "HTTP_503_SERVICE_UNAVAILABLE" in jwt_branch
+    startup_error_match = re.search(
+        r'raise RuntimeError\(\s*f"(Failed to load [A-Z0-9_]+):', jwt_settings
+    )
+    status_match = re.search(r"HTTP_(\d+)_SERVICE_UNAVAILABLE", jwt_branch)
+    assert startup_error_match is not None
+    assert status_match is not None
+    startup_error = startup_error_match.group(1)
+    unavailable_status = status_match.group(1)
+
+    jwks_url = str(go_compose["gateway"]["environment"]["JWKS_ENDPOINT"])
+    assert go_compose["ws-hub"]["environment"]["JWKS_URL"] == jwks_url
+    assert go_compose["file-processor"]["environment"]["FP_JWKS_URL"] == jwks_url
     assert "JWT signing key unavailable" in jwt_branch
-    assert "JWKS_ENDPOINT" in go_compose["gateway"]["environment"]
-    assert "JWKS_URL" in go_compose["ws-hub"]["environment"]
     assert any(
         "jwt_rs256.pub.pem" in str(vol)
         for vol in go_compose["file-processor"].get("volumes", [])
@@ -327,24 +335,55 @@ def test_deploy_guides_match_jwt_key_startup_and_jwks_consumers() -> None:
     assert "при старте не обнаруживается" not in ru_text
     assert "каждый аутентифицированный запрос тогда возвращает 500" not in ru_text
     assert "gateway, ws-hub и file-processor читают парный" not in ru_text
-    assert "http://backend:8000/.well-known/jwks.json" in ru_text
 
     assert "not detected at startup" not in en_text
     assert "every authenticated request then returns 500" not in en_text
     assert "gateway, ws-hub, and file-processor read the matching" not in en_text
-    assert "http://backend:8000/.well-known/jwks.json" in en_text
+
+    for text in (ru_text, en_text):
+        assert jwks_url in text
+        assert startup_error in text
+        assert unavailable_status in text
+        assert re.search(rf"`/health/ready`[^.]*\b{unavailable_status}\b", text)
 
 
 def test_deploy_guides_keep_notifications_worker_note_in_matching_section() -> None:
+    values = yaml.safe_load(_text("charts/university-ecosystem/values.yaml"))
+    worker_key = "notificationsWorker"
+    assert worker_key in values
+    db_url_key = str(values["connections"]["notificationsDatabaseURLKey"])
+
+    template = _text(
+        "charts/university-ecosystem/templates/outbox-worker-deployment.yaml"
+    )
+    worker_block = template.split(
+        "{{- if .Values.notificationsWorker.enabled }}", maxsplit=1
+    )[1]
+    assert ".Values.connections.notificationsDatabaseURLKey" in worker_block
+    replicas_match = re.search(r"^\s*replicas:\s*(\d+)\s*$", worker_block, re.MULTILINE)
+    strategy_match = re.search(
+        r"^\s*strategy:\s*\n\s*type:\s*(\w+)\s*$", worker_block, re.MULTILINE
+    )
+    assert replicas_match is not None
+    assert strategy_match is not None
+    replicas = replicas_match.group(1)
+    strategy_type = strategy_match.group(1)
+    assert replicas == "1"
+    assert strategy_type == "Recreate"
+
     en_env = _markdown_section("docs/DEPLOY.en.md", "## Environment variables")
     en_worker = _markdown_section("docs/DEPLOY.en.md", "## Notifications worker")
     ru_worker = _markdown_section("docs/DEPLOY.md", "## Notifications worker")
 
-    assert "notificationsWorker" not in en_env
-    assert "notificationsWorker" in en_worker
-    assert "notifications-database-url" in en_worker
-    assert "notificationsWorker" in ru_worker
-    assert "notifications-database-url" in ru_worker
+    assert worker_key not in en_env
+    for section, replica_word in (
+        (en_worker, {"1": "one"}[replicas]),
+        (ru_worker, {"1": "один"}[replicas]),
+    ):
+        assert worker_key in section
+        assert db_url_key in section
+        assert f"`{strategy_type}`" in section
+        assert f"{replica_word} pod" in section
 
 
 def test_deploy_guides_match_web_vitals_vapid_staging_and_rate_limit_dbs() -> None:
@@ -355,42 +394,93 @@ def test_deploy_guides_match_web_vitals_vapid_staging_and_rate_limit_dbs() -> No
     base_compose = _load_compose("docker-compose.yml")["services"]
     go_compose = _load_compose("docker-compose.go.yml")["services"]
 
+    enable_match = re.search(r"\b(VITE_ENABLE_WEB_VITALS)\b", web_vitals)
+    endpoint_match = re.search(r"\b(VITE_WEB_VITALS_ENDPOINT)\b", web_vitals)
+    debug_match = re.search(r"\b(logDebug)\s*\(", web_vitals)
+    assert enable_match is not None
+    assert endpoint_match is not None
+    assert debug_match is not None
+    enable_var = enable_match.group(1)
+    endpoint_var = endpoint_match.group(1)
+    debug_fn = debug_match.group(1)
     assert 'env.DEV || env.MODE === "test"' in web_vitals
-    assert "logDebug" in web_vitals
-    assert "import.meta.env.DEV" in logger
+    dev_guard_match = re.search(
+        rf"export function {debug_fn}\b.*?if \((import\.meta\.env\.DEV)\)",
+        logger,
+        re.DOTALL,
+    )
+    assert dev_guard_match is not None
+    dev_flag = dev_guard_match.group(1).rsplit(".", 1)[-1].lower()
     assert schema["properties"]["webPush"]["properties"]["publicKey"]["pattern"] == (
         "^$|^B[A-Za-z0-9_-]{86}=?$"
     )
-    assert (
-        'if or (eq $environment "production") (eq $environment "staging")' in validate
+    env_match = re.search(
+        r'if or \(eq \$environment "(\w+)"\) \(eq \$environment "(\w+)"\)', validate
     )
-    assert str(
+    secret_match = re.search(
+        r"if not \.Values\.(applicationSecrets\.existingSecret)", validate
+    )
+    assert env_match is not None
+    assert secret_match is not None
+    release_envs = sorted(env_match.groups())
+    assert release_envs == ["production", "staging"]
+    existing_secret_key = secret_match.group(1)
+    assert (
+        'if not (hasPrefix "https://" .Values.backend.config.storageS3EndpointURL)'
+        in validate
+    )
+    assert "if .Values.fileProcessor.config.temporalTLSDisabled" in validate
+    assert "if not .Values.gateway.config.grpcUseTLS" in validate
+    assert "if .Values.fileProcessor.config.otlpInsecure" in validate
+
+    backend_db = str(
         base_compose["backend"]["environment"]["RATE_LIMIT_STORAGE_URI"]
-    ).endswith("/1")
-    assert str(go_compose["gateway"]["environment"]["REDIS_URL"]).endswith("/3")
+    ).rsplit("/", 1)[-1]
+    gateway_db = str(go_compose["gateway"]["environment"]["REDIS_URL"]).rsplit("/", 1)[
+        -1
+    ]
+    rate_limit_claim = (
+        f"(backend `RATE_LIMIT_STORAGE_URI`, DB {backend_db}; "
+        f"gateway `REDIS_URL`, DB {gateway_db})"
+    )
 
-    ru_text = _collapse(_text("docs/DEPLOY.md"))
-    en_text = _collapse(_text("docs/DEPLOY.en.md"))
+    ru_raw = _text("docs/DEPLOY.md")
+    en_raw = _text("docs/DEPLOY.en.md")
+    ru_text = _collapse(ru_raw)
+    en_text = _collapse(en_raw)
     assert "без эндпоинта метрики пишутся в консоль" not in ru_text
-    assert "в production-сборке ничего не выводится в консоль" in ru_text
-    assert (
-        "В staging и production обязательно задайте `applicationSecrets.existingSecret`"
-        in ru_text
-    )
-    assert "Staging/production-render отклоняет plaintext S3" in ru_text
-    assert "RATE_LIMIT_STORAGE_URI" in ru_text
-    assert "DB 1" in ru_text
-    assert "DB 3" in ru_text
-
     assert "metrics go to the console when no endpoint is set" not in en_text
-    assert "nothing is logged to the console in production builds" in en_text
-    assert (
-        "In staging and production, set `applicationSecrets.existingSecret`" in en_text
-    )
-    assert "Staging and production rendering reject plaintext S3" in en_text
-    assert "RATE_LIMIT_STORAGE_URI" in en_text
-    assert "DB 1" in en_text
-    assert "DB 3" in en_text
+
+    for relative, raw, text in (
+        ("docs/DEPLOY.md", ru_raw, ru_text),
+        ("docs/DEPLOY.en.md", en_raw, en_text),
+    ):
+        assert rate_limit_claim in text, relative
+        vitals_bullet = next(
+            line for line in raw.splitlines() if f"`{enable_var}=true`" in line
+        )
+        assert f"`{endpoint_var}`" in vitals_bullet, relative
+        assert f"`{debug_fn}`" in vitals_bullet, relative
+        assert f"`{enable_var}=false`" in vitals_bullet, relative
+        assert dev_flag in vitals_bullet.lower(), relative
+        if relative == "docs/DEPLOY.md":
+            assert "в production-сборке ничего не выводится в консоль" in vitals_bullet
+        else:
+            assert (
+                "nothing is logged to the console in production builds" in vitals_bullet
+            )
+        helm_bullet = next(
+            line for line in raw.splitlines() if f"`{existing_secret_key}`" in line
+        )
+        for env_name in release_envs:
+            assert env_name in helm_bullet.lower(), f"{relative}: {env_name}"
+        helm_lower = helm_bullet.lower()
+        assert "plaintext s3" in helm_lower, relative
+        for protocol in ("temporal", "grpc", "otlp"):
+            assert protocol in helm_lower, f"{relative}: {protocol}"
+        reject_word = "отклоняет" if relative == "docs/DEPLOY.md" else "reject"
+        assert reject_word in helm_lower, relative
+        assert "`webPush.publicKey`" in text, relative
 
 
 def test_deploy_guides_match_async_smtp_and_event_image_cleanup_metrics() -> None:
@@ -400,36 +490,35 @@ def test_deploy_guides_match_async_smtp_and_event_image_cleanup_metrics() -> Non
         "app/core/observability.py", "def get_periodic_task_metrics("
     )
 
-    assert "aiosmtplib.SMTP" in email_task
-    assert "anyio.to_thread.run_sync" not in email_task
-    assert 'get_periodic_task_metrics("event_image_cleanup")' in cleanup
-    assert "_METRICS.errors_total.inc()" in cleanup
-    assert "_METRICS.runs_total" not in cleanup
-    assert "_METRICS.deleted_total" not in cleanup
-    assert "_METRICS.duration_seconds" not in cleanup
-    for suffix in (
-        "_runs_total",
-        "_errors_total",
-        "_deleted_total",
-        "_duration_seconds",
-    ):
-        assert suffix in metrics_factory
+    smtp_match = re.search(r"\b(aiosmtplib\.SMTP)\b", email_task)
+    assert smtp_match is not None
+    smtp_symbol = smtp_match.group(1)
+    assert "to_thread" not in email_task
+
+    task_match = re.search(r'get_periodic_task_metrics\("([a-z0-9_]+)"\)', cleanup)
+    assert task_match is not None
+    task_name = task_match.group(1)
+    referenced = set(re.findall(r"_METRICS\.([a-z0-9_]+)\b", cleanup))
+    assert len(referenced) == 1
+    (incremented,) = referenced
+    assert f"_METRICS.{incremented}.inc(" in cleanup
+    for attr in ("runs_total", "errors_total", "deleted_total", "duration_seconds"):
+        assert f"_{attr}" in metrics_factory
+        if attr != incremented:
+            assert attr not in cleanup
 
     ru_text = _collapse(_text("docs/DEPLOY.md"))
     en_text = _collapse(_text("docs/DEPLOY.en.md"))
-    assert "anyio.to_thread.run_sync" not in ru_text
-    assert "Очередные письма" not in ru_text
-    assert (
-        "Письма из очереди отправляются через асинхронный `aiosmtplib.SMTP`" in ru_text
-    )
     assert "публикует только одну" not in ru_text
-    assert "регистрирует все четыре, но увеличивает только `errors_total`" in ru_text
-
-    assert "anyio.to_thread.run_sync" not in en_text
-    assert "Queued emails use async `aiosmtplib.SMTP`" in en_text
     assert "exports only one of the `periodic_task_*` metrics" not in en_text
+    for text in (ru_text, en_text):
+        assert "to_thread" not in text
+        assert smtp_symbol in text
+        assert f"`{incremented}`" in text
+        assert f"periodic_task_{task_name}_{incremented}" in text
+    assert f"регистрирует все четыре, но увеличивает только `{incremented}`" in ru_text
     assert (
-        "registers all four `periodic_task_*` metrics, but increments only `errors_total`"
+        f"registers all four `periodic_task_*` metrics, but increments only `{incremented}`"
         in en_text
     )
 
@@ -493,25 +582,35 @@ def test_backup_runbook_lists_all_storage_reference_columns() -> None:
     dropped_block = backup_script.split(
         "_DROPPED_STORAGE_REFERENCE_COLUMNS =", maxsplit=1
     )[1].split("_UNPROCESSED_STORED_EVENT_SOURCE_URL_QUERY =", maxsplit=1)[0]
-    runbook = _collapse(_text("docs/runbooks/database-backup-restore.md"))
+    pairs = re.findall(
+        r'\(\s*"(\w+)",\s*"(\w+)",\s*"SELECT', active_block + dropped_block
+    )
+    assert len(pairs) == 8
 
-    assert re.search(r'"news_media_assets",\s*"storage_url"', active_block)
-    assert re.search(r'"user_profiles",\s*"cover_url"', dropped_block)
-    assert "`news_media_assets.storage_url`" in runbook
-    assert "`user_profiles.cover_url`" in runbook
+    runbook = _collapse(_text("docs/runbooks/database-backup-restore.md"))
+    for table, column in pairs:
+        assert f"`{table}.{column}`" in runbook, f"{table}.{column}"
 
 
 def test_upload_quarantine_runbook_matches_pending_reservation_lease() -> None:
     quarantine = _text("app/services/quarantine.py")
     runbook = _collapse(_text("docs/runbooks/upload-quarantine.md"))
 
-    assert "_PENDING_RESERVATION_TTL = timedelta(minutes=15)" in quarantine
+    ttl_match = re.search(
+        r"_PENDING_RESERVATION_TTL = timedelta\(minutes=(\d+)\)", quarantine
+    )
+    deleting_match = re.search(r'row\.status = "([a-z_]+)"', quarantine)
+    assert ttl_match is not None
+    assert deleting_match is not None
+    minutes = ttl_match.group(1)
+    deleting_status = deleting_match.group(1)
+
     assert (
         "Only acknowledged `stored` writes receive automatic TTL expiry." not in runbook
     )
     assert "Ambiguous `pending` writes never expire automatically." not in runbook
-    assert "15-minute" in runbook
-    assert "`deleting`" in runbook
+    assert f"{minutes}-minute" in runbook
+    assert f"`{deleting_status}`" in runbook
     assert "There is no automated pending-release command." in runbook
 
 
@@ -578,18 +677,22 @@ def test_observability_readme_matches_notifications_worker_and_audit_chain_metri
     None
 ):
     worker = _text("app/workers/notifications.py")
-    check_module = _text("app/services/audit_chain_check.py")
+    constants = _module_constants("app/services/audit_chain_check.py")
     dashboard = _text("docs/observability/grafana-dashboard.json")
     alerts = _text("infrastructure/observability/alerts/audit-chain.yaml")
     readme = _collapse(_text("docs/observability/README.md"))
 
+    metric = constants["METRIC"]
+    faulty_metric = constants["FAULTY_METRIC"]
+    assert isinstance(metric, str)
+    assert isinstance(faulty_metric, str)
     assert "AuditChainCheck(registry=metrics.registry)" in worker
-    assert 'FAULTY_METRIC = "ue_audit_chain_faulty_chains"' in check_module
-    assert "ue_audit_chain_faulty_chains" in dashboard
-    assert "ue_audit_chain_faulty_chains" in alerts
     assert "exports its scheduler metrics only." not in readme
     assert "scheduler and audit-chain metrics only." in readme
-    assert "`ue_audit_chain_faulty_chains`" in readme
+    for name in (metric, faulty_metric):
+        assert name in dashboard
+        assert name in alerts
+        assert f"`{name}`" in readme
 
 
 def test_external_secrets_readme_matches_smtp_password_host_and_user_guard() -> None:
