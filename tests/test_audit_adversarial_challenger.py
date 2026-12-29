@@ -78,12 +78,12 @@ async def test_empirical_hmac_chain_continuity(db_session):
     )
 
     # 4. Verify chain integrity passes on unmodified stream
-    is_valid, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="user", aggregate_id=agg_id
     )
-    assert is_valid is True
-    assert failed_id is None
-    assert err_msg is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 async def test_empirical_canonicalization_determinism():
@@ -119,7 +119,7 @@ async def test_empirical_canonicalization_determinism():
 async def test_empirical_tamper_detection_payload_modification(db_session):
     """
     Empirical Adversarial Test 1: Payload Tampering Injection
-    Inject an altered payload into a stored event and confirm verify_chain_integrity flags tamper-evidence.
+    Inject an altered payload into a stored event and confirm verify_chains flags tamper-evidence.
     """
     audit_service = get_secure_audit_service()
     agg_id = uuid.uuid4()
@@ -141,27 +141,32 @@ async def test_empirical_tamper_detection_payload_modification(db_session):
     await db_session.flush()
 
     # Initial check passes
-    is_valid, _, _ = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid is True
+    assert report.is_valid is True
 
     # Tamper with e2 payload
     e2.payload = {"old_score": 75.0, "new_score": 100.0, "reason": "bonus"}
     await db_session.flush()
 
-    is_valid_tampered, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid_tampered is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, err_msg = report.chain_failures[0]
     assert failed_id == str(e2.id)
-    assert "tampering detected" in err_msg.lower() or "discontinuity" in err_msg.lower()
+    assert (
+        "tampering detected" in (err_msg or "").lower()
+        or "discontinuity" in (err_msg or "").lower()
+    )
 
 
 async def test_empirical_tamper_detection_prev_hash_modification(db_session):
     """
     Empirical Adversarial Test 2: Prev Hash Link Breakage
-    Inject a broken prev_hash into an event link and confirm verify_chain_integrity detects chain failure.
+    Inject a broken prev_hash into an event link and confirm verify_chains detects chain failure.
     """
     audit_service = get_secure_audit_service()
     agg_id = uuid.uuid4()
@@ -186,10 +191,12 @@ async def test_empirical_tamper_detection_prev_hash_modification(db_session):
     e2.prev_hash = "f" * 64
     await db_session.flush()
 
-    is_valid, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, err_msg = report.chain_failures[0]
     assert failed_id == str(e2.id)
     assert err_msg is not None
 
@@ -217,17 +224,19 @@ async def test_empirical_tamper_detection_created_at_modification(db_session):
     e1.created_at = t_orig + timedelta(seconds=5)
     await db_session.flush()
 
-    is_valid, failed_id, _err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
-    assert is_valid is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, _err_msg = report.chain_failures[0]
     assert failed_id == str(e1.id)
 
 
 async def test_empirical_interleaved_aggregates_chain_integrity(db_session):
     """
     Empirical Adversarial Test: Interleaved Events Across Aggregates
-    Test how verify_chain_integrity handles events interleaved across different aggregate IDs/types.
+    Test how verify_chains handles events interleaved across different aggregate IDs/types.
     Global chain verification vs filtered aggregate verification.
     """
     audit_service = get_secure_audit_service()
@@ -270,14 +279,14 @@ async def test_empirical_interleaved_aggregates_chain_integrity(db_session):
     await db_session.commit()
 
     # Global verification should pass
-    is_valid_global, _, _ = await audit_service.verify_chain_integrity(db_session)
-    assert is_valid_global is True
+    global_report = await audit_service.verify_chains(db_session)
+    assert global_report.is_valid is True
 
     # Filtered verification for Agg A: each aggregate maintains a self-contained per-aggregate HMAC chain,
     # so verifying Agg A in isolation evaluates to True without false-positive chain discontinuity.
-    is_valid_agg_a, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    agg_a_report = await audit_service.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_a
     )
-    assert is_valid_agg_a is True
-    assert failed_id is None
-    assert err_msg is None
+    assert agg_a_report.is_valid is True
+    assert agg_a_report.chain_failures == ()
+    assert agg_a_report.head_problems == ()

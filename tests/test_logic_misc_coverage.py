@@ -161,14 +161,6 @@ def test_privacy_cleanup_config_defaults():
     assert cfg.session_retention_days == 90
     assert cfg.mfa_retention_days == 30
     assert cfg.audit_log_retention_days == 180
-    assert cfg.normalized_interval() >= 60
-
-
-def test_privacy_cleanup_config_minimum_interval():
-    from app.services.privacy_cleanup import PrivacyCleanupConfig
-
-    cfg = PrivacyCleanupConfig(interval_seconds=0)
-    assert cfg.normalized_interval() == 60
 
 
 def test_cutoff_basic():

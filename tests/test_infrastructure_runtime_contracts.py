@@ -37,11 +37,7 @@ def test_middleware_lazy_exports_and_unknown_attribute() -> None:
 
     from app.core.middleware import response_hardening
 
-    for name in (
-        "ResponseHardeningMiddleware",
-        "_ensure_vary_header",
-        "http_response_hardening",
-    ):
+    for name in ("ResponseHardeningMiddleware", "_ensure_vary_header"):
         assert middleware.__getattr__(name) is getattr(response_hardening, name)
 
 

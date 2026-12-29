@@ -332,14 +332,6 @@ async def test_create_chat_recovers_from_sqlite_dm_key_race_without_exposing_key
     with (
         caplog.at_level(logging.DEBUG),
         patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.creation_service.build_presence_map",
             new=AsyncMock(return_value={}),
         ),
@@ -437,19 +429,9 @@ async def test_create_chat_recovers_from_postgres_shaped_dm_key_conflicts(
 
     cache, _client, _lock = _fake_cache()
     service = ChatCreationService(uow, db_session, cache)
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     ):
         result = await service.create_chat(alice_reloaded, bob_id, "en")
 
@@ -728,19 +710,9 @@ async def test_create_chat_with_erased_account_leaves_dm_key_null_and_reuses_cha
 
     cache, _client, _lock = _fake_cache()
     service = ChatCreationService(uow_from_session(db_session), db_session, cache)
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     ):
         second = await service.create_chat(alice_reloaded, erased_id, "en")
 

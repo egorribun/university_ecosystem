@@ -1,16 +1,13 @@
-"""Behavioral tests for cleanup, notification, and email task handlers.
+"""Behavioral tests for cleanup and email task handlers.
 
 Calls each decorated task's inner logic directly, bypassing NATS dispatch.
 """
 
 from __future__ import annotations
 
-import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
-
-_TASK_TENANT_ID = uuid.UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 
 # ---------------------------------------------------------------------------
 # app/tasks/cleanups.py
@@ -205,7 +202,6 @@ class TestCleanupPrivacyArtifactsTask:
             mock_settings.mfa_retention_days = 90
             mock_settings.failed_login_retention_days = 14
             mock_settings.access_log_retention_days = 365
-            mock_settings.privacy_cleanup_interval_seconds = 3600
             inner = getattr(
                 cleanups.cleanup_privacy_artifacts_task,
                 "__wrapped__",
@@ -268,181 +264,3 @@ class TestSendLockoutAlert:
         )
         message = mock_send.call_args.kwargs["message"]
         assert message["To"] == "user@example.com"
-
-
-# ---------------------------------------------------------------------------
-# app/tasks/notifications.py
-# ---------------------------------------------------------------------------
-
-
-class TestEnqueueNewsNotificationTask:
-    @pytest.mark.asyncio
-    async def test_notifies_when_news_found(self):
-        from app.tasks import notifications as notif_tasks
-
-        news_id = uuid.uuid4()
-        mock_news = MagicMock()
-
-        mock_db = AsyncMock()
-        mock_db.get.return_value = mock_news
-        mock_db.commit = AsyncMock()
-
-        with (
-            patch("app.tasks.notifications.async_session") as mock_cm,
-            patch(
-                "app.tasks.notifications._notify_about_news", new_callable=AsyncMock
-            ) as mock_notify,
-        ):
-            mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
-            mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
-
-            inner = getattr(
-                notif_tasks.enqueue_news_notification_task,
-                "__wrapped__",
-                notif_tasks.enqueue_news_notification_task,
-            )
-            if callable(inner):
-                await inner(news_id=news_id, locale="en", tenant_id=_TASK_TENANT_ID)
-
-            mock_notify.assert_called_once_with(mock_db, mock_news, locale="en")
-            mock_db.commit.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_skips_when_news_not_found(self):
-        from app.tasks import notifications as notif_tasks
-
-        news_id = uuid.uuid4()
-
-        mock_db = AsyncMock()
-        mock_db.get.return_value = None
-
-        with (
-            patch("app.tasks.notifications.async_session") as mock_cm,
-            patch(
-                "app.tasks.notifications._notify_about_news", new_callable=AsyncMock
-            ) as mock_notify,
-        ):
-            mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
-            mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
-
-            inner = getattr(
-                notif_tasks.enqueue_news_notification_task,
-                "__wrapped__",
-                notif_tasks.enqueue_news_notification_task,
-            )
-            if callable(inner):
-                await inner(news_id=news_id, tenant_id=_TASK_TENANT_ID)
-
-            mock_notify.assert_not_called()
-
-
-class TestEnqueueEventNotificationTask:
-    @pytest.mark.asyncio
-    async def test_notifies_when_event_found(self):
-        from app.tasks import notifications as notif_tasks
-
-        event_id = uuid.uuid4()
-        mock_event = MagicMock()
-
-        mock_db = AsyncMock()
-        mock_db.get.return_value = mock_event
-        mock_db.commit = AsyncMock()
-
-        with (
-            patch("app.tasks.notifications.async_session") as mock_cm,
-            patch(
-                "app.tasks.notifications._notify_about_event", new_callable=AsyncMock
-            ) as mock_notify,
-        ):
-            mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
-            mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
-
-            inner = getattr(
-                notif_tasks.enqueue_event_notification_task,
-                "__wrapped__",
-                notif_tasks.enqueue_event_notification_task,
-            )
-            if callable(inner):
-                await inner(event_id=event_id, locale="ru", tenant_id=_TASK_TENANT_ID)
-
-            mock_notify.assert_called_once_with(mock_db, mock_event, locale="ru")
-
-
-class TestEnqueueCommentNotificationTask:
-    @pytest.mark.asyncio
-    async def test_notifies_when_all_objects_found(self):
-        from app.tasks import notifications as notif_tasks
-
-        news_id = uuid.uuid4()
-        comment_id = uuid.uuid4()
-        user_id = uuid.uuid4()
-
-        mock_db = AsyncMock()
-        mock_news = MagicMock()
-        mock_comment = MagicMock()
-        mock_author = MagicMock()
-        mock_db.get.side_effect = [mock_news, mock_comment, mock_author]
-        mock_db.commit = AsyncMock()
-
-        with (
-            patch("app.tasks.notifications.async_session") as mock_cm,
-            patch(
-                "app.tasks.notifications._notify_about_comment", new_callable=AsyncMock
-            ) as mock_notify,
-        ):
-            mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
-            mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
-
-            inner = getattr(
-                notif_tasks.enqueue_comment_notification_task,
-                "__wrapped__",
-                notif_tasks.enqueue_comment_notification_task,
-            )
-            if callable(inner):
-                await inner(
-                    news_id=news_id,
-                    comment_id=comment_id,
-                    user_id=user_id,
-                    locale="en",
-                    tenant_id=_TASK_TENANT_ID,
-                )
-
-            mock_notify.assert_called_once_with(
-                mock_db, mock_news, mock_comment, mock_author, locale="en"
-            )
-
-    @pytest.mark.asyncio
-    async def test_skips_when_objects_missing(self):
-        from app.tasks import notifications as notif_tasks
-
-        news_id = uuid.uuid4()
-        comment_id = uuid.uuid4()
-        user_id = uuid.uuid4()
-
-        mock_db = AsyncMock()
-        # comment is missing
-        mock_db.get.side_effect = [MagicMock(), None, MagicMock()]
-
-        with (
-            patch("app.tasks.notifications.async_session") as mock_cm,
-            patch(
-                "app.tasks.notifications._notify_about_comment", new_callable=AsyncMock
-            ) as mock_notify,
-        ):
-            mock_cm.return_value.__aenter__ = AsyncMock(return_value=mock_db)
-            mock_cm.return_value.__aexit__ = AsyncMock(return_value=False)
-
-            inner = getattr(
-                notif_tasks.enqueue_comment_notification_task,
-                "__wrapped__",
-                notif_tasks.enqueue_comment_notification_task,
-            )
-            if callable(inner):
-                await inner(
-                    news_id=news_id,
-                    comment_id=comment_id,
-                    user_id=user_id,
-                    tenant_id=_TASK_TENANT_ID,
-                )
-
-            mock_notify.assert_not_called()

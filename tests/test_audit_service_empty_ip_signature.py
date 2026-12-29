@@ -43,6 +43,9 @@ def test_v2_integrity_accepts_independent_fixture_with_missing_ip() -> None:
     rust.verify_audit_signature.side_effect = RuntimeError("FFI unavailable")
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
-        assert SecureAuditService(signing_key=fixture_key).verify_integrity(log) is True
+        assert (
+            SecureAuditService(signing_key=fixture_key).signature_status(log).is_valid
+            is True
+        )
 
     rust.verify_audit_signature.assert_called_once()

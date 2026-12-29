@@ -16,7 +16,6 @@ import app.services.chat.command_service as command_service
 from app.core.events import (
     AttachmentCleanupRequested,
     ChatDeleted,
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
 )
 from app.repositories.chat_repository import LockedChatMembership, SendReceiptState
@@ -460,12 +459,7 @@ async def test_remove_participant_deletes_when_others_erased() -> None:
     invalidate_hub = AsyncMock()
     service = ChatMaintenanceService(uow, MagicMock())
 
-    with (
-        patch.object(
-            command_service, "invalidate_participant_caches_strict", AsyncMock()
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub):
         await service.remove_participant(chat_id, leaving_user, leaving_user.id, "en")
 
     uow.chats.any_account_not_erased.assert_awaited_once_with([erased_id])
@@ -518,15 +512,6 @@ async def test_remove_participant_deletes_when_others_erased() -> None:
         "chat_id": str(chat_id),
         "user_id": str(leaving_user.id),
     }
-    (cache_event,) = [
-        event
-        for event in stored
-        if event.event_type == ChatParticipantCacheInvalidation.EVENT_TYPE
-    ]
-    assert cache_event.payload["chat_id"] == str(chat_id)
-    assert cache_event.payload["participant_ids"] == [
-        str(pid) for pid in sorted([leaving_user.id, erased_id])
-    ]
     invalidate_hub.assert_awaited_once_with(
         str(leaving_user.id),
         str(chat_id),
@@ -552,12 +537,7 @@ async def test_remove_participant_solo_member_deletes_group() -> None:
     invalidate_hub = AsyncMock()
     service = ChatMaintenanceService(uow, MagicMock())
 
-    with (
-        patch.object(
-            command_service, "invalidate_participant_caches_strict", AsyncMock()
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub):
         await service.remove_participant(chat_id, owner, owner.id, "en")
 
     uow.chats.any_account_not_erased.assert_not_awaited()
@@ -599,12 +579,7 @@ async def test_remove_participant_keeps_group_with_live_peer() -> None:
     uow.chats.any_account_not_erased = AsyncMock(return_value=True)
     service = ChatMaintenanceService(uow, MagicMock())
 
-    with (
-        patch.object(
-            command_service, "invalidate_participant_caches_strict", AsyncMock()
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()):
         await service.remove_participant(chat_id, owner, owner.id, "en")
 
     uow.chats.any_account_not_erased.assert_awaited_once_with([other_id])
@@ -630,12 +605,7 @@ async def test_remove_participant_absent_target_keeps_group() -> None:
     invalidate_hub = AsyncMock()
     service = ChatMaintenanceService(uow, MagicMock())
 
-    with (
-        patch.object(
-            command_service, "invalidate_participant_caches_strict", AsyncMock()
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub):
         await service.remove_participant(chat_id, owner, absent_id, "en")
 
     uow.chats.delete_chat.assert_not_awaited()

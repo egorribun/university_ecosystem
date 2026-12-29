@@ -7,6 +7,7 @@ import asyncio
 import importlib
 import inspect
 import runpy
+import sys
 import tomllib
 from collections.abc import Coroutine
 from pathlib import Path
@@ -178,3 +179,36 @@ async def test_base_cache_requires_concrete_data_operations() -> None:
     with pytest.raises(NotImplementedError):
         await cache.invalidate("key")
     assert await cache.close() is None
+
+
+def test_worker_registers_cleanup_and_email_tasks() -> None:
+    broker = worker.broker
+    saved_tasks = dict(broker._tasks)
+    saved_modules = {
+        name: sys.modules.pop(name)
+        for name in ("app.worker", "app.tasks", "app.tasks.cleanups", "app.tasks.email")
+        if name in sys.modules
+    }
+    try:
+        broker._tasks.clear()
+        fresh_worker = importlib.import_module("app.worker")
+        registered = set(fresh_worker.broker._tasks)
+    finally:
+        broker._tasks.clear()
+        broker._tasks.update(saved_tasks)
+        sys.modules.update(saved_modules)
+
+    expected = {
+        "app.tasks.cleanups.cleanup_email_change_tokens_task",
+        "app.tasks.cleanups.cleanup_event_images_task",
+        "app.tasks.cleanups.cleanup_mfa_challenges_task",
+        "app.tasks.cleanups.cleanup_notifications_task",
+        "app.tasks.cleanups.cleanup_password_reset_tokens_task",
+        "app.tasks.cleanups.cleanup_privacy_artifacts_task",
+        "app.tasks.cleanups.cleanup_sessions_task",
+        "app.tasks.cleanups.cleanup_stories_task",
+        "app.tasks.email.send_auth_email",
+        "app.tasks.email.send_lockout_alert",
+        "app.tasks.email.send_mfa_reset_notice",
+    }
+    assert expected <= registered

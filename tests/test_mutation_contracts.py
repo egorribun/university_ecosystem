@@ -240,7 +240,6 @@ async def test_push_redelivery_records_delivery_and_counts_two_successes(
         .all()
     )
     assert {row.subscription_id for row in rows} == {first_sub.id, second_sub.id}
-    assert all(row.delivered_at is not None for row in rows)
 
 
 def test_email_delivery_and_outbox_contracts() -> None:

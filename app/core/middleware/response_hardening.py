@@ -3,10 +3,8 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable, Coroutine
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Request
 from starlette.datastructures import MutableHeaders
 from starlette.responses import Response
 
@@ -112,17 +110,3 @@ class ResponseHardeningMiddleware:
             await send(message)
 
         await self._app(scope, receive, _send_hardened)
-
-
-async def http_response_hardening(
-    request: Request, call_next: Callable[[Request], Coroutine[Any, Any, Response]]
-) -> Response:
-    response = await call_next(request)
-    _apply_response_hardening_headers(
-        response.headers,
-        path=request.url.path,
-        method=request.method.upper(),
-        status_code=response.status_code,
-        has_acrh=bool(request.headers.get("access-control-request-headers")),
-    )
-    return response

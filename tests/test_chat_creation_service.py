@@ -66,20 +66,10 @@ def _svc(uow):
 
 
 def _patched_side_effects():
-    return (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new_callable=AsyncMock,
-            return_value={},
-        ),
+    return patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new_callable=AsyncMock,
+        return_value={},
     )
 
 
@@ -100,8 +90,7 @@ async def _create_group_with_total(total: int):
     uow.chats.create_group = AsyncMock(return_value=dto)
     svc = _svc(uow)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third:
+    with _patched_side_effects():
         result = await svc.create_group(creator, "Team", other_ids, "en")
     return uow, result
 
@@ -223,8 +212,7 @@ async def test_create_group_happy_path():
     uow.chats.create_group = AsyncMock(return_value=dto)
     svc = _svc(uow)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third:
+    with _patched_side_effects():
         result = await svc.create_group(creator, "Team Chat", [m1, m2], "en")
 
     assert result.chat_type == "group"
@@ -269,8 +257,7 @@ async def test_create_chat_starts_no_new_chat_with_an_erased_account(
     await db_session.refresh(creator)
     svc = _db_svc(db_session)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third, pytest.raises(HTTPException) as exc:
+    with _patched_side_effects(), pytest.raises(HTTPException) as exc:
         await svc.create_chat(creator, target.id, "en")
 
     assert exc.value.status_code == 404
@@ -287,8 +274,7 @@ async def test_create_chat_still_reaches_a_deactivated_account(
     await db_session.refresh(creator)
     svc = _db_svc(db_session)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third:
+    with _patched_side_effects():
         result = await svc.create_chat(creator, target.id, "en")
 
     assert {person.id for person in result.participants} == {creator.id, target.id}
@@ -304,8 +290,7 @@ async def test_create_group_takes_a_deactivated_account(db_session, user_factory
     await db_session.refresh(active_member)
     svc = _db_svc(db_session)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third:
+    with _patched_side_effects():
         result = await svc.create_group(
             creator, "Team", [active_member.id, target.id], "en"
         )
@@ -327,8 +312,7 @@ async def test_create_group_rejects_an_erased_member(db_session, user_factory):
     await db_session.refresh(active_member)
     svc = _db_svc(db_session)
 
-    first, second, third = _patched_side_effects()
-    with first, second, third, pytest.raises(HTTPException) as exc:
+    with _patched_side_effects(), pytest.raises(HTTPException) as exc:
         await svc.create_group(creator, "Team", [active_member.id, target.id], "en")
 
     assert exc.value.status_code == 404

@@ -70,9 +70,7 @@ class MessageDTO(SecureBaseModel):
     # ORM Message, so without this field the forwarded_from_name column loads from
     # the DB but Pydantic drops it and the query/command services never see it. A
     # plain scalar — no replied_to-style nesting, no selectinload — so it rides
-    # every select(Message) read for free once declared here. The audit-only
-    # forwarded_from_{chat,message}_id columns are deliberately NOT carried (never
-    # serialized, never dereferenced cross-chat — privacy).
+    # every select(Message) read for free once declared here.
     forwarded_from_name: str | None = None
 
 

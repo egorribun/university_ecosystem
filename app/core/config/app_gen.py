@@ -62,7 +62,6 @@ class AppGeneralSettings(BaseAppSettings):
     # older than this window.
     event_image_cleanup_enabled: bool = True
     event_image_orphan_retention_hours: int = Field(default=24, gt=0)
-    privacy_cleanup_interval_seconds: int = 86_400
     session_retention_days: int = 90
     mfa_retention_days: int = 30
     failed_login_retention_days: int = 30

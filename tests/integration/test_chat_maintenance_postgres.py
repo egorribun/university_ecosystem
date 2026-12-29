@@ -166,14 +166,6 @@ async def _seed_chat(
 
 def _patch_post_commit_effects(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
 

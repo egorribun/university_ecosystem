@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import fakeredis.aioredis
 import pytest
@@ -12,7 +12,6 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from app.api.ws import presence
 from app.core.config import settings
 from app.core.localization import translate
 from app.deps.cache import RedisCache
@@ -215,27 +214,7 @@ async def test_create_group_persists_projects_profiles_hydrates_presence_and_inv
     )
     await _isolated_session.commit()
 
-    cache, redis_client = _make_cache()
-    monkeypatch.setattr(presence, "get_cache", lambda: cache)
-    stale_keys: list[str] = [
-        f"user:{uid}:presence_audience"
-        for uid in (creator.id, member_one.id, member_two.id)
-    ]
-    for uid in (creator.id, member_one.id, member_two.id):
-        await redis_client.set(
-            presence.versioned_key(f"user:{uid}:presence_audience"), "cached"
-        )
-    invalidated_chats: list[UUID] = []
-    real_invalidate_chat = presence.invalidate_chat_participants_cache
-
-    async def _track_invalidate_chat(chat_id: UUID) -> None:
-        invalidated_chats.append(chat_id)
-        await real_invalidate_chat(chat_id)
-
-    monkeypatch.setattr(
-        "app.services.chat.creation_service.invalidate_chat_participants_cache",
-        _track_invalidate_chat,
-    )
+    cache, _redis_client = _make_cache()
 
     service = ChatCreationService(
         uow_from_session(_isolated_session), _isolated_session, cache
@@ -265,6 +244,3 @@ async def test_create_group_persists_projects_profiles_hydrates_presence_and_inv
     assert result.presence[member_one.id].last_seen_at is not None
     assert result.presence[member_one.id].last_seen_at.replace(tzinfo=UTC) == last_seen
     assert result.presence[member_two.id].last_seen_at is None
-    assert invalidated_chats == [result.id]
-    for raw_key in stale_keys:
-        assert await redis_client.get(presence.versioned_key(raw_key)) is None

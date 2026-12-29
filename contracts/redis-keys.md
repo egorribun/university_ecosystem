@@ -301,18 +301,6 @@ architecture review for persistent keys. No ADR-007 review or approved exception
 was found in the reviewed records. Treat these counters as open policy gaps;
 this registry entry does not grant an exception.
 
-### Versioned Cache Caller Keys
-
-| Key Pattern | TTL | Owner (write) | Readers / invalidators | Purpose |
-|-------------|-----|---------------|------------------------|---------|
-| `v{N}:{caller_key}` | Caller-specific; see registered shapes below | Python `app/deps/cache.py` (`versioned_key`) | Python cache callers | Shared versioned-key namespace; current helper version is `N = 1` |
-| `v{N}:user:{user_id}:presence_audience` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former presence audience cache |
-| `v{N}:chat:{chat_id}:participants` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former chat participant cache |
-
-`versioned_key` emits `v{N}:{caller_key}` and the exact current caller shapes
-above are registered separately. Register each new caller pattern and its TTL
-here before adding it; the generic namespace does not waive that rule.
-
 ---
 
 ## Change Log

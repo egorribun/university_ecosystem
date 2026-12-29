@@ -21,7 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
-from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
+from app.models.mixins import UUID7PrimaryKeyMixin
 
 # The searched words (app/repositories/text_search.py): the title weighs most.
 # Migration 202612270020 holds the same expression, written the way PostgreSQL
@@ -55,9 +55,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     location_en: Mapped[str | None] = mapped_column(String())
     event_type: Mapped[str | None] = mapped_column(String(), index=True)
     event_type_en: Mapped[str | None] = mapped_column(String())
-    starts_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), nullable=False, index=True
-    )
+    starts_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     ends_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, index=True
     )
@@ -102,22 +100,15 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     # Changed lazy="selectin" → lazy="noload".
     # lazy="selectin" fires unconditional secondary SELECTs on every Event load,
-    # even when .files/.attendance are never accessed (list pages, calendar views).
-    # With lazy="noload" the decision is explicit: query paths that need these
-    # collections add .options(selectinload(Event.files)) themselves.
+    # even when .files is never accessed (list pages, calendar views).
+    # With lazy="noload" the decision is explicit: query paths that need this
+    # collection add .options(selectinload(Event.files)) themselves.
     files = relationship(
         "EventFile",
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="noload",
     )
-    attendance = relationship(
-        "EventAttendance",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="noload",
-    )
-    organizer = relationship("User", lazy="noload")  # Avoid implicit load
 
     def __repr__(self) -> str:
         return (
@@ -126,13 +117,17 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         )
 
 
-class EventAttendance(Base, EventEmitterMixin, UUID7PrimaryKeyMixin, UserFK):
+class EventAttendance(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "event_attendance"
 
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE", name="fk_event_attendance_user_id"),
+        nullable=False,
+    )
     event_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("events.id", ondelete="CASCADE"),
-        index=True,
         nullable=False,
     )
     registered_at: Mapped[datetime] = mapped_column(

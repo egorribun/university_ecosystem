@@ -11,7 +11,7 @@ from typing import Any, cast
 
 import sqlalchemy as sa
 
-RETAINED_TABLES = frozenset({"login_history", "notification_queue_jobs", "user_stats"})
+RETAINED_TABLES = frozenset({"login_history", "notification_queue_jobs"})
 
 # The squashed MVP baseline is the single revision that owns every migration-owned
 # object below. It replaces the historical revisions these annotations used to name.
@@ -60,13 +60,6 @@ _MIGRATION_OWNED_HOT_INDEXES: tuple[
         _BASELINE_REVISION,
     ),
     (
-        "ix_chat_participants_chat_id_user_id",
-        "chat_participants",
-        ("chat_id", "user_id"),
-        (),
-        _BASELINE_REVISION,
-    ),
-    (
         "ix_messages_unread_chat_sender",
         "messages",
         ("chat_id", "sender_id"),
@@ -78,13 +71,6 @@ _MIGRATION_OWNED_HOT_INDEXES: tuple[
         "messages",
         ("chat_id", "created_at", "id"),
         ("sender_id", "read_status"),
-        _BASELINE_REVISION,
-    ),
-    (
-        "idx_news_comment_cursor",
-        "news_comments",
-        ("news_id", "created_at", "id"),
-        (),
         _BASELINE_REVISION,
     ),
     (
@@ -112,7 +98,6 @@ _MIGRATION_OWNED_HOT_INDEXES: tuple[
 _POSTGRESQL_ONLY_HOT_INDEXES = frozenset(
     {
         "ix_chat_participants_user_id_chat_id",
-        "ix_chat_participants_chat_id_user_id",
         "ix_messages_unread_chat_sender",
         "idx_messages_chat_pagination_covering",
     }
@@ -396,42 +381,6 @@ def _register_migration_owned_hot_indexes(
 
 
 def _register_retained_tables(metadata: sa.MetaData) -> None:
-    sa.Table(
-        "user_stats",
-        metadata,
-        # The type comes from the foreign key to users.id.
-        sa.Column("user_id"),
-        sa.Column(
-            "attendance_percent", sa.Float(), server_default="0.0", nullable=False
-        ),
-        sa.Column(
-            "attendance_present", sa.Integer(), server_default="0", nullable=False
-        ),
-        sa.Column("attendance_total", sa.Integer(), server_default="0", nullable=False),
-        sa.Column("attendance_trend", sa.Float(), server_default="0.0", nullable=False),
-        sa.Column("grades_average", sa.Float(), server_default="0.0", nullable=False),
-        sa.Column("grades_trend", sa.Float(), server_default="0.0", nullable=False),
-        sa.Column(
-            "participation_events", sa.Integer(), server_default="0", nullable=False
-        ),
-        sa.Column(
-            "participation_hours", sa.Float(), server_default="0.0", nullable=False
-        ),
-        sa.Column(
-            "participation_groups", sa.Integer(), server_default="0", nullable=False
-        ),
-        sa.Column(
-            "participation_trend", sa.Integer(), server_default="0", nullable=False
-        ),
-        sa.Column(
-            "last_computed_at",
-            sa.DateTime(timezone=True),
-            server_default=sa.func.now(),
-            nullable=False,
-        ),
-        sa.ForeignKeyConstraint(["user_id"], ["users.id"], ondelete="CASCADE"),
-        sa.PrimaryKeyConstraint("user_id"),
-    )
     # The administration of the notification queue was removed and revision
     # 202612270002 erased the rows.
     notification_queue_jobs = sa.Table(

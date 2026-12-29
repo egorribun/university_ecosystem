@@ -103,7 +103,7 @@ async def test_comment_crud_methods():
     assert updated.content == "updated"
     assert db.add.call_count == 2
     assert db.flush.await_count == 3
-    # ``NewsComment.user`` is ``lazy="noload"`` and no caller reads it.
+    # No caller reads a refreshed comment row after create or update.
     db.refresh.assert_not_awaited()
     db.delete.reset_mock()
     await repo.delete_comment(created)

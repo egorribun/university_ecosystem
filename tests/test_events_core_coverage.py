@@ -13,8 +13,6 @@ Targets:
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 from starlette.responses import Response
 
@@ -114,57 +112,6 @@ class TestResponseHardening:
         _ensure_vary_header(response, "Origin")
         # Should not duplicate
         assert response.headers["Vary"].count("Origin") == 1
-
-    @pytest.mark.asyncio
-    async def test_static_cache_control(self):
-        from app.core.middleware.response_hardening import http_response_hardening
-
-        request = MagicMock()
-        request.url.path = "/static/avatar.jpg"
-        request.method = "GET"
-        request.headers = {}
-
-        async def call_next(req):
-            return Response(status_code=200)
-
-        response = await http_response_hardening(request, call_next)
-        assert "max-age=86400" in response.headers.get("Cache-Control", "")
-
-    @pytest.mark.asyncio
-    async def test_cors_vary_origin(self):
-        from app.core.middleware.response_hardening import http_response_hardening
-
-        request = MagicMock()
-        request.url.path = "/api/v1/users"
-        request.method = "GET"
-        request.headers = {}
-
-        async def call_next(req):
-            r = Response(status_code=200)
-            r.headers["access-control-allow-origin"] = "https://example.com"
-            return r
-
-        response = await http_response_hardening(request, call_next)
-        assert "Origin" in response.headers.get("Vary", "")
-
-    @pytest.mark.asyncio
-    async def test_cors_options_vary(self):
-        from app.core.middleware.response_hardening import http_response_hardening
-
-        request = MagicMock()
-        request.url.path = "/api/v1/users"
-        request.method = "OPTIONS"
-        request.headers = {"access-control-request-headers": "Content-Type"}
-
-        async def call_next(req):
-            r = Response(status_code=200)
-            r.headers["access-control-allow-origin"] = "https://example.com"
-            return r
-
-        response = await http_response_hardening(request, call_next)
-        vary = response.headers.get("Vary", "")
-        assert "Access-Control-Request-Method" in vary
-        assert "Access-Control-Request-Headers" in vary
 
 
 # ===========================================================================

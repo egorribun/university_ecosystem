@@ -497,7 +497,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         if invite_code:
             invite_code.is_used = True
             invite_code.is_active = False
-            invite_code.used_by_user_id = user.id
             self.db.add(invite_code)
 
         # As in create(), the aggregate is returned as built; the invite update

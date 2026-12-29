@@ -1,4 +1,4 @@
-"""Tests for app/api/ws/presence.py: cache invalidation and build_presence_map."""
+"""Tests for app/api/ws/presence.py: build_presence_map."""
 
 from __future__ import annotations
 
@@ -9,66 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from app.api.ws.presence import (
-    build_presence_map,
-    invalidate_chat_participants_cache,
-    invalidate_presence_audience_cache,
-)
-
-# ===========================================================================
-# Cache invalidation helpers
-# ===========================================================================
-
-
-class TestPresenceCacheInvalidation:
-    @pytest.mark.asyncio
-    async def test_invalidate_audience_cache(self):
-        user_id = uuid.uuid4()
-
-        with patch("app.api.ws.presence.get_cache") as mock_cache:
-            cache_instance = AsyncMock()
-            cache_instance.enabled = True
-            cache_instance.invalidate = AsyncMock()
-            mock_cache.return_value = cache_instance
-
-            await invalidate_presence_audience_cache(user_id)
-
-        cache_instance.invalidate.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_invalidate_audience_cache_disabled(self):
-        with patch("app.api.ws.presence.get_cache") as mock_cache:
-            cache_instance = MagicMock()
-            cache_instance.enabled = False
-            mock_cache.return_value = cache_instance
-
-            assert (await invalidate_presence_audience_cache(uuid.uuid4())) is None
-            cache_instance.invalidate.assert_not_called()
-
-    @pytest.mark.asyncio
-    async def test_invalidate_chat_participants(self):
-        chat_id = uuid.uuid4()
-
-        with patch("app.api.ws.presence.get_cache") as mock_cache:
-            cache_instance = AsyncMock()
-            cache_instance.enabled = True
-            cache_instance.invalidate = AsyncMock()
-            mock_cache.return_value = cache_instance
-
-            await invalidate_chat_participants_cache(chat_id)
-
-        cache_instance.invalidate.assert_called_once()
-
-    @pytest.mark.asyncio
-    async def test_invalidate_chat_participants_disabled(self):
-        with patch("app.api.ws.presence.get_cache") as mock_cache:
-            cache_instance = MagicMock()
-            cache_instance.enabled = False
-            mock_cache.return_value = cache_instance
-
-            assert (await invalidate_chat_participants_cache(uuid.uuid4())) is None
-            cache_instance.invalidate.assert_not_called()
-
+from app.api.ws.presence import build_presence_map
 
 # ===========================================================================
 # build_presence_map

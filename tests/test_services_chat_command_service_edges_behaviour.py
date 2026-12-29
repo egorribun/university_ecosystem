@@ -21,14 +21,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from structlog.typing import EventDict
 
 import app.services.chat.command_service as command_service
-from app.api.ws import presence
 from app.core.chat_notification_keys import (
     CHAT_MESSAGE_NOTIFICATION_TYPE,
     chat_message_dedupe_key,
     chat_notification_url,
 )
 from app.core.localization import translate
-from app.deps.cache import MemoryCache, versioned_key
 from app.models.chat import Attachment, Chat, Message
 from app.models.notifications import Notification
 from app.models.users import User
@@ -86,13 +84,6 @@ def log() -> Iterator[list[EventDict]]:
         yield events
 
 
-@pytest.fixture
-def cache(monkeypatch: pytest.MonkeyPatch) -> MemoryCache:
-    memory = MemoryCache(default_ttl=3600)
-    monkeypatch.setattr(presence, "get_cache", lambda: memory)
-    return memory
-
-
 def _warnings(log: list[EventDict]) -> list[str]:
     return [entry["event"] for entry in log if entry["log_level"] == "warning"]
 
@@ -133,25 +124,17 @@ async def _stored(session: AsyncSession, message_id: uuid.UUID) -> Message:
 
 
 @pytest.mark.asyncio
-async def test_add_participant_admits_the_member_and_drops_the_cached_rosters(
-    db_session: AsyncSession, user_factory: UserFactory, cache: MemoryCache
+async def test_add_participant_admits_the_member(
+    db_session: AsyncSession, user_factory: UserFactory
 ) -> None:
     owner, newcomer = await user_factory(), await user_factory()
     chat = await _group(db_session, owner)
-    stale = [
-        versioned_key(f"chat:{chat.id}:participants"),
-        versioned_key(f"user:{newcomer.id}:presence_audience"),
-        versioned_key(f"user:{owner.id}:presence_audience"),
-    ]
-    for key in stale:
-        await cache.set(key, ["stale"])
 
     await _maintenance(uow_from_session(db_session)).add_participant(
         chat.id, owner, newcomer.id, "en"
     )
 
     assert await ChatRepository(db_session).check_participant(chat.id, newcomer.id)
-    assert [await cache.get(key) for key in stale] == [None, None, None]
 
 
 @pytest.mark.asyncio
@@ -200,7 +183,7 @@ async def test_a_failed_rollback_is_logged_and_keeps_the_first_failure(
 
 
 @pytest.mark.asyncio
-async def test_removal_does_not_hang_on_a_stuck_cache_or_hub(
+async def test_removal_does_not_hang_on_a_stuck_hub(
     db_session: AsyncSession,
     user_factory: UserFactory,
     log: list[EventDict],
@@ -215,7 +198,6 @@ async def test_removal_does_not_hang_on_a_stuck_cache_or_hub(
 
     # A zero budget ends at the first pause, so nothing here waits for a clock.
     monkeypatch.setattr(command_service, "_MEMBERSHIP_FAST_PATH_SECONDS", 0)
-    monkeypatch.setattr(command_service, "invalidate_participant_caches_strict", stuck)
     monkeypatch.setattr("app.services.ws_hub_client.invalidate_ws_hub_cache", stuck)
 
     # The outer limit only turns a hang into a failure.
@@ -227,42 +209,7 @@ async def test_removal_does_not_hang_on_a_stuck_cache_or_hub(
     )
 
     assert not await ChatRepository(db_session).check_participant(chat.id, member.id)
-    assert sorted(_warnings(log)) == [
-        "chat_membership_cache_invalidation_deferred",
-        "chat_membership_hub_eviction_deferred",
-    ]
-
-
-@pytest.mark.asyncio
-async def test_removal_finishes_the_cache_repair_before_it_reports_a_broken_hub(
-    db_session: AsyncSession,
-    user_factory: UserFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    owner, member = await user_factory(), await user_factory()
-    chat = await _group(db_session, owner, member)
-    repaired: list[uuid.UUID] = []
-
-    async def slower_repair(chat_id: uuid.UUID, *_args: object) -> str:
-        for _turn in range(50):
-            await asyncio.sleep(0)
-        repaired.append(chat_id)
-        return "shared"
-
-    monkeypatch.setattr(
-        command_service, "invalidate_participant_caches_strict", slower_repair
-    )
-    monkeypatch.setattr(
-        "app.services.ws_hub_client.invalidate_ws_hub_cache",
-        AsyncMock(side_effect=RuntimeError("hub client is broken")),
-    )
-
-    with pytest.raises(RuntimeError, match="hub client is broken"):
-        await _maintenance(uow_from_session(db_session)).remove_participant(
-            chat.id, owner, member.id, "en"
-        )
-
-    assert repaired == [chat.id]
+    assert _warnings(log) == ["chat_membership_hub_eviction_deferred"]
 
 
 @pytest.mark.asyncio
@@ -274,11 +221,6 @@ async def test_removal_succeeds_and_warns_while_jetstream_is_unavailable(
 ) -> None:
     owner, member = await user_factory(), await user_factory()
     chat = await _group(db_session, owner, member)
-    monkeypatch.setattr(
-        command_service,
-        "invalidate_participant_caches_strict",
-        AsyncMock(return_value="shared"),
-    )
     monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache",
         AsyncMock(side_effect=RuntimeError("NATS JetStream not available")),
@@ -513,11 +455,6 @@ async def test_forwarding_copies_messages_in_order_under_the_forwarders_name(
         assert item.sender_presence is not None
         assert item.sender_presence.active is False
     assert [file.filename for file in sent[0].attachments] == ["notes.txt"]
-    copy = await _stored(db_session, sent[0].id)
-    assert (copy.forwarded_from_chat_id, copy.forwarded_from_message_id) == (
-        teacher_source,
-        first_id,
-    )
     touched = await db_session.scalar(
         select(Chat.updated_at).where(Chat.id == sent[0].chat_id)
     )

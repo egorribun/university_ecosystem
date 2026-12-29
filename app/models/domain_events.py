@@ -54,7 +54,6 @@ class StoredEvent(Base, UUID7PrimaryKeyMixin):
         server_default="pending",
         index=True,
     )
-    trace_context: Mapped[dict[str, str] | None] = mapped_column(JSON, nullable=True)
 
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

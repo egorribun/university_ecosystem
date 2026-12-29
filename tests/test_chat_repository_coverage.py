@@ -720,14 +720,6 @@ async def test_delete_chat_commits_attachment_cleanup_for_persisted_attachments(
     await db_session.commit()
 
     monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
     service = ChatMaintenanceService(

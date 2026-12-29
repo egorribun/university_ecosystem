@@ -930,7 +930,7 @@ async def test_csrf_cookie_response_is_not_publicly_cacheable(
     from fastapi.responses import Response
 
     from app.auth.security import _mint_pure_jwt, decode_token
-    from app.core.middleware.response_hardening import http_response_hardening
+    from app.core.middleware.response_hardening import ResponseHardeningMiddleware
 
     app = FastAPI()
 
@@ -944,7 +944,7 @@ async def test_csrf_cookie_response_is_not_publicly_cacheable(
         return Response(content=b"example", headers=headers)
 
     app.add_middleware(CSRFMiddleware, csrf_hmac_secret="x" * 32, cookie_secure=False)
-    app.middleware("http")(http_response_hardening)
+    app.add_middleware(ResponseHardeningMiddleware)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(
         transport=transport, base_url="http://testserver"
@@ -1092,10 +1092,10 @@ async def test_handler_forbidden_response_has_no_csrf_marker() -> None:
 
 @pytest.mark.asyncio
 async def test_csrf_marker_is_private_through_outer_response_hardening() -> None:
-    from app.core.middleware.response_hardening import http_response_hardening
+    from app.core.middleware.response_hardening import ResponseHardeningMiddleware
 
     app = _wrap(_make_app())
-    app.middleware("http")(http_response_hardening)
+    app.add_middleware(ResponseHardeningMiddleware)
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
         response = await client.post("/static/example")

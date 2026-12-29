@@ -49,7 +49,6 @@ class DeadLetterJob(Base):
         default=JobStatus.PENDING.value,
         server_default="pending",
         nullable=False,
-        index=True,
     )
     next_retry_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True

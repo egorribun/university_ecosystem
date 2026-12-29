@@ -34,7 +34,6 @@ from tests.helpers.log_events import captured_log_events
 
 _BASE_TS = datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
 _CRITICAL_REMOVED = outbox.ChatParticipantRemoved.EVENT_TYPE
-_CRITICAL_INVALIDATE = outbox.ChatParticipantCacheInvalidation.EVENT_TYPE
 
 
 @pytest.fixture
@@ -575,7 +574,7 @@ async def test_fetch_batch_priority_tiers_and_batch_size_two(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     c1 = _event(1, event_type=_CRITICAL_REMOVED, error_count=1, created_offset_s=3)
-    c2 = _event(2, event_type=_CRITICAL_INVALIDATE, error_count=2, created_offset_s=1)
+    c2 = _event(2, event_type=_CRITICAL_REMOVED, error_count=2, created_offset_s=1)
     ord1 = _event(3, event_type="test.ordinary", error_count=0, created_offset_s=2)
     worker = outbox.OutboxWorker(batch_size=3, max_retries=5)
 

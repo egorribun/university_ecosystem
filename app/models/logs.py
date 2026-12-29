@@ -12,7 +12,7 @@ from sqlalchemy import (
 )
 
 # Removed postgresql UUID import
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base
 from app.core.migration_settings import database_dialect_for_models
@@ -47,10 +47,3 @@ class DataAccessLog(Base, UUID7PrimaryKeyMixin):
         primary_key=database_dialect_for_models() != "sqlite",
     )
     signature: Mapped[str | None] = mapped_column(String(512))
-
-    # Added lazy="noload" — was missing entirely.
-    # SQLAlchemy defaults to lazy="select" (N+1). On a RANGE-partitioned audit table
-    # this fires cross-partition queries per row. Use selectinload() at call site
-    # if relationship traversal is ever needed.
-    actor = relationship("User", foreign_keys=[actor_user_id], lazy="noload")
-    subject = relationship("User", foreign_keys=[subject_user_id], lazy="noload")

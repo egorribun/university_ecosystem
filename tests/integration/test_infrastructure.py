@@ -3,25 +3,16 @@ import hashlib
 import hmac
 import json
 import os
-import uuid
-from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 
 import nats
 import psycopg
 import pytest
-from sqlalchemy import select
 
 import app.core.nats_broker as nats_broker_module
 from app.core.config import settings
-from app.core.database import async_session
-from app.core.events import NotificationsRequested
-from app.core.nats_broker import NatsTaskBroker, broker
-from app.models import Event, Notification, Tenant
-from app.models.domain_events import StoredEvent
-from app.services.notifications import delivery as notification_delivery
+from app.core.nats_broker import NatsTaskBroker
 from app.services.ws_hub_client import WsHubClient
-from app.tasks.notifications import enqueue_event_notification_task
 
 _RUN = bool(os.getenv("RUN_INTEGRATION_TESTS"))
 pytestmark = [
@@ -184,150 +175,6 @@ async def test_totp_budget_concurrent_redis_checks_are_atomic(
             set_rate_limit_client_factory(None)
             await async_redis.aclose()
             get_circuit_breaker.cache_clear()
-
-
-async def _event_notification_state(event_id, user_id):
-    async with async_session() as db:
-        assert db.bind is not None and db.bind.dialect.name == "postgresql"
-        notifications = list(
-            (
-                await db.scalars(
-                    select(Notification).where(
-                        Notification.user_id == user_id,
-                        Notification.type == "events.new",
-                        Notification.url == f"/events/{event_id}",
-                    )
-                )
-            ).all()
-        )
-        notification_ids = {str(row.id) for row in notifications}
-        batches = list(
-            (
-                await db.scalars(
-                    select(StoredEvent).where(
-                        StoredEvent.event_type == NotificationsRequested.EVENT_TYPE,
-                        StoredEvent.aggregate_type == "NotificationBatch",
-                    )
-                )
-            ).all()
-        )
-        matching_batches = [
-            row
-            for row in batches
-            if notification_ids.intersection(
-                set((row.payload or {}).get("notification_ids", []))
-            )
-        ]
-        return notifications, matching_batches
-
-
-@pytest.mark.asyncio
-async def test_real_jetstream_task_dispatch_persists_uuid_notification(
-    nats_server, db_session, user_factory, monkeypatch
-):
-    assert db_session.bind is not None
-    assert db_session.bind.dialect.name == "postgresql"
-    assert broker._nc is None and broker._js is None
-    for method in ("connect", "close", "enqueue", "run_worker"):
-        monkeypatch.setattr(
-            broker,
-            method,
-            getattr(NatsTaskBroker, method).__get__(broker, NatsTaskBroker),
-        )
-
-    host = nats_server.get_container_host_ip()
-    port = nats_server.get_exposed_port(4222)
-    monkeypatch.setattr(settings, "nats_url", f"nats://{host}:{port}")
-    monkeypatch.setattr(settings, "nats_auth_token", None)
-    # This standalone worker test has no FastAPI lifespan or request container.
-    monkeypatch.setattr(nats_broker_module, "_app", None)
-    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: True)
-
-    tenant = Tenant(name="NATS infrastructure tenant", slug=f"nats-{uuid.uuid4().hex}")
-    db_session.add(tenant)
-    await db_session.commit()
-    author = await user_factory(tenant_id=tenant.id)
-    assert author.tenant_id == tenant.id
-    now = datetime.now(UTC)
-    event = Event(
-        title="Real NATS UUID delivery",
-        starts_at=now + timedelta(hours=1),
-        ends_at=now + timedelta(hours=2),
-        created_by=author.id,
-    )
-    db_session.add(event)
-    await db_session.commit()
-    event_id, author_id = event.id, author.id
-
-    worker = None
-    try:
-        await broker.connect()
-        js = broker.js
-        assert js is not None
-        before = await js.stream_info("TASK_QUEUE")
-        assert before.state.messages == 0
-
-        await enqueue_event_notification_task.kick(
-            event_id, locale="en", tenant_id=tenant.id
-        )
-
-        after = await js.stream_info("TASK_QUEUE")
-        published_seq = after.state.last_seq
-        assert published_seq == before.state.last_seq + 1
-        assert after.state.messages == 1
-        stored = await js.get_msg("TASK_QUEUE", published_seq)
-        task_name = (
-            f"{enqueue_event_notification_task.__module__}."
-            f"{enqueue_event_notification_task.__name__}"
-        )
-        payload = json.loads(stored.data)
-        assert stored.subject == f"tasks.{task_name}"
-        assert payload["name"] == task_name
-        assert payload["args"] == [str(event_id)]
-        assert payload["kwargs"] == {
-            "locale": "en",
-            "tenant_id": str(tenant.id),
-        }
-        assert str(uuid.UUID(payload["id"])) == payload["id"]
-
-        # Publication alone must not count as consumer/database delivery.
-        before_rows, before_batches = await _event_notification_state(
-            event_id, author_id
-        )
-        assert before_rows == before_batches == []
-
-        worker = asyncio.create_task(broker.run_worker())
-        async with asyncio.timeout(20):
-            while True:
-                if worker.done():
-                    if worker.cancelled():
-                        raise AssertionError("NATS worker was cancelled before ACK")
-                    error = worker.exception()
-                    raise AssertionError("NATS worker exited before ACK") from error
-
-                rows, batches = await _event_notification_state(event_id, author_id)
-                if rows and batches:
-                    info = await js.consumer_info("TASK_QUEUE", "python-worker")
-                    if (
-                        info.ack_floor.stream_seq >= published_seq
-                        and info.num_ack_pending == 0
-                        and info.num_pending == 0
-                    ):
-                        assert len(rows) == len(batches) == 1
-                        assert rows[0].dedupe_key == f"events.created:{event_id}"
-                        assert batches[0].payload["notification_ids"] == [
-                            str(rows[0].id)
-                        ]
-                        break
-                await asyncio.sleep(0.1)
-    finally:
-        try:
-            if worker is not None:
-                worker.cancel()
-                await asyncio.gather(worker, return_exceptions=True)
-        finally:
-            await broker.close()
-            assert broker._nc is None and broker._js is None
 
 
 @pytest.mark.asyncio

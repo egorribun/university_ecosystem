@@ -801,14 +801,9 @@ async def _request_role_sessions(
     bypass_token = bypass_rls_ctx.set(False)
     try:
         with pytest.MonkeyPatch.context() as patch:
-            for target in (
-                "app.services.ws_hub_client.invalidate_ws_hub_cache",
-                "app.services.chat.command_service."
-                "invalidate_participant_caches_strict",
-                "app.services.chat.command_service.invalidate_chat_participants_cache",
-                "app.services.chat.command_service.invalidate_presence_audience_cache",
-            ):
-                patch.setattr(target, AsyncMock())
+            patch.setattr(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
+            )
             yield async_sessionmaker(engine, expire_on_commit=False)
     finally:
         await engine.dispose()
