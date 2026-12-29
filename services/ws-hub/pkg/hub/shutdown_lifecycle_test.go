@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -1604,6 +1606,26 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
 
+	t.Run("handleNotifications after stopped flag set before drain closes is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		h := setupTestHub()
+		require.NotNil(t, h.dedupCache)
+		h.dedupCache.Add("dup-stopped-id", time.Now())
+		h.stopped.Store(true)
+
+		notifMsg := &nats.Msg{
+			Subject: "notifications.user-1",
+			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
+			Header:  nats.Header{"Nats-Msg-Id": []string{"dup-stopped-id"}},
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
+		}
+
+		h.handleNotifications(context.Background())(notifMsg)
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+	})
+
 	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
@@ -1627,4 +1649,53 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		assert.Zero(t, acks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
+}
+
+func TestHandleWebSocket_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	ticket := strings.Repeat("a", 64)
+	ticketKey := wsTicketKeyPrefix + ticket
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	h.Stop()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws?ticket="+ticket, nil)
+	h.HandleWebSocket(rec, req, cfg)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
+}
+
+func TestAuthorizePostOriginUpgrade_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	validTicket := strings.Repeat("b", 64)
+	ticketKey := wsTicketKeyPrefix + validTicket
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	t.Cleanup(func() {
+		if h.UpgradeLimiter != nil {
+			h.UpgradeLimiter.Stop()
+		}
+	})
+	h.stopped.Store(true)
+
+	rec := httptest.NewRecorder()
+	_, ok := h.authorizePostOriginUpgrade(context.Background(), rec, validTicket)
+
+	assert.False(t, ok)
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
 }

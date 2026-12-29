@@ -140,7 +140,7 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
+	grpcSrv, healthSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to setup gRPC server", "err", err)
 		return err
@@ -148,7 +148,7 @@ func runMain(ctx context.Context) error {
 
 	metricsSrv := newMetricsServer(cfg)
 
-	return runServersFunc(ctx, grpcSrv, metricsSrv, cfg, logger)
+	return runServersFunc(ctx, grpcSrv, healthSrv, metricsSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
@@ -419,11 +419,11 @@ type authedServerStream struct {
 
 func (s *authedServerStream) Context() context.Context { return s.ctx }
 
-func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, error) {
+func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, *health.Server, error) {
 	logger, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
 	authOptions, err := resolveGRPCAuthOptions(cfg, rsaPub, providedAuthOptions)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if replayGuard == nil {
 		replayGuard = pb.NewCapabilityReplayRegistry(0)
@@ -444,7 +444,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 
 	serverOpts, err = addGRPCServerCredentials(cfg, serverOpts)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	grpcServer := grpc.NewServer(serverOpts...)
@@ -463,7 +463,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus("file_processor.v1.FileProcessingService", grpc_health_v1.HealthCheckResponse_SERVING)
 
-	return grpcServer, nil
+	return grpcServer, healthServer, nil
 }
 
 func parseGRPCServerOptions(opts ...any) (*slog.Logger, *jwtAuthOptions, pb.CapabilityReplayGuard) {
@@ -637,7 +637,7 @@ func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Lo
 	<-drained
 }
 
-func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
+func runServers(ctx context.Context, grpcSrv *grpc.Server, healthSrv *health.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
 	lc := net.ListenConfig{}
 	lis, err := lc.Listen(ctx, "tcp", ":"+cfg.GRPCPort)
 	if err != nil {
@@ -679,17 +679,29 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Serv
 		runErr = err
 	}
 
+	if healthSrv != nil {
+		healthSrv.Shutdown()
+	}
+
 	logger.InfoContext(ctx, "Shutting down servers...")
 
-	stopGRPCServer(grpcSrv, grpcStopTimeout, logger)
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // parent ctx is already cancelled
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
-		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
-		logCloseError(ctx, logger, "Failed to close HTTP server", metricsSrv.Close)
-		cancelBase()
-	}
+	var shutdownWg sync.WaitGroup
+	shutdownWg.Add(2)
+	go func() {
+		defer shutdownWg.Done()
+		stopGRPCServer(grpcSrv, grpcStopTimeout, logger)
+	}()
+	go func() {
+		defer shutdownWg.Done()
+		if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "HTTP Server forced to shutdown", "err", err)
+			logCloseError(shutdownCtx, logger, "Failed to close HTTP server", metricsSrv.Close)
+			cancelBase()
+		}
+	}()
+	shutdownWg.Wait()
 	serveWg.Wait()
 
 	return runErr

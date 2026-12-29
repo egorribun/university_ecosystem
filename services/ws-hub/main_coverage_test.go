@@ -45,6 +45,7 @@ func TestInitRedis_SuccessWithMiniredis(t *testing.T) {
 	assert.Equal(t, mr.Addr(), rdb.Options().Addr)
 	assert.Equal(t, "fallback-password", rdb.Options().Password)
 	assert.Equal(t, 4, rdb.Options().DB)
+	assert.True(t, rdb.Options().ContextTimeoutEnabled)
 }
 
 func TestInitRedis_ParsesRedisURL(t *testing.T) {
@@ -61,6 +62,7 @@ func TestInitRedis_ParsesRedisURL(t *testing.T) {
 	assert.Equal(t, mr.Addr(), rdb.Options().Addr)
 	assert.Equal(t, "url-password", rdb.Options().Password)
 	assert.Equal(t, 3, rdb.Options().DB)
+	assert.True(t, rdb.Options().ContextTimeoutEnabled)
 }
 
 func TestInitRedis_RedisURLSuccessDoesNotLogCredentials(t *testing.T) {
@@ -86,6 +88,7 @@ func TestRedisOptions_RedissRequiresCertificateVerification(t *testing.T) {
 	assert.False(t, options.TLSConfig.InsecureSkipVerify)
 	assert.Equal(t, "redis.example.com:6380", options.Addr)
 	assert.Equal(t, 2, options.DB)
+	assert.True(t, options.ContextTimeoutEnabled)
 
 	options, err = redisOptions(&config.Config{RedisURL: "rediss://redis.example.com:6380/2?skip_verify=true"})
 	assert.Nil(t, options)

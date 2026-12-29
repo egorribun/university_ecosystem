@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -9,12 +10,17 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
+	goredis "github.com/redis/go-redis/v9"
+	"github.com/redis/go-redis/v9/maintnotifications"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 )
@@ -258,4 +264,289 @@ func TestRevocationConsumerFailureFailsSubscriptionClosed(t *testing.T) {
 	defer cancel()
 	require.ErrorIs(t, h.SubscribeToNATS(ctx), wantErr)
 	require.Equal(t, 2, calls, "the revocation consumer is created after the live consumer")
+}
+
+// TestApplyCacheInvalidation_NAKsWhenRedisDeleteFails verifies that a signed
+// pure cache invalidation is NAKed for retry and does not advance
+// CacheInvalidationsTotal when deleting or scanning the shared Redis L2 cache
+// fails.
+func TestApplyCacheInvalidation_NAKsWhenRedisDeleteFails(t *testing.T) {
+	secret := rand.Text()
+	const userID = "11111111-1111-1111-1111-111111111111"
+	const roomID = "22222222-2222-2222-2222-222222222222"
+
+	cases := []struct {
+		name      string
+		subject   string
+		roomID    string
+		seedKey   string
+		timestamp uint64
+	}{
+		{
+			name:      "single room delete failure on cache.invalidate",
+			subject:   "cache.invalidate",
+			roomID:    roomID,
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 1,
+		},
+		{
+			name:      "wildcard scan failure on cache.invalidate",
+			subject:   "cache.invalidate",
+			roomID:    "",
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 2,
+		},
+		{
+			name:      "single room delete failure on cache.revoke",
+			subject:   "cache.revoke",
+			roomID:    roomID,
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 3,
+		},
+		{
+			name:      "wildcard scan failure on cache.revoke",
+			subject:   "cache.revoke",
+			roomID:    "",
+			seedKey:   "auth:perms:" + userID + ":" + roomID,
+			timestamp: 4,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			oldAck, oldNak, oldTerm := jetStreamAckFunc, jetStreamNakFunc, jetStreamTermFunc
+			t.Cleanup(func() {
+				jetStreamAckFunc, jetStreamNakFunc, jetStreamTermFunc = oldAck, oldNak, oldTerm
+			})
+
+			acks, terms := 0, 0
+			var nakDelays []time.Duration
+			jetStreamAckFunc = func(*nats.Msg) error {
+				acks++
+				return nil
+			}
+			jetStreamNakFunc = func(_ *nats.Msg, delay time.Duration) error {
+				nakDelays = append(nakDelays, delay)
+				return nil
+			}
+			jetStreamTermFunc = func(*nats.Msg) error {
+				terms++
+				return nil
+			}
+
+			mr, rc := newMiniredisClient(t)
+			require.NoError(t, mr.Set(tc.seedKey, "1"))
+			auth := mustNewTestAuthClient(t, "http://unused.invalid", "", rc)
+			mr.Close()
+
+			h := newNatsTestHub(auth, secret, 10)
+			var logs bytes.Buffer
+			h.Logger = slog.New(slog.NewTextHandler(&logs, nil))
+			msg := &nats.Msg{
+				Subject: tc.subject,
+				Data: signedInvalidationPayload(t, secret, invalidationData{
+					EvictRoom: false,
+					RoomID:    tc.roomID,
+					Timestamp: tc.timestamp,
+					UserID:    userID,
+				}),
+			}
+
+			before := testutil.ToFloat64(CacheInvalidationsTotal)
+			h.handleCacheInvalidation(context.Background())(msg)
+			after := testutil.ToFloat64(CacheInvalidationsTotal)
+
+			require.Zero(t, acks, "failed Redis invalidation must not be acknowledged")
+			require.Zero(t, terms, "failed Redis invalidation must not be terminated")
+			require.Equal(t, []time.Duration{5 * time.Second}, nakDelays,
+				"failed Redis invalidation must be NAKed with a 5s retry delay")
+			require.Equal(t, before, after,
+				"CacheInvalidationsTotal must not increment when Redis invalidation fails")
+
+			logged := logs.String()
+			require.Contains(t, logged, "Cache invalidation failed; retrying")
+			require.Contains(t, logged, "error_type=")
+			if tc.subject == "cache.revoke" {
+				require.Contains(t, logged, "contract violation")
+			}
+			require.NotContains(t, strings.ToLower(logged), "connection refused")
+			require.NotContains(t, logged, "EOF")
+			require.NotContains(t, strings.ToLower(logged), "closed")
+			require.NotContains(t, logged, userID)
+			require.NotContains(t, logged, roomID)
+		})
+	}
+}
+
+func readRESPCommandName(reader *bufio.Reader) (string, error) {
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return "", err
+	}
+	line = strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")
+	if !strings.HasPrefix(line, "*") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			return "", errors.New("empty command")
+		}
+		return fields[0], nil
+	}
+	argCount, err := strconv.Atoi(line[1:])
+	if err != nil || argCount <= 0 {
+		return "", errors.New("invalid RESP array header")
+	}
+	var cmd string
+	for i := range argCount {
+		sizeLine, err := reader.ReadString('\n')
+		if err != nil {
+			return "", err
+		}
+		sizeLine = strings.TrimSuffix(strings.TrimSuffix(sizeLine, "\n"), "\r")
+		if !strings.HasPrefix(sizeLine, "$") {
+			return "", errors.New("expected RESP bulk string")
+		}
+		size, err := strconv.Atoi(sizeLine[1:])
+		if err != nil || size < 0 || size > 65536 {
+			return "", errors.New("invalid RESP bulk string length")
+		}
+		buf := make([]byte, size+2)
+		if _, err := io.ReadFull(reader, buf); err != nil {
+			return "", err
+		}
+		if i == 0 {
+			cmd = string(buf[:size])
+		}
+	}
+	return cmd, nil
+}
+
+func TestInternalAPIAuthClient_InvalidateRoomAuthorizationBoundsRedisTimeout(t *testing.T) {
+	const userID = "11111111-1111-1111-1111-111111111111"
+	const roomID = "22222222-2222-2222-2222-222222222222"
+
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	var connsMu sync.Mutex
+	var conns []net.Conn
+	var wg sync.WaitGroup
+
+	closeServer := func() {
+		releaseOnce.Do(func() { close(release) })
+		_ = ln.Close()
+		connsMu.Lock()
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+		connsMu.Unlock()
+	}
+	t.Cleanup(func() {
+		closeServer()
+		wg.Wait()
+	})
+
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for {
+			conn, acceptErr := ln.Accept()
+			if acceptErr != nil {
+				return
+			}
+			connsMu.Lock()
+			conns = append(conns, conn)
+			connsMu.Unlock()
+
+			wg.Add(1)
+			go func(c net.Conn) {
+				defer wg.Done()
+				defer func() { _ = c.Close() }()
+				reader := bufio.NewReader(c)
+				for {
+					cmd, readErr := readRESPCommandName(reader)
+					if readErr != nil {
+						return
+					}
+					switch strings.ToUpper(cmd) {
+					case "HELLO", "CLIENT":
+						if _, writeErr := io.WriteString(c, "-ERR unknown command\r\n"); writeErr != nil {
+							return
+						}
+					case "PING":
+						if _, writeErr := io.WriteString(c, "+PONG\r\n"); writeErr != nil {
+							return
+						}
+					default:
+						<-release
+						return
+					}
+				}
+			}(conn)
+		}
+	}()
+
+	rc := goredis.NewClient(&goredis.Options{
+		Addr:     ln.Addr().String(),
+		Protocol: 2,
+		MaintNotificationsConfig: &maintnotifications.Config{
+			Mode: maintnotifications.ModeDisabled,
+		},
+		ContextTimeoutEnabled: true,
+		ReadTimeout:           4 * time.Second,
+		MaxRetries:            -1,
+	})
+	t.Cleanup(func() { _ = rc.Close() })
+
+	auth := mustNewTestAuthClient(t, "http://unused.invalid", "", rc)
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		done <- auth.InvalidateRoomAuthorization(context.Background(), userID, roomID)
+	}()
+
+	timer := time.NewTimer(3 * time.Second)
+	defer timer.Stop()
+	select {
+	case invErr := <-done:
+		require.ErrorIs(t, invErr, context.DeadlineExceeded)
+		require.Less(t, time.Since(start), 3*time.Second)
+	case <-timer.C:
+		closeServer()
+		_ = rc.Close()
+		<-done
+		t.Fatal("InvalidateRoomAuthorization did not return deadline exceeded within 3s")
+	}
+}
+
+func TestInternalAPIAuthClient_InvalidateRoomAuthorizationRejectsInvalidUUID(t *testing.T) {
+	const validUser = "11111111-1111-1111-1111-111111111111"
+	const validRoom = "22222222-2222-2222-2222-222222222222"
+	validKey := validUser + ":" + validRoom
+	badUserKey := "not-a-uuid:" + validRoom
+	badRoomKey := validUser + ":not-a-uuid"
+
+	mr, rc := newMiniredisClient(t)
+	auth := mustNewTestAuthClient(t, "http://unused.invalid", "", rc)
+	mr.Close()
+
+	entry := cacheEntry{allowed: true, expiresAt: time.Now().Add(time.Hour)}
+	auth.genMu.Lock()
+	auth.addLocalCacheLocked(validUser, validKey, entry)
+	auth.addLocalCacheLocked("not-a-uuid", badUserKey, entry)
+	auth.addLocalCacheLocked(validUser, badRoomKey, entry)
+	auth.genMu.Unlock()
+
+	require.NoError(t, auth.InvalidateRoomAuthorization(context.Background(), "not-a-uuid", ""))
+	_, ok := auth.cache.Get(validKey)
+	require.True(t, ok, "invalid userID must leave seeded valid L1 entry untouched")
+	_, ok = auth.cache.Get(badUserKey)
+	require.True(t, ok, "invalid userID must leave seeded bad-user L1 entry untouched")
+
+	require.NoError(t, auth.InvalidateRoomAuthorization(context.Background(), validUser, "not-a-uuid"))
+	_, ok = auth.cache.Get(validKey)
+	require.True(t, ok, "invalid roomID must leave seeded valid L1 entry untouched")
+	_, ok = auth.cache.Get(badRoomKey)
+	require.True(t, ok, "invalid roomID must leave seeded bad-room L1 entry untouched")
 }
