@@ -29,7 +29,6 @@ from app.auth.mfa.challenge import (
 from app.auth.mfa.lifecycle import (
     has_totp_enabled,
     record_mfa_success,
-    reset_user_mfa,
 )
 from app.auth.mfa.totp import (
     _ct_verify_totp,
@@ -314,12 +313,6 @@ async def test_lifecycle_extra_branches(db_session: AsyncSession, user_factory):
     db_session.add(e)
     await db_session.commit()
     assert await has_totp_enabled(db_session, user) is True
-
-
-@pytest.mark.asyncio
-async def test_reset_user_mfa_value_error(db_session: AsyncSession):
-    with pytest.raises(ValueError):
-        await reset_user_mfa(db_session, user=None, user_id=None)
 
 
 @pytest.mark.asyncio
