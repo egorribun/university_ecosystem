@@ -9,6 +9,7 @@
 import api from "@/api/client"
 import { logWarning } from "@/app/logger"
 import { waitForConfirmedUserId } from "@/stores/authIdentity"
+import { prunePushTopicsStorage } from "@/utils/accountLocalData"
 import { pushConsentStorage, pushOwnerStorage, pushSubStorage } from "@/utils/storage"
 
 /** Neither a sign-in nor a sign-out waits longer than this for the push code. */
@@ -70,6 +71,7 @@ async function dropForeignPush(userId: string): Promise<void> {
   if (browserOwner === null || browserOwner === owner) return
   pushOwnerStorage.remove()
   pushConsentStorage.remove()
+  prunePushTopicsStorage(owner)
   await (await currentSubscription())?.unsubscribe()
 }
 

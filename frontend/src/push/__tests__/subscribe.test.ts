@@ -426,6 +426,19 @@ describe("subscribe", () => {
       return registration
     }
 
+    it("does not recover consent after the user explicitly denied push", async () => {
+      installRecoverableRegistration(makeRecoverableSub("https://push.example.com/denied-consent"))
+      mod.setPushConsent(false, { explicit: true })
+      expect(localStorage.getItem("push-notification-consent")).toBe(JSON.stringify("denied"))
+
+      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+
+      mod.setPushConsent(false)
+      expect(localStorage.getItem("push-notification-consent")).toBeNull()
+    })
+
     it("recovers consent only after the confirmed owner persisted the browser subscription", async () => {
       const subscription = makeRecoverableSub("https://fcm.googleapis.com/123")
       installRecoverableRegistration(subscription)
@@ -3288,6 +3301,32 @@ describe("subscribe", () => {
         expect(storedOwner()).toBeNull()
         expect(localStorage.getItem("push:last_payload")).toBeNull()
         expect(mod.hasPushConsent()).toBe(false)
+      })
+
+      it("prunes another account's topics and shared topics while keeping the signed-in account's", async () => {
+        const foreign = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(true) }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(foreign))
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
+        localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
+        localStorage.setItem(
+          "push:last_topics",
+          JSON.stringify({
+            version: 2,
+            shared: ["news.published"],
+            perUser: {
+              "owner-a": ["news.published"],
+              "owner-b": ["events.published"],
+            },
+          })
+        )
+        setIdentity("owner-b")
+
+        await expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
+
+        expect(JSON.parse(localStorage.getItem("push:last_topics") ?? "null")).toEqual({
+          version: 2,
+          perUser: { "owner-b": ["events.published"] },
+        })
       })
 
       it("keeps an account's endpoint when auth settles signed out", async () => {

@@ -11,8 +11,12 @@
 const RECENT_SEARCHES_KEY = "ue:recent-searches"
 const BOOKMARKS_KEY = "news:bookmarks"
 const NEWS_LIST_ACCOUNT_PREFIX = "news:list:account:"
+const EVENTS_LIST_ACCOUNT_PREFIX = "events:list:account:"
+const PUSH_EDUCATION_DISMISS_PREFIX = "ecosystem.push.education.dismissedAt:"
 const EVENT_REGISTRATION_PREFIX = "event:reg:"
 const EVENT_QR_PREFIX = "event:qr:"
+export const PUSH_TOPICS_KEY = "push:last_topics"
+const PUSH_TOPICS_VERSION = 2
 // What removed features stored (releases up to 1.0.1): the last Spotify track and
 // the buffers of the live push pop-ups. Nothing writes these now, so they are
 // dropped on start and by every account wipe.
@@ -39,6 +43,14 @@ const newsListOwnerPrefix = (owner: string) =>
 export const newsListKey = (owner: string, language: string) =>
   `${newsListOwnerPrefix(owner)}${language}`
 
+const eventsListOwnerPrefix = (owner: string) =>
+  `${EVENTS_LIST_ACCOUNT_PREFIX}${encodeURIComponent(owner)}:`
+export const eventsListLegacyKey = (owner: string, language: string, activity: string) =>
+  `${eventsListOwnerPrefix(owner)}${language}:${activity}`
+
+export const pushEducationDismissKey = (userId: string | number) =>
+  `${PUSH_EDUCATION_DISMISS_PREFIX}${userId}`
+
 export const eventRegistrationKey = (eventId: string, userId: number | string) =>
   `${EVENT_REGISTRATION_PREFIX}${eventId}:${userId}`
 export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
@@ -61,14 +73,77 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
     prefix: NEWS_LIST_ACCOUNT_PREFIX,
     isOwnedBy: (key, owner) => key.startsWith(newsListOwnerPrefix(owner)),
   },
+  {
+    prefix: EVENTS_LIST_ACCOUNT_PREFIX,
+    isOwnedBy: (key, owner) => key.startsWith(eventsListOwnerPrefix(owner)),
+  },
+  {
+    prefix: PUSH_EDUCATION_DISMISS_PREFIX,
+    isOwnedBy: (key, owner) => key === pushEducationDismissKey(owner),
+  },
   { prefix: EVENT_REGISTRATION_PREFIX, isOwnedBy: (key, owner) => key.endsWith(`:${owner}`) },
   { prefix: EVENT_QR_PREFIX, isOwnedBy: (key, owner) => key.endsWith(`:${owner}`) },
 ]
 
 /**
+ * Prunes `push:last_topics` so only `keepOwner`'s entry remains, dropping
+ * shared and other accounts' selections. Removes the key when nobody stays or
+ * when the stored payload is unreadable, legacy, or lacks `keepOwner`.
+ * Returns whether the stored value was modified or removed.
+ */
+export function prunePushTopicsStorage(keepOwner: string | null): boolean {
+  try {
+    const raw = localStorage.getItem(PUSH_TOPICS_KEY)
+    if (raw === null) return false
+    if (keepOwner === null) {
+      localStorage.removeItem(PUSH_TOPICS_KEY)
+      return true
+    }
+    let parsed: unknown
+    try {
+      parsed = JSON.parse(raw)
+    } catch {
+      localStorage.removeItem(PUSH_TOPICS_KEY)
+      return true
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      localStorage.removeItem(PUSH_TOPICS_KEY)
+      return true
+    }
+    const record = parsed as Record<string, unknown>
+    const perUser = record.perUser
+    if (!perUser || typeof perUser !== "object" || Array.isArray(perUser)) {
+      localStorage.removeItem(PUSH_TOPICS_KEY)
+      return true
+    }
+    const perUserMap = perUser as Record<string, unknown>
+    if (!Object.prototype.hasOwnProperty.call(perUserMap, keepOwner)) {
+      localStorage.removeItem(PUSH_TOPICS_KEY)
+      return true
+    }
+    if (Object.keys(perUserMap).length === 1 && !("shared" in record) && !("topics" in record)) {
+      return false
+    }
+    localStorage.setItem(
+      PUSH_TOPICS_KEY,
+      JSON.stringify({
+        version: PUSH_TOPICS_VERSION,
+        perUser: { [keepOwner]: perUserMap[keepOwner] },
+      })
+    )
+    return true
+  } catch {
+    // Storage is blocked: there is nothing stored to prune.
+    return false
+  }
+}
+
+/**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
- * recent searches, bookmarks, the offline news list snapshots (every language)
- * and event registration flags with their QR tokens. `keepKey` stays too.
+ * recent searches, bookmarks, the offline news list snapshots (every language),
+ * legacy events snapshots, push education dismissals, event registration flags
+ * with their QR tokens, and other accounts' or shared push topics. `keepKey`
+ * stays too.
  * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */
@@ -82,7 +157,8 @@ export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: str
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
-    return stale.length > 0
+    const prunedTopics = keepKey === PUSH_TOPICS_KEY ? false : prunePushTopicsStorage(keepOwner)
+    return stale.length > 0 || prunedTopics
   } catch {
     // Storage is blocked: there is nothing stored to clear.
     return false
