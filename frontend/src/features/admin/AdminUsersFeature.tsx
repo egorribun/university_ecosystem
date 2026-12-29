@@ -148,8 +148,11 @@ export function AdminUsersFeature() {
         void invalidateAllAdminUsers(queryClient)
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
-          // Verify MFA first, then send the same change once.
-          openStepUpFor(() => handleGroupChange(userId, groupId, { skipStepUp: true }))
+          // Verify MFA first, then send the same change once. A superseded change
+          // must not take the dialog over and be sent after the newer one.
+          if (latestMutationRequestIds.current.get(scope) === requestId) {
+            openStepUpFor(() => handleGroupChange(userId, groupId, { skipStepUp: true }))
+          }
           return
         }
         reportMutationError(scope, requestId)
@@ -175,9 +178,12 @@ export function AdminUsersFeature() {
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
           // The deletion was already confirmed: close that dialog, verify MFA,
-          // then send it once more without asking again.
-          setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
-          openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
+          // then send it once more without asking again. A late refusal of a
+          // previous administrator must not close the dialog now open.
+          if (latestMutationRequestIds.current.get(scope) === requestId) {
+            setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+            openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
+          }
           return
         }
         reportMutationError(scope, requestId)

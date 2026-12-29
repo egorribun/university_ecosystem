@@ -79,6 +79,23 @@ describe("resolveRedirectPath", () => {
     expect(resolveRedirectPath("blob:http://localhost/uuid")).toBe("/dashboard")
   })
 
+  it.each([
+    "/..//login",
+    "/..//evil.com",
+    "/.//reset-password?from=mail",
+    "/%2e%2e//register",
+    "/events/../%2f/login",
+  ])("returns fallback for %s, whose resolved path starts with two slashes", (target) => {
+    expect(resolveRedirectPath(target)).toBe("/dashboard")
+  })
+
+  it.each(["/events//item", "/events/../news", "/news/%2e%2e/events", "/events/%2f%2fitem"])(
+    "keeps %s, whose resolved path starts with one slash",
+    (target) => {
+      expect(resolveRedirectPath(target)).toBe(target)
+    }
+  )
+
   it("preserves query and hash fragments for same-origin deep links", () => {
     Object.defineProperty(window, "location", {
       configurable: true,

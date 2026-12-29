@@ -58,6 +58,7 @@ const RATE_LIMIT_SKIP_ALLOWLIST = new Set([
   "/auth/token",
   // Public auth forms report a 429 and its Retry-After wait at once.
   "/auth/register",
+  "/password/forgot",
   "/password/reset",
 ])
 

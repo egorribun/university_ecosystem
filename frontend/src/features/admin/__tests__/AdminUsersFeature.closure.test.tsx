@@ -909,4 +909,63 @@ describe("AdminUsersFeature MFA step-up", () => {
     expect(apiDeleteMock).toHaveBeenNthCalledWith(2, "/users/u-student")
     expect(screen.getByRole("button", { name: "confirm-delete" })).toBeInTheDocument()
   })
+
+  it("repeats the newest group choice when the older change is refused last", async () => {
+    groupsQueryMock.mockReturnValue({
+      data: [...groups, { id: "g3", name: "Group Three" }],
+    } as never)
+    const older = createDeferred<unknown>()
+    const newer = createDeferred<unknown>()
+    apiPatchMock
+      .mockReturnValueOnce(older.promise as never)
+      .mockReturnValueOnce(newer.promise as never)
+    renderFeature()
+
+    fireEvent.change(studentSelect(), { target: { value: "g2" } })
+    fireEvent.change(studentSelect(), { target: { value: "g3" } })
+    await act(async () => {
+      newer.reject(stepUpRequired())
+      await newer.promise.catch(() => undefined)
+    })
+    await act(async () => {
+      older.reject(stepUpRequired())
+      await older.promise.catch(() => undefined)
+    })
+    fireEvent.click(screen.getByRole("button", { name: "step-up-complete" }))
+
+    await waitFor(() => expect(apiPatchMock).toHaveBeenCalledTimes(3))
+    expect(apiPatchMock).toHaveBeenNthCalledWith(3, "/users/u-student", { group_id: "g3" })
+  })
+
+  it("keeps the next administrator's confirmation when the previous one is refused", async () => {
+    const previousDelete = createDeferred<unknown>()
+    apiDeleteMock.mockReturnValueOnce(previousDelete.promise as never)
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const tree = () => (
+      <QueryClientProvider client={queryClient}>
+        <AdminUsersFeature />
+      </QueryClientProvider>
+    )
+    const view = render(tree())
+    const askToDeleteStudent = () =>
+      fireEvent.click(
+        within(screen.getByTestId("admin-users-row-u-student")).getByRole("button", {
+          name: "users.table.deleteUser",
+        })
+      )
+
+    askToDeleteStudent()
+    fireEvent.click(screen.getByRole("button", { name: "confirm-delete" }))
+    authMock.mockReturnValue({ user: { id: "u-next-admin", role: "admin" } } as never)
+    view.rerender(tree())
+    askToDeleteStudent()
+
+    await act(async () => {
+      previousDelete.reject(stepUpRequired())
+      await previousDelete.promise.catch(() => undefined)
+    })
+
+    expect(screen.getByRole("button", { name: "confirm-delete" })).toBeInTheDocument()
+    expect(screen.queryByTestId("step-up-dialog")).not.toBeInTheDocument()
+  })
 })

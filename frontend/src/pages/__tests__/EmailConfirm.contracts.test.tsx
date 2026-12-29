@@ -157,4 +157,26 @@ describe("EmailConfirm contracts", () => {
 
     await consumeHeldValue()
   })
+
+  it("keeps the link and ends the session when a 403 says the session is revoked", async () => {
+    const revoked = rejection(403)
+    revoked.response!.data = { type: "https://api.university.edu/probs/session-revoked" }
+    mocks.post.mockRejectedValueOnce(revoked)
+    const view = render(<EmailConfirm />)
+
+    await waitFor(() => expect(mocks.endExpiredSession).toHaveBeenCalledOnce())
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    view.unmount()
+
+    await consumeHeldValue()
+    expect(mocks.post).toHaveBeenLastCalledWith(expect.any(String), { token: "first-link" })
+  })
+
+  it("does not sign anybody out on an ordinary 403", async () => {
+    mocks.post.mockRejectedValueOnce(rejection(403))
+    render(<EmailConfirm />)
+
+    expect(await screen.findByRole("alert")).toBeInTheDocument()
+    expect(mocks.endExpiredSession).not.toHaveBeenCalled()
+  })
 })
