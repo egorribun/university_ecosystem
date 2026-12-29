@@ -17,6 +17,7 @@ from app.auth.mfa.lifecycle import (
     retire_push_subscriptions,
 )
 from app.models import User, UserProfile
+from app.models.chat import chat_participants
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
 )
@@ -742,6 +743,24 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         await self.db.execute(
             delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
+        )
+        # Clear direct-chat pair keys that embed the erased account's identifier.
+        user_key = str(user_id)
+        await self.db.execute(
+            update(models.Chat)
+            .where(
+                models.Chat.dm_key.is_not(None),
+                or_(
+                    models.Chat.id.in_(
+                        select(chat_participants.c.chat_id).where(
+                            chat_participants.c.user_id == user_id
+                        )
+                    ),
+                    models.Chat.dm_key.like(f"{user_key}:%"),
+                    models.Chat.dm_key.like(f"%:{user_key}"),
+                ),
+            )
+            .values(dm_key=None)
         )
         # A group of which this account was the last member goes with its history,
         # in the transaction of the erasure. Imported here as above.
