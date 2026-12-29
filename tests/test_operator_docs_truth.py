@@ -262,3 +262,49 @@ def test_alpine_mirror_runbook_matches_trust_surface_directories() -> None:
         assert f'"{root_name}"' in mirror_test
         assert f"`{root_name}/`" in runbook
     assert "accepts untrusted packages to appear anywhere." not in runbook
+
+
+def test_k8s_readme_matches_kyverno_backup_images_and_gateway_preflight_crds() -> None:
+    values = yaml.safe_load(_read("charts/university-ecosystem/values.yaml"))
+    kyverno = _read("k8s/kyverno/cluster-policies.yaml")
+    preflight = _read("scripts/check_gateway_api_prerequisites.sh")
+    readme = _collapse(_read("k8s/README.md"))
+
+    postgres_image = values["backup"]["postgresImage"]
+    s3_client_image = values["backup"]["s3ClientImage"]
+    assert f"container.image == '{postgres_image}'" in kyverno
+    assert f"container.image == '{s3_client_image}'" in kyverno
+    assert (
+        "require_crd_version backendtrafficpolicies.gateway.envoyproxy.io v1alpha1"
+        in preflight
+    )
+    assert "`backup.postgresImage`" in readme
+    assert "`backup.s3ClientImage`" in readme
+    assert "`BackendTrafficPolicy`" in readme
+
+
+def test_observability_readme_matches_notifications_worker_and_audit_chain_metrics() -> (
+    None
+):
+    worker = _read("app/workers/notifications.py")
+    check_module = _read("app/services/audit_chain_check.py")
+    dashboard = _read("docs/observability/grafana-dashboard.json")
+    alerts = _read("infrastructure/observability/alerts/audit-chain.yaml")
+    readme = _collapse(_read("docs/observability/README.md"))
+
+    assert "AuditChainCheck(registry=metrics.registry)" in worker
+    assert 'FAULTY_METRIC = "ue_audit_chain_faulty_chains"' in check_module
+    assert "ue_audit_chain_faulty_chains" in dashboard
+    assert "ue_audit_chain_faulty_chains" in alerts
+    assert "exports its scheduler metrics only." not in readme
+    assert "scheduler and audit-chain metrics only." in readme
+    assert "`ue_audit_chain_faulty_chains`" in readme
+
+
+def test_external_secrets_readme_matches_smtp_password_host_and_user_guard() -> None:
+    helpers = _read("charts/university-ecosystem/templates/_helpers.tpl")
+    readme = _collapse(_read("k8s/external-secrets/README.md"))
+
+    assert "{{- if and .Values.smtp.host .Values.smtp.user -}}" in helpers
+    assert "`smtp-password` is read only when `smtp.user` is set" not in readme
+    assert "when both `smtp.host` and `smtp.user` are set" in readme

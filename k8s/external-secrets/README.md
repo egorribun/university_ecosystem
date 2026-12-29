@@ -40,7 +40,7 @@ This directory declares `external-secrets.io/v1` `ExternalSecret` manifests cove
 - vapid-private-key
 - ws-hub-internal-secret
 
-`smtp-password` is read only when `smtp.user` is set, and `vapid-private-key` only
+`smtp-password` is read only when both `smtp.host` and `smtp.user` are set, and `vapid-private-key` only
 when `webPush.publicKey` is set; the check renders staging with both.
 
 ### `university-connections` from `university/connections`
