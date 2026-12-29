@@ -771,7 +771,9 @@ describe("service worker media cache controls", () => {
 
     const first = await sw.handleMediaRequest(mediaUrl)
     await expect(first.text()).resolves.toBe("public-response")
-    expect(scope.caches.__store.has("media-public:v2")).toBe(true)
+    const publicCache = await scope.caches.open("media-public:v2")
+    const cachedPublic = await publicCache.match(mediaUrl)
+    expect(await cachedPublic?.clone().text()).toBe("public-response")
 
     const second = await sw.handleMediaRequest(mediaUrl)
     await expect(second.text()).resolves.toBe("public-response")
@@ -797,10 +799,13 @@ describe("service worker media cache controls", () => {
 
     const first = await sw.handleMediaRequest(mediaUrl)
     await expect(first.text()).resolves.toBe("signed-media")
-    expect(scope.caches.__store.has("media-public:v2")).toBe(true)
-    expect(
-      [...scope.caches.__store.keys()].some((name) => name.startsWith("media-private:gamma:"))
-    ).toBe(true)
+    const publicCache = await scope.caches.open("media-public:v2")
+    await expect(publicCache.match(mediaUrl)).resolves.toBeUndefined()
+    const privateScope = (await import("@/sw/api")).getSessionCacheScope()
+    expect(privateScope?.startsWith("gamma:")).toBe(true)
+    const privateCache = await scope.caches.open(`media-private:${privateScope}`)
+    const cachedPrivate = await privateCache.match(mediaUrl)
+    expect(await cachedPrivate?.clone().text()).toBe("signed-media")
 
     server.use(
       http.get(mediaUrl, () => {
