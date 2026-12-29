@@ -128,7 +128,7 @@ _HOURLY_TASK_NAMES = (
 
 
 @pytest.mark.asyncio
-async def test_periodic_scheduler_formats_exact_msg_id_and_resets_context_var(
+async def test_periodic_scheduler_formats_exact_msg_id(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     instant = datetime(2026, 11, 29, 3, 15, tzinfo=UTC)
