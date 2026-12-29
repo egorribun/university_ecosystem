@@ -20,10 +20,10 @@ const translations = {
       pageTitle: "Экосистема ГУУ — офлайн-режим",
       title: "Нет подключения к сети",
       description:
-        "Экосистема ГУУ автоматически синхронизирует расписание, новости и карту кампуса, как только вы вернётесь в сеть.",
+        "Отложенные действия синхронизируются автоматически, как только вы вернётесь в сеть.",
       hints: [
         "Расписание и новости, просмотренные ранее, останутся доступными офлайн.",
-        "Карта кампуса обновится автоматически после восстановления подключения.",
+        "После восстановления подключения нажмите «Повторить попытку», чтобы загрузить свежие данные.",
       ],
       retry: "Повторить попытку",
       footer: "Проверьте подключение или попробуйте открыть приложение позднее.",
@@ -40,7 +40,7 @@ const translations = {
       name: "Экосистема ГУУ — всё необходимое в одном месте",
       short_name: "Экосистема ГУУ",
       description:
-        "Профиль, расписание, новости и карта кампуса — доступны даже офлайн.",
+        "Расписание и новости кампуса, просмотренные ранее, доступны даже офлайн.",
       shortcuts: [
         { name: "Расписание", description: "Открыть расписание занятий" },
         { name: "Новости", description: "Читать свежие новости кампуса" },
@@ -65,10 +65,10 @@ const translations = {
       pageTitle: "GUU Ecosystem — offline mode",
       title: "No network connection",
       description:
-        "GUU Ecosystem automatically syncs your schedule, news, and campus map as soon as you're back online.",
+        "Queued actions sync automatically as soon as you're back online.",
       hints: [
         "Schedule and news you've already opened stay available offline.",
-        "The campus map refreshes automatically when the connection is restored.",
+        "Once the connection is restored, select Try again to load fresh data.",
       ],
       retry: "Try again",
       footer: "Check your connection or open the app again later.",
@@ -85,7 +85,7 @@ const translations = {
       name: "GUU Ecosystem — everything in one place",
       short_name: "GUU Ecosystem",
       description:
-        "Profile, schedule, news, and the campus map stay available even when you're offline.",
+        "Previously viewed schedule and campus news stay available even when you're offline.",
       shortcuts: [
         { name: "Schedule", description: "Open today's class schedule" },
         { name: "News", description: "Read the latest campus updates" },
@@ -111,8 +111,23 @@ function normalizeLanguage(language) {
   return fallbackLanguage;
 }
 
+function readCookieLanguage(win) {
+  const doc = win && win.document;
+  if (!doc) return undefined;
+  try {
+    const match = String(doc.cookie || "").match(/(?:^|;\s*)ue:language=(ru|en)(?:;|$)/);
+    return match ? match[1] : undefined;
+  } catch (error) {
+    // Ignore cookie access errors (e.g. blocked storage/cookies)
+    return undefined;
+  }
+}
+
 function detectLanguage(options = {}) {
-  const { storedLanguage, navigatorLanguage } = options;
+  const { cookieLanguage, storedLanguage, navigatorLanguage } = options;
+  if (cookieLanguage && supportedLanguages.includes(cookieLanguage)) {
+    return cookieLanguage;
+  }
   if (storedLanguage && supportedLanguages.includes(storedLanguage)) {
     return storedLanguage;
   }
@@ -120,6 +135,7 @@ function detectLanguage(options = {}) {
 }
 
 export function getPreferredLanguage(win = typeof window !== "undefined" ? window : undefined) {
+  const cookieLanguage = readCookieLanguage(win);
   let stored;
   if (win && win.localStorage) {
     try {
@@ -129,7 +145,7 @@ export function getPreferredLanguage(win = typeof window !== "undefined" ? windo
     }
   }
   const navigatorLanguage = win && win.navigator ? win.navigator.language : undefined;
-  return detectLanguage({ storedLanguage: stored, navigatorLanguage });
+  return detectLanguage({ cookieLanguage, storedLanguage: stored, navigatorLanguage });
 }
 
 function getLanguageBundle(language) {

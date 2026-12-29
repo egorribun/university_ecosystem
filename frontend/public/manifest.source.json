@@ -92,7 +92,7 @@
       "lang": "ru",
       "name": "Экосистема ГУУ — всё необходимое в одном месте",
       "short_name": "Экосистема ГУУ",
-      "description": "Профиль, расписание, новости и карта кампуса — доступны даже офлайн.",
+      "description": "Расписание и новости кампуса, просмотренные ранее, доступны даже офлайн.",
       "shortcuts": [
         {
           "name": "Расписание",
@@ -112,7 +112,7 @@
       "lang": "en",
       "name": "GUU Ecosystem — everything in one place",
       "short_name": "GUU Ecosystem",
-      "description": "Profile, schedule, news, and the campus map stay available even when you're offline.",
+      "description": "Previously viewed schedule and campus news stay available even when you're offline.",
       "shortcuts": [
         {
           "name": "Schedule",

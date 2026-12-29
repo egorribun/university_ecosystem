@@ -11,6 +11,7 @@ import {
   applyNotFoundTranslations,
   applyOfflineTranslations,
   getManifestPath,
+  getPreferredLanguage,
   getStrings,
 } from "../../public/static-shell-i18n.js"
 import type { ManifestShortcutStrings } from "../../public/static-shell-i18n.js"
@@ -148,6 +149,89 @@ describe("static shell i18n integration", () => {
       notFoundStrings?.login
     )
   })
+
+  it("keeps manifest offline descriptions aligned and free of unsupported claims", async () => {
+    const [ruRaw, enRaw, sourceRaw] = await Promise.all([
+      fs.readFile(path.join(publicDir, "manifest.webmanifest"), "utf-8"),
+      fs.readFile(path.join(publicDir, "manifest.en.webmanifest"), "utf-8"),
+      fs.readFile(path.join(publicDir, "manifest.source.json"), "utf-8"),
+    ])
+
+    const ruManifest = JSON.parse(ruRaw) as { description?: string }
+    const enManifest = JSON.parse(enRaw) as { description?: string }
+    const sourceManifest = JSON.parse(sourceRaw) as {
+      locales?: {
+        ru?: { description?: string }
+        en?: { description?: string }
+      }
+    }
+    const ruStrings = getStrings("ru").manifest
+    const enStrings = getStrings("en").manifest
+
+    const ruSourceDescription = sourceManifest.locales?.ru?.description
+    const enSourceDescription = sourceManifest.locales?.en?.description
+
+    expect(ruSourceDescription).toEqual(expect.any(String))
+    expect(enSourceDescription).toEqual(expect.any(String))
+    expect(ruManifest.description).toBe(ruSourceDescription)
+    expect(ruStrings.description).toBe(ruSourceDescription)
+    expect(enManifest.description).toBe(enSourceDescription)
+    expect(enStrings.description).toBe(enSourceDescription)
+
+    expect(ruSourceDescription).not.toMatch(/профиль|карта кампуса/i)
+    expect(ruManifest.description).not.toMatch(/профиль|карта кампуса/i)
+    expect(ruStrings.description).not.toMatch(/профиль|карта кампуса/i)
+    expect(enSourceDescription).not.toMatch(/profile|campus map/i)
+    expect(enManifest.description).not.toMatch(/profile|campus map/i)
+    expect(enStrings.description).not.toMatch(/profile|campus map/i)
+  })
+
+  it("keeps offline fallback copy free of campus map claims and aligned with russian static strings", async () => {
+    const offlineHtml = await fs.readFile(path.join(publicDir, "offline.html"), "utf-8")
+    const dom = new JSDOM(offlineHtml)
+    const collapseWhitespace = (value: string | null | undefined) =>
+      (value ?? "").replace(/\s+/g, " ").trim()
+
+    try {
+      const { document } = dom.window
+      const ruOffline = getStrings("ru").offline
+      const enOffline = getStrings("en").offline
+
+      const htmlText = collapseWhitespace(document.body.textContent)
+      const ruStringsText = [
+        ruOffline?.pageTitle,
+        ruOffline?.title,
+        ruOffline?.description,
+        ...(ruOffline?.hints ?? []),
+        ruOffline?.retry,
+        ruOffline?.footer,
+      ].join(" ")
+      const enStringsText = [
+        enOffline?.pageTitle,
+        enOffline?.title,
+        enOffline?.description,
+        ...(enOffline?.hints ?? []),
+        enOffline?.retry,
+        enOffline?.footer,
+      ].join(" ")
+
+      expect(htmlText).not.toMatch(/карт[ауы]\s+кампуса/i)
+      expect(ruStringsText).not.toMatch(/карт[ауы]\s+кампуса/i)
+      expect(enStringsText).not.toMatch(/campus map/i)
+
+      expect(
+        collapseWhitespace(document.querySelector('[data-i18n="offline.description"]')?.textContent)
+      ).toBe(collapseWhitespace(ruOffline?.description))
+      expect(
+        collapseWhitespace(document.querySelector('[data-i18n="offline.hints.0"]')?.textContent)
+      ).toBe(collapseWhitespace(ruOffline?.hints?.[0]))
+      expect(
+        collapseWhitespace(document.querySelector('[data-i18n="offline.hints.1"]')?.textContent)
+      ).toBe(collapseWhitespace(ruOffline?.hints?.[1]))
+    } finally {
+      dom.window.close()
+    }
+  })
 })
 
 describe("prepaint theme selection", () => {
@@ -257,6 +341,138 @@ describe("prepaint theme selection", () => {
       expect(dom.window.document.documentElement.classList.contains("dark")).toBe(false)
       expect(Reflect.get(dom.window, "__UE_THEME_INIT_SCRIPT_RAN__")).toBe(true)
       expect(dom.window.localStorage.getItem("ue-mode")).toBe("dark")
+    } finally {
+      dom.window.close()
+    }
+  })
+})
+
+describe("preferred language detection", () => {
+  const createWindowDom = (options?: {
+    cookies?: readonly string[]
+    blockCookie?: boolean
+    storedLanguage?: string
+    navigatorLanguage?: string
+  }) => {
+    const dom = new JSDOM("<!doctype html><html><head></head><body></body></html>", {
+      url: "https://example.test/",
+    })
+    if (options?.blockCookie) {
+      Object.defineProperty(dom.window.document, "cookie", {
+        configurable: true,
+        get() {
+          throw new dom.window.DOMException("Cookies are blocked", "SecurityError")
+        },
+      })
+    } else if (options?.cookies) {
+      for (const entry of options.cookies) {
+        dom.window.document.cookie = entry
+      }
+    }
+    if (options?.storedLanguage !== undefined) {
+      dom.window.localStorage.setItem("ue:language", options.storedLanguage)
+    }
+    if (options?.navigatorLanguage !== undefined) {
+      Object.defineProperty(dom.window.navigator, "language", {
+        configurable: true,
+        value: options.navigatorLanguage,
+      })
+    }
+    return dom
+  }
+
+  it.each([
+    [["ue:language=en"], "ru", "ru-RU", "en"],
+    [["other=1", "ue:language=ru"], "en", "en-US", "ru"],
+  ] as const)(
+    "prefers a valid language cookie over localStorage and navigator language",
+    (cookies, storedLanguage, navigatorLanguage, expected) => {
+      const dom = createWindowDom({ cookies, storedLanguage, navigatorLanguage })
+      try {
+        expect(getPreferredLanguage(dom.window)).toBe(expected)
+      } finally {
+        dom.window.close()
+      }
+    }
+  )
+
+  it("uses localStorage when no language cookie is set", () => {
+    const dom = createWindowDom({
+      storedLanguage: "en",
+      navigatorLanguage: "ru-RU",
+    })
+    try {
+      expect(getPreferredLanguage(dom.window)).toBe("en")
+    } finally {
+      dom.window.close()
+    }
+  })
+
+  it("falls back to localStorage when reading document.cookie throws SecurityError", () => {
+    const dom = createWindowDom({
+      blockCookie: true,
+      storedLanguage: "en",
+      navigatorLanguage: "ru-RU",
+    })
+    try {
+      expect(getPreferredLanguage(dom.window)).toBe("en")
+    } finally {
+      dom.window.close()
+    }
+  })
+
+  it("falls back to navigator language when document.cookie throws SecurityError and localStorage is empty", () => {
+    const dom = createWindowDom({
+      blockCookie: true,
+      navigatorLanguage: "en-US",
+    })
+    try {
+      expect(getPreferredLanguage(dom.window)).toBe("en")
+    } finally {
+      dom.window.close()
+    }
+  })
+
+  it.each([
+    ["en-US", "en"],
+    ["ru-RU", "ru"],
+    ["fr-FR", "ru"],
+  ] as const)(
+    "falls back to normalized navigator language %s when cookie and localStorage are absent",
+    (navigatorLanguage, expected) => {
+      const dom = createWindowDom({ navigatorLanguage })
+      try {
+        expect(getPreferredLanguage(dom.window)).toBe(expected)
+      } finally {
+        dom.window.close()
+      }
+    }
+  )
+
+  it("ignores an unsupported language cookie and falls back to localStorage", () => {
+    const dom = createWindowDom({
+      cookies: ["ue:language=de"],
+      storedLanguage: "en",
+      navigatorLanguage: "ru-RU",
+    })
+    try {
+      expect(getPreferredLanguage(dom.window)).toBe("en")
+    } finally {
+      dom.window.close()
+    }
+  })
+
+  it("falls back to russian when no document is available on the window", () => {
+    expect(getPreferredLanguage({})).toBe("ru")
+  })
+
+  it("ignores an unsupported language cookie and falls back to navigator language when localStorage is empty", () => {
+    const dom = createWindowDom({
+      cookies: ["ue:language=de"],
+      navigatorLanguage: "en-GB",
+    })
+    try {
+      expect(getPreferredLanguage(dom.window)).toBe("en")
     } finally {
       dom.window.close()
     }

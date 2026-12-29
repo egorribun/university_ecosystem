@@ -3,7 +3,7 @@
   "lang": "en",
   "name": "GUU Ecosystem — everything in one place",
   "short_name": "GUU Ecosystem",
-  "description": "Profile, schedule, news, and the campus map stay available even when you're offline.",
+  "description": "Previously viewed schedule and campus news stay available even when you're offline.",
   "dir": "ltr",
   "display": "standalone",
   "display_override": [
