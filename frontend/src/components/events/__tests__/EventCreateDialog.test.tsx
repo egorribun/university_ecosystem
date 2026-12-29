@@ -1346,4 +1346,21 @@ describe("EventCreateDialog", () => {
       urlCtor.revokeObjectURL = prevRevoke
     }
   })
+
+  it("links the focused keep-editing button to the discard confirmation description", async () => {
+    const user = userEvent.setup()
+    render(<EventCreateDialog {...baseProps} onCreated={vi.fn()} onClose={vi.fn()} />)
+
+    await user.type(fieldByLabel("events:form.title"), "Unsaved event")
+    await user.keyboard("{Escape}")
+
+    expect(
+      screen.getByRole("dialog", { name: "common:dialogs.unsavedChanges.title" })
+    ).toBeInTheDocument()
+    const keepEditingButton = screen.getByRole("button", { name: "common:buttons.keepEditing" })
+    expect(keepEditingButton).toHaveFocus()
+    expect(keepEditingButton).toHaveAccessibleDescription(
+      "common:dialogs.unsavedChanges.description"
+    )
+  })
 })

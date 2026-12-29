@@ -347,6 +347,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
             <Button
               ref={keepEditingButtonRef}
               variant="ghost"
+              aria-describedby="event-discard-confirmation-description"
               onClick={keepEditing}
               className="w-full sm:w-auto"
             >
