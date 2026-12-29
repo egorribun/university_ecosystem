@@ -25,7 +25,7 @@ import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
 import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
-import { compareMessageOrder } from "@/utils/messageOrder"
+import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOrder"
 import { useAuth } from "@/contexts/AuthContext"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useMessenger } from "@/contexts/MessengerContext"
@@ -354,7 +354,17 @@ const mergeReadReceipts = (
   const latest = new Map<string, string>()
   for (const receipt of [...(first ?? []), ...(second ?? [])]) {
     const known = latest.get(receipt.user_id)
-    if (known === undefined || Date.parse(receipt.last_read_at) > Date.parse(known)) {
+    if (known === undefined) {
+      latest.set(receipt.user_id, receipt.last_read_at)
+      continue
+    }
+    const knownEpoch = messageEpochMicroseconds(known)
+    const incomingEpoch = messageEpochMicroseconds(receipt.last_read_at)
+    const replacesExisting =
+      knownEpoch !== null
+        ? incomingEpoch !== null && incomingEpoch > knownEpoch
+        : incomingEpoch !== null || receipt.last_read_at !== known
+    if (replacesExisting) {
       latest.set(receipt.user_id, receipt.last_read_at)
     }
   }
@@ -1530,10 +1540,14 @@ export const useMessengerController = () => {
     let current = true
     const unsubscribe = onRoomRevocation((revokedChatId) => {
       if (revokedChatId !== selectedChatId) return
-      chatApi.getChat(revokedChatId).then(undefined, (error: unknown) => {
-        if (!current || !isAxiosError(error) || error.response?.status !== 404) return
+      const ownsSession = captureSessionEpoch()
+      chatApi.getCurrentChat(revokedChatId).then(undefined, (error: unknown) => {
+        if (!current || !ownsSession() || !isAxiosError(error) || error.response?.status !== 404) {
+          return
+        }
         // Leave first: queries removed under an open view would be fetched again.
         void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {
+          if (!ownsSession()) return
           queryClient.removeQueries({ queryKey: ["messages", revokedChatId] })
           queryClient.removeQueries({ queryKey: ["chats", revokedChatId] })
         })
@@ -1543,7 +1557,7 @@ export const useMessengerController = () => {
       current = false
       unsubscribe()
     }
-  }, [selectedChatId, navigate, queryClient])
+  }, [selectedChatId, accountId, navigate, queryClient])
 
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins

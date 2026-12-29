@@ -446,14 +446,14 @@ async def test_create_message_and_mark_read_dm_and_group() -> None:
 
     old_read = _result(scalar_one_or_none=None)
     count = _result(scalar_one=2)
-    insert_result = _result()
+    insert_result = _result(scalar_one=NOW)
     db.execute.side_effect = [old_read, count, insert_result]
     _, affected = await repo.mark_messages_read(CHAT_ID, USER_ID, "group")
     assert affected == 2
 
     old_read = _result(scalar_one_or_none=NOW)
     count = _result(scalar_one=1)
-    update_result = _result()
+    update_result = _result(scalar_one=NOW)
     db.execute.side_effect = [old_read, count, update_result]
     _, affected = await repo.mark_messages_read(CHAT_ID, USER_ID, "group")
     assert affected == 1

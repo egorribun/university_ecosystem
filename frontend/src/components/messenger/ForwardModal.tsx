@@ -106,6 +106,8 @@ export function ForwardModal({
   // never meets portalled markup.
   if (typeof document === "undefined") return null
 
+  const needsScrollTabStop = contacts.length === 0 && !(hasMoreChats && onLoadMoreChats)
+
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -134,12 +136,12 @@ export function ForwardModal({
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             // `relative` paints the panel above the absolutely positioned
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
-            className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
+            className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
             <p id={`${titleId}-desc`} className="sr-only">
               {t("messenger:forwardTo")}
             </p>
-            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}
               </h3>
@@ -153,9 +155,9 @@ export function ForwardModal({
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
               {contacts.length > 0 ? (
-                <div className="mb-3">
+                <div className="mb-3 shrink-0">
                   <TextField
                     leadingIcon={<Search className="w-4.5 h-4.5" />}
                     value={search}
@@ -166,7 +168,12 @@ export function ForwardModal({
                   />
                 </div>
               ) : null}
-              <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
+              <div
+                tabIndex={needsScrollTabStop ? 0 : undefined}
+                role={needsScrollTabStop ? "region" : undefined}
+                aria-labelledby={needsScrollTabStop ? titleId : undefined}
+                className="min-h-0 flex-1 max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+              >
                 {contacts.length === 0 ? (
                   <div
                     className="text-center py-12 px-4 space-y-2"
@@ -273,7 +280,7 @@ export function ForwardModal({
                 ) : null}
               </div>
               {error ? (
-                <p role="alert" className="mt-3 text-sm font-medium text-error-text">
+                <p role="alert" className="mt-3 shrink-0 text-sm font-medium text-error-text">
                   {error}
                 </p>
               ) : null}

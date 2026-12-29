@@ -64,7 +64,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
               aria-modal="true"
               aria-labelledby="sched-shortcuts-title"
               aria-describedby="sched-shortcuts-description"
-              className="relative w-full max-w-[24rem] overflow-hidden rounded-xl border border-border-subtle bg-surface p-6 shadow-xs"
+              className="relative w-full max-w-[24rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface shadow-xs"
               initial={reducedMotionInitial(prefersReduced, { scale: 0.95, y: 8 })}
               animate={{ scale: 1, y: 0 }}
               exit={reducedMotionExit(prefersReduced, { scale: 0.95, y: 8 })}
@@ -78,7 +78,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
                 {t("schedule:shortcuts.title")}
               </p>
               {/* Header */}
-              <div className="mb-5 flex items-center justify-between">
+              <div className="sticky top-0 flex items-center justify-between bg-surface px-6 pt-6 pb-5">
                 <div className="flex items-center gap-2">
                   <KeyboardIcon size={18} className="text-brand" aria-hidden="true" />
                   <h2
@@ -99,7 +99,7 @@ export function ScheduleShortcutsOverlay({ open, onClose }: ScheduleShortcutsOve
               </div>
 
               {/* Shortcut list — semantic <dl> */}
-              <dl className="space-y-3">
+              <dl className="space-y-3 px-6 pb-6">
                 {/* DL: corrected dt/dd order — dt=term (description), dd=definition (keys) */}
                 {SHORTCUTS.map(({ keys, labelKey }) => (
                   <div key={labelKey} className="flex items-center justify-between gap-4">
