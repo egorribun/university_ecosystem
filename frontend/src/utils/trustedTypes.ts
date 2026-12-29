@@ -1,29 +1,17 @@
 import type {
-  TrustedHTML,
   TrustedScriptURL,
   TrustedTypePolicy,
   TrustedTypePolicyFactory,
 } from "trusted-types/lib"
 
 import { sanitize_rich_text } from "wasm-sanitizer"
-import { htmlToPlainText } from "@/utils/htmlText"
-import { ensureWasmSanitizerInitialized } from "@/utils/wasmSanitizer"
 
 const APP_POLICY_NAME = "app"
-
-const escapeHtml = (value: string): string =>
-  value
-    .replaceAll("&", "&amp;")
-    .replaceAll("<", "&lt;")
-    .replaceAll(">", "&gt;")
-    .replaceAll('"', "&quot;")
-    .replaceAll("'", "&#39;")
 
 // Wasm handles everything internally. No dompurify RETURN_TRUSTED_TYPE flag required.
 
 type TrustedTypesWindow = Window & {
   trustedTypes?: TrustedTypePolicyFactory
-  __ttSanitizePolicy?: TrustedTypePolicy | false
   __ttAppPolicy?: TrustedTypePolicy | false
 }
 
@@ -41,19 +29,6 @@ const getAllowedScriptOrigins = (base: Location): Set<string> => {
     // ignore
   }
   return origins
-}
-
-const ensureSanitizePolicy = async (win: TrustedTypesWindow): Promise<TrustedTypePolicy | null> => {
-  if (!win.trustedTypes) return null
-  if (win.__ttSanitizePolicy === false) return null
-  if (win.__ttSanitizePolicy) return win.__ttSanitizePolicy
-
-  // The CSP-approved app policy already uses the same WASM sanitizer for
-  // createHTML. Reuse it instead of requesting a second Trusted Types name
-  // that is intentionally absent from the finite production policy.
-  const policy = ensureAppPolicy(win)
-  win.__ttSanitizePolicy = policy || false
-  return policy
 }
 
 const ensureAppPolicy = (win: TrustedTypesWindow): TrustedTypePolicy | null => {
@@ -92,11 +67,7 @@ const ensureAppPolicy = (win: TrustedTypesWindow): TrustedTypePolicy | null => {
 
 export const ensureTrustedTypesPolicies = async (): Promise<void> => {
   if (typeof window === "undefined") return
-  const win = window as TrustedTypesWindow
-  // Sanitization reuses the app policy; call the app helper separately so a
-  // cached sanitizer failure does not prevent script URL policy setup.
-  await ensureSanitizePolicy(win)
-  ensureAppPolicy(win)
+  ensureAppPolicy(window as TrustedTypesWindow)
 }
 
 /**
@@ -107,28 +78,6 @@ export const ensureTrustedTypesPolicies = async (): Promise<void> => {
 export const getAppTrustedTypesPolicy = (): TrustedTypePolicy | null => {
   if (typeof window === "undefined") return null
   return ensureAppPolicy(window as TrustedTypesWindow)
-}
-
-export const sanitizeHTML = async (value: string): Promise<string | TrustedHTML> => {
-  if (typeof window === "undefined") {
-    try {
-      return sanitize_rich_text(value)
-    } catch {
-      return escapeHtml(htmlToPlainText(value))
-    }
-  }
-  const win = window as TrustedTypesWindow
-  if (!(await ensureWasmSanitizerInitialized())) return escapeHtml(htmlToPlainText(value))
-  const policy = await ensureSanitizePolicy(win)
-  if (policy) {
-    // Do NOT swallow createHTML errors — a throw here means
-    // the sanitizer actively rejected the input. Propagate so callers can show an
-    // error state rather than silently rendering unsanitized HTML.
-    return policy.createHTML(value)
-  }
-  // No TrustedTypes support in this browser / SSR environment: call sanitizer directly.
-  // This path is only reached when win.trustedTypes is falsy (pre-TT browser or Node.js).
-  return sanitize_rich_text(value)
 }
 
 export const createTrustedScriptURL = (value: string): string | TrustedScriptURL => {
