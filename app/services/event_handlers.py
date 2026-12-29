@@ -128,6 +128,8 @@ async def handle_event_created_notification(event: EventCreated) -> None:
         if record is None:
             _require_scope_for_missing_content(event)
             return
+        if not record.is_active:
+            return
         await notify_about_event(db, record, locale=event.locale)
         await db.commit()
 
