@@ -369,7 +369,12 @@ export function AdminUsersFeature() {
             <>
               {/* Desktop Table - Hidden on mobile, valid since we have cards for mobile */}
               <div className="hidden md:block">
-                <DataTable columns={columns} data={users} />
+                <DataTable
+                  columns={columns}
+                  data={users}
+                  autoResetPageIndex={false}
+                  resetKey={JSON.stringify(debouncedFilters)}
+                />
               </div>
 
               {/* Mobile Cards */}
