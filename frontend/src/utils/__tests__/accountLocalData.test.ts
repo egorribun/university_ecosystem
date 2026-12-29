@@ -4,7 +4,6 @@ import {
   bookmarksKey,
   clearAccountLocalStorage,
   clearRetiredLocalStorage,
-  eventQrKey,
   eventRegistrationKey,
   eventsListLegacyKey,
   isStaleLessonNoteKey,
@@ -24,7 +23,7 @@ const seed = (owner: string) => {
   localStorage.setItem(newsListKey(owner, "en"), "[]")
   localStorage.setItem(newsListKey(owner, "ru"), "[]")
   localStorage.setItem(eventRegistrationKey("event-1", owner), "1")
-  localStorage.setItem(eventQrKey("event-1", owner), "token")
+  localStorage.setItem(`event:qr:event-1:${owner}`, "token")
 }
 
 const remainingKeys = () =>
@@ -38,8 +37,6 @@ describe("account local storage keys", () => {
     expect(newsListKey("12", "ru")).toBe("news:list:account:12:ru")
     expect(newsListKey("a:b/c", "en")).toBe("news:list:account:a%3Ab%2Fc:en")
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
-    expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
-    expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
   })
 })
 
@@ -50,7 +47,7 @@ describe("clearAccountLocalStorage", () => {
     localStorage.setItem("ue:recent-searches", "[]")
     localStorage.setItem("news:bookmarks", "[]")
     localStorage.setItem("spotify:now-playing:last", "{}")
-    localStorage.setItem(eventQrKey("event-1", undefined), "anon-token")
+    localStorage.setItem("event:qr:event-1:anon", "anon-token")
     localStorage.setItem("theme", "dark")
 
     clearAccountLocalStorage(null)
@@ -83,7 +80,7 @@ describe("clearAccountLocalStorage", () => {
         newsListKey("12", "en"),
         newsListKey("12", "ru"),
         eventRegistrationKey("event-1", "12"),
-        eventQrKey("event-1", "12"),
+        "event:qr:event-1:12",
       ].sort()
     )
   })

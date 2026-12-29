@@ -145,7 +145,7 @@ export default function Settings() {
                 onEditEnd={clearEditRequest}
               />
             )}
-            {tab === SETTINGS_TAB.GENERAL && <SettingsGeneral setSnackbar={setSnackbar} />}
+            {tab === SETTINGS_TAB.GENERAL && <SettingsGeneral />}
             {tab === SETTINGS_TAB.SECURITY && (
               <SettingsSecurity setSnackbar={setSnackbar} openStepUpFor={openStepUpFor} />
             )}
