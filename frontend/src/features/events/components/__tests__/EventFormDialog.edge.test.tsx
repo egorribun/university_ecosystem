@@ -92,10 +92,14 @@ describe("EventFormDialog image upload empty URL handling", () => {
     await user.click(screen.getByRole("button", { name: enCommon.buttons.create }))
 
     expect(apiMocks.createEvent).toHaveBeenCalledOnce()
-    expect(apiMocks.apiPatch).toHaveBeenCalledWith("/events/uuid-empty-url", {
-      image_url: "https://cdn.example.edu/cover.png",
-      is_active: true,
-    })
+    expect(apiMocks.apiPatch).toHaveBeenCalledWith(
+      "/events/uuid-empty-url",
+      {
+        image_url: "https://cdn.example.edu/cover.png",
+        is_active: true,
+      },
+      { signal: expect.any(AbortSignal) }
+    )
     expect(onSuccess).toHaveBeenCalledOnce()
     expect(onClose).toHaveBeenCalledOnce()
   })

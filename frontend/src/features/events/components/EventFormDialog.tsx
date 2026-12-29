@@ -14,6 +14,9 @@ import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 
 function raceUpload<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    return Promise.reject(new DOMException("Upload aborted", "AbortError"))
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new DOMException("Upload aborted", "AbortError"))
     signal.addEventListener("abort", onAbort, { once: true })
@@ -94,6 +97,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
 
         if (imageFile) {
           const signal = options?.signal
+          if (signal?.aborted) {
+            return await handleCancelledUpload(eventId)
+          }
           let uploadedUrl = ""
           let uploadFailed: { error: unknown } | null = null
           options?.onUploadPhaseChange?.(true)
@@ -125,9 +131,12 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
             if (!normalizedImageUrl) {
               throw new Error("Image upload returned an empty URL")
             }
+            const patchBody = { image_url: normalizedImageUrl, is_active: true }
             publishAttemptedIdsRef.current.add(eventId)
             await telemetryContext.run(() =>
-              api.patch(`/events/${eventId}`, { image_url: normalizedImageUrl, is_active: true })
+              signal
+                ? api.patch(`/events/${eventId}`, patchBody, { signal })
+                : api.patch(`/events/${eventId}`, patchBody)
             )
             publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {

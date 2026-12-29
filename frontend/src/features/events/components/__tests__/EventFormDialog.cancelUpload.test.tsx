@@ -33,15 +33,38 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
+type EventCreateDialogModule = typeof import("@/components/events/EventCreateDialog")
+type EventCreateDialogProps = Parameters<EventCreateDialogModule["EventCreateDialog"]>[0]
+
 const mocks = vi.hoisted(() => ({
+  dialogProps: undefined as EventCreateDialogProps | undefined,
   createEvent: vi.fn<() => Promise<{ id: string }>>(),
   uploadEventImage:
     vi.fn<(file: File, eventId?: string | number, signal?: AbortSignal) => Promise<string>>(),
-  apiPatch: vi.fn<(url: string, data?: unknown) => Promise<{ data: Record<string, never> }>>(),
+  apiPatch:
+    vi.fn<
+      (
+        url: string,
+        data?: unknown,
+        config?: { signal?: AbortSignal }
+      ) => Promise<{ data: Record<string, never> }>
+    >(),
   deleteEvent:
     vi.fn<(options: { path: { event_id: string }; throwOnError: boolean }) => Promise<unknown>>(),
   logError: vi.fn(),
 }))
+
+vi.mock("@/components/events/EventCreateDialog", async (importOriginal) => {
+  const actual = await importOriginal<EventCreateDialogModule>()
+  const RealEventCreateDialog = actual.EventCreateDialog
+  return {
+    ...actual,
+    EventCreateDialog: (props: EventCreateDialogProps) => {
+      mocks.dialogProps = props
+      return <RealEventCreateDialog {...props} />
+    },
+  }
+})
 
 vi.mock("@/api/events", () => ({
   createEvent: mocks.createEvent,
@@ -59,6 +82,7 @@ vi.mock("@/app/logger", () => ({
   logError: mocks.logError,
 }))
 
+import { EventUploadCancelledError } from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { EventFormDialog } from "@/features/events/components/EventFormDialog"
 import { createI18nInstance } from "@/i18n/config"
@@ -87,6 +111,7 @@ const COPY: Record<
     discardDescription: string
     keepEditing: string
     discardChanges: string
+    clearButton: string
   }
 > = {
   en: {
@@ -105,6 +130,7 @@ const COPY: Record<
     discardDescription: "You have unsaved changes. Do you want to discard them?",
     keepEditing: "Keep editing",
     discardChanges: "Discard changes",
+    clearButton: "Clear",
   },
   ru: {
     createTitle: "Создать мероприятие",
@@ -122,11 +148,26 @@ const COPY: Record<
     discardDescription: "Есть несохранённые изменения. Отменить их?",
     keepEditing: "Продолжить редактирование",
     discardChanges: "Отменить изменения",
+    clearButton: "Очистить",
   },
 }
 
 const START_VALUE = "2026-06-15T10:00"
 const END_VALUE = "2026-06-15T12:00"
+
+const DIRECT_DRAFT = {
+  title: COPY.en.titleValue,
+  title_en: "",
+  description: "",
+  description_en: "",
+  event_type: "",
+  event_type_en: "",
+  location: COPY.en.locationValue,
+  location_en: "",
+  starts_at: "2026-06-15T14:00:00Z",
+  ends_at: "2026-06-15T16:00:00Z",
+  speaker: "",
+}
 
 const testUser: User = {
   id: "user-1",
@@ -293,6 +334,7 @@ describe("EventFormDialog upload cancellation", () => {
     activeHistory = undefined
     stubObjectUrl()
     useAuthStore.setState({ user: testUser })
+    mocks.dialogProps = undefined
     mocks.createEvent.mockReset()
     mocks.uploadEventImage.mockReset()
     mocks.apiPatch.mockReset()
@@ -304,6 +346,7 @@ describe("EventFormDialog upload cancellation", () => {
 
   afterEach(() => {
     cleanup()
+    mocks.dialogProps = undefined
     activeHistory?.destroy()
     activeHistory = undefined
     window.history.replaceState(previousState, "", previousUrl)
@@ -379,10 +422,14 @@ describe("EventFormDialog upload cancellation", () => {
       expect(secondSignal).not.toBe(firstSignal)
       expect(secondSignal?.aborted).toBe(false)
       expect(mocks.apiPatch).toHaveBeenCalledOnce()
-      expect(mocks.apiPatch).toHaveBeenCalledWith("/events/created-2", {
-        image_url: "https://cdn.example/created-2.png",
-        is_active: true,
-      })
+      expect(mocks.apiPatch).toHaveBeenCalledWith(
+        "/events/created-2",
+        {
+          image_url: "https://cdn.example/created-2.png",
+          is_active: true,
+        },
+        { signal: expect.any(AbortSignal) }
+      )
       expect(onSuccess).toHaveBeenCalledOnce()
     }
   )
@@ -439,10 +486,14 @@ describe("EventFormDialog upload cancellation", () => {
       expect.any(AbortSignal)
     )
     expect(mocks.apiPatch).toHaveBeenCalledOnce()
-    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/created-rollback-fail", {
-      image_url: "https://cdn.example/retried.png",
-      is_active: true,
-    })
+    expect(mocks.apiPatch).toHaveBeenCalledWith(
+      "/events/created-rollback-fail",
+      {
+        image_url: "https://cdn.example/retried.png",
+        is_active: true,
+      },
+      { signal: expect.any(AbortSignal) }
+    )
     expect(onSuccess).toHaveBeenCalledOnce()
   })
 
@@ -638,5 +689,140 @@ describe("EventFormDialog upload cancellation", () => {
       deleteError
     )
     expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("rolls back the draft without starting upload when aborted while createEvent is pending", async () => {
+    const pendingCreate = createDeferred<{ id: string }>()
+    const createStarted = createDeferred<void>()
+    const onUploadPhaseChange = vi.fn()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockImplementationOnce(() => {
+      createStarted.resolve()
+      return pendingCreate.promise
+    })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/never.png")
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+        onUploadPhaseChange,
+      })
+    )
+    await createStarted.promise
+    controller.abort()
+    pendingCreate.resolve({ id: "evt-abort" })
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.uploadEventImage).not.toHaveBeenCalled()
+    expect(onUploadPhaseChange).not.toHaveBeenCalledWith(true)
+    expect(mocks.deleteEvent).toHaveBeenCalledOnce()
+    expect(mocks.deleteEvent).toHaveBeenCalledWith({
+      path: { event_id: "evt-abort" },
+      throwOnError: true,
+    })
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("passes the abort signal to the publish patch on the image-attach path", async () => {
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-signal" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt.png")
+
+    const { onSuccess } = await mountCreateDialog()
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    await act(async () => {
+      await onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    })
+
+    expect(mocks.apiPatch).toHaveBeenCalledWith(
+      "/events/evt-signal",
+      {
+        image_url: "https://cdn.example/evt.png",
+        is_active: true,
+      },
+      { signal: controller.signal }
+    )
+    expect(onSuccess).toHaveBeenCalledOnce()
+  })
+
+  it("rejects immediately inside raceUpload and rolls back when uploadEventImage aborts synchronously", async () => {
+    const controller = new AbortController()
+    const pendingUpload = createDeferred<string>()
+    const onSuccess = vi.fn()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-sync-abort" })
+    mocks.uploadEventImage.mockImplementationOnce(() => {
+      controller.abort()
+      return pendingUpload.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    await expect(
+      Promise.resolve(
+        onCreated?.(DIRECT_DRAFT, {
+          imageFile: file,
+          createdEventId: null,
+          signal: controller.signal,
+        })
+      )
+    ).rejects.toBeInstanceOf(EventUploadCancelledError)
+
+    expect(mocks.deleteEvent).toHaveBeenCalledOnce()
+    expect(mocks.deleteEvent).toHaveBeenCalledWith({
+      path: { event_id: "evt-sync-abort" },
+      throwOnError: true,
+    })
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("publishes without an image when clearing the failed image and clicking Create", async () => {
+    const copy = COPY.en
+    mocks.createEvent.mockResolvedValueOnce({ id: "created-clear-publish" })
+    mocks.uploadEventImage.mockRejectedValueOnce(new Error("upload failed"))
+
+    const { user, onClose, onSuccess } = await mountCreateDialog()
+    await fillFormAndPickImage(user, copy)
+    await user.click(screen.getByRole("button", { name: copy.createButton }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.uploadFailed)
+    expect(mocks.createEvent).toHaveBeenCalledOnce()
+    expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole("button", { name: copy.clearButton }))
+    expect(screen.queryByAltText(copy.previewAlt)).not.toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: copy.createButton }))
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+    expect(mocks.createEvent).toHaveBeenCalledOnce()
+    expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+    expect(mocks.apiPatch).toHaveBeenCalledOnce()
+    expect(mocks.apiPatch).toHaveBeenCalledWith("/events/created-clear-publish", {
+      is_active: true,
+    })
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledOnce()
   })
 })
