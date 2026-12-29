@@ -554,12 +554,12 @@ class TieredCache(BaseCache):
         )
 
 
-async def supports_bounded_retention(cache: BaseCache, max_age_seconds: int) -> bool:
+async def supports_bounded_retention(cache: BaseCache) -> bool:
     """Check that cache storage expires entries within the requested bound."""
     if isinstance(cache, TieredCache):
         return await supports_bounded_retention(
-            cache.l1, max_age_seconds
-        ) and await supports_bounded_retention(cache.l2, max_age_seconds)
+            cache.l1
+        ) and await supports_bounded_retention(cache.l2)
     return isinstance(cache, MemoryCache | RedisCache | NullCache)
 
 
@@ -658,7 +658,7 @@ def _normalize_payload(payload: Any) -> tuple[Any, bytes]:
     # datetimes as ISO strings before the codec sees them.
     jsonable = jsonable_encoder(payload)
     serialized = json_codec.dumps(jsonable, sort_keys=True)
-    normalized = json_codec.loads(serialized) if serialized else jsonable
+    normalized = json_codec.loads(serialized)
     return normalized, serialized
 
 
