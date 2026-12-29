@@ -776,4 +776,46 @@ describe("SearchDialog user behavior", () => {
 
     expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
+
+  it("does not query /search while signed out", async () => {
+    useAuthStore.setState({ user: null, loading: false })
+    await renderSearch()
+    vi.useFakeTimers()
+    const input = openSearch()
+    fireEvent.change(input, { target: { value: "ab" } })
+    await act(() => vi.advanceTimersByTimeAsync(250))
+
+    expect(apiGet).not.toHaveBeenCalledWith("/search", expect.anything())
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["repeated", { key: "k", ctrlKey: true, repeat: true }],
+    ["Shift-modified", { key: "k", ctrlKey: true, shiftKey: true }],
+    ["Alt-modified", { key: "k", ctrlKey: true, altKey: true }],
+  ])("ignores a %s Ctrl+K shortcut when closed", async (_kind, init) => {
+    await renderSearch()
+    const event = createEvent.keyDown(document, { ...init, cancelable: true })
+    fireEvent(document, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("ignores a repeated Ctrl+K shortcut while the dialog is open", async () => {
+    await renderSearch()
+    openSearch()
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const event = createEvent.keyDown(document, {
+      key: "k",
+      ctrlKey: true,
+      repeat: true,
+      cancelable: true,
+    })
+    fireEvent(document, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
 })

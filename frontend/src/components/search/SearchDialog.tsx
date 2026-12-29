@@ -182,7 +182,13 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   // Global Cmd+K / Ctrl+K shortcut
   useEffect(() => {
     const handler = (e: globalThis.KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && (e.code === "KeyK" || e.key.toLowerCase() === "k")) {
+      if (
+        !e.altKey &&
+        !e.shiftKey &&
+        !e.repeat &&
+        (e.metaKey || e.ctrlKey) &&
+        (e.code === "KeyK" || e.key.toLowerCase() === "k")
+      ) {
         e.preventDefault()
         setOpen((prev) => !prev)
       }
@@ -220,7 +226,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       return res.data
     },
     // Only what is still in the field is sent, for the account that typed it.
-    enabled: showResults && !verifying,
+    enabled: showResults && !verifying && !signedOut,
     staleTime: 30_000,
     meta: { persist: false },
   })
@@ -476,7 +482,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                       <button
                         key={recent}
                         type="button"
-                        onClick={() => setQuery(recent)}
+                        onClick={() => {
+                          setQuery(recent)
+                          inputRef.current?.focus()
+                        }}
                         className="flex min-h-11 w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm text-text-secondary hover:bg-(--bg-surface-hover) transition-colors"
                       >
                         <Clock className="h-4 w-4 shrink-0" aria-hidden="true" />
@@ -528,6 +537,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                       onClick={() => {
                         void refetch()
                         local.retry()
+                        inputRef.current?.focus()
                       }}
                       className="min-h-[44px] min-w-[44px] px-3 py-2 text-sm font-medium text-brand"
                     >

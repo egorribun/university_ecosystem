@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { SearchDialog } from "@/components/search/SearchDialog"
+import { useAuthStore } from "@/stores/useAuthStore"
+import type { UserState } from "@/types/Auth"
+import { saveRecentSearch } from "@/utils/recentSearches"
 
 /**
  * Wiring contract: the search modal is role=dialog + aria-modal, so it
@@ -37,7 +40,8 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }))
 
-vi.mock("@/api/client", () => ({ default: { get: vi.fn() } }))
+const apiGet = vi.hoisted(() => vi.fn())
+vi.mock("@/api/client", () => ({ default: { get: apiGet } }))
 // This file's contracts are about the server's answer. The sources the browser
 // matches itself are covered by SearchDialog.local-sources.test.tsx.
 vi.mock("@/components/search/useLocalSearch", () => ({
@@ -60,15 +64,25 @@ function renderDialog(subscribeOpenRequest?: (listener: () => void) => () => voi
 }
 
 describe("SearchDialog focus containment", () => {
+  const initialAuth = {
+    user: useAuthStore.getState().user,
+    loading: useAuthStore.getState().loading,
+  }
+
   beforeEach(() => {
     focusTrap.containers.length = 0
     focusTrap.options.length = 0
     focusTrap.activate.mockReset()
     focusTrap.deactivate.mockReset()
+    apiGet.mockReset()
+    apiGet.mockResolvedValue({ data: { query: "", results: {} } })
+    localStorage.clear()
   })
 
   afterEach(() => {
     cleanup()
+    localStorage.clear()
+    useAuthStore.setState(initialAuth)
   })
 
   it("activates a focus trap around the dialog panel while it is open", () => {
@@ -102,6 +116,46 @@ describe("SearchDialog focus containment", () => {
     expect(input).toHaveFocus()
     await user.keyboard("y")
     expect(input).toHaveValue("y")
+  })
+
+  it("returns focus to the query after clicking a recent search", async () => {
+    const user = userEvent.setup()
+    useAuthStore.setState({
+      user: { id: "user-1", role: "student" } as UserState,
+      loading: false,
+    })
+    saveRecentSearch("user-1", "linear algebra")
+    renderDialog()
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true })
+
+    const input = screen.getByRole("textbox", { name: "common:search.inputLabel" })
+    await waitFor(() => expect(input).toHaveFocus())
+    const recentButton = await screen.findByRole("button", { name: "linear algebra" })
+    await user.click(recentButton)
+
+    expect(screen.queryByRole("button", { name: "linear algebra" })).not.toBeInTheDocument()
+    expect(input).toHaveValue("linear algebra")
+    expect(input).toHaveFocus()
+  })
+
+  it("returns focus to the query after clicking retry on a failed search", async () => {
+    const user = userEvent.setup()
+    apiGet
+      .mockRejectedValueOnce(new Error("boom"))
+      .mockResolvedValueOnce({ data: { query: "algebra", results: {} } })
+    renderDialog()
+    fireEvent.keyDown(document, { key: "k", ctrlKey: true })
+
+    const input = screen.getByRole("textbox", { name: "common:search.inputLabel" })
+    await waitFor(() => expect(input).toHaveFocus())
+    await user.paste("algebra")
+
+    const retryButton = await screen.findByRole("button", { name: "common:errorBoundary.retry" })
+    await user.click(retryButton)
+
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+    expect(apiGet).toHaveBeenCalledTimes(2)
+    expect(input).toHaveFocus()
   })
 
   it("focuses the input when the external opener requests the dialog", async () => {

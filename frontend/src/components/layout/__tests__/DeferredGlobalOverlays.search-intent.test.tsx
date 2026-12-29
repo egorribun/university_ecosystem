@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { cleanup, createEvent, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import {
   createMemoryHistory,
@@ -143,5 +143,21 @@ describe("deferred real SearchDialog shortcut intent", () => {
     fireEvent.keyDown(document, { key: "k", ctrlKey: true })
     await expectSearchFocused()
     expect(readiness).toHaveBeenCalledTimes(1)
+  })
+
+  it.each([
+    ["repeated", { key: "k", ctrlKey: true, repeat: true }],
+    ["Shift-modified", { key: "k", ctrlKey: true, shiftKey: true }],
+    ["Alt-modified", { key: "k", ctrlKey: true, altKey: true }],
+  ])("does not capture %s Ctrl+K as search intent", async (_kind, init) => {
+    await renderDeferredSearch()
+    expect(readiness).not.toHaveBeenCalled()
+
+    const event = createEvent.keyDown(document, { ...init, cancelable: true })
+    fireEvent(document, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    await waitFor(() => expect(readiness).toHaveBeenCalledTimes(1))
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
   })
 })
