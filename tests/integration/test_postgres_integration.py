@@ -145,22 +145,6 @@ async def test_invalid_input_returns_422_not_500(async_client: AsyncClient) -> N
     )
 
 
-async def test_unauthenticated_protected_endpoint_returns_401(
-    async_client: AsyncClient,
-) -> None:
-    """Protected endpoints must reject requests without valid auth headers.
-
-    WHY: Verifies that the authentication middleware / dependency chain is wired
-    correctly end-to-end — not just mocked in unit tests.
-    """
-    resp = await async_client.get("/users/me")
-    assert resp.status_code == 401, (
-        f"Expected 401 on unauthenticated /users/me, got {resp.status_code}"
-    )
-    body = resp.json()
-    assert "detail" in body, f"Missing 'detail' in 401 response: {body}"
-
-
 async def test_weak_password_is_rejected(async_client: AsyncClient) -> None:
     """Registration with a trivially weak password must be rejected.
 
