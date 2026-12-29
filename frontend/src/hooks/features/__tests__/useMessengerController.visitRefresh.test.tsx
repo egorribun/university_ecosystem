@@ -388,4 +388,56 @@ describe("useMessengerController — per-visit chat list refresh", () => {
     expect(mocks.chatApi.markRead).toHaveBeenCalledTimes(1)
     await waitForChatsSettled(queryClient, result)
   })
+
+  it("marks a new peer message read while a later chat list refetch is in flight", async () => {
+    const { queryClient, HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), {
+      wrapper: HookWrapper,
+    })
+
+    await waitFor(() => {
+      expect(result.current.activeChat?.id).toBe("chat-1")
+      expect(result.current.unreadDividerPending).toBe(false)
+    })
+    await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+    await waitForChatsSettled(queryClient, result)
+
+    const refetchDeferred = createDeferred<ChatsListResponse>()
+    mocks.chatApi.getChats.mockImplementationOnce(() => refetchDeferred.promise)
+    mocks.chatApi.markRead.mockClear()
+
+    act(() => {
+      void result.current.refetchChats()
+    })
+    await waitFor(() => expect(result.current.chatsFetching).toBe(true))
+
+    act(() => {
+      queryClient.setQueryData<MessagesListResponse>(["messages", "chat-1"], (current) => ({
+        items: [
+          ...(current?.items ?? []),
+          makeMessage("m-3", {
+            chat_id: "chat-1",
+            sender_id: "peer-1",
+            created_at: "2026-01-01T10:05:00Z",
+          }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      }))
+    })
+
+    expect(result.current.chatsFetching).toBe(true)
+    expect(result.current.unreadDividerPending).toBe(false)
+    await waitFor(() => expect(mocks.chatApi.markRead).toHaveBeenCalledWith("chat-1"))
+    expect(mocks.chatApi.markRead).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      refetchDeferred.resolve({
+        items: [makeChat("chat-1", { unread_count: 0 }), makeChat("chat-2", { unread_count: 0 })],
+        has_more: false,
+        next_cursor: null,
+      })
+    })
+    await waitForChatsSettled(queryClient, result)
+  })
 })

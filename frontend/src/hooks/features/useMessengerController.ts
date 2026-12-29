@@ -1032,23 +1032,33 @@ export const useMessengerController = () => {
   const [visitRefresh, setVisitRefresh] = useState<{
     visitKey: string | null
     settlementCount: number
-  }>(() => ({ visitKey: chatVisitKey, settlementCount: chatsSettlementCount }))
+    settled: boolean
+  }>(() => ({ visitKey: chatVisitKey, settlementCount: chatsSettlementCount, settled: false }))
 
   useEffect(() => {
     if (visitRefresh.visitKey === chatVisitKey) return
     setVisitRefresh({
       visitKey: chatVisitKey,
       settlementCount: chatsSettlementCountRef.current,
+      settled: false,
     })
     if (chatVisitKey) void refetchChats()
   }, [chatVisitKey, visitRefresh.visitKey, refetchChats])
 
-  const listSettledForVisit =
-    chatVisitKey === null
-      ? !chatsFetching
-      : visitRefresh.visitKey === chatVisitKey &&
-        chatsSettlementCount > visitRefresh.settlementCount &&
-        !chatsFetching
+  // Latched: a later reread of the list must not stop the chat from being read.
+  const visitAnswered =
+    chatVisitKey !== null &&
+    visitRefresh.visitKey === chatVisitKey &&
+    (visitRefresh.settled ||
+      (chatsSettlementCount > visitRefresh.settlementCount && !chatsFetching))
+
+  useEffect(() => {
+    if (visitAnswered && !visitRefresh.settled) {
+      setVisitRefresh((current) => ({ ...current, settled: true }))
+    }
+  }, [visitAnswered, visitRefresh.settled])
+
+  const listSettledForVisit = chatVisitKey === null ? !chatsFetching : visitAnswered
   const unreadSourceSettled = listSettledForVisit && (selectedChatListed || !singleChatFetching)
   const unreadDivider = useUnreadDivider({
     scope: chatVisitKey,
