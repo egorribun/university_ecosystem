@@ -144,4 +144,22 @@ describe("DateBullet closure branches", () => {
       /^ariaDateStarts:June 15, 2026/
     )
   })
+
+  it("formats the full tooltip timestamp with hourCycle h23 instead of hour12 false", () => {
+    const formatterSpy = vi.spyOn(Intl, "DateTimeFormat")
+    try {
+      renderInCampusTimezone(<DateBullet date="2026-06-15T14:30:00Z" locale="en-US" />)
+
+      const timeCalls = formatterSpy.mock.calls.filter(
+        ([locale, options]) => locale === "en-US" && options?.hour !== undefined
+      )
+      expect(timeCalls.length).toBeGreaterThan(0)
+      for (const [, options] of timeCalls) {
+        expect(options).toMatchObject({ hourCycle: "h23" })
+        expect(options).not.toHaveProperty("hour12")
+      }
+    } finally {
+      formatterSpy.mockRestore()
+    }
+  })
 })

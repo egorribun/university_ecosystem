@@ -202,7 +202,7 @@ export function ScheduleMiniCalendar({
           <button
             type="button"
             onClick={(event) => {
-              const currentDay = getCampusToday(new Date(), timeZone)
+              const currentDay = getCampusToday(nowTick ?? localNow, timeZone)
               if (document.activeElement === event.currentTarget) {
                 // Keep focus on a persistent control while the parent commits the month.
                 nextMonthButtonRef.current?.focus()

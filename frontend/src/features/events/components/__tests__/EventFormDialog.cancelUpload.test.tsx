@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactElement } from "react"
+import { createContext, useContext, useState, useSyncExternalStore, type ReactElement } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import {
@@ -571,5 +571,93 @@ describe("EventFormDialog upload cancellation", () => {
     expect(screen.getByRole("dialog", { name: copy.createTitle })).toBeInTheDocument()
     expect(screen.getByLabelText(copy.titleLabel)).toHaveValue(copy.titleValue)
     expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
+  })
+
+  it("rolls back and does not hang or call onSuccess when closing aborts the upload before image upload starts", async () => {
+    const copy = COPY.en
+    const pendingCreate = createDeferred<{ id: string }>()
+    const neverSettlingUpload = createDeferred<string>()
+    mocks.createEvent.mockImplementationOnce(() => pendingCreate.promise)
+    mocks.uploadEventImage.mockImplementationOnce(() => neverSettlingUpload.promise)
+
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    let openState = true
+    const listeners = new Set<() => void>()
+    const subscribe = (listener: () => void) => {
+      listeners.add(listener)
+      return () => {
+        listeners.delete(listener)
+      }
+    }
+    const getSnapshot = () => openState
+    const setDialogOpen = (nextOpen: boolean) => {
+      openState = nextOpen
+      for (const listener of listeners) listener()
+    }
+
+    function ControllableHarness(): ReactElement {
+      const open = useSyncExternalStore(subscribe, getSnapshot)
+      return <EventFormDialog open={open} onClose={onClose} onSuccess={onSuccess} language="en" />
+    }
+
+    const localRootRoute = createRootRoute({ component: Outlet })
+    const localPrevRoute = createRoute({
+      getParentRoute: () => localRootRoute,
+      path: "/prev",
+      component: () => <div>Previous page</div>,
+    })
+    const localFormRoute = createRoute({
+      getParentRoute: () => localRootRoute,
+      path: "/form",
+      component: ControllableHarness,
+    })
+    const localRouteTree = localRootRoute.addChildren([localPrevRoute, localFormRoute])
+
+    window.history.replaceState(null, "", "/prev")
+    const history = createBrowserHistory()
+    activeHistory = history
+    const router = createRouter({ routeTree: localRouteTree, history })
+    await router.load()
+    router.history.push("/form", {})
+    history.flush()
+    await router.load()
+
+    const i18n = createI18nInstance("en")
+    const user = userEvent.setup()
+    render(
+      <I18nextProvider i18n={i18n}>
+        <CampusTimezoneProvider timeZone="America/New_York">
+          <RouterProvider router={router} />
+        </CampusTimezoneProvider>
+      </I18nextProvider>
+    )
+
+    await screen.findByRole("dialog", { name: copy.createTitle })
+    await fillFormAndPickImage(user, copy)
+    await user.click(screen.getByRole("button", { name: copy.createButton }))
+    await waitFor(() => expect(mocks.createEvent).toHaveBeenCalledTimes(1))
+
+    act(() => {
+      setDialogOpen(false)
+    })
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+
+    await act(async () => {
+      pendingCreate.resolve({ id: "created-after-close" })
+      await pendingCreate.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    await waitFor(() =>
+      expect(mocks.deleteEvent).toHaveBeenCalledWith({
+        path: { event_id: "created-after-close" },
+        throwOnError: true,
+      })
+    )
+    expect(mocks.uploadEventImage).not.toHaveBeenCalled()
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })

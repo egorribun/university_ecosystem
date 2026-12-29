@@ -879,7 +879,7 @@ export const useMessengerController = () => {
   // --- Computed ---
 
   const activeChat = useMemo(() => {
-    if (!selectedChatId) return null
+    if (!selectedChatId || singleChatData === null) return null
     const inList = chats.find((c) => c.id === selectedChatId)
     const detail =
       projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
@@ -892,7 +892,7 @@ export const useMessengerController = () => {
         : inList
     }
     return detail
-  }, [selectedChatId, chats, projectedSingleChat])
+  }, [selectedChatId, singleChatData, chats, projectedSingleChat])
 
   const singleChatStatus: "loading" | "error" | "unavailable" | null =
     !selectedChatId || activeChat
@@ -1528,22 +1528,39 @@ export const useMessengerController = () => {
   useEffect(() => {
     if (!selectedChatId) return undefined
     let current = true
+    const controllers = new Set<AbortController>()
     const unsubscribe = onRoomRevocation((revokedChatId) => {
       if (revokedChatId !== selectedChatId) return
-      chatApi.getChat(revokedChatId).then(undefined, (error: unknown) => {
-        if (!current || !isAxiosError(error) || error.response?.status !== 404) return
-        // Leave first: queries removed under an open view would be fetched again.
-        void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {
-          queryClient.removeQueries({ queryKey: ["messages", revokedChatId] })
-          queryClient.removeQueries({ queryKey: ["chats", revokedChatId] })
+      const ownsSession = captureSessionEpoch()
+      const controller = new AbortController()
+      controllers.add(controller)
+      void chatApi
+        .getCurrentChat(revokedChatId, {
+          signal: controller.signal,
+          backgroundRequest: true,
+          backgroundRetry: "never",
         })
-      })
+        .then(undefined, (error: unknown) => {
+          if (!current || !ownsSession() || !isAxiosError(error) || error.response?.status !== 404)
+            return
+          // Leave first: queries removed under an open view would be fetched again.
+          void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {
+            if (!ownsSession()) return
+            queryClient.removeQueries({ queryKey: ["messages", revokedChatId] })
+            queryClient.removeQueries({ queryKey: ["chats", revokedChatId] })
+          })
+        })
+        .finally(() => {
+          controllers.delete(controller)
+        })
     })
     return () => {
       current = false
+      controllers.forEach((controller) => controller.abort())
+      controllers.clear()
       unsubscribe()
     }
-  }, [selectedChatId, navigate, queryClient])
+  }, [accountId, selectedChatId, navigate, queryClient])
 
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins

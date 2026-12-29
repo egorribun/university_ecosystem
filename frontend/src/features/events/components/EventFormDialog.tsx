@@ -13,6 +13,10 @@ import { logError } from "@/app/logger"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 
 function raceUpload<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  if (signal.aborted) {
+    promise.catch(() => undefined)
+    return Promise.reject(new DOMException("Upload aborted", "AbortError"))
+  }
   return new Promise<T>((resolve, reject) => {
     const onAbort = () => reject(new DOMException("Upload aborted", "AbortError"))
     signal.addEventListener("abort", onAbort, { once: true })
@@ -88,6 +92,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
         const imageFile = options?.imageFile
         if (imageFile) {
           const signal = options?.signal
+          if (signal?.aborted) {
+            return await handleCancelledUpload(eventId)
+          }
           let uploadedUrl = ""
           let uploadFailed: { error: unknown } | null = null
           options?.onUploadPhaseChange?.(true)

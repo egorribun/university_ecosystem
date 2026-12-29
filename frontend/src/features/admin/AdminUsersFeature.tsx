@@ -145,7 +145,9 @@ export function AdminUsersFeature() {
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
-        void invalidateAllAdminUsers(queryClient)
+        if (latestMutationRequestIds.current.get(scope) === requestId) {
+          void invalidateAllAdminUsers(queryClient)
+        }
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
           // Verify MFA first, then send the same change once. A superseded change
@@ -470,7 +472,7 @@ export function AdminUsersFeature() {
             </>
           )}
 
-          <TeacherLinksCard />
+          <TeacherLinksCard key={actingUserId ?? "none"} />
         </div>
       </div>
       <ConfirmDialog
@@ -480,7 +482,9 @@ export function AdminUsersFeature() {
         confirmText={t("common:buttons.delete")}
         cancelText={t("common:buttons.cancel")}
         variant="danger"
-        onConfirm={() => void executeDelete(userToDelete!)}
+        onConfirm={() => {
+          if (userToDelete !== null) void executeDelete(userToDelete)
+        }}
         onCancel={() => setUserToDelete(null)}
         isLoading={isDeleting}
       />

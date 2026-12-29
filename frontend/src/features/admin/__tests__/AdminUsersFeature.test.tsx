@@ -1,4 +1,4 @@
-import type { ContextType } from "react"
+import { useState, type ContextType, type ReactNode } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders, type AxiosResponse } from "axios"
@@ -18,7 +18,10 @@ vi.mock("framer-motion", async () =>
 )
 
 // The teacher names card has its own tests and its own requests.
-vi.mock("../components/TeacherLinksCard", () => ({ TeacherLinksCard: () => null }))
+const teacherLinksMock = vi.hoisted(() => ({ render: null as (() => ReactNode) | null }))
+vi.mock("../components/TeacherLinksCard", () => ({
+  TeacherLinksCard: () => teacherLinksMock.render?.() ?? null,
+}))
 
 vi.mock("@/api/client", () => ({
   default: {
@@ -226,6 +229,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  teacherLinksMock.render = null
   cleanup()
   for (const client of activeClients.splice(0)) {
     client.clear()
@@ -614,5 +618,75 @@ describe("AdminUsersFeature behavioral contracts", () => {
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
       expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
     })
+  })
+
+  it("does not invalidate queries again when a superseded group change resolves late", async () => {
+    const firstPatch = deferred<AxiosResponse<unknown>>()
+    const secondPatch = deferred<AxiosResponse<unknown>>()
+    apiPatchMock.mockReturnValueOnce(firstPatch.promise).mockReturnValueOnce(secondPatch.promise)
+
+    const { queryClient } = renderFeature()
+    const table = await screen.findByRole("table")
+    const groupSelect = within(getDesktopRow(table, "Alice Student")).getByRole("combobox", {
+      name: "Group for Alice Student",
+    })
+    await within(groupSelect).findByRole("option", { name: "Beta" })
+
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    fireEvent.change(groupSelect, { target: { value: "g2" } })
+    fireEvent.change(groupSelect, { target: { value: "" } })
+
+    await act(async () => {
+      secondPatch.resolve(makeAxiosResponse({ success: true }))
+      await secondPatch.promise
+    })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
+
+    invalidateSpy.mockClear()
+    await act(async () => {
+      firstPatch.resolve(makeAxiosResponse({ success: true }))
+      await firstPatch.promise
+    })
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
+
+  it("remounts TeacherLinksCard and clears its selection and link result when the acting user changes", async () => {
+    function StatefulTeacherLinksStub() {
+      const [selected, setSelected] = useState("")
+      const [status, setStatus] = useState("")
+      return (
+        <div>
+          <select
+            aria-label="Teacher account"
+            value={selected}
+            onChange={(event) => setSelected(event.target.value)}
+          >
+            <option value="">Choose</option>
+            <option value="t-1">Ada Lovelace</option>
+          </select>
+          <button type="button" onClick={() => setStatus("2 lessons linked")}>
+            Link teacher
+          </button>
+          <p role="status">{status}</p>
+        </div>
+      )
+    }
+    teacherLinksMock.render = () => <StatefulTeacherLinksStub />
+
+    const { user, rerenderWithAuth } = renderFeature({
+      authValue: makeAuthValue(currentAdmin, false),
+    })
+    await screen.findByRole("table")
+
+    const select = screen.getByRole("combobox", { name: "Teacher account" })
+    await user.selectOptions(select, "t-1")
+    await user.click(screen.getByRole("button", { name: "Link teacher" }))
+    expect(select).toHaveValue("t-1")
+    expect(screen.getByRole("status")).toHaveTextContent("2 lessons linked")
+
+    rerenderWithAuth(makeAuthValue(nextAdmin, false))
+    expect(screen.getByRole("combobox", { name: "Teacher account" })).toHaveValue("")
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
   })
 })

@@ -1,8 +1,4 @@
 import { createFileRoute } from "@tanstack/react-router"
-import { lazy } from "react"
-import { PageErrorBoundary } from "@/components/error/PageErrorBoundary"
-
-const Messenger = lazy(() => import("@/pages/Messenger"))
 
 export const Route = createFileRoute("/_auth/messenger/$chatId")({
   // /messenger detail SSR enabled via `ssr: 'data-only'`
@@ -21,9 +17,4 @@ export const Route = createFileRoute("/_auth/messenger/$chatId")({
   //       WebSocket-driven message stream (which would conflict with
   //       real-time UX immediately post-hydration).
   ssr: "data-only",
-  component: () => (
-    <PageErrorBoundary key="messenger">
-      <Messenger />
-    </PageErrorBoundary>
-  ),
 })

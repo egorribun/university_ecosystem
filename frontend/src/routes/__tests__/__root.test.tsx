@@ -415,7 +415,9 @@ describe("__root.tsx components", () => {
       // lifecycle during static-SPA mounts and hydration.
       expect(document.querySelectorAll("[data-brand-boot-loader]")).toHaveLength(0)
       expect(document.head.textContent).toContain("--initial-bg: #fafaf9")
-      expect(document.head.textContent).toContain("#root.ready")
+      expect(document.head.textContent).not.toContain("#root.ready")
+      expect(document.head.textContent).not.toMatch(/#root\s*\{[^}]*opacity:\s*0(?![.\d])/u)
+      expect(root).not.toHaveClass("ready")
       expect(document.head.textContent).toContain("@keyframes brand-boot-loader-mark-exit")
       expect(document.head.textContent).not.toContain("@keyframes status-exit")
 

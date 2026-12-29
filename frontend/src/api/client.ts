@@ -99,8 +99,6 @@ export type ApiRequestConfig<D = unknown> = AxiosRequestConfig<D> & {
   __sessionIsCurrent?: () => boolean
 }
 
-export type TypedRequestOptions<_T extends string, _M extends string = "get"> = ApiRequestConfig
-
 const captureRequestSession = (): (() => boolean) => {
   const epoch = getSessionEpoch()
   const generation = getBrowserSessionGeneration()

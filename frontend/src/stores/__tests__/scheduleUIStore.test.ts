@@ -94,6 +94,18 @@ describe("scheduleUIStore", () => {
       compactMode: false,
     })
   })
+
+  it.each([999999999, Number.NaN, 1.5])(
+    "ignores invalid week offset %p without changing the existing offset",
+    async (invalidOffset) => {
+      const store = await loadStore()
+      store.getState().setWeekOffset(2)
+
+      store.getState().setWeekOffset(invalidOffset)
+
+      expect(store.getState().weekOffset).toBe(2)
+    }
+  )
 })
 
 describe("scheduleUIStore in Redux DevTools", () => {

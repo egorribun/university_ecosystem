@@ -37,6 +37,31 @@ describe("chatApi", () => {
     expect(result).toEqual(mockChat)
   })
 
+  it("getCurrentChat forwards optional abort and background options alongside no-store", async () => {
+    const signal = new AbortController().signal
+    const mockChat = { id: "chat1" }
+    vi.mocked(client.get)
+      .mockResolvedValueOnce({ data: mockChat })
+      .mockResolvedValueOnce({ data: mockChat })
+
+    await chatApi.getCurrentChat("chat1", {
+      signal,
+      backgroundRequest: true,
+      backgroundRetry: "never",
+    })
+    await chatApi.getCurrentChat("chat1")
+
+    expect(client.get).toHaveBeenNthCalledWith(1, "/chats/chat1", {
+      headers: { "Cache-Control": "no-store" },
+      signal,
+      backgroundRequest: true,
+      backgroundRetry: "never",
+    })
+    expect(client.get).toHaveBeenNthCalledWith(2, "/chats/chat1", {
+      headers: { "Cache-Control": "no-store" },
+    })
+  })
+
   it("getChat calls correct endpoint", async () => {
     const mockChat = { id: "chat1" }
     vi.mocked(client.get).mockResolvedValueOnce({ data: mockChat })

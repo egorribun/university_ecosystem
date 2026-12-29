@@ -1,5 +1,6 @@
 import { renderHook, act } from "@testing-library/react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { useScheduleURLSync } from "../useScheduleURLSync"
 import { useURLState } from "@/hooks/useURLState"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
@@ -411,5 +412,25 @@ describe("useScheduleURLSync", () => {
     renderHook(() => useScheduleURLSync())
 
     expect(mockSetWeekOffset).toHaveBeenCalledWith(expected)
+  })
+
+  it("validates URL week offsets against the campus timezone date", () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      // Sunday 2026-06-21 in UTC and local time; Monday 2026-06-22 in Pacific/Kiritimati (UTC+14).
+      vi.setSystemTime(new Date("2026-06-21T12:00:00.000Z"))
+      mockUrlWeek("14282767")
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(2)))
+
+      renderHook(() => useScheduleURLSync(), {
+        wrapper: ({ children }) => (
+          <CampusTimezoneProvider timeZone="Pacific/Kiritimati">{children}</CampusTimezoneProvider>
+        ),
+      })
+
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

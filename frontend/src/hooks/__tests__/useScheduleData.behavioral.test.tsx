@@ -577,6 +577,43 @@ describe("useScheduleData — identity, session, and selection-scope behavior", 
     expect(result.current.error).toBeNull()
     expect(client.getQueryState(scheduleGroupsQueryOptions().queryKey)?.status).not.toBe("error")
   })
+
+  it("rejects receipt checks, receipt invalidation, and refresh after same-tab session epoch invalidation", async () => {
+    setSessionGeneration("gen-same")
+    acceptBrowserSessionGeneration()
+    const owner = makeUser({ id: "owner-epoch", role: "student", group_id: "group-a" })
+    useAuthStore.setState({ user: owner, loading: false })
+
+    const client = makeClient()
+    const scheduleKey = pageScheduleQueryOptions("group-a").queryKey
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
+    client.setQueryData(scheduleKey, [makeLesson({ id: "l-epoch", group_id: "group-a" })])
+
+    const { result } = renderHook(() => useScheduleData(), { wrapper: clientWrapper(client) })
+    expect(result.current.selectedGroup).toBe("group-a")
+
+    let receipt: ScheduleUpdateReceipt | undefined
+    act(() => {
+      receipt = result.current.applyScheduleUpdate((rows) => rows)
+    })
+    expect(receipt?.isCurrent()).toBe(true)
+
+    const staleRefresh = result.current.refresh
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+
+    expect(receipt?.isCurrent()).toBe(false)
+    await act(async () => {
+      await receipt?.invalidate()
+    })
+    act(() => {
+      staleRefresh()
+    })
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe("useScheduleData — parity, role selection, scope, and offline persistence", () => {
@@ -1003,6 +1040,37 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
       (a, b) => a - b
     )
     expect(aprilDays).toEqual([2, 9, 16, 23, 30])
+  })
+
+  it("treats an invalid campus timezone the same as a missing timezone for parity and month days", () => {
+    const owner = makeUser({ id: "owner-invalid-tz", role: "student", group_id: "group-a" })
+    useAuthStore.setState({ user: owner, loading: false })
+    const client = makeClient()
+    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
+    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [
+      makeLesson({ id: "mon-odd", weekday: "monday", parity: "odd" }),
+      makeLesson({ id: "tue-even", weekday: "tuesday", parity: "even" }),
+    ])
+    const april = new Date(2026, 3, 1)
+
+    const missingZone = renderHook(() => useScheduleData(), {
+      wrapper: clientWrapper(client, { timeZone: null }),
+    })
+    const missingZoneDays = [...missingZone.result.current.lessonDaysForMonth(april)].sort(
+      (a, b) => a - b
+    )
+    missingZone.unmount()
+
+    const invalidZone = renderHook(() => useScheduleData(), {
+      wrapper: clientWrapper(client, { timeZone: "Invalid/Zone" }),
+    })
+    const invalidZoneDays = [...invalidZone.result.current.lessonDaysForMonth(april)].sort(
+      (a, b) => a - b
+    )
+
+    expect(invalidZone.result.current.currentParity).toBeNull()
+    expect(missingZoneDays).toEqual([6, 7, 13, 14, 20, 21, 27, 28])
+    expect(invalidZoneDays).toEqual(missingZoneDays)
   })
 
   it("does not select a group from the pre-hydration passive effect before hydration completes", async () => {
