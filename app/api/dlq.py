@@ -379,9 +379,7 @@ async def retry_dlq_job(
     job = result.scalar_one_or_none()
 
     if not job:
-        raise_not_found(
-            "dlq_job", locale, resource_id=job_id, exact_key="errors.dlq.not_found"
-        )
+        raise_not_found("dlq_job", locale, exact_key="errors.dlq.not_found")
 
     if job.status == JobStatus.COMPLETED.value:
         raise_conflict("errors.dlq.already_resolved", locale)
@@ -525,7 +523,6 @@ async def requeue_outbox_failure(
         raise_not_found(
             "dlq_job",
             locale,
-            resource_id=failure_id,
             exact_key="errors.dlq.not_found",
         )
     if failure.resolved_at is not None:
@@ -542,7 +539,6 @@ async def requeue_outbox_failure(
         raise_not_found(
             "dlq_job",
             locale,
-            resource_id=failure_id,
             exact_key="errors.dlq.not_found",
         )
     failure.resolved_at = datetime.now(UTC)

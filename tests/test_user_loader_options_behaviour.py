@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import event, select, update
+from sqlalchemy.orm import joinedload
 
 from app.models import (
     EducationPath,
@@ -26,7 +27,6 @@ from app.models.enums import UserRole
 from app.models.user_loaders import (
     USER_AUTH_LOAD_OPTIONS,
     USER_AUTH_WITH_MFA_OPTIONS,
-    USER_LIST_LOAD_OPTIONS,
     ensure_mfa_relationships_loaded,
 )
 from app.schemas.dtos import UserDTO
@@ -279,7 +279,7 @@ async def test_ensure_mfa_relationships_respects_empty_and_subset_requests(
     owner_id = owner.id
     recovery_code_id = recovery_code.id
 
-    user = await _reload_user(db_session, owner_id, *USER_LIST_LOAD_OPTIONS)
+    user = await _reload_user(db_session, owner_id, joinedload(User.profile))
     with _recorded_statements(db_session) as empty_statements:
         same = await ensure_mfa_relationships_loaded(db_session, user, ())
 
