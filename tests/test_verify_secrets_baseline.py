@@ -54926,9 +54926,11 @@ def test_cleanup1212_sources_bind_the_rebound_identities() -> None:
             "tests/integration/test_notifications_baseline_partition.py",
         }
         if path == _CLEANUP1212_NPM_MANIFEST_PATH:
+            # The newer removal layer restores its predecessor first.
             assert current == bytes.fromhex(
                 _cleanup1212_gate_digest(
-                    "npm-manifest-sanitizer/v1", (root / path).read_bytes()
+                    "npm-manifest-sanitizer/v1",
+                    _unusedgone_source_if_current(path, (root / path).read_bytes()),
                 )
             )
         elif path == _CLEANUP1212_SPAN_KEY:
