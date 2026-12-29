@@ -554,6 +554,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     actionEpochRef.current += 1
     pendingTopicWritesRef.current = 0
     topicWriteTailRef.current = Promise.resolve()
+    // A topic choice belongs to the account that made it.
     pendingExplicitTopicsRef.current = undefined
     droppedEndpointRef.current = undefined
     setTopicWriteCount(0)
@@ -592,10 +593,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
           return
         }
         setPushInitializing(true)
-        // A topic choice belongs to the account that made it.
-        pendingExplicitTopicsRef.current = undefined
-        setPendingTopicsOwner(null)
-        droppedEndpointRef.current = undefined
         // Read-only: mounting preferences never writes to the server, and a
         // browser endpoint enabled by another account is not this user's.
         const subscription = await getOwnedPushSubscription(confirmedUserId)
@@ -614,7 +611,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     void detectSubscription().then(dropIfReplaced)
     return () => {
       active = false
-      pendingExplicitTopicsRef.current = undefined
     }
   }, [confirmedUserId, refetchTopics, sessionEpoch, sessionGeneration])
 
