@@ -18,7 +18,6 @@ function makeProps(overrides: Record<string, unknown> = {}) {
     fullName: "Ada Lovelace",
     setFullName: vi.fn(),
     email: "ada@example.com",
-    setEmail: vi.fn(),
     telegram: "@ada",
     setTelegram: vi.fn(),
     about: "about",
@@ -90,7 +89,6 @@ describe("ProfileEditor", () => {
     expect(boxes[1]).toHaveValue("ada@example.com")
     expect(boxes[1]).toHaveAttribute("readonly")
     expect(boxes[1]).toHaveAccessibleDescription("profile:form.emailHint")
-    expect(props.setEmail).not.toHaveBeenCalled()
     expect(props.setTelegram).toHaveBeenCalledWith("@grace")
     fireEvent.click(screen.getByText("profile:form.save"))
     fireEvent.click(screen.getByText("profile:form.cancel"))
