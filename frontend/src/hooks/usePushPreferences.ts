@@ -18,7 +18,9 @@ import {
   PushSubscribeTimeoutError,
   type PushConnectStatus,
 } from "@/push/pushConnect"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { getConfirmedUserId } from "@/stores/authIdentity"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useTranslation } from "react-i18next"
@@ -82,13 +84,15 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
   // SSR stubs, cache placeholders and hydrating sessions have no identity.
   const confirmedUserId = useAuthStore(getConfirmedUserId)
+  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
   const pushTopicsQuery = useQuery({
     queryKey: ["notifications", "push-topics", confirmedUserId],
     queryFn: async (): Promise<PushTopicsResponse> => {
+      const isSessionCurrent = captureSessionEpoch(sessionEpoch)
       const response = await fetchPushTopics()
       // The session answered for whoever is signed in now; never store that
       // answer under the account this query was started for.
-      if (getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId) {
+      if (getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId || !isSessionCurrent()) {
         throw new PushTopicsAccountChangedError()
       }
       // The local copy only mirrors the server's canonical preference.
@@ -126,6 +130,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const topicStateRef = useRef(topicState)
   const pendingTopicWritesRef = useRef(0)
   const topicWriteTailRef = useRef<Promise<void>>(Promise.resolve())
+  const sessionScopeRef = useRef(0)
+  const actionEpochRef = useRef(0)
   const hasPendingForUser = pendingTopicsOwner !== null && pendingTopicsOwner === confirmedUserId
   if (topicSource !== appliedTopicSource && topicWriteCount === 0) {
     setAppliedTopicSource(topicSource)
@@ -191,6 +197,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   )
 
   const enableNotifications = useCallback(async () => {
+    const owner = confirmedUserId
+    const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+    const isSameOwner = () =>
+      getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+    if (!isSameOwner()) return
     if (!isPushSupported()) {
       setPushSupported(false)
       notify({ text: t("notifications:messages.browserUnsupported"), severity: "warning" })
@@ -201,6 +212,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       return
     }
 
+    const op = ++actionEpochRef.current
     // Optimistic update: instantly show enabled
     setOptimisticEnabled(true)
     setPushBusy(true)
@@ -213,6 +225,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         Notification.permission === "default"
           ? await Notification.requestPermission()
           : Notification.permission
+      if (!isSameOwner()) return
       setNotificationPermission(requestedPermission)
       if (requestedPermission !== "granted") {
         notify({
@@ -228,6 +241,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       // say so while it runs, and bound it (one automatic retry, then fail).
       setPushConnectStatus("connecting")
       const registration = await resolveServiceWorkerRegistration()
+      if (!isSameOwner()) return
       if (!registration) {
         notify({ text: t("notifications:messages.workerNotReady"), severity: "info" })
         return
@@ -237,12 +251,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const subscription = await ensurePushSubscription({
         registration,
         requestPermission: false,
+        owner: owner ?? undefined,
         droppedEndpoint: droppedEndpointRef.current,
         connect: {
           timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
-          onRetry: () => setPushConnectStatus("retrying"),
+          onRetry: () => {
+            if (isSameOwner()) {
+              setPushConnectStatus("retrying")
+            }
+          },
         },
       })
+      if (!isSameOwner()) return
       const permission = Notification.permission
       setNotificationPermission(permission)
       if (!subscription) {
@@ -272,10 +292,12 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       if (pendingTopics !== undefined) {
         try {
           await updatePushTopics(subscription.endpoint, pendingTopics)
+          if (!isSameOwner()) return
           pendingExplicitTopicsRef.current = undefined
           setPendingTopicsOwner(null)
         } catch (error) {
           logError("Failed to update topics", error)
+          if (!isSameOwner()) return
           invalidatePushQueries()
           notify({ text: t("notifications:messages.updateFailed"), severity: "error" })
           return
@@ -285,23 +307,32 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       notify({ text: t("notifications:messages.enabled"), severity: "success" })
     } catch (error) {
       logError("Failed to enable notifications", error)
-      notify({
-        text:
-          error instanceof PushSubscribeTimeoutError
-            ? t("notifications:messages.connectTimeout")
-            : t("notifications:messages.enableFailed"),
-        severity: "error",
-      })
+      if (isSameOwner()) {
+        notify({
+          text:
+            error instanceof PushSubscribeTimeoutError
+              ? t("notifications:messages.connectTimeout")
+              : t("notifications:messages.enableFailed"),
+          severity: "error",
+        })
+      }
     } finally {
-      // Whatever the outcome, the optimistic value gives way to the real subscription state.
-      setOptimisticEnabled(null)
-      setPushConnectStatus("idle")
-      setPushBusy(false)
-      setPushInitializing(false)
+      if (actionEpochRef.current === op) {
+        // Whatever the outcome, the optimistic value gives way to the real subscription state.
+        setOptimisticEnabled(null)
+        setPushConnectStatus("idle")
+        setPushBusy(false)
+        setPushInitializing(false)
+      }
     }
-  }, [invalidatePushQueries, notify, t])
+  }, [confirmedUserId, invalidatePushQueries, notify, sessionEpoch, t])
 
   const disableNotifications = useCallback(async () => {
+    const owner = confirmedUserId
+    const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+    const isSameOwner = () =>
+      getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+    if (!isSameOwner()) return
     // Optimistic update: instantly show disabled
     setOptimisticEnabled(false)
 
@@ -311,15 +342,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setOptimisticEnabled(null)
       return
     }
+    const op = ++actionEpochRef.current
     setPushBusy(true)
     try {
       const registration = await resolveServiceWorkerRegistration()
+      if (!isSameOwner()) return
       if (!registration) {
         // Without a service worker there is nothing to unsubscribe; the optimistic value is reset below.
         notify({ text: t("notifications:messages.workerUnavailable"), severity: "warning" })
         return
       }
       const subscription = await registration.pushManager.getSubscription()
+      if (!isSameOwner()) return
       if (!subscription) {
         setPushSubscription(null)
         setPushConsent(false, { explicit: true })
@@ -334,7 +368,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       } catch (error) {
         logError("Failed to unsubscribe push", error)
       }
-      let serverDeleted = !endpoint
+      if (!isSameOwner()) return
+      let serverDeleted = false
       if (endpoint) {
         try {
           await deleteSubscription(endpoint)
@@ -342,10 +377,16 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         } catch (error) {
           logWarning("Failed to delete push subscription on server", error)
         }
+        if (!isSameOwner()) return
       }
-      setPushSubscription(null)
-      setPushConsent(false, { explicit: true })
-      if (unsubscribed && serverDeleted) {
+      if (serverDeleted && !unsubscribed) {
+        droppedEndpointRef.current = endpoint
+      }
+      if (unsubscribed || serverDeleted) {
+        setPushSubscription(null)
+        setPushConsent(false, { explicit: true })
+      }
+      if (unsubscribed && (!endpoint || serverDeleted)) {
         notify({ text: t("notifications:messages.disabled"), severity: "success" })
       } else if (unsubscribed) {
         notify({ text: t("notifications:messages.disabledLocal"), severity: "warning" })
@@ -357,12 +398,16 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       // On error, we might want to keep it disabled visually or revert?
       // Typically disabling is safer to assume success for UX.
       logError("Failed to disable notifications", error)
-      notify({ text: t("notifications:messages.disableFailed"), severity: "error" })
+      if (isSameOwner()) {
+        notify({ text: t("notifications:messages.disableFailed"), severity: "error" })
+      }
     } finally {
-      setOptimisticEnabled(null)
-      setPushBusy(false)
+      if (actionEpochRef.current === op) {
+        setOptimisticEnabled(null)
+        setPushBusy(false)
+      }
     }
-  }, [invalidatePushQueries, notify, t])
+  }, [confirmedUserId, invalidatePushQueries, notify, sessionEpoch, t])
 
   // The render closure can lag a write that is still settling, so the intended
   // choice is read from a ref that every toggle updates synchronously.
@@ -373,6 +418,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const handleTopicToggle = useCallback(
     (key: NotificationTopicKey) => async (_: ChangeEvent<HTMLInputElement>, checked: boolean) => {
       if (pushBusy || !topicsReady) return
+      const owner = confirmedUserId
+      const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+      const isSameOwner = () =>
+        getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+      if (!isSameOwner()) return
       const previousState = topicStateRef.current
       const nextState = { ...previousState, [key]: checked }
       const topicsToSend = NOTIFICATION_TOPIC_KEYS.filter((topic) => nextState[topic])
@@ -385,18 +435,22 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
       pendingExplicitTopicsRef.current = undefined
       setPendingTopicsOwner(null)
+      const writeScope = sessionScopeRef.current
       pendingTopicWritesRef.current += 1
       setTopicWriteCount(pendingTopicWritesRef.current)
       // Writes run one at a time in toggle order, so the server settles on the
       // last choice. Each write cancels any refetch that started before it.
       const write = topicWriteTailRef.current.then(async () => {
+        if (!isSameOwner()) return
         await queryClient.cancelQueries({ queryKey: ["notifications", "push-topics"] })
+        if (!isSameOwner()) return
         // PATCH, not POST: an empty list must mean "opt out of everything".
         await updatePushTopics(pushSubscription.endpoint, topicsToSend)
       })
       topicWriteTailRef.current = write.catch(() => undefined)
       try {
         await write
+        if (!isSameOwner()) return
         const label = topicLabels[key]
         notify({
           text: checked
@@ -406,15 +460,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         })
       } catch (error) {
         logError("Failed to update topics", error)
+        if (!isSameOwner()) return
         if (topicStateRef.current === nextState) {
           topicStateRef.current = previousState
           setTopicState(previousState)
         }
         notify({ text: t("notifications:messages.updateFailed"), severity: "error" })
       } finally {
-        pendingTopicWritesRef.current -= 1
-        setTopicWriteCount(pendingTopicWritesRef.current)
-        invalidatePushQueries()
+        if (sessionScopeRef.current === writeScope) {
+          pendingTopicWritesRef.current -= 1
+          setTopicWriteCount(pendingTopicWritesRef.current)
+        }
+        if (isSameOwner()) invalidatePushQueries()
       }
     },
     [
@@ -423,6 +480,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       pushBusy,
       pushSubscription,
       queryClient,
+      sessionEpoch,
       topicsReady,
       notify,
       t,
@@ -492,6 +550,21 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   }, [t])
 
   useEffect(() => {
+    sessionScopeRef.current += 1
+    actionEpochRef.current += 1
+    pendingTopicWritesRef.current = 0
+    topicWriteTailRef.current = Promise.resolve()
+    pendingExplicitTopicsRef.current = undefined
+    droppedEndpointRef.current = undefined
+    setTopicWriteCount(0)
+    setOptimisticEnabled(null)
+    setPushBusy(false)
+    setPushConnectStatus("idle")
+    setPushSubscription(null)
+    setPendingTopicsOwner(null)
+  }, [confirmedUserId, sessionEpoch, sessionGeneration])
+
+  useEffect(() => {
     let active = true
     // A newer device can take this one's place on the server: push is then off here.
     const dropIfReplaced = async (subscription: PushSubscription | null | undefined) => {
@@ -540,8 +613,9 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     void detectSubscription().then(dropIfReplaced)
     return () => {
       active = false
+      pendingExplicitTopicsRef.current = undefined
     }
-  }, [confirmedUserId, refetchTopics])
+  }, [confirmedUserId, refetchTopics, sessionEpoch, sessionGeneration])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,

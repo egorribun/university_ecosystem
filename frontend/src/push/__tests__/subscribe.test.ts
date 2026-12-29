@@ -523,13 +523,200 @@ describe("subscribe", () => {
         return {} as any
       })
 
-      await withExpectedConsole("error", "Failed to persist push subscription", () =>
-        withExpectedConsole("warn", "Failed to re-sync recovered push subscription", () =>
-          expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
-        )
-      )
+      await expect(mod.recoverPushConsentFromBrowser()).resolves.toBe(false)
       expect(mod.hasPushConsent()).toBe(false)
       expect(localStorage.getItem("push:last_owner")).toBeNull()
+    })
+
+    const createDeferred = <T>() => {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((res) => {
+        resolve = res
+      })
+      return { promise, resolve }
+    }
+    const flushRecoveryMicrotasks = async () => {
+      for (let index = 0; index < 50; index += 1) await Promise.resolve()
+    }
+
+    it("does not recover consent or rewrite storage when push is denied during the server write", async () => {
+      const owner = "owner-a"
+      const registration = installRecoverableRegistration(
+        makeRecoverableSub("https://push.example.com/opt-out-during-write")
+      )
+      storageMod.pushOwnerStorage.set(owner)
+      const write = createDeferred<Awaited<ReturnType<typeof saveSubscription>>>()
+      vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+      const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+      const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+
+      try {
+        const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
+        await flushRecoveryMicrotasks()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+
+        mod.setPushConsent(false, { explicit: true })
+        const subBeforeResolve = storageMod.pushSubStorage.get()
+        subSetSpy.mockClear()
+        ownerSetSpy.mockClear()
+
+        write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+        await expect(recovery).resolves.toBe(false)
+        expect(storageMod.pushConsentStorage.get()).toBe("denied")
+        expect(storageMod.pushSubStorage.get()).toEqual(subBeforeResolve)
+        expect(subSetSpy).not.toHaveBeenCalled()
+        expect(ownerSetSpy).not.toHaveBeenCalled()
+      } finally {
+        subSetSpy.mockRestore()
+        ownerSetSpy.mockRestore()
+      }
+    })
+
+    it.each([
+      ["another account", { id: "owner-b" }],
+      ["no active user", null],
+    ])(
+      "does not recover consent or write storage when the active user switches to %s during the server write",
+      async (_label, nextUser) => {
+        const owner = "owner-a"
+        const registration = installRecoverableRegistration(
+          makeRecoverableSub("https://push.example.com/identity-switch-during-write")
+        )
+        storageMod.pushOwnerStorage.set(owner)
+        const write = createDeferred<Awaited<ReturnType<typeof saveSubscription>>>()
+        vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+        const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+        const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+
+        try {
+          const recovery = mod.recoverPushConsentFromBrowser(registration, owner)
+          await flushRecoveryMicrotasks()
+          expect(saveSubscription).toHaveBeenCalledOnce()
+
+          authStore.setState({ user: nextUser, loading: false })
+          write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+          await expect(recovery).resolves.toBe(false)
+          expect(mod.hasPushConsent()).toBe(false)
+          expect(storageMod.pushConsentStorage.get()).toBeNull()
+          expect(storageMod.pushSubStorage.get()).toBeNull()
+          expect(storageMod.pushOwnerStorage.get()).toBe(owner)
+          expect(subSetSpy).not.toHaveBeenCalled()
+          expect(ownerSetSpy).not.toHaveBeenCalled()
+        } finally {
+          subSetSpy.mockRestore()
+          ownerSetSpy.mockRestore()
+        }
+      }
+    )
+
+    it("does not recover consent when push is denied while serializing an already stored subscription", async () => {
+      const owner = "owner-a"
+      const serialized = { endpoint: "https://push.example.com/opt-out-while-serializing" }
+      const subscription = {
+        endpoint: serialized.endpoint,
+        options: { applicationServerKey: mod.urlBase64ToUint8Array(RECOVERY_KEY).buffer },
+        toJSON: () => {
+          mod.setPushConsent(false, { explicit: true })
+          return serialized
+        },
+      }
+      const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set(owner)
+      storageMod.pushSubStorage.set(serialized)
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, owner)).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(storageMod.pushConsentStorage.get()).toBe("denied")
+    })
+
+    it("does not recover consent when the active user switches while serializing an already stored subscription", async () => {
+      const owner = "owner-a"
+      const serialized = { endpoint: "https://push.example.com/switch-while-serializing" }
+      const subscription = {
+        endpoint: serialized.endpoint,
+        options: { applicationServerKey: mod.urlBase64ToUint8Array(RECOVERY_KEY).buffer },
+        toJSON: () => {
+          authStore.setState({ user: { id: "owner-b" }, loading: false })
+          return serialized
+        },
+      }
+      const registration = installRecoverableRegistration(subscription)
+      storageMod.pushOwnerStorage.set(owner)
+      storageMod.pushSubStorage.set(serialized)
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, owner)).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+      expect(storageMod.pushConsentStorage.get()).toBeNull()
+    })
+
+    it("does not recover consent when the active user switches while looking up the subscription", async () => {
+      const subscription = makeRecoverableSub("https://push.example.com/switch-during-lookup")
+      const lookup = createDeferred<typeof subscription | null>()
+      const registration = installRecoverableRegistration(subscription)
+      registration.pushManager.getSubscription.mockReturnValueOnce(lookup.promise)
+
+      const recovery = mod.recoverPushConsentFromBrowser(registration)
+      await flushRecoveryMicrotasks()
+      expect(registration.pushManager.getSubscription).toHaveBeenCalledOnce()
+
+      authStore.setState({ user: { id: "owner-b" }, loading: false })
+      lookup.resolve(subscription)
+
+      await expect(recovery).resolves.toBe(false)
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
+      expect(storageMod.pushConsentStorage.get()).toBeNull()
+      expect(storageMod.pushOwnerStorage.get()).toBeNull()
+    })
+
+    it.each([
+      ["another account", { id: "owner-b" }],
+      ["no active user", null],
+    ])(
+      "does not recover consent or mutate the browser when the active user switches to %s while fetching the VAPID key",
+      async (_label, nextUser) => {
+        const staleSub = {
+          endpoint: "https://push.example.com/stale-during-vapid-fetch",
+          options: { applicationServerKey: new Uint8Array([0]).buffer },
+          unsubscribe: vi.fn().mockResolvedValue(true),
+          toJSON: () => ({ endpoint: "https://push.example.com/stale-during-vapid-fetch" }),
+        }
+        const registration = installRecoverableRegistration(staleSub)
+        registration.pushManager.subscribe.mockResolvedValue(
+          makeRecoverableSub("https://push.example.com/fresh-after-switch")
+        )
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
+        const keyFetch = createDeferred<string | null>()
+        vi.mocked(getVapidPublicKey).mockReturnValueOnce(keyFetch.promise)
+
+        const recovery = mod.recoverPushConsentFromBrowser(registration)
+        await flushRecoveryMicrotasks()
+        expect(getVapidPublicKey).toHaveBeenCalledOnce()
+
+        authStore.setState({ user: nextUser, loading: false })
+        keyFetch.resolve(RECOVERY_KEY)
+
+        await expect(recovery).resolves.toBe(false)
+        expect(staleSub.unsubscribe).not.toHaveBeenCalled()
+        expect(registration.pushManager.subscribe).not.toHaveBeenCalled()
+        expect(saveSubscription).not.toHaveBeenCalled()
+        expect(mod.hasPushConsent()).toBe(false)
+      }
+    )
+
+    it("does not look up the subscription when the supplied owner does not match the active user", async () => {
+      const registration = installRecoverableRegistration(
+        makeRecoverableSub("https://push.example.com/wrong-owner")
+      )
+      authStore.setState({ user: { id: "owner-b" }, loading: false })
+
+      await expect(mod.recoverPushConsentFromBrowser(registration, "owner-a")).resolves.toBe(false)
+      expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
+      expect(saveSubscription).not.toHaveBeenCalled()
+      expect(mod.hasPushConsent()).toBe(false)
     })
 
     it("returns false until browser recovery prerequisites are satisfied", async () => {
@@ -2377,6 +2564,55 @@ describe("subscribe", () => {
         expect(saveSubscription).toHaveBeenLastCalledWith(fresh.toJSON(), undefined)
       })
 
+      it("persists again when a dropped endpoint returns the same subscription after unsubscribe fails", async () => {
+        const stale = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("unsubscribe failed")),
+        }
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(stale)
+        setIdentity("owner-a")
+        storageMod.pushOwnerStorage.set("owner-a")
+        storageMod.pushSubStorage.set(stale.toJSON())
+
+        await withExpectedConsole("warn", "Failed to unsubscribe push subscription", () =>
+          expect(ensure(registration, { droppedEndpoint: stale.endpoint })).resolves.toBe(stale)
+        )
+
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledWith(stale.toJSON(), undefined)
+      })
+
+      it("clears the stored payload when persisting a dropped endpoint fails", async () => {
+        const rateLimitError = { response: { status: 429 } }
+        const stale = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("unsubscribe failed")),
+        }
+        const registration = makeReg(stale)
+        registration.pushManager.subscribe.mockResolvedValue(stale)
+        vi.mocked(saveSubscription).mockRejectedValueOnce(rateLimitError)
+        setIdentity("owner-a")
+        storageMod.pushOwnerStorage.set("owner-a")
+        storageMod.pushSubStorage.set(stale.toJSON())
+
+        await withExpectedConsole("warn", "Failed to unsubscribe push subscription", () =>
+          withExpectedConsole("warn", "Rate limited (429)", () =>
+            withExpectedConsole("error", "Failed to persist push subscription", () =>
+              expect(ensure(registration, { droppedEndpoint: stale.endpoint })).rejects.toBe(
+                rateLimitError
+              )
+            )
+          )
+        )
+
+        expect(stale.unsubscribe).toHaveBeenCalledOnce()
+        expect(saveSubscription).toHaveBeenCalledOnce()
+        expect(storageMod.pushSubStorage.get()).toBeNull()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
+      })
+
       it("aborts without caching anything when the identity changes during the server write", async () => {
         const registration = makeReg()
         setIdentity("owner-a")
@@ -2432,6 +2668,54 @@ describe("subscribe", () => {
         })
         expect(saveSubscription).toHaveBeenCalledOnce()
         expect(storedOwner()).toBeNull()
+      })
+
+      it("resolves null without persisting when the active user changes while resolving the VAPID key", async () => {
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "")
+        const keyFetch = deferred<string | null>()
+        vi.mocked(getVapidPublicKey).mockReturnValueOnce(keyFetch.promise)
+        const registration = makeReg(makeSub())
+        setIdentity("7")
+
+        const pending = mod.ensurePushSubscription({ registration, owner: "7" })
+        await flushMicrotasks()
+        expect(getVapidPublicKey).toHaveBeenCalledOnce()
+
+        setIdentity("8")
+        keyFetch.resolve(KEY)
+
+        await expect(pending).resolves.toBeNull()
+        expect(saveSubscription).not.toHaveBeenCalled()
+        expect(storageMod.pushSubStorage.get()).toBeNull()
+        expect(storageMod.pushOwnerStorage.get()).toBeNull()
+      })
+
+      it("resolves null without persisting when the active user changes during the server write for an explicit owner", async () => {
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
+        const write = deferred<Awaited<ReturnType<typeof saveSubscription>>>()
+        vi.mocked(saveSubscription).mockImplementationOnce(() => write.promise)
+        const registration = makeReg(makeSub())
+        const subSetSpy = vi.spyOn(storageMod.pushSubStorage, "set")
+        const ownerSetSpy = vi.spyOn(storageMod.pushOwnerStorage, "set")
+        setIdentity("7")
+
+        try {
+          const pending = mod.ensurePushSubscription({ registration, owner: "7" })
+          await flushMicrotasks()
+          expect(saveSubscription).toHaveBeenCalledOnce()
+
+          setIdentity("8")
+          write.resolve({} as unknown as Awaited<ReturnType<typeof saveSubscription>>)
+
+          await expect(pending).resolves.toBeNull()
+          expect(storageMod.pushSubStorage.get()).toBeNull()
+          expect(storageMod.pushOwnerStorage.get()).toBeNull()
+          expect(subSetSpy).not.toHaveBeenCalled()
+          expect(ownerSetSpy).not.toHaveBeenCalled()
+        } finally {
+          subSetSpy.mockRestore()
+          ownerSetSpy.mockRestore()
+        }
       })
     })
 
@@ -3629,6 +3913,41 @@ describe("subscribe", () => {
         expect(warning?.args).toEqual(["Failed to release push subscription binding"])
         expect(subscription.unsubscribe).toHaveBeenCalledOnce()
         expect(storedOwner()).toBeNull()
+      })
+
+      it("keeps the owner marker and warns when browser revoke returns false after the server unbind fails", async () => {
+        const subscription = { ...makeSub(), unsubscribe: vi.fn().mockResolvedValue(false) }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(subscription))
+        storageMod.pushOwnerStorage.set("owner-a")
+        vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
+
+        await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
+          withExpectedConsole("warn", "Failed to revoke push subscription in browser", () =>
+            expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
+          )
+        )
+
+        expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
+      })
+
+      it("keeps the owner marker when browser revoke rejects after the server unbind fails", async () => {
+        const subscription = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockRejectedValue(new Error("revoke refused")),
+        }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(subscription))
+        storageMod.pushOwnerStorage.set("owner-a")
+        vi.mocked(deleteSubscription).mockRejectedValue(new Error("unbind failed"))
+
+        await withExpectedConsole("warn", "Failed to release push subscription binding", () =>
+          withExpectedConsole("warn", "Failed to revoke push subscription in browser", () =>
+            expect(mod.releasePushServerBinding()).resolves.toBeUndefined()
+          )
+        )
+
+        expect(subscription.unsubscribe).toHaveBeenCalledOnce()
+        expect(storageMod.pushOwnerStorage.get()).toBe("owner-a")
       })
 
       it("logs a failure to read browser push state without blocking logout", async () => {

@@ -263,6 +263,40 @@ describe("Service Worker - Push Notifications", () => {
         expect((self as any).registration.showNotification).not.toHaveBeenCalled()
       }
     )
+
+    it("suppresses recipientless private content marked by an announcement key", async () => {
+      const helpers = await vi.importActual<typeof import("@/push/notification-helpers")>(
+        "@/push/notification-helpers"
+      )
+      vi.mocked(parsePushEventData).mockImplementationOnce(helpers.parsePushEventData)
+      vi.mocked(buildNotificationDetails).mockImplementationOnce(helpers.buildNotificationDetails)
+      workerFakes().clients.matchAll.mockResolvedValue([])
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: "00000000-0000-4000-8000-000000000002" }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+      const payload = {
+        title: "Custom announcement title",
+        body: "Custom announcement body",
+        url: "/private-announcement",
+        data: { announcementKey: "abc123" },
+      }
+      const event = {
+        data: {
+          json: () => payload,
+          text: () => "",
+        },
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+      }
+
+      eventListeners.push?.(event)
+      await event.waitUntil.mock.calls[0]?.[0]
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(workerFakes().registration.showNotification).not.toHaveBeenCalled()
+    })
     it("confirms the recipient before showing a targeted native preview", async () => {
       const recipientUserId = "00000000-0000-4000-8000-000000000001"
       ;((self as any).clients.matchAll as any).mockResolvedValue([])

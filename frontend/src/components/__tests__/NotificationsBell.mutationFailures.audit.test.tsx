@@ -286,4 +286,91 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument()
   })
+
+  it("wraps a failed mark-read alert when it falls back to the notification id", async () => {
+    const fallbackId = "018f10c0-0000-7000-8000-000000000001"
+    const baseResponse = createListResponse()
+    const itemResponse = {
+      ...baseResponse,
+      items: [{ ...baseResponse.items[0], id: fallbackId }],
+    }
+    const emptyResponse = {
+      ...baseResponse,
+      items: [],
+      unread_count: 0,
+    }
+    let listCalls = 0
+    server.use(
+      http.post("*api/v1/notifications/check-schedule", () => HttpResponse.json(emptyResponse)),
+      http.get("*api/v1/notifications", () => {
+        listCalls += 1
+        return HttpResponse.json(listCalls === 1 ? itemResponse : emptyResponse)
+      }),
+      http.patch(`*/api/v1/notifications/${fallbackId}/read`, () =>
+        HttpResponse.json(failureBody, { status: 503 })
+      )
+    )
+    const queryClient = renderBell()
+    const user = userEvent.setup()
+    await openBell(user)
+
+    await user.click(screen.getByTitle("Mark as read"))
+    const alert = await screen.findByRole("alert")
+    expect(alert).toHaveTextContent("Something went wrong: Mark as read: Welcome")
+
+    await act(async () => {
+      await queryClient.invalidateQueries({ queryKey: ["notifications"] })
+    })
+
+    const expectedMessage = `Something went wrong: Mark as read: ${fallbackId}`
+    const expectedRetryLabel = `Try again: Mark as read: ${fallbackId}`
+    await waitFor(() => expect(alert).toHaveTextContent(expectedMessage))
+
+    expect(alert).toHaveClass("flex-wrap")
+    const message = within(alert).getByText(expectedMessage)
+    expect(message.tagName).toBe("P")
+    expect(message).toHaveClass("min-w-0", "break-words")
+
+    const retryButton = within(alert).getByRole("button", { name: expectedRetryLabel })
+    expect(retryButton).toHaveAttribute("aria-label", expectedRetryLabel)
+    expect(retryButton).toHaveClass("max-w-full", "whitespace-normal", "text-left", "min-h-11")
+    expect(retryButton).not.toHaveClass("shrink-0")
+  })
+
+  it("allows a failed mark-read retry button to break a long unbroken notification title", async () => {
+    const longTitle = `https://example.invalid/${"a".repeat(80)}`
+    const baseResponse = createListResponse()
+    const itemResponse = {
+      ...baseResponse,
+      items: [{ ...baseResponse.items[0], title: longTitle }],
+    }
+    server.use(
+      http.post("*api/v1/notifications/check-schedule", () => HttpResponse.json(itemResponse)),
+      http.get("*api/v1/notifications", () => HttpResponse.json(itemResponse)),
+      http.patch(`*${readPath}`, () => HttpResponse.json(failureBody, { status: 503 }))
+    )
+    renderBell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Open notifications" }))
+    await screen.findByText(longTitle)
+
+    await user.click(screen.getByTitle("Mark as read"))
+    const alert = await screen.findByRole("alert")
+    const expectedMessage = `Something went wrong: Mark as read: ${longTitle}`
+    const expectedRetryLabel = `Try again: Mark as read: ${longTitle}`
+    expect(alert).toHaveTextContent(expectedMessage)
+    expect(alert).toHaveClass("flex-wrap")
+
+    const retryButton = within(alert).getByRole("button", { name: expectedRetryLabel })
+    expect(retryButton).toHaveAttribute("aria-label", expectedRetryLabel)
+    expect(retryButton).toHaveClass(
+      "min-w-0",
+      "break-words",
+      "max-w-full",
+      "whitespace-normal",
+      "text-left",
+      "min-h-11"
+    )
+    expect(retryButton).not.toHaveClass("shrink-0")
+  })
 })

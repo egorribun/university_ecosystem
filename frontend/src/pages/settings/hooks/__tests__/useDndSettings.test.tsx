@@ -2,6 +2,7 @@ import type { ChangeEvent, FocusEvent } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { act, renderHook } from "@testing-library/react"
 import { AxiosError } from "axios"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { useDndSettings } from "../useDndSettings"
 
 type MockUser = {
@@ -18,9 +19,11 @@ const mocks = vi.hoisted(() => {
   const t = (key: string) => key
   return {
     user: null as MockUser | null,
+    loading: false,
     setUser: vi.fn(),
     put: vi.fn(),
     zone: null as string | null,
+    onReadZone: null as (() => void) | null,
     logWarning: vi.fn(),
     t,
     useTranslation: vi.fn((_namespaces: unknown) => ({ t })),
@@ -29,10 +32,15 @@ const mocks = vi.hoisted(() => {
 
 vi.mock("react-i18next", () => ({ useTranslation: mocks.useTranslation }))
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: mocks.user, setUser: mocks.setUser }),
+  useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
 }))
 vi.mock("@/api/client", () => ({ default: { put: mocks.put } }))
-vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => mocks.zone }))
+vi.mock("@/utils/browserTimeZone", () => ({
+  getBrowserTimeZone: () => {
+    mocks.onReadZone?.()
+    return mocks.zone
+  },
+}))
 vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning }))
 
 const changeEvent = (value: string) => ({ target: { value } }) as ChangeEvent<HTMLInputElement>
@@ -44,10 +52,12 @@ describe("useDndSettings", () => {
       id: "user-1",
       preferences: { dnd_enabled: false, dnd_start: null, dnd_end: null },
     }
+    mocks.loading = false
     mocks.put.mockReset()
     mocks.setUser.mockReset()
     mocks.logWarning.mockReset()
     mocks.zone = null
+    mocks.onReadZone = null
     mocks.useTranslation.mockClear()
   })
 
@@ -815,6 +825,79 @@ describe("useDndSettings", () => {
       expect(mocks.put).toHaveBeenCalledWith("/users/me", {
         preferences: { timezone: "Europe/Moscow" },
       })
+    })
+
+    it("waits until auth finishes loading before reporting the browser time zone", async () => {
+      mocks.loading = true
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      const updated = quietHoursUser("Europe/Moscow")
+      mocks.put.mockResolvedValueOnce({ data: updated })
+
+      const { rerender } = renderHook(() => useDndSettings(vi.fn()))
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(mocks.put).not.toHaveBeenCalled()
+
+      mocks.loading = false
+      rerender()
+
+      await vi.waitFor(() => {
+        expect(mocks.put).toHaveBeenCalledExactlyOnceWith("/users/me", {
+          preferences: { timezone: "Europe/Moscow" },
+        })
+        expect(mocks.setUser).toHaveBeenCalledWith(updated)
+      })
+    })
+
+    it("skips reporting without recording the zone when the session changes before dispatch", async () => {
+      const generationKey = "ecosystem.session.generation.v1"
+      const previousGeneration = globalThis.localStorage.getItem(generationKey)
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      const updated = quietHoursUser("Europe/Moscow")
+      mocks.put.mockResolvedValueOnce({ data: updated })
+      let invalidated = false
+      mocks.onReadZone = () => {
+        if (invalidated) return
+        invalidated = true
+        globalThis.localStorage.setItem(
+          generationKey,
+          JSON.stringify({ nonce: "other-tab-generation", hash: null })
+        )
+      }
+
+      try {
+        renderHook(() => useDndSettings(vi.fn()))
+        expect(invalidated).toBe(true)
+        expect(mocks.put).not.toHaveBeenCalled()
+
+        await act(async () => {
+          if (previousGeneration === null) {
+            globalThis.localStorage.removeItem(generationKey)
+          } else {
+            globalThis.localStorage.setItem(generationKey, previousGeneration)
+          }
+          acceptBrowserSessionGeneration()
+          invalidateSessionEpoch()
+        })
+
+        await vi.waitFor(() => {
+          expect(mocks.put).toHaveBeenCalledExactlyOnceWith("/users/me", {
+            preferences: { timezone: "Europe/Moscow" },
+          })
+          expect(mocks.setUser).toHaveBeenCalledWith(updated)
+        })
+      } finally {
+        mocks.onReadZone = null
+        if (previousGeneration === null) {
+          globalThis.localStorage.removeItem(generationKey)
+        } else {
+          globalThis.localStorage.setItem(generationKey, previousGeneration)
+        }
+        acceptBrowserSessionGeneration()
+      }
     })
 
     it("replaces a zone the browser has since left", async () => {
