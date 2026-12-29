@@ -11,6 +11,9 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+import yaml
+
 from scripts.loadtest import cli, profiles, seed
 from tests.ws_load_support import resolved_plan
 
@@ -162,21 +165,61 @@ def test_every_accepted_stack_setting_is_documented() -> None:
         assert key in DOC and key in profile_text, key
 
 
+def _strip_shell_comments(script: str) -> str:
+    lines: list[str] = []
+    for line in script.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        lines.append(re.sub(r"\s+#.*$", "", line))
+    return "\n".join(lines)
+
+
+def _assert_compose_ports_bind_loopback(compose_text: str) -> None:
+    data = yaml.safe_load(compose_text)
+    assert isinstance(data, dict)
+    services = data.get("services")
+    assert isinstance(services, dict)
+    checked = 0
+    for service_name, service in services.items():
+        assert isinstance(service, dict), service_name
+        ports = service.get("ports", [])
+        assert isinstance(ports, list), service_name
+        for entry in ports:
+            checked += 1
+            if isinstance(entry, str):
+                normalized = re.sub(r"\$\{[^}]*\}", "0", entry)
+                parts = normalized.split(":")
+                assert len(parts) == 3 and parts[0] == "127.0.0.1" and all(parts), (
+                    f"{service_name} port must bind 127.0.0.1: {entry!r}"
+                )
+            elif isinstance(entry, dict):
+                assert entry.get("host_ip") == "127.0.0.1", (
+                    f"{service_name} port must bind 127.0.0.1: {entry!r}"
+                )
+            else:
+                raise AssertionError(
+                    f"{service_name} port must be string or mapping: {entry!r}"
+                )
+    assert checked > 0, "expected at least one published port"
+
+
 def test_runner_stops_what_it_starts_and_removes_the_fixture() -> None:
-    assert re.search(r"trap cleanup EXIT", RUNNER)
-    assert 'rm -rf "$PRIVATE_DIR"' in RUNNER
-    assert "--include-system-env-vars=false" in RUNNER
-    assert re.search(r"stop_pid \"\$K6_PID\"", RUNNER) and re.search(
-        r"stop_pid \"\$PROBE_PID\"", RUNNER
+    runner_code = _strip_shell_comments(RUNNER)
+    assert re.search(r"trap cleanup EXIT", runner_code)
+    assert 'rm -rf "$PRIVATE_DIR"' in runner_code
+    assert "--include-system-env-vars=false" in runner_code
+    assert re.search(r"stop_pid \"\$K6_PID\"", runner_code) and re.search(
+        r"stop_pid \"\$PROBE_PID\"", runner_code
     )
-    assert "mktemp -d" in RUNNER and "chmod 700" in RUNNER
-    assert "WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION" in RUNNER
+    assert "mktemp -d" in runner_code and "chmod 700" in runner_code
+    assert "WS_LOAD_DISPOSABLE_TARGET_CONFIRMATION" in runner_code
 
 
 def test_runner_touches_only_its_own_project() -> None:
-    assert r"^ue-wsload-[a-z0-9_-]{1,32}$" in RUNNER
-    assert 'docker compose -p "$PROJECT" down --volumes --remove-orphans' in RUNNER
-    assert "com.docker.compose.project=$PROJECT" in RUNNER
+    runner_code = _strip_shell_comments(RUNNER)
+    assert r"^ue-wsload-[a-z0-9_-]{1,32}$" in runner_code
+    assert 'docker compose -p "$PROJECT" down --volumes --remove-orphans' in runner_code
+    assert "com.docker.compose.project=$PROJECT" in runner_code
     for forbidden in (
         "docker system prune",
         "docker volume rm",
@@ -185,9 +228,9 @@ def test_runner_touches_only_its_own_project() -> None:
         "pkill",
         "killall",
     ):
-        assert forbidden not in RUNNER
+        assert forbidden not in runner_code
     raw_full_compose = "docker compose -f " + "docker-compose.full.yml"
-    assert raw_full_compose not in RUNNER
+    assert raw_full_compose not in runner_code
 
 
 def test_runner_never_starts_helper_processes_it_cannot_stop() -> None:
@@ -203,12 +246,17 @@ def test_overlay_keeps_hub_defaults_and_binds_loopback_only() -> None:
         f"WS_LOAD_UPGRADE_RATE_PER_MINUTE:-{LIMITS['ws_upgrade_rate_per_minute_per_ip']}"
         in OVERLAY
     )
-    published = re.findall(r'- "([^"]+)"', OVERLAY)
-    assert published and all(entry.startswith("127.0.0.1:") for entry in published)
+    _assert_compose_ports_bind_loopback(OVERLAY)
     listener = re.search(r'WS_HUB_METRICS_ADDR: "([^"]+):9108"', OVERLAY)
     assert listener and ipaddress.ip_address(listener.group(1)).is_unspecified, (
         "the container listener must bind its interface; the host port stays on loopback"
     )
+
+
+def test_compose_port_check_rejects_unquoted_wildcard_binding() -> None:
+    unsafe = "services:\n  ws-hub:\n    ports:\n      - 0.0.0.0:9108:9108\n"
+    with pytest.raises(AssertionError, match=r"127\.0\.0\.1"):
+        _assert_compose_ports_bind_loopback(unsafe)
 
 
 def test_stack_limits_match_the_sources_they_cite() -> None:

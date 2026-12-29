@@ -2,7 +2,7 @@
 
 Verifies that:
 1. ChatCreationService.create_group fetches N group members in O(1) DB query via get_users_by_ids.
-2. check_schedule_and_generate checks deduplication for N schedule lessons in O(1) batched query.
+2. generate_schedule_reminders checks deduplication for N schedule lessons in O(1) batched query.
 """
 
 import uuid
@@ -10,13 +10,17 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import and_, event, select
+from sqlalchemy import event, select
 
 from app.models import Notification, Schedule
 from app.models.schedule import Group
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.user_repository import UserRepository
 from app.services.chat.creation_service import ChatCreationService
+from app.services.notifications.schedule_reminders import (
+    build_schedule_reminder_message,
+    generate_schedule_reminders,
+)
 
 
 def _track_sql_queries(db_session):
@@ -116,50 +120,111 @@ async def test_notifications_dedupe_check_is_o1(db_session, user_factory, n_less
     await db_session.flush()
 
     user = await user_factory(group_id=group_id)
-    now = datetime.now(UTC)
+    now_utc = datetime.now(UTC).replace(microsecond=0)
 
     # Insert N lessons in schedule with lowercase weekday matching ck_schedule_weekday_valid
     lessons = []
     for i in range(n_lessons):
-        start = now + timedelta(minutes=5 + i)
+        start = now_utc + timedelta(minutes=5 + i)
         end = start + timedelta(minutes=45)
         les = Schedule(
             group_id=group_id,
             start_time=start,
             end_time=end,
-            weekday="monday",
+            weekday=start.strftime("%A").lower(),
             subject=f"Subject {i}",
             teacher=f"Teacher {i}",
             room=f"Room {100 + i}",
         )
         db_session.add(les)
-        lessons.append(les)
+        lessons.append((les, start))
 
     await db_session.flush()
 
-    url = "/schedule"
-    dedupe_keys = {f"Subject {i}" for i in range(n_lessons)}
+    with patch("app.core.config.settings.campus_timezone", "UTC"):
+        expected_pairs: list[tuple[str, str]] = []
+        for les, start in lessons:
+            (
+                title,
+                _body,
+                tag,
+                _data,
+                title_translations,
+                _body_translations,
+                dedupe_key,
+            ) = build_schedule_reminder_message(les, occurrence_at=start)
+            expected_key = dedupe_key or tag or title
+            expected_title = title_translations.get("ru") or title
+            expected_pairs.append((expected_key, expected_title))
 
-    queries, cleanup = _track_sql_queries(db_session)
-
-    dupe_stmt = select(Notification.dedupe_key).where(
-        and_(
-            Notification.user_id == user.id,
-            Notification.url == url,
-            Notification.created_at >= now - timedelta(hours=1),
-            Notification.dedupe_key.in_(dedupe_keys),
+        # Seed a matching reminder 3 hours ago (suppressed by the 4-hour window),
+        # an unrelated key 1 hour ago (must not suppress), and when N >= 2 a
+        # matching reminder 5 hours ago (outside the 4-hour window).
+        suppressed_key, suppressed_title = expected_pairs[0]
+        db_session.add(
+            Notification(
+                user_id=user.id,
+                title=suppressed_title,
+                type="schedule.reminder",
+                url="/schedule",
+                dedupe_key=suppressed_key,
+                created_at=now_utc - timedelta(hours=3),
+            )
         )
-    )
-    res = await db_session.execute(dupe_stmt)
-    existing_keys = set(res.scalars().all())
+        db_session.add(
+            Notification(
+                user_id=user.id,
+                title="Unrelated reminder",
+                type="schedule.reminder",
+                url="/schedule",
+                dedupe_key="schedule-reminder:unrelated",
+                created_at=now_utc - timedelta(hours=1),
+            )
+        )
+        if n_lessons >= 2:
+            expired_key, expired_title = expected_pairs[1]
+            db_session.add(
+                Notification(
+                    user_id=user.id,
+                    title=expired_title,
+                    type="schedule.reminder",
+                    url="/schedule",
+                    dedupe_key=expired_key,
+                    created_at=now_utc - timedelta(hours=5),
+                )
+            )
+        await db_session.flush()
 
-    cleanup()
+        queries, cleanup = _track_sql_queries(db_session)
+        try:
+            created = await generate_schedule_reminders(db_session, window_minutes=60)
+        finally:
+            cleanup()
 
-    assert existing_keys is not None
-    assert len(queries) == 1, (
-        f"Expected exactly 1 batched deduplication query for N={n_lessons}, got {len(queries)} (Queries: {queries})"
+        second_created = await generate_schedule_reminders(
+            db_session, window_minutes=60
+        )
+
+    assert created == n_lessons - 1
+    assert second_created == 0
+
+    recent_rows = (
+        await db_session.execute(
+            select(Notification.dedupe_key, Notification.title).where(
+                Notification.user_id == user.id,
+                Notification.url == "/schedule",
+                Notification.created_at >= now_utc - timedelta(minutes=1),
+            )
+        )
+    ).all()
+    assert {(row[0], row[1]) for row in recent_rows} == set(expected_pairs[1:])
+
+    dedupe_queries = [q for q in queries if "from notifications" in q.lower()]
+    assert len(dedupe_queries) == 1, (
+        f"Expected exactly 1 batched deduplication query for N={n_lessons}, "
+        f"got {len(dedupe_queries)} (Queries: {dedupe_queries})"
     )
-    assert "IN (" in queries[0].upper() or "in (" in queries[0].lower()
+    assert "dedupe_key in (" in dedupe_queries[0].lower()
 
 
 @pytest.mark.asyncio

@@ -247,6 +247,7 @@ def test_decode_token_branches(monkeypatch) -> None:
     payload = {
         "sub": "user-123",
         "aud": settings.jwt_audience,
+        "iss": settings.jwt_issuer,
         "iat": now,
         "nbf": now,
         "exp": now + timedelta(minutes=10),

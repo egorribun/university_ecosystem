@@ -285,7 +285,11 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 	resetBootstrapSeams(t)
 	metricsAddr := freeLoopbackAddr(t)
 	wantShutdown := errors.New("metrics shutdown failed")
+	var shutdownCalls int
+	var shutdownAddrs []string
 	shutdownHTTPServerFunc = func(srv *http.Server, ctx context.Context) error {
+		shutdownCalls++
+		shutdownAddrs = append(shutdownAddrs, srv.Addr)
 		if err := srv.Shutdown(ctx); err != nil {
 			return err
 		}
@@ -295,7 +299,8 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 		return nil
 	}
 	cfg := &config.Config{Port: "0", MetricsAddr: metricsAddr}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	var logBuf syncLogBuffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
 	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
 	quit := make(chan os.Signal, 1)
 	quit <- os.Interrupt
@@ -308,6 +313,12 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runServer did not shut down when the metrics shutdown failed")
 	}
+	assert.Equal(t, 2, shutdownCalls)
+	assert.Equal(t, []string{":0", metricsAddr}, shutdownAddrs)
+	logs := logBuf.String()
+	assert.Contains(t, logs, "Metrics listener forced to shutdown")
+	assert.Contains(t, logs, wantShutdown.Error())
+	assert.NotContains(t, logs, "Server forced to shutdown")
 }
 
 func TestSetupHub_JWKS(t *testing.T) {

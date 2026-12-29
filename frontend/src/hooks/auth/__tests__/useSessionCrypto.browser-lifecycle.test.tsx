@@ -624,18 +624,6 @@ describe("session crypto browser lifecycle", () => {
     expect(reply).toHaveBeenCalledExactlyOnceWith({ sessionHash: null, sessionScope: null })
   })
 
-  it("restores seeded storage entries through the actual Storage interface", () => {
-    for (const storage of [localStorage, sessionStorage]) {
-      storage.setItem("fixture-preserved", "seeded-value")
-      storage.setItem("fixture-empty", "")
-      const captured = snapshot(storage)
-      storage.clear()
-      restore(storage, captured)
-      expect(storage.getItem("fixture-preserved")).toBe("seeded-value")
-      expect(storage.getItem("fixture-empty")).toBe("")
-    }
-  })
-
   it("resends the installed namespace when the controlling worker changes", async () => {
     const view = renderHook(useSessionCrypto)
     await run(() => view.result.current.updateSessionSigningKey("installed"))

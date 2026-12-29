@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import ts from "typescript"
 import { requireLiveAdminPassword, resolveLiveRolePassword } from "./live-e2e-credentials.mjs"
 
 const fixtureUrl = new URL("../tests/e2e-live/fixtures.ts", import.meta.url)
@@ -54,6 +55,54 @@ test("admin runtime-password contract remains unchanged", () => {
   assert.throws(() => requireLiveAdminPassword({}), /TEST_PASSWORD/u)
 })
 
+function unwrapTypeWrapper(node) {
+  let current = node
+  while (
+    ts.isAsExpression(current) ||
+    ts.isSatisfiesExpression(current) ||
+    ts.isParenthesizedExpression(current)
+  ) {
+    current = current.expression
+  }
+  return current
+}
+
+function getPropertyName(name) {
+  if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))) {
+    return name.text
+  }
+  return null
+}
+
+function findRolesObject(sourceText, fileName) {
+  const sourceFile = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true)
+  let rolesInitializer
+  for (const statement of sourceFile.statements) {
+    if (!ts.isVariableStatement(statement)) continue
+    for (const declaration of statement.declarationList.declarations) {
+      if (ts.isIdentifier(declaration.name) && declaration.name.text === "ROLES") {
+        rolesInitializer = declaration.initializer
+      }
+    }
+  }
+  assert.ok(rolesInitializer, "ROLES declaration must exist in fixtures.ts")
+  const rolesObject = unwrapTypeWrapper(rolesInitializer)
+  assert.ok(ts.isObjectLiteralExpression(rolesObject), "ROLES must be an object literal")
+  return rolesObject
+}
+
+function getSingleObjectProperty(objectLiteral, propertyName, context) {
+  const matches = objectLiteral.properties.filter(
+    (property) => getPropertyName(property.name) === propertyName
+  )
+  assert.equal(matches.length, 1, `${context} must define exactly one ${propertyName} property`)
+  assert.ok(
+    ts.isPropertyAssignment(matches[0]),
+    `${context}.${propertyName} must be a property assignment`
+  )
+  return matches[0]
+}
+
 test("fixture uses owner scope for role resolution and retains the standalone student fallback", async () => {
   const fixture = await readFile(fixtureUrl, "utf8")
   assert.match(
@@ -61,9 +110,34 @@ test("fixture uses owner scope for role resolution and retains the standalone st
     /export function loginPasswordForRole\(role: Role\): string \{\s*return resolveLiveRolePassword\(\s*role,\s*ROLES\[role\]\.password,\s*activeOwnedSessionScope !== undefined,?\s*\)\s*\}/u,
     "the student resolver must use the fallback only outside owned-session scope"
   )
-  assert.match(fixture, /student:\s*\{\s*email:\s*"[^"]+",\s*password:\s*"[^"]+",/u)
   assert.match(fixture, /ROLES\[role\]\.email,\s*loginPasswordForRole\(role\),/u)
-  assert.match(fixture, /admin:\s*\{[^}]*password:\s*requireLiveAdminPassword\(\)/su)
+
+  const rolesObject = findRolesObject(fixture, "fixtures.ts")
+  const studentObject = unwrapTypeWrapper(
+    getSingleObjectProperty(rolesObject, "student", "ROLES").initializer
+  )
+  assert.ok(ts.isObjectLiteralExpression(studentObject), "ROLES.student must be an object literal")
+  assert.ok(
+    ts.isStringLiteral(getSingleObjectProperty(studentObject, "email", "ROLES.student").initializer)
+  )
+  assert.ok(
+    ts.isStringLiteral(
+      getSingleObjectProperty(studentObject, "password", "ROLES.student").initializer
+    )
+  )
+
+  const adminObject = unwrapTypeWrapper(
+    getSingleObjectProperty(rolesObject, "admin", "ROLES").initializer
+  )
+  assert.ok(ts.isObjectLiteralExpression(adminObject), "ROLES.admin must be an object literal")
+  const adminPassword = getSingleObjectProperty(adminObject, "password", "ROLES.admin").initializer
+  assert.ok(
+    ts.isCallExpression(adminPassword) &&
+      ts.isIdentifier(adminPassword.expression) &&
+      adminPassword.expression.text === "requireLiveAdminPassword" &&
+      adminPassword.arguments.length === 0,
+    "ROLES.admin.password must be strictly requireLiveAdminPassword() with no arguments or fallback"
+  )
 })
 
 test("the direct redirect-login flow uses the same owned student password resolver", async () => {

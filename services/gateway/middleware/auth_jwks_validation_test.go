@@ -2,12 +2,14 @@
 package middleware
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -245,10 +247,36 @@ func TestCheckSessionInRedis_Error(t *testing.T) {
 func TestValidate_Optional_Gin(t *testing.T) {
 	gin.SetMode(gin.ReleaseMode)
 
+	newTestClaims := func(jti string) *Claims {
+		now := time.Now()
+		return &Claims{
+			RegisteredClaims: jwt.RegisteredClaims{
+				Issuer:    DefaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+				ID:        jti,
+				ExpiresAt: jwt.NewNumericDate(now.Add(1 * time.Hour)),
+				IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			},
+			UserID:   "user-123",
+			IsActive: true,
+		}
+	}
+
+	captureLogs := func(t *testing.T) *bytes.Buffer {
+		t.Helper()
+		var logs bytes.Buffer
+		previous := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelWarn})))
+		t.Cleanup(func() { slog.SetDefault(previous) })
+		return &logs
+	}
+
 	t.Run("Validate with empty JTI", func(t *testing.T) {
+		logs := captureLogs(t)
 		mr := miniredis.RunT(t)
 		rClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 		defer func() { require.NoError(t, rClient.Close()) }()
+		require.NoError(t, rClient.Ping(t.Context()).Err())
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
@@ -257,15 +285,17 @@ func TestValidate_Optional_Gin(t *testing.T) {
 			c.Status(http.StatusOK)
 		})
 
-		// We sign a token without JTI
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, &Claims{
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-			},
-			UserID: "user-123",
-		})
-		tokenStr, err := token.SignedString([]byte("secret"))
+		controlStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("jti-control")).SignedString([]byte("secret"))
+		require.NoError(t, err)
+		controlRec := httptest.NewRecorder()
+		controlReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/test", nil)
+		require.NoError(t, err)
+		controlReq.Header.Set("Authorization", "Bearer "+controlStr)
+		router.ServeHTTP(controlRec, controlReq)
+		assert.Equal(t, http.StatusOK, controlRec.Code)
+
+		logs.Reset()
+		tokenStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("")).SignedString([]byte("secret"))
 		require.NoError(t, err)
 
 		rec := httptest.NewRecorder()
@@ -275,12 +305,16 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		router.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Contains(t, rec.Body.String(), "session expired or revoked")
+		assert.Contains(t, logs.String(), `"event":"jwt_missing_jti"`)
 	})
 
 	t.Run("Validate JTI-less via Cookie", func(t *testing.T) {
+		logs := captureLogs(t)
 		mr := miniredis.RunT(t)
 		rClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 		defer func() { require.NoError(t, rClient.Close()) }()
+		require.NoError(t, rClient.Ping(t.Context()).Err())
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
@@ -289,14 +323,23 @@ func TestValidate_Optional_Gin(t *testing.T) {
 			c.Status(http.StatusOK)
 		})
 
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, &Claims{
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-			},
-			UserID: "user-123",
+		controlStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("jti-control-cookie")).SignedString([]byte("secret"))
+		require.NoError(t, err)
+		controlRec := httptest.NewRecorder()
+		controlReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/test", nil)
+		require.NoError(t, err)
+		controlReq.AddCookie(&http.Cookie{
+			Name:     AccessTokenCookieName,
+			Value:    controlStr,
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
 		})
-		tokenStr, err := token.SignedString([]byte("secret"))
+		router.ServeHTTP(controlRec, controlReq)
+		assert.Equal(t, http.StatusOK, controlRec.Code)
+
+		logs.Reset()
+		tokenStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("")).SignedString([]byte("secret"))
 		require.NoError(t, err)
 
 		rec := httptest.NewRecorder()
@@ -312,12 +355,16 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		router.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
+		assert.Contains(t, rec.Body.String(), "session expired or revoked")
+		assert.Contains(t, logs.String(), `"event":"jwt_missing_jti"`)
 	})
 
 	t.Run("Optional with JTI-less via Cookie", func(t *testing.T) {
+		logs := captureLogs(t)
 		mr := miniredis.RunT(t)
 		rClient := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 		defer func() { require.NoError(t, rClient.Close()) }()
+		require.NoError(t, rClient.Ping(t.Context()).Err())
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
@@ -327,14 +374,24 @@ func TestValidate_Optional_Gin(t *testing.T) {
 			c.JSON(http.StatusOK, gin.H{"user_id": userID})
 		})
 
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, &Claims{
-			RegisteredClaims: jwt.RegisteredClaims{
-				ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
-				IssuedAt:  jwt.NewNumericDate(time.Now()),
-			},
-			UserID: "user-123",
+		controlStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("jti-control-optional")).SignedString([]byte("secret"))
+		require.NoError(t, err)
+		controlRec := httptest.NewRecorder()
+		controlReq, err := http.NewRequestWithContext(context.Background(), http.MethodGet, "/test", nil)
+		require.NoError(t, err)
+		controlReq.AddCookie(&http.Cookie{
+			Name:     AccessTokenCookieName,
+			Value:    controlStr,
+			Secure:   true,
+			HttpOnly: true,
+			SameSite: http.SameSiteLaxMode,
 		})
-		tokenStr, err := token.SignedString([]byte("secret"))
+		router.ServeHTTP(controlRec, controlReq)
+		assert.Equal(t, http.StatusOK, controlRec.Code)
+		assert.Contains(t, controlRec.Body.String(), `"user_id":"user-123"`)
+
+		logs.Reset()
+		tokenStr, err := jwt.NewWithClaims(jwt.SigningMethodHS256, newTestClaims("")).SignedString([]byte("secret"))
 		require.NoError(t, err)
 
 		rec := httptest.NewRecorder()
@@ -350,6 +407,7 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		router.ServeHTTP(rec, req)
 		assert.Equal(t, http.StatusOK, rec.Code)
-		assert.Contains(t, rec.Body.String(), `user_id":null`) // unauthenticated
+		assert.Contains(t, rec.Body.String(), `"user_id":null`)
+		assert.Contains(t, logs.String(), `"event":"jwt_missing_jti"`)
 	})
 }

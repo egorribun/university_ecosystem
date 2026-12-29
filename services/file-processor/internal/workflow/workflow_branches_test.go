@@ -20,6 +20,7 @@ import (
 	"image/jpeg"
 	"net/http"
 	"net/http/httptest"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,22 +63,27 @@ func TestResizeImageActivity_PutForbidden(t *testing.T) {
 }
 
 func TestResizeImageActivity_PutTimeout(t *testing.T) {
-	// The context is cancelled before the PUT response arrives, simulating a
-	// storage write that times out. The activity must return an error.
+	// Cancel the context only once the PUT upload has started so download and
+	// decode succeed first and the upload cancellation path is exercised.
 	fs := &fakeS3{getBody: makeRGBAPNG(t, 20, 20)}
 
-	// Override the PUT handler to block until the context is done.
+	putStarted := make(chan struct{})
+	var putStartedOnce sync.Once
 	blockPUT := make(chan struct{})
+	var closeBlockOnce sync.Once
+	unblockPUT := func() { closeBlockOnce.Do(func() { close(blockPUT) }) }
+
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodPut {
-			<-blockPUT // block until test unblocks
+			putStartedOnce.Do(func() { close(putStarted) })
+			<-blockPUT
 			w.WriteHeader(http.StatusOK)
 			return
 		}
 		fs.handler().ServeHTTP(w, r)
 	}))
 	defer srv.Close()
-	defer close(blockPUT)
+	defer unblockPUT()
 
 	a := &FileActivities{MinioClient: minioClientFor(t, srv.URL), Bucket: "bucket"}
 	job := ProcessJob{
@@ -88,12 +94,30 @@ func TestResizeImageActivity_PutTimeout(t *testing.T) {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cancel() // cancel immediately so the PUT is aborted
+	defer cancel()
+
+	var cancelWG sync.WaitGroup
+	cancelWG.Add(1)
+	go func() {
+		defer cancelWG.Done()
+		select {
+		case <-putStarted:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
 
 	_, err := a.ResizeImageActivity(ctx, job)
-	// Either the context-cancelled error from downloadAndDecodeImage fires
-	// or the upload itself fails — either way we must get an error.
-	require.Error(t, err, "cancelled context must produce an error on the activity")
+	cancel()
+	unblockPUT()
+	cancelWG.Wait()
+
+	require.ErrorIs(t, err, context.Canceled, "cancelling during PUT must fail the upload with context.Canceled")
+	select {
+	case <-putStarted:
+	default:
+		t.Fatal("expected PUT request to start before cancellation")
+	}
 }
 
 // ── ResizeImageActivity: JPEG source image ────────────────────────────────────

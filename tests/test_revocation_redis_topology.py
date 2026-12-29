@@ -1,5 +1,7 @@
 """Deployment contracts for the isolated durable revocation datastore."""
 
+import re
+import shlex
 from pathlib import Path
 
 import pytest
@@ -275,41 +277,87 @@ def test_helm_declares_isolated_first_party_durable_revocation_chart() -> None:
     assert "appendonly yes" in configuration
 
 
+def _extract_helm_upgrade_tokens(raw_script: str) -> tuple[list[str], list[str]]:
+    script = "\n".join(
+        line
+        for line in raw_script.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    )
+    common_args_blocks = re.findall(r"(?m)^common_args=\(\n(.*?)^\)", script, re.S)
+    assert len(common_args_blocks) == 1
+    common_tokens = shlex.split(common_args_blocks[0], comments=True)
+    upgrade_arms = re.findall(r"(?m)^\s*upgrade\)\n(.*?)^\s*;;", script, re.S)
+    assert len(upgrade_arms) == 1
+    upgrade_folded = re.sub(r"\\\s*\n\s*", " ", upgrade_arms[0])
+    helm_cmds = [
+        tokens
+        for line in upgrade_folded.splitlines()
+        if (tokens := shlex.split(line, comments=True))[:3]
+        == ["helm", "upgrade", "--install"]
+    ]
+    assert len(helm_cmds) == 1
+    return common_tokens, helm_cmds[0]
+
+
+def test_helm_upgrade_parser_ignores_commented_flags() -> None:
+    sample = (
+        "common_args=(\n"
+        "  --set-string a=b\n"
+        ")\n"
+        'case "$1" in\n'
+        "  upgrade)\n"
+        "    # helm upgrade --install fake chart --rollback-on-failure\n"
+        '    helm upgrade --install "$store_release" "$chart" \\\n'
+        '      --namespace "$K8S_NAMESPACE" \\\n'
+        "      --history-max 5 # --history-max 10\n"
+        "    ;;\n"
+        "esac\n"
+    )
+    _, helm_tokens = _extract_helm_upgrade_tokens(sample)
+    assert "--rollback-on-failure" not in helm_tokens
+    history_idx = helm_tokens.index("--history-max")
+    assert helm_tokens[history_idx + 1] == "5"
+
+
 def test_bootstrap_script_uses_a_separate_atomic_release_before_the_app_hook() -> None:
     assert REPO_ROOT is not None
-    script = (REPO_ROOT / ".github/scripts/deploy-revocation-store.sh").read_text(
+    raw_script = (REPO_ROOT / ".github/scripts/deploy-revocation-store.sh").read_text(
         encoding="utf-8"
+    )
+    script = "\n".join(
+        line
+        for line in raw_script.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
     )
 
     assert 'chart="charts/revocation-store"' in script
     assert 'store_release="${HELM_RELEASE_NAME}-revocation-store"' in script
     assert 'store_fullname="${HELM_RELEASE_NAME}-revocation-redis"' in script
-    assert '"redis.fullnameOverride=$store_fullname"' in script
-    assert (
-        '"redis.commonLabels.university-ecosystem\\\\.io/'
-        'revocation-store-for=$HELM_RELEASE_NAME"' in script
-    )
-    assert (
-        '"redis.commonLabels.app\\\\.kubernetes\\\\.io/instance=$HELM_RELEASE_NAME"'
-        in script
-    )
-    assert '"redis.image.digest=$REVOCATION_REDIS_IMAGE_DIGEST"' in script
-    assert (
-        '"redis.metrics.image.digest=$REVOCATION_REDIS_METRICS_IMAGE_DIGEST"' in script
-    )
     assert "REGISTRY GITHUB_REPOSITORY BACKEND_IMAGE_DIGEST" in script
-    assert '"global.backendImageDigest=$BACKEND_IMAGE_DIGEST"' in script
-    assert (
-        '"global.backendImageRepository=$REGISTRY/$GITHUB_REPOSITORY/backend"' in script
-    )
-    assert (
-        '"redis.metrics.passwordFileInitImage.repository=$REGISTRY/$GITHUB_REPOSITORY/backend"'
-        in script
-    )
-    assert (
-        '"redis.metrics.passwordFileInitImage.digest=$BACKEND_IMAGE_DIGEST"' in script
-    )
-    assert '"redis.metrics.passwordFileInitImage.pullPolicy=Always"' in script
+
+    common_tokens, helm_tokens = _extract_helm_upgrade_tokens(raw_script)
+    set_string_args: list[str] = []
+    index = 0
+    while index < len(common_tokens):
+        if common_tokens[index] == "--set-string":
+            assert index + 1 < len(common_tokens)
+            set_string_args.append(common_tokens[index + 1])
+            index += 2
+            continue
+        index += 1
+    for required_set_string in (
+        "redis.fullnameOverride=$store_fullname",
+        r"redis.commonLabels.university-ecosystem\.io/revocation-store-for=$HELM_RELEASE_NAME",
+        r"redis.commonLabels.app\.kubernetes\.io/instance=$HELM_RELEASE_NAME",
+        "redis.image.digest=$REVOCATION_REDIS_IMAGE_DIGEST",
+        "redis.metrics.image.digest=$REVOCATION_REDIS_METRICS_IMAGE_DIGEST",
+        "global.backendImageDigest=$BACKEND_IMAGE_DIGEST",
+        "global.backendImageRepository=$REGISTRY/$GITHUB_REPOSITORY/backend",
+        "redis.metrics.passwordFileInitImage.repository=$REGISTRY/$GITHUB_REPOSITORY/backend",
+        "redis.metrics.passwordFileInitImage.digest=$BACKEND_IMAGE_DIGEST",
+        "redis.metrics.passwordFileInitImage.pullPolicy=Always",
+    ):
+        assert required_set_string in set_string_args
     assert (
         'redis_secret_name="revocation-redis-credentials"'  # pragma: allowlist secret
         in script
@@ -318,8 +366,20 @@ def test_bootstrap_script_uses_a_separate_atomic_release_before_the_app_hook() -
         'redis_secret_key="revocation-redis-password"'  # pragma: allowlist secret
         in script
     )  # pragma: allowlist secret
-    assert 'helm upgrade --install "$store_release"' in script
-    for required_flag in ("--rollback-on-failure", "--wait=legacy", "--history-max 10"):
-        assert required_flag in script
-    assert "--atomic" not in script
+    assert helm_tokens[:5] == [
+        "helm",
+        "upgrade",
+        "--install",
+        "$store_release",
+        "$chart",
+    ]
+    assert "${common_args[@]}" in helm_tokens
+    namespace_idx = helm_tokens.index("--namespace")
+    assert helm_tokens[namespace_idx + 1] == "$K8S_NAMESPACE"
+    for required_flag in ("--rollback-on-failure", "--wait=legacy"):
+        assert required_flag in helm_tokens
+    history_idx = helm_tokens.index("--history-max")
+    assert helm_tokens[history_idx + 1] == "10"
+    assert "--atomic" not in common_tokens
+    assert "--atomic" not in helm_tokens
     assert "CACHE_REDIS_URL" not in script

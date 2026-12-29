@@ -1,13 +1,52 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import ts from "typescript"
 
 function requireMatch(source, pattern, message) {
   assert.ok(pattern.test(source), message)
 }
 
-function requireNoMatch(source, pattern, message) {
-  assert.equal(pattern.test(source), false, message)
+function collectAstNodes(root) {
+  const nodes = []
+  const visit = (node) => {
+    nodes.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+  return nodes
+}
+
+function getPropertyName(name) {
+  if (name && (ts.isIdentifier(name) || ts.isStringLiteral(name) || ts.isNumericLiteral(name))) {
+    return name.text
+  }
+  return null
+}
+
+function isPropertyChain(node, segments) {
+  let current = node
+  for (let index = segments.length - 1; index > 0; index -= 1) {
+    if (!ts.isPropertyAccessExpression(current) || current.name.text !== segments[index]) {
+      return false
+    }
+    current = current.expression
+  }
+  return ts.isIdentifier(current) && current.text === segments[0]
+}
+
+function isExpectCall(node, matcherName, targetMatches, argsMatch) {
+  return (
+    ts.isCallExpression(node) &&
+    ts.isPropertyAccessExpression(node.expression) &&
+    node.expression.name.text === matcherName &&
+    ts.isCallExpression(node.expression.expression) &&
+    ts.isIdentifier(node.expression.expression.expression) &&
+    node.expression.expression.expression.text === "expect" &&
+    node.expression.expression.arguments.length >= 1 &&
+    targetMatches(node.expression.expression.arguments[0]) &&
+    argsMatch(node.arguments)
+  )
 }
 
 async function readPrivateAttachmentRoute() {
@@ -94,99 +133,297 @@ test("live attachment isolation scenario uses real member and outsider requests 
     new URL("../tests/e2e-live/chat-attachment-isolation.live.spec.ts", import.meta.url),
     "utf8"
   )
-
-  requireMatch(
+  const sourceFile = ts.createSourceFile(
+    "chat-attachment-isolation.live.spec.ts",
     spec,
-    /test\.use\(\{[^}]*trace:\s*["']off["'][^}]*screenshot:\s*["']off["']/su,
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const nodes = collectAstNodes(sourceFile)
+
+  assert.ok(
+    nodes.some((node) => {
+      if (
+        !ts.isCallExpression(node) ||
+        !isPropertyChain(node.expression, ["test", "use"]) ||
+        node.arguments.length < 1 ||
+        !ts.isObjectLiteralExpression(node.arguments[0])
+      ) {
+        return false
+      }
+      const trace = node.arguments[0].properties.find(
+        (property) => getPropertyName(property.name) === "trace"
+      )
+      const screenshot = node.arguments[0].properties.find(
+        (property) => getPropertyName(property.name) === "screenshot"
+      )
+      return (
+        trace &&
+        ts.isPropertyAssignment(trace) &&
+        ts.isStringLiteral(trace.initializer) &&
+        trace.initializer.text === "off" &&
+        screenshot &&
+        ts.isPropertyAssignment(screenshot) &&
+        ts.isStringLiteral(screenshot.initializer) &&
+        screenshot.initializer.text === "off"
+      )
+    }),
     "live output must not retain chat payloads"
   )
-  requireMatch(
-    spec,
-    /loginAs\(page,\s*["']student["']\)/u,
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "loginAs" &&
+        node.arguments.length === 2 &&
+        node.arguments[0].getText(sourceFile) === "page" &&
+        ts.isStringLiteral(node.arguments[1]) &&
+        node.arguments[1].text === "student"
+    ),
     "a normal seeded member must upload the file"
   )
-  requireMatch(spec, /GROUP_CHAT_ACCOUNTS\.nonMember/u, "the non-member must be a seeded account")
-  requireMatch(
-    spec,
-    /browser\.newContext\(/u,
+  assert.ok(
+    nodes.some((node) => isPropertyChain(node, ["GROUP_CHAT_ACCOUNTS", "nonMember"])),
+    "the non-member must be a seeded account"
+  )
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isCallExpression(node) && isPropertyChain(node.expression, ["browser", "newContext"])
+    ),
     "the outsider must have a separate authenticated context"
   )
-  requireMatch(spec, /setInputFiles\(/u, "the attachment must use the real browser upload flow")
-  requireMatch(
-    spec,
-    /const outsiderDownload = await outsiderPage\.request\.get\(attachment\.url\)/u,
-    "the outsider must request the real attachment API URL"
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "setInputFiles"
+    ),
+    "the attachment must use the real browser upload flow"
   )
-  requireMatch(
-    spec,
-    /const memberDownload = await page\.request\.get\(attachment\.url\)/u,
-    "a group member must verify the stored object after denial"
+
+  const outsiderDownloadNode = nodes.find(
+    (node) =>
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "outsiderDownload" &&
+      node.initializer &&
+      ts.isAwaitExpression(node.initializer) &&
+      ts.isCallExpression(node.initializer.expression) &&
+      isPropertyChain(node.initializer.expression.expression, ["outsiderPage", "request", "get"]) &&
+      node.initializer.expression.arguments.length === 1 &&
+      node.initializer.expression.arguments[0].getText(sourceFile) === "attachment.url"
   )
-  requireMatch(
-    spec,
-    /expect\(\[403,\s*404\]\)\.toContain\(outsiderDownload\.status\(\)\)/u,
-    "the outsider request must be denied"
+  assert.ok(outsiderDownloadNode, "the outsider must request the real attachment API URL")
+
+  const memberDownloadNode = nodes.find(
+    (node) =>
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.name.text === "memberDownload" &&
+      node.initializer &&
+      ts.isAwaitExpression(node.initializer) &&
+      ts.isCallExpression(node.initializer.expression) &&
+      isPropertyChain(node.initializer.expression.expression, ["page", "request", "get"]) &&
+      node.initializer.expression.arguments.length === 1 &&
+      node.initializer.expression.arguments[0].getText(sourceFile) === "attachment.url"
   )
-  requireMatch(
-    spec,
-    /outsiderBody\.includes\(markerBytes\)/u,
+  assert.ok(memberDownloadNode, "a group member must verify the stored object after denial")
+
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toContain",
+        (target) =>
+          ts.isArrayLiteralExpression(target) &&
+          target.elements.length === 2 &&
+          ts.isNumericLiteral(target.elements[0]) &&
+          target.elements[0].text === "403" &&
+          ts.isNumericLiteral(target.elements[1]) &&
+          target.elements[1].text === "404",
+        (args) =>
+          args.length === 1 &&
+          ts.isCallExpression(args[0]) &&
+          isPropertyChain(args[0].expression, ["outsiderDownload", "status"])
+      )
+    ),
+    "the outsider request must be denied with 403 or 404"
+  )
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBe",
+        (target) =>
+          ts.isCallExpression(target) &&
+          isPropertyChain(target.expression, ["outsiderBody", "includes"]) &&
+          target.arguments.length === 1 &&
+          target.arguments[0].getText(sourceFile) === "markerBytes",
+        (args) => args.length === 1 && args[0].kind === ts.SyntaxKind.FalseKeyword
+      )
+    ),
     "no marker bytes may reach the outsider"
   )
-  requireMatch(
-    spec,
-    /memberBody\.equals\(markerBytes\)\)\.toBe\(true\)/u,
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBe",
+        (target) =>
+          ts.isCallExpression(target) &&
+          isPropertyChain(target.expression, ["memberDownload", "status"]),
+        (args) => args.length === 1 && ts.isNumericLiteral(args[0]) && args[0].text === "200"
+      )
+    ),
+    "the authorized member download must return 200"
+  )
+  assert.ok(
+    nodes.some((node) =>
+      isExpectCall(
+        node,
+        "toBe",
+        (target) =>
+          ts.isCallExpression(target) &&
+          isPropertyChain(target.expression, ["memberBody", "equals"]) &&
+          target.arguments.length === 1 &&
+          target.arguments[0].getText(sourceFile) === "markerBytes",
+        (args) => args.length === 1 && args[0].kind === ts.SyntaxKind.TrueKeyword
+      )
+    ),
     "the authorized member must retrieve the exact uploaded bytes"
   )
 
-  const deniedRead = spec.indexOf("const outsiderDownload =")
-  const authorizedRead = spec.indexOf("const memberDownload =")
   assert.ok(
-    deniedRead >= 0 && authorizedRead > deniedRead,
+    outsiderDownloadNode.getStart(sourceFile) < memberDownloadNode.getStart(sourceFile),
     "outsider denial must precede authorized retrieval"
   )
 
-  requireMatch(
-    spec,
-    /finally\s*\{[\s\S]*cleanupOwnedGroup/u,
+  assert.ok(
+    nodes.some(
+      (node) =>
+        ts.isTryStatement(node) &&
+        node.finallyBlock &&
+        collectAstNodes(node.finallyBlock).some(
+          (inner) =>
+            ts.isCallExpression(inner) &&
+            ts.isIdentifier(inner.expression) &&
+            inner.expression.text === "cleanupOwnedGroup"
+        )
+    ),
     "created resources must be cleaned in finally"
   )
-  requireMatch(spec, /function cleanupOwnedGroup/u, "cleanup must be scoped to the created group")
-  requireMatch(
-    spec,
-    /function expectExactOwnedGroup[\s\S]*created_by[\s\S]*participants/u,
+
+  const exactOwnedGroupFn = nodes.find(
+    (node) =>
+      ts.isFunctionDeclaration(node) && node.name?.text === "expectExactOwnedGroup" && node.body
+  )
+  assert.ok(exactOwnedGroupFn, "expectExactOwnedGroup helper must exist")
+  const exactGroupNodes = collectAstNodes(exactOwnedGroupFn)
+  assert.ok(
+    exactGroupNodes.some(
+      (node) => ts.isPropertyAccessExpression(node) && node.name.text === "created_by"
+    ) &&
+      exactGroupNodes.some(
+        (node) => ts.isPropertyAccessExpression(node) && node.name.text === "participants"
+      ),
     "cleanup must validate the creator and exact participant set"
   )
-  const adminPreflight = spec.indexOf('loginAs(cleanupPage, "admin")')
-  const firstResourceCreate = spec.indexOf("createOwnedGroup(page")
-  assert.ok(adminPreflight >= 0 && firstResourceCreate > adminPreflight)
-  requireNoMatch(
-    spec,
-    /routeWebSocket|WebSocket\s*=\s*new\s+Mock|delete_file\(/u,
+
+  const adminPreflightNode = nodes.find(
+    (node) =>
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "loginAs" &&
+      node.arguments.length === 2 &&
+      node.arguments[0].getText(sourceFile) === "cleanupPage" &&
+      ts.isStringLiteral(node.arguments[1]) &&
+      node.arguments[1].text === "admin"
+  )
+  const firstResourceCreateNode = nodes.find(
+    (node) =>
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "createOwnedGroup" &&
+      node.arguments.length >= 1 &&
+      node.arguments[0].getText(sourceFile) === "page"
+  )
+  assert.ok(
+    adminPreflightNode &&
+      firstResourceCreateNode &&
+      adminPreflightNode.getStart(sourceFile) < firstResourceCreateNode.getStart(sourceFile),
+    "admin cleanup preflight must precede group creation"
+  )
+
+  assert.equal(
+    nodes.some(
+      (node) =>
+        (ts.isIdentifier(node) && node.text === "routeWebSocket") ||
+        (ts.isBinaryExpression(node) &&
+          node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+          ts.isIdentifier(node.left) &&
+          node.left.text === "WebSocket" &&
+          ts.isNewExpression(node.right) &&
+          ts.isIdentifier(node.right.expression) &&
+          node.right.expression.text === "Mock") ||
+        (ts.isCallExpression(node) &&
+          ts.isPropertyAccessExpression(node.expression) &&
+          node.expression.name.text === "delete_file")
+    ),
+    false,
     "the scenario must use real transport and supported cleanup"
   )
 
-  const cleanupStart = spec.indexOf("async function cleanupOwnedGroup")
-  const cleanupEnd = spec.indexOf("\n}\n\n// Chat payloads", cleanupStart) + 2
-  assert.ok(
-    cleanupStart >= 0 && cleanupEnd > cleanupStart,
-    "cleanup helper must be a bounded function"
+  const cleanupFn = nodes.find(
+    (node) => ts.isFunctionDeclaration(node) && node.name?.text === "cleanupOwnedGroup" && node.body
   )
-  const cleanup = spec.slice(cleanupStart, cleanupEnd)
-  requireMatch(cleanup, /ownerSnapshotResponse/u, "cleanup must first verify the owned chat")
-  requireMatch(
-    cleanup,
-    /expectExactOwnedGroup\(ownerSnapshot/u,
+  assert.ok(cleanupFn, "cleanup helper must be a bounded function")
+  const cleanupNodes = collectAstNodes(cleanupFn)
+  assert.ok(
+    cleanupNodes.some(
+      (node) =>
+        ts.isVariableDeclaration(node) &&
+        ts.isIdentifier(node.name) &&
+        node.name.text === "ownerSnapshotResponse"
+    ),
+    "cleanup must first verify the owned chat"
+  )
+  assert.ok(
+    cleanupNodes.some(
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isIdentifier(node.expression) &&
+        node.expression.text === "expectExactOwnedGroup" &&
+        node.arguments.length >= 1 &&
+        node.arguments[0].getText(sourceFile) === "ownerSnapshot"
+    ),
     "cleanup must refuse a chat with unexpected ownership or members"
   )
-  requireMatch(
-    cleanup,
-    /cleanupPage\.evaluate/u,
+  assert.ok(
+    cleanupNodes.some(
+      (node) =>
+        ts.isCallExpression(node) && isPropertyChain(node.expression, ["cleanupPage", "evaluate"])
+    ),
     "cleanup must use the authenticated application API"
   )
-  requireMatch(cleanup, /chatId/u, "cleanup must delete only the verified chat id")
-  requireNoMatch(
-    cleanup,
-    /request\.get\(attachment\.url\)/u,
+  assert.ok(
+    cleanupNodes.some((node) => ts.isIdentifier(node) && node.text === "chatId"),
+    "cleanup must delete only the verified chat id"
+  )
+  assert.equal(
+    cleanupNodes.some(
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        node.expression.name.text === "get" &&
+        ts.isPropertyAccessExpression(node.expression.expression) &&
+        node.expression.expression.name.text === "request" &&
+        node.arguments.length === 1 &&
+        node.arguments[0].getText(sourceFile) === "attachment.url"
+    ),
+    false,
     "the cleanup admin must not fetch the private attachment"
   )
 })

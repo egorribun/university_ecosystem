@@ -59,6 +59,15 @@ async def test_content_provider():
 
 # 4. app/core/di/chat.py
 def test_chat_provider():
+    from app.services.chat.attachment_service import ChatAttachmentService
+    from app.services.chat.command_service import (
+        ChatMaintenanceService,
+        ChatMessageDispatcher,
+    )
+    from app.services.chat.creation_service import ChatCreationService
+    from app.services.chat.notification_service import ChatNotificationService
+    from app.services.chat.query_service import ChatQueryService
+
     provider = ChatProvider()
     db = MagicMock()
     uow = MagicMock()
@@ -66,12 +75,30 @@ def test_chat_provider():
     notifications = MagicMock()
     cache = MagicMock()
 
-    assert provider.chat_attachment_service() is not None
-    assert provider.chat_ws_notification_service(db) is not None
-    assert provider.chat_query_service(uow) is not None
-    assert provider.chat_message_dispatcher(uow, attachments, notifications) is not None
-    assert provider.chat_maintenance_service(uow, attachments) is not None
-    assert provider.chat_creation_service(uow, db, cache) is not None
+    attachment_service = provider.chat_attachment_service()
+    notification_service = provider.chat_ws_notification_service(db)
+    query_service = provider.chat_query_service(uow)
+    dispatcher = provider.chat_message_dispatcher(uow, attachments, notifications)
+    maintenance = provider.chat_maintenance_service(uow, attachments)
+    creation = provider.chat_creation_service(uow, db, cache)
+
+    assert isinstance(attachment_service, ChatAttachmentService)
+    assert isinstance(notification_service, ChatNotificationService)
+    assert notification_service.session is db
+    assert isinstance(query_service, ChatQueryService)
+    assert query_service.session is uow.session
+    assert query_service.repository is uow.chats
+    assert isinstance(dispatcher, ChatMessageDispatcher)
+    assert dispatcher.uow is uow
+    assert dispatcher.attachment_service is attachments
+    assert dispatcher.notification_service is notifications
+    assert isinstance(maintenance, ChatMaintenanceService)
+    assert maintenance.uow is uow
+    assert maintenance.attachment_service is attachments
+    assert isinstance(creation, ChatCreationService)
+    assert creation.uow is uow
+    assert creation.session is db
+    assert creation.repository is uow.chats
 
 
 # 5. app/core/di/infrastructure.py

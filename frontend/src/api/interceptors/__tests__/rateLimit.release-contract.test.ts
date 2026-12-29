@@ -8,8 +8,9 @@ type QueueConfig = Omit<InternalAxiosRequestConfig, "signal"> & {
 const makeConfig = (method = "get"): QueueConfig => ({ method, headers: {} }) as QueueConfig
 
 const flushMicrotasks = async () => {
-  await Promise.resolve()
-  await Promise.resolve()
+  for (let i = 0; i < 10; i += 1) {
+    await Promise.resolve()
+  }
 }
 
 describe("rateLimit release gating", () => {
@@ -33,6 +34,10 @@ describe("rateLimit release gating", () => {
 
     await waitForClientQueueSlot(active)
     const queuedWait = waitForClientQueueSlot(queued)
+    let settled = false
+    void queuedWait.then(() => {
+      settled = true
+    })
     await flushMicrotasks()
 
     const post = makeConfig("post")
@@ -40,16 +45,13 @@ describe("rateLimit release gating", () => {
     releaseClientQueueSlot(post)
     await flushMicrotasks()
 
+    expect(post.__clientRateLimitAcquired).toBe(false)
     expect(queued.__clientRateLimitAcquired).toBeUndefined()
-    let settled = false
-    void queuedWait.then(() => {
-      settled = true
-    })
-    await flushMicrotasks()
     expect(settled).toBe(false)
 
     releaseClientQueueSlot(active)
     await queuedWait
+    expect(settled).toBe(true)
     expect(queued.__clientRateLimitAcquired).toBe(true)
     releaseClientQueueSlot(queued)
   })

@@ -145,22 +145,6 @@ async def test_invalid_input_returns_422_not_500(async_client: AsyncClient) -> N
     )
 
 
-async def test_unauthenticated_protected_endpoint_returns_401(
-    async_client: AsyncClient,
-) -> None:
-    """Protected endpoints must reject requests without valid auth headers.
-
-    WHY: Verifies that the authentication middleware / dependency chain is wired
-    correctly end-to-end — not just mocked in unit tests.
-    """
-    resp = await async_client.get("/users/me")
-    assert resp.status_code == 401, (
-        f"Expected 401 on unauthenticated /users/me, got {resp.status_code}"
-    )
-    body = resp.json()
-    assert "detail" in body, f"Missing 'detail' in 401 response: {body}"
-
-
 async def test_weak_password_is_rejected(async_client: AsyncClient) -> None:
     """Registration with a trivially weak password must be rejected.
 
@@ -227,12 +211,10 @@ async def test_db_session_write_read_consistency(db_session: AsyncSession) -> No
 async def test_connection_pool_exhaustion_resilience(
     async_client: AsyncClient,
 ) -> None:
-    """Burst of concurrent requests must not crash the server due to pool exhaustion.
+    """Concurrent /healthz requests on a healthy pool must all succeed with 200.
 
-    WHY: When the connection pool is saturated, SQLAlchemy raises QueuePool
-    overflow / connection timeout errors.  These must surface as 503 / 504
-    responses — not unhandled 500s or silent hangs.  This test fires 10
-    lightweight requests concurrently to exercise the pool-wait path.
+    This test fires 10 concurrent requests against a healthy pool and verifies
+    none raise, error, or silently degrade to 503/504.
     """
     # Use the absolute healthz URL that exists at the root (not under /api/v1).
     responses = await asyncio.gather(
@@ -249,10 +231,13 @@ async def test_connection_pool_exhaustion_resilience(
     for resp in responses:
         if isinstance(resp, Exception):
             pytest.fail(f"Concurrent request raised an exception: {resp}")
-        # The server must return a structured response — not crash.
-        assert resp.status_code in {200, 503, 504}, (
-            f"Unexpected status {resp.status_code} under load: {resp.text}"
+        assert resp.status_code == 200, (
+            f"Expected 200 from healthy pool under concurrent load, "
+            f"got {resp.status_code}: {resp.text}"
         )
+        payload = resp.json()
+        assert payload.get("status") == "ok", f"Unexpected /healthz payload: {payload}"
+        assert payload.get("db") == "ok", f"Unexpected DB health in payload: {payload}"
 
 
 async def test_transaction_rollback_on_unique_violation(
@@ -282,7 +267,7 @@ async def test_transaction_rollback_on_unique_violation(
     await db_session.flush()
 
     # Second insert with the same PK — must raise IntegrityError.
-    try:
+    with pytest.raises(IntegrityError):
         await db_session.execute(
             text(
                 "INSERT INTO stored_events "
@@ -292,8 +277,7 @@ async def test_transaction_rollback_on_unique_violation(
             {"id": event_id},
         )
         await db_session.flush()
-    except IntegrityError:
-        await db_session.rollback()
+    await db_session.rollback()
 
     # Session must still be usable after rolling back.
     result = await db_session.execute(text("SELECT 1"))

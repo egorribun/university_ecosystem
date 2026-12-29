@@ -2,10 +2,156 @@ import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
 import { URL } from "node:url"
+import ts from "typescript"
 
 const specUrl = new URL("./email-otp-mfa-login.live.spec.ts", import.meta.url)
 const verificationSpecUrl = new URL("./email-otp-verification.live.spec.ts", import.meta.url)
 const configUrl = new URL("../../playwright.live.config.ts", import.meta.url)
+
+const MFA_LOGIN_TEST_TITLE =
+  "verified email OTP MFA is required and completes a fresh browser login"
+
+const REQUIRED_MFA_ASSERTIONS = [
+  "expect(verificationStart.status()).toBe(200)",
+  "expect(emailVerification.status()).toBe(200)",
+  "expect(enablementStart.status()).toBe(200)",
+  "expect(enablementVerification.status()).toBe(200)",
+  "expect(loginResponse.status()).toBe(202)",
+  "expect(loginVerification.status()).toBe(200)",
+  "test.setTimeout(180000)",
+]
+
+function unwrapParens(node) {
+  let current = node
+  while (ts.isParenthesizedExpression(current)) current = current.expression
+  return current
+}
+
+function isAlwaysTrueCondition(expr) {
+  const node = unwrapParens(expr)
+  if (node.kind === ts.SyntaxKind.TrueKeyword) return true
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    return isAlwaysFalseCondition(node.operand)
+  }
+  return false
+}
+
+function isAlwaysFalseCondition(expr) {
+  const node = unwrapParens(expr)
+  if (node.kind === ts.SyntaxKind.FalseKeyword || node.kind === ts.SyntaxKind.NullKeyword) {
+    return true
+  }
+  if (ts.isNumericLiteral(node) && Number(node.text.replaceAll("_", "")) === 0) return true
+  if (ts.isPrefixUnaryExpression(node) && node.operator === ts.SyntaxKind.ExclamationToken) {
+    return isAlwaysTrueCondition(node.operand)
+  }
+  return false
+}
+
+function visitActiveNodes(root, visitor) {
+  function visit(node) {
+    if (ts.isIfStatement(node)) {
+      if (isAlwaysFalseCondition(node.expression)) {
+        if (node.elseStatement) visit(node.elseStatement)
+        return
+      }
+      if (isAlwaysTrueCondition(node.expression)) {
+        visit(node.expression)
+        visit(node.thenStatement)
+        return
+      }
+    }
+    if (ts.isConditionalExpression(node)) {
+      if (isAlwaysFalseCondition(node.condition)) {
+        visit(node.whenFalse)
+        return
+      }
+      if (isAlwaysTrueCondition(node.condition)) {
+        visit(node.whenTrue)
+        return
+      }
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+      isAlwaysFalseCondition(node.left)
+    ) {
+      visit(node.left)
+      return
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.BarBarToken &&
+      isAlwaysTrueCondition(node.left)
+    ) {
+      visit(node.left)
+      return
+    }
+    visitor(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+}
+
+function findTestCallbackBody(sourceFile, title) {
+  let body = null
+  visitActiveNodes(sourceFile, (node) => {
+    if (body !== null || !ts.isCallExpression(node)) return
+    if (!ts.isIdentifier(node.expression) || node.expression.text !== "test") return
+    if (node.arguments.length < 2) return
+    const firstArg = node.arguments[0]
+    const callback = node.arguments[1]
+    if (!ts.isStringLiteralLike(firstArg) || firstArg.text !== title) return
+    if (ts.isArrowFunction(callback) || ts.isFunctionExpression(callback)) {
+      body = callback.body
+    }
+  })
+  return body
+}
+
+function assertionKey(call) {
+  if (!ts.isPropertyAccessExpression(call.expression) || call.arguments.length !== 1) return null
+  const methodName = call.expression.name.text
+  const receiver = unwrapParens(call.expression.expression)
+  const arg = unwrapParens(call.arguments[0])
+  if (!ts.isNumericLiteral(arg)) return null
+  const value = Number(arg.text.replaceAll("_", ""))
+
+  if (ts.isIdentifier(receiver) && receiver.text === "test" && methodName === "setTimeout") {
+    return `test.setTimeout(${value})`
+  }
+  if (methodName !== "toBe" || !ts.isCallExpression(receiver)) return null
+  if (!ts.isIdentifier(receiver.expression) || receiver.expression.text !== "expect") return null
+  if (receiver.arguments.length !== 1) return null
+  const actual = unwrapParens(receiver.arguments[0])
+  if (!ts.isCallExpression(actual) || actual.arguments.length !== 0) return null
+  if (!ts.isPropertyAccessExpression(actual.expression)) return null
+  if (actual.expression.name.text !== "status") return null
+  const responseIdent = unwrapParens(actual.expression.expression)
+  if (!ts.isIdentifier(responseIdent)) return null
+  return `expect(${responseIdent.text}.status()).toBe(${value})`
+}
+
+function assertRequiredMfaAssertions(source, fileName = "email-otp-mfa-login.live.spec.ts") {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  )
+  const body = findTestCallbackBody(sourceFile, MFA_LOGIN_TEST_TITLE)
+  assert.ok(body !== null, "expected the active email OTP MFA login test callback")
+  const found = new Set()
+  visitActiveNodes(body, (node) => {
+    if (!ts.isCallExpression(node)) return
+    const key = assertionKey(node)
+    if (key !== null) found.add(key)
+  })
+  for (const assertion of REQUIRED_MFA_ASSERTIONS) {
+    assert.ok(found.has(assertion), `missing active requirement: ${assertion}`)
+  }
+}
 
 test("email MFA operation observations retain the registered declaration and assertions", async () => {
   const spec = await readFile(specUrl, "utf8")
@@ -22,16 +168,40 @@ test("email MFA operation observations retain the registered declaration and ass
     "email-mfa-enabled-login",
     "email-mfa-login-accept",
   ])
-  for (const assertion of [
-    "expect(verificationStart.status()).toBe(200)",
-    "expect(emailVerification.status()).toBe(200)",
-    "expect(enablementStart.status()).toBe(200)",
-    "expect(enablementVerification.status()).toBe(200)",
-    "expect(loginResponse.status()).toBe(202)",
-    "expect(loginVerification.status()).toBe(200)",
-    "test.setTimeout(180_000)",
+  assertRequiredMfaAssertions(spec)
+})
+
+test("MFA assertion check rejects commented, stringified, and unreachable assertions", () => {
+  const target = "expect(loginVerification.status()).toBe(200)"
+  const valid = [
+    `test("${MFA_LOGIN_TEST_TITLE}", async () => {`,
+    "  test.setTimeout(180_000)",
+    "  expect(verificationStart.status()).toBe(200)",
+    "  expect(emailVerification.status()).toBe(200)",
+    "  expect(enablementStart.status()).toBe(200)",
+    "  expect(enablementVerification.status()).toBe(200)",
+    "  expect(loginResponse.status()).toBe(202)",
+    `  ${target}`,
+    "})",
+  ].join("\n")
+  assert.doesNotThrow(() => assertRequiredMfaAssertions(valid))
+  assert.doesNotThrow(() => assertRequiredMfaAssertions(`// ${target}\n${valid}`))
+  for (const [label, replacement] of [
+    ["removed", ""],
+    ["commented out", `// ${target}`],
+    ["string literal", `void "${target}"`],
+    ["if (false) branch", `if (false) { ${target} }`],
+    ["if (!true) branch", `if (!true) { ${target} }`],
+    ["if (true) else branch", `if (true) { void 0 } else { ${target} }`],
+    ["false && guard", `false && ${target}`],
+    ["false ternary branch", `false ? ${target} : undefined`],
+    ["wrong status", "expect(loginVerification.status()).toBe(201)"],
   ]) {
-    assert.ok(spec.includes(assertion), `missing existing requirement: ${assertion}`)
+    assert.throws(
+      () => assertRequiredMfaAssertions(valid.replace(target, replacement)),
+      { name: "AssertionError" },
+      label
+    )
   }
 })
 

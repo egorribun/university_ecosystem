@@ -1,107 +1,153 @@
-"""Consumer-Driven Contract Tests for the files.process NATS message boundary.
+"""Contract tests for the ``files.process`` NATS and gateway job boundary.
 
-Consumer: file-processor
-Provider: university-backend (the producer is an external/backend publisher)
+No backend ``files.process`` publisher exists yet; ``NatsTaskBroker`` provisions
+the ``FILES_PROCESS`` stream and ``files.process`` subject, while the Go
+``file-processor`` and gateway enforce the canonical job fields (without
+``callback_url``) and reject unknown fields and unimplemented operations.
 """
 
 from __future__ import annotations
 
-import json
-import sys
-from typing import Any
+import re
+from pathlib import Path
 
 import pytest
 
-pact_lib = None
-if sys.platform != "win32":
-    try:
-        import pact
+from app.core.nats_broker import NatsTaskBroker
 
-        pact_lib = pact
-    except ImportError:
-        pass
-
-if pact_lib is None:
-    pytestmark = pytest.mark.skip(reason="pact-python is not installed")
-
-    class DummyPact:
-        pass
-
-    Pact = DummyPact
-    match = None
-else:
-    Pact = pact_lib.Pact
-    match = pact_lib.match
-
-CONSUMER_NAME = "file-processor"
-PROVIDER_NAME = "university-backend"
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW_GO = (
+    ROOT / "services" / "file-processor" / "internal" / "workflow" / "workflow.go"
+)
+PROCESSOR_MAIN_GO = (
+    ROOT / "services" / "file-processor" / "cmd" / "file-processor" / "main.go"
+)
+GATEWAY_HANDLERS_GO = (
+    ROOT / "services" / "gateway" / "internal" / "handlers" / "handlers.go"
+)
 
 
-@pytest.fixture(scope="module")
-def pact() -> Pact:
-    """Consumer-only schema Pact; backend provider replay is not available.
-
-    The file-processor subscriber is covered here as a local schema sentinel,
-    while no backend Pact provider handler publishes ``files.process`` yet.
-    Do not emit an orphan artifact that cannot be replayed in CI.
-    """
-    p = Pact(CONSUMER_NAME, PROVIDER_NAME)
-    yield p.with_specification("V4")
-
-
-def _files_process_handler(
-    msg: str | bytes | None, context: dict[str, Any]
-) -> dict[str, Any]:
-    """Simulate the file-processor NATS subscriber for files.process."""
-    assert msg is not None, "Message body must not be None"
-    payload: dict[str, Any] = json.loads(msg)
-    assert isinstance(payload, dict), "Payload must be a JSON object"
-
-    assert "id" in payload, "Missing required field: 'id'"
-    assert "type" in payload, "Missing required field: 'type'"
-    assert "source_key" in payload, "Missing required field: 'source_key'"
-    assert "dest_key" in payload, "Missing required field: 'dest_key'"
-    assert payload["type"] == "image_resize", (
-        "Unsupported canonical file-processing type"
+def _parse_go_struct_json_fields(
+    source: str, struct_name: str
+) -> dict[str, tuple[str, bool]]:
+    block_match = re.search(
+        rf"(?ms)^type\s+{re.escape(struct_name)}\s+struct\s*\{{(.*?)^\}}",
+        source,
     )
-    assert (
-        "name" not in payload and "args" not in payload and "kwargs" not in payload
-    ), "The stale generic task envelope is not valid on files.process"
-
-    return payload
-
-
-def test_files_process_event_contract(pact: Pact) -> None:
-    """Contract: file-processor expects ProcessJob schema."""
-    (
-        pact.upon_receiving("a file process event", "Async")
-        .with_body(
-            {
-                "id": match.like("uuid"),
-                "type": match.like("image_resize"),
-                "source_key": match.like("uploads/raw/img.jpg"),
-                "dest_key": match.like("uploads/processed/img.jpg"),
-                "options": match.like({"width": 800}),
-                "callback_url": match.like("http://backend/callback"),
-            },
-            "application/json",
+    assert block_match is not None, f"Go struct {struct_name} not found"
+    fields: dict[str, tuple[str, bool]] = {}
+    for raw_line in block_match.group(1).splitlines():
+        line = raw_line.split("//", 1)[0].strip()
+        if not line:
+            continue
+        field_match = re.match(
+            r"^[A-Za-z_][A-Za-z0-9_]*\s+(.+?)\s+`[^`]*json:\"([^\"]+)\"[^`]*`$",
+            line,
         )
-        .with_metadata({"nats_subject": "files.process"})
+        assert field_match is not None, f"Unexpected Go field declaration: {line!r}"
+        go_type = re.sub(r"\s+", "", field_match.group(1))
+        tag_parts = field_match.group(2).split(",")
+        fields[tag_parts[0]] = (go_type, "omitempty" in tag_parts[1:])
+    return fields
+
+
+def _assert_process_job_schema(workflow_source: str) -> dict[str, tuple[str, bool]]:
+    fields = _parse_go_struct_json_fields(workflow_source, "ProcessJob")
+    assert fields == {
+        "id": ("string", False),
+        "type": ("string", False),
+        "source_key": ("string", False),
+        "dest_key": ("string", False),
+        "capability": ("string", False),
+        "options": ("map[string]interface{}", False),
+    }
+    assert "callback_url" not in fields
+    for stale_key in ("name", "args", "kwargs"):
+        assert stale_key not in fields
+    return fields
+
+
+def _assert_gateway_sync_request_schema(handlers_source: str) -> None:
+    fields = _parse_go_struct_json_fields(handlers_source, "fileProcessSyncRequest")
+    assert fields == {
+        "id": ("string", False),
+        "type": ("string", False),
+        "source_key": ("string", False),
+        "dest_key": ("string", False),
+        "options": ("map[string]string", False),
+    }
+    assert "callback_url" not in fields
+
+
+def _extract_go_function_body(source: str, func_name: str) -> str:
+    match = re.search(
+        rf"(?ms)^func\s+{re.escape(func_name)}\([^)]*\)[^{{]*\{{(.*?)^\}}",
+        source,
     )
-    pact.verify(_files_process_handler, "Async")
+    assert match is not None, f"Go function {func_name} not found"
+    return match.group(1)
+
+
+def test_python_broker_and_go_consumer_agree_on_files_process_subject() -> None:
+    broker = NatsTaskBroker()
+    main_source = PROCESSOR_MAIN_GO.read_text(encoding="utf-8")
+    subject_match = re.search(
+        r'(?m)^\s*fileProcessSubject\s*=\s*"([^"]+)"', main_source
+    )
+    assert subject_match is not None
+    assert broker._files_process_stream_name == "FILES_PROCESS"
+    assert broker._files_process_subject == subject_match.group(1)
+
+
+def test_process_job_and_gateway_schemas_omit_callback_url() -> None:
+    workflow_source = WORKFLOW_GO.read_text(encoding="utf-8")
+    handlers_source = GATEWAY_HANDLERS_GO.read_text(encoding="utf-8")
+    _assert_process_job_schema(workflow_source)
+    _assert_gateway_sync_request_schema(handlers_source)
+
+
+def test_go_consumer_rejects_unknown_fields_and_clears_capability() -> None:
+    main_source = PROCESSOR_MAIN_GO.read_text(encoding="utf-8")
+    decode_body = _extract_go_function_body(main_source, "decodeProcessJob")
+    assert "var job workflow.ProcessJob" in decode_body
+    assert "decoder.DisallowUnknownFields()" in decode_body
+    assert "decoder.Decode(&trailing)" in decode_body
+
+    handler_body = _extract_go_function_body(main_source, "handleFileProcessDelivery")
+    assert (
+        "jobcontract.Validate(job.ID, job.Type, job.SourceKey, job.DestKey, job.Options)"
+        in handler_body
+    )
+    assert 'job.Capability = ""' in handler_body
+    assert handler_body.index('job.Capability = ""') < handler_body.index(
+        "executeFileProcessWorkflow("
+    )
 
 
 @pytest.mark.parametrize(
-    "job_type", ["image_compress", "pdf_preview", "video_transcode"]
+    "mutated_struct",
+    [
+        """type ProcessJob struct {
+\tID          string                 `json:"id"`
+\tType        string                 `json:"type"`
+\tSourceKey   string                 `json:"source_key"`
+\tDestKey     string                 `json:"dest_key"`
+\tCapability  string                 `json:"capability"`
+\tOptions     map[string]interface{} `json:"options"`
+\tCallbackURL string                 `json:"callback_url"`
+}""",
+        """type ProcessJob struct {
+\tID         string                 `json:"id"`
+\tType       string                 `json:"type"`
+\tSourceKey  string                 `json:"sourceKey"`
+\tDestKey    string                 `json:"dest_key"`
+\tCapability string                 `json:"capability"`
+\tOptions    map[string]interface{} `json:"options"`
+}""",
+    ],
 )
-def test_files_process_rejects_unimplemented_job_types(job_type: str) -> None:
-    payload = {
-        "id": "uuid",
-        "type": job_type,
-        "source_key": "uploads/raw/img.jpg",
-        "dest_key": "uploads/processed/img.jpg",
-    }
-    with pytest.raises(
-        AssertionError, match="Unsupported canonical file-processing type"
-    ):
-        _files_process_handler(json.dumps(payload), {})
+def test_process_job_schema_check_rejects_callback_url_and_renamed_keys(
+    mutated_struct: str,
+) -> None:
+    with pytest.raises(AssertionError):
+        _assert_process_job_schema(mutated_struct)

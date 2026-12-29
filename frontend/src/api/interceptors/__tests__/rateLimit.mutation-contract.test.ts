@@ -213,29 +213,6 @@ describe("rateLimit mutation contracts", () => {
     releaseClientQueueSlot(third)
   })
 
-  it("does not release a GET queue slot for an acquired non-GET request", async () => {
-    vi.stubEnv("VITE_API_RATE_LIMIT_MAX_CONCURRENT", "1")
-    const { releaseClientQueueSlot, waitForClientQueueSlot } = await import("../rateLimit")
-    const first = makeConfig("get")
-    const queued = makeConfig("get")
-    const post = makeConfig("post")
-
-    await waitForClientQueueSlot(first)
-    const queuedWait = waitForClientQueueSlot(queued)
-    await flushMicrotasks()
-    expect(queued.__clientRateLimitAcquired).toBeUndefined()
-
-    post.__clientRateLimitAcquired = true
-    releaseClientQueueSlot(post)
-    await flushMicrotasks()
-    expect(queued.__clientRateLimitAcquired).toBeUndefined()
-
-    releaseClientQueueSlot(first)
-    await queuedWait
-    expect(queued.__clientRateLimitAcquired).toBe(true)
-    releaseClientQueueSlot(queued)
-  })
-
   it("drains an expired online window safely when no waiters are queued", async () => {
     const { isRateLimited, scheduleRateLimitWindow } = await import("../rateLimit")
 
@@ -658,30 +635,6 @@ describe("rateLimit mutation contracts", () => {
     window.dispatchEvent(new Event("online"))
 
     await expect(Promise.all([firstWaiter, secondWaiter])).resolves.toEqual([undefined, undefined])
-  })
-
-  it("does not release a queued GET when a manually marked POST is released", async () => {
-    vi.stubEnv("VITE_API_RATE_LIMIT_MAX_CONCURRENT", "1")
-    const { releaseClientQueueSlot, waitForClientQueueSlot } = await import("../rateLimit")
-    const active = makeConfig()
-    const queued = makeConfig()
-    const post = makeConfig("post")
-
-    await waitForClientQueueSlot(active)
-    const queuedWait = waitForClientQueueSlot(queued)
-    await flushMicrotasks()
-    post.__clientRateLimitAcquired = true
-    releaseClientQueueSlot(post)
-    expect(queued.__clientRateLimitAcquired).toBeUndefined()
-
-    releaseClientQueueSlot(active)
-    const granted = await Promise.race([
-      queuedWait.then(() => true),
-      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 25)),
-    ])
-    expect(granted).toBe(true)
-    expect(queued.__clientRateLimitAcquired).toBe(true)
-    releaseClientQueueSlot(queued)
   })
 
   it("resolves exactly one waiter per released concurrency slot", async () => {

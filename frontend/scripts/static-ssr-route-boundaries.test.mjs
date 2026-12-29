@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { test } from "node:test"
+import ts from "typescript"
 
 const staticSsrRoutes = [
   ["Dashboard", "dashboard"],
@@ -85,12 +86,104 @@ const lazyRoutes = [
   ["StoriesAdmin", "_admin/admin.stories"],
 ]
 
-function assertLazyBoundary(pageName, source) {
-  assert.ok(source.includes(`lazy(() => import("@/pages/${pageName}"))`))
-  assert.ok(
-    !source
-      .split("\n")
-      .some((line) => line.startsWith("import ") && line.includes(` from "@/pages/${pageName}"`))
+function parseRouteSource(source, fileName = "route.tsx") {
+  return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX)
+}
+
+function isTargetPageSpecifier(specifier, targetModule) {
+  return Boolean(specifier && ts.isStringLiteralLike(specifier) && specifier.text === targetModule)
+}
+
+function isTypeOnlyImport(node) {
+  const clause = node.importClause
+  if (!clause) return false
+  if (clause.isTypeOnly) return true
+  if (clause.name) return false
+  const bindings = clause.namedBindings
+  return Boolean(
+    bindings &&
+    ts.isNamedImports(bindings) &&
+    bindings.elements.length > 0 &&
+    bindings.elements.every((element) => element.isTypeOnly)
+  )
+}
+
+function isTypeOnlyExport(node) {
+  if (node.isTypeOnly) return true
+  const clause = node.exportClause
+  return Boolean(
+    clause &&
+    ts.isNamedExports(clause) &&
+    clause.elements.length > 0 &&
+    clause.elements.every((element) => element.isTypeOnly)
+  )
+}
+
+function isDynamicImportOf(node, targetModule) {
+  return (
+    ts.isCallExpression(node) &&
+    node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+    node.arguments.length >= 1 &&
+    isTargetPageSpecifier(node.arguments[0], targetModule)
+  )
+}
+
+function isLazyImportCall(node, targetModule) {
+  if (!ts.isCallExpression(node)) return false
+  const callee = node.expression
+  const isLazyCallee =
+    (ts.isIdentifier(callee) && callee.text === "lazy") ||
+    (ts.isPropertyAccessExpression(callee) &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === "React" &&
+      callee.name.text === "lazy")
+  if (!isLazyCallee || node.arguments.length < 1) return false
+  const loader = node.arguments[0]
+  if (!ts.isArrowFunction(loader) && !ts.isFunctionExpression(loader)) return false
+  let foundImport = false
+  function visitBody(child) {
+    if (foundImport) return
+    if (isDynamicImportOf(child, targetModule)) {
+      foundImport = true
+      return
+    }
+    ts.forEachChild(child, visitBody)
+  }
+  visitBody(loader.body)
+  return foundImport
+}
+
+function assertLazyBoundary(pageName, source, fileName = "route.tsx") {
+  const targetModule = `@/pages/${pageName}`
+  const sourceFile = parseRouteSource(source, fileName)
+  let hasLazyImport = false
+  const staticBindings = []
+
+  function visit(node) {
+    if (
+      ts.isImportDeclaration(node) &&
+      isTargetPageSpecifier(node.moduleSpecifier, targetModule) &&
+      !isTypeOnlyImport(node)
+    ) {
+      staticBindings.push(node.getText(sourceFile))
+    } else if (
+      ts.isExportDeclaration(node) &&
+      isTargetPageSpecifier(node.moduleSpecifier, targetModule) &&
+      !isTypeOnlyExport(node)
+    ) {
+      staticBindings.push(node.getText(sourceFile))
+    } else if (isLazyImportCall(node, targetModule)) {
+      hasLazyImport = true
+    }
+    ts.forEachChild(node, visit)
+  }
+
+  visit(sourceFile)
+  assert.equal(hasLazyImport, true, `expected active lazy import of ${targetModule}`)
+  assert.deepEqual(
+    staticBindings,
+    [],
+    `unexpected static import/export of ${targetModule}: ${staticBindings.join(", ")}`
   )
 }
 
@@ -100,12 +193,37 @@ test("keeps all other feature pages behind their existing lazy boundaries", asyn
       new URL(`../src/routes/${routeName}.tsx`, import.meta.url),
       "utf8"
     )
-    assertLazyBoundary(pageName, source)
+    assertLazyBoundary(pageName, source, `${routeName}.tsx`)
   }
   const source = 'const Settings = lazy(() => import("@/pages/Settings"))'
   assert.doesNotThrow(() => assertLazyBoundary("Settings", source))
+  assert.doesNotThrow(() =>
+    assertLazyBoundary(
+      "Settings",
+      `${source}\nimport type { SettingsProps } from "@/pages/Settings"`
+    )
+  )
+  assert.doesNotThrow(() =>
+    assertLazyBoundary(
+      "Settings",
+      `${source}\nexport type { SettingsProps } from "@/pages/Settings"`
+    )
+  )
   assert.throws(() => assertLazyBoundary("Settings", 'import Settings from "@/pages/Settings"'))
   assert.throws(() =>
     assertLazyBoundary("Settings", `${source}\nimport Settings from "@/pages/Settings"`)
   )
+  assert.throws(() =>
+    assertLazyBoundary(
+      "Settings",
+      `${source}\nimport {\n  default as Settings,\n} from "@/pages/Settings"`
+    )
+  )
+  assert.throws(() => assertLazyBoundary("Settings", `${source}\nimport "@/pages/Settings"`))
+  assert.throws(() =>
+    assertLazyBoundary("Settings", `${source}\nexport { default } from "@/pages/Settings"`)
+  )
+  assert.throws(() => assertLazyBoundary("Settings", `${source}\nexport * from "@/pages/Settings"`))
+  assert.throws(() => assertLazyBoundary("Settings", `// ${source}`))
+  assert.throws(() => assertLazyBoundary("Settings", `const example = '${source}'`))
 })

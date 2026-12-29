@@ -176,9 +176,11 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     onlineSpy.mockReturnValue(false)
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
+    vi.mocked(openDB).mockClear()
 
     await processOfflineQueues()
 
+    expect(openDB).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 

@@ -9,8 +9,114 @@ WORKFLOW_PATH = ROOT / ".github" / "workflows" / "ci.yml"
 WS_HUB_PATH = ROOT / "services" / "ws-hub" / "pkg" / "hub" / "hub.go"
 
 
+def _strip_js_comments(source: str) -> str:
+    """Remove JavaScript // and /* */ comments outside strings and regexes."""
+    result: list[str] = []
+    index = 0
+    length = len(source)
+    in_string: str | None = None
+    in_regex = False
+    in_char_class = False
+    escaped = False
+    prev_non_space = ""
+
+    while index < length:
+        char = source[index]
+        next_char = source[index + 1] if index + 1 < length else ""
+
+        if in_string is not None:
+            result.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == in_string:
+                in_string = None
+                prev_non_space = char
+            index += 1
+            continue
+
+        if in_regex:
+            result.append(char)
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == "[":
+                in_char_class = True
+            elif char == "]" and in_char_class:
+                in_char_class = False
+            elif char == "/" and not in_char_class:
+                in_regex = False
+                prev_non_space = "/"
+            index += 1
+            continue
+
+        if char == "/" and next_char == "/":
+            newline = source.find("\n", index + 2)
+            if newline == -1:
+                break
+            result.append("\n")
+            index = newline + 1
+            continue
+
+        if char == "/" and next_char == "*":
+            end = source.find("*/", index + 2)
+            if end == -1:
+                break
+            comment = source[index : end + 2]
+            newlines = comment.count("\n")
+            result.append("\n" * newlines if newlines else " ")
+            index = end + 2
+            continue
+
+        if char in {"'", '"', "`"}:
+            in_string = char
+            result.append(char)
+            index += 1
+            continue
+
+        if char == "/" and (not prev_non_space or prev_non_space in "=(,:;[!&|?{};\n"):
+            in_regex = True
+            in_char_class = False
+            result.append(char)
+            index += 1
+            continue
+
+        result.append(char)
+        if not char.isspace():
+            prev_non_space = char
+        elif char == "\n":
+            prev_non_space = "\n"
+        index += 1
+
+    return "".join(result)
+
+
+def _assert_no_response_body_exposure(source: str) -> None:
+    code = _strip_js_comments(source)
+    assert not re.search(r"\b(?:response|res)\s*(?:\?\.|\.)\s*body\b", code)
+    assert not re.search(r"\b(?:response|res)\s*\[\s*['\"`]body['\"`]\s*\]", code)
+    assert not re.search(r"\{[^{}]*\bbody\b[^{}]*\}\s*=\s*(?:response|res)\b", code)
+    assert not re.search(r"console\.(?:log|info|warn|error|debug)\s*\(", code)
+
+
+def _assert_setup_refuses_non_loopback(source: str) -> None:
+    code = _strip_js_comments(source)
+    setup = code.split("export function setup()", maxsplit=1)[1].split(
+        "function requestTicket", maxsplit=1
+    )[0]
+    assert 'import { assertLocalUrl } from "./ws_load/helpers/core.js";' in code
+    assert (
+        'assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");'
+        in setup
+    )
+    assert 'assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");' in setup
+    assert re.search(r"(?m)^  maxRedirects: 0,$", code)
+
+
 def test_mvp_load_profile_matches_accepted_capacity_and_sla() -> None:
-    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    source = _strip_js_comments(SCRIPT_PATH.read_text(encoding="utf-8"))
     compact = re.sub(r"\s+", "", source)
 
     expected_profile = {
@@ -47,7 +153,7 @@ def test_mvp_load_profile_matches_accepted_capacity_and_sla() -> None:
 
 
 def test_load_traffic_uses_authorized_chat_api_and_ws_join_only() -> None:
-    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    source = _strip_js_comments(SCRIPT_PATH.read_text(encoding="utf-8"))
     compact = re.sub(r"\s+", "", source)
 
     assert "/api/v1/chats/${pair.chat_id}/messages" in source
@@ -61,7 +167,7 @@ def test_load_traffic_uses_authorized_chat_api_and_ws_join_only() -> None:
 
 
 def test_message_writes_use_form_fields_and_run_scoped_idempotency() -> None:
-    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    source = _strip_js_comments(SCRIPT_PATH.read_text(encoding="utf-8"))
     send_message = source.split("function sendSyntheticMessage", maxsplit=1)[1].split(
         "export default function", maxsplit=1
     )[0]
@@ -77,7 +183,7 @@ def test_message_writes_use_form_fields_and_run_scoped_idempotency() -> None:
 
 
 def test_a_rejected_message_counts_as_a_failure_and_fails_the_run() -> None:
-    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    source = _strip_js_comments(SCRIPT_PATH.read_text(encoding="utf-8"))
     send_message = source.split("function sendSyntheticMessage", maxsplit=1)[1].split(
         "export default function", maxsplit=1
     )[0]
@@ -97,7 +203,7 @@ def test_a_rejected_message_counts_as_a_failure_and_fails_the_run() -> None:
 
 
 def test_all_connections_must_remain_open_for_the_complete_profile_duration() -> None:
-    source = SCRIPT_PATH.read_text(encoding="utf-8")
+    source = _strip_js_comments(SCRIPT_PATH.read_text(encoding="utf-8"))
     compact = re.sub(r"\s+", "", source)
 
     assert 'new Counter("ws_mvp_connections_opened")' in source
@@ -115,8 +221,9 @@ def test_disposable_fixture_cleanup_and_outputs_do_not_expose_or_delete_credenti
     None
 ):
     source = SCRIPT_PATH.read_text(encoding="utf-8")
-    compact = re.sub(r"\s+", "", source)
-    setup = source.split("export function setup()", maxsplit=1)[1].split(
+    code = _strip_js_comments(source)
+    compact = re.sub(r"\s+", "", code)
+    setup = code.split("export function setup()", maxsplit=1)[1].split(
         "function requestTicket", maxsplit=1
     )[0]
 
@@ -127,41 +234,41 @@ def test_disposable_fixture_cleanup_and_outputs_do_not_expose_or_delete_credenti
     assert "never point this harness at a persistent stand" in source
     assert "WS_MVP_DISPOSABLE_TARGET_CONFIRMATION" in setup
     assert '"I_UNDERSTAND_SYNTHETIC_DATA"' in setup
-    assert "UEWSMVP|${runId}|${sentAt}|${pairIndex}|${seq}" in source
-    assert "ws-mvp-${runId}-${pairIndex}-${seq}" in source
-    assert re.search(r"systemTags:\s*\[[^\]]*\]", source)
-    system_tags = re.search(r"systemTags:\s*(\[[^\]]*\])", source)
+    assert "UEWSMVP|${runId}|${sentAt}|${pairIndex}|${seq}" in code
+    assert "ws-mvp-${runId}-${pairIndex}-${seq}" in code
+    assert re.search(r"systemTags:\s*\[[^\]]*\]", code)
+    system_tags = re.search(r"systemTags:\s*(\[[^\]]*\])", code)
     assert system_tags is not None and '"url"' not in system_tags.group(1)
-    failure_handler = source.split("function failSetup", maxsplit=1)[1].split(
+    failure_handler = code.split("function failSetup", maxsplit=1)[1].split(
         "function isLiteralIpAddress", maxsplit=1
     )[0]
     assert "accessToken" not in failure_handler
-    assert "response.body" not in source
-    assert "http.delete(" not in source
-    assert 'method: "DELETE"' not in source
-    assert not re.search(r"console\.(?:log|info|warn|error|debug)\s*\(", source)
+    _assert_no_response_body_exposure(source)
+    assert "http.delete(" not in code
+    assert 'method: "DELETE"' not in code
     assert "JSON.stringify(pairs)" not in compact
     assert "JSON.stringify(participant)" not in compact
 
 
 def test_profile_fails_closed_on_fixture_target_and_source_ip_requirements() -> None:
     source = SCRIPT_PATH.read_text(encoding="utf-8")
-    compact = re.sub(r"\s+", "", source)
+    code = _strip_js_comments(source)
+    compact = re.sub(r"\s+", "", code)
 
-    assert "WS_MVP_PAIR_FIXTURE_PATH" in source
-    assert "pairs.length !== PROFILE.pairCount" in source
-    assert "userIds.size !== PROFILE.connectionCount" in source
-    assert "WS_MVP_DISPOSABLE_TARGET_CONFIRMATION" in source
-    assert "I_UNDERSTAND_SYNTHETIC_DATA" in source
-    assert "WS_MVP_SOURCE_IPS" in source
-    assert "PROFILE.minimumSourceIpCount" in source
+    assert "WS_MVP_PAIR_FIXTURE_PATH" in code
+    assert "pairs.length !== PROFILE.pairCount" in code
+    assert "userIds.size !== PROFILE.connectionCount" in code
+    assert "WS_MVP_DISPOSABLE_TARGET_CONFIRMATION" in code
+    assert "I_UNDERSTAND_SYNTHETIC_DATA" in code
+    assert "WS_MVP_SOURCE_IPS" in code
+    assert "PROFILE.minimumSourceIpCount" in code
     assert "at least 31 minutes" in source
     assert "no cleanup" in source
-    assert "access_token" in source
-    assert "UUID_PATTERN.test(pair.chat_id)" in source
+    assert "access_token" in code
+    assert "UUID_PATTERN.test(pair.chat_id)" in code
     assert "sleep(PROFILE.connectionDurationMs/1000+60)" in compact
-    assert "console.log" not in source
-    assert "console.error" not in source
+    assert "console.log" not in code
+    assert "console.error" not in code
 
     # The source-IP requirement above follows from this budget per client IP.
     hub_source = WS_HUB_PATH.read_text(encoding="utf-8")
@@ -174,23 +281,64 @@ def test_profile_fails_closed_on_fixture_target_and_source_ip_requirements() -> 
 
 def test_setup_refuses_a_target_outside_loopback() -> None:
     source = SCRIPT_PATH.read_text(encoding="utf-8")
-    setup = source.split("export function setup()", maxsplit=1)[1].split(
-        "function requestTicket", maxsplit=1
-    )[0]
+    _assert_setup_refuses_non_loopback(source)
 
-    assert 'import { assertLocalUrl } from "./ws_load/helpers/core.js";' in source
-    assert (
-        'assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");'
-        in setup
+
+def test_setup_loopback_check_rejects_commented_calls() -> None:
+    commented_line = (
+        'import { assertLocalUrl } from "./ws_load/helpers/core.js";\n'
+        "export const options = {\n  maxRedirects: 0,\n};\n"
+        "export function setup() {\n"
+        '  // assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL");\n'
+        '  assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");\n'
+        "}\n"
+        "function requestTicket() {}\n"
     )
-    assert 'assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");' in setup
-    # A redirect would lead the tokens away from the checked address.
-    assert re.search(r"(?m)^  maxRedirects: 0,$", source)
+    commented_block = (
+        'import { assertLocalUrl } from "./ws_load/helpers/core.js";\n'
+        "export const options = {\n  maxRedirects: 0,\n};\n"
+        "export function setup() {\n"
+        '  /* assertLocalUrl(__ENV.API_BASE_URL, ["http", "https"], "API_BASE_URL"); */\n'
+        '  assertLocalUrl(__ENV.WS_URL, ["ws", "wss"], "WS_URL");\n'
+        "}\n"
+        "function requestTicket() {}\n"
+    )
+    try:
+        _assert_setup_refuses_non_loopback(commented_line)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("commented API assertLocalUrl must fail")
+    try:
+        _assert_setup_refuses_non_loopback(commented_block)
+    except AssertionError:
+        pass
+    else:
+        raise AssertionError("block-commented API assertLocalUrl must fail")
+
+
+def test_response_body_check_rejects_active_and_destructured_access() -> None:
+    for snippet in (
+        "const text = response.body;",
+        "const text = res?.body;",
+        'const text = response["body"];',
+        "const { body } = response;",
+        "const { status, body: payload } = response;",
+    ):
+        try:
+            _assert_no_response_body_exposure(snippet)
+        except AssertionError:
+            continue
+        raise AssertionError(f"Expected body exposure failure for: {snippet}")
+    _assert_no_response_body_exposure(
+        "// response.body\n/* const { body } = response; */\nconst ok = response.status;"
+    )
 
 
 def test_run_requires_a_compose_project_bound_to_its_synthetic_run_id() -> None:
     source = SCRIPT_PATH.read_text(encoding="utf-8")
-    setup = source.split("export function setup()", maxsplit=1)[1].split(
+    code = _strip_js_comments(source)
+    setup = code.split("export function setup()", maxsplit=1)[1].split(
         "function requestTicket", maxsplit=1
     )[0]
 

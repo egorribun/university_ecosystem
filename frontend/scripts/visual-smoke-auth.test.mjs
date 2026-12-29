@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import ts from "typescript"
 
 const moduleUrl = new URL("./visual-smoke-auth.mjs", import.meta.url)
 
@@ -834,12 +835,109 @@ test("a failed login that only observes a pre-existing token never revokes it", 
   assert.deepEqual(cleanupIndicators, [])
 })
 
+function parseModuleSource(fileName, source) {
+  return ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS)
+}
+
+function collectAstNodes(root, predicate) {
+  const matches = []
+  const visit = (node) => {
+    if (predicate(node)) matches.push(node)
+    ts.forEachChild(node, visit)
+  }
+  visit(root)
+  return matches
+}
+
+function containsTextLiteral(node, substring) {
+  let found = false
+  const visit = (current) => {
+    if (found) return
+    if (
+      (ts.isStringLiteralLike(current) ||
+        ts.isTemplateHead(current) ||
+        ts.isTemplateMiddle(current) ||
+        ts.isTemplateTail(current)) &&
+      current.text.includes(substring)
+    ) {
+      found = true
+      return
+    }
+    ts.forEachChild(current, visit)
+  }
+  visit(node)
+  return found
+}
+
+function isNamedCall(node, name) {
+  return (
+    ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === name
+  )
+}
+
+function isAwaitedNamedCall(node, name) {
+  return ts.isAwaitExpression(node) && isNamedCall(node.expression, name)
+}
+
+function isDirectLoginFetch(node) {
+  if (!ts.isCallExpression(node) || node.arguments.length === 0) return false
+  const callee = node.expression
+  const isFetch =
+    (ts.isIdentifier(callee) && callee.text === "fetch") ||
+    (ts.isPropertyAccessExpression(callee) &&
+      ts.isIdentifier(callee.expression) &&
+      callee.expression.text === "globalThis" &&
+      callee.name.text === "fetch")
+  return isFetch && containsTextLiteral(node.arguments[0], "/auth/login/json")
+}
+
+function isPositiveLengthCheck(node, identifierName) {
+  return (
+    ts.isBinaryExpression(node) &&
+    node.operatorToken.kind === ts.SyntaxKind.GreaterThanToken &&
+    ts.isPropertyAccessExpression(node.left) &&
+    ts.isIdentifier(node.left.expression) &&
+    node.left.expression.text === identifierName &&
+    node.left.name.text === "length" &&
+    ts.isNumericLiteral(node.right) &&
+    node.right.text === "0"
+  )
+}
+
+function hasNonEmptyBody(statement) {
+  if (ts.isBlock(statement)) {
+    return statement.statements.some((entry) => !ts.isEmptyStatement(entry))
+  }
+  return !ts.isEmptyStatement(statement)
+}
+
+function isInsideFinallyBlock(node) {
+  for (let current = node; current.parent; current = current.parent) {
+    if (ts.isTryStatement(current.parent) && current.parent.finallyBlock === current) {
+      return true
+    }
+  }
+  return false
+}
+
 test("authenticated and admin smoke scripts use browser-context login exclusively", async () => {
   for (const script of ["authenticated-visual-audit.mjs", "admin-visual-smoke.mjs"]) {
     const source = await readFile(new URL(script, import.meta.url), "utf8")
-    assert.match(source, /loginBrowserContext/u)
-    assert.match(source, /await withOwnedSessionCleanup\(/u)
-    assert.doesNotMatch(source, /fetch\(`\$\{ORIGIN\}\/api\/v1\/auth\/login\/json/u)
+    const sourceFile = parseModuleSource(script, source)
+    assert.ok(
+      collectAstNodes(sourceFile, (node) => isNamedCall(node, "loginBrowserContext")).length > 0,
+      `${script} must call loginBrowserContext`
+    )
+    assert.ok(
+      collectAstNodes(sourceFile, (node) => isAwaitedNamedCall(node, "withOwnedSessionCleanup"))
+        .length > 0,
+      `${script} must await withOwnedSessionCleanup`
+    )
+    assert.equal(
+      collectAstNodes(sourceFile, isDirectLoginFetch).length,
+      0,
+      `${script} must not call fetch directly for /auth/login/json`
+    )
 
     const addCookiesCalls = [...source.matchAll(/\.addCookies\s*\(/gu)]
     const expectsPreferenceCookies = script === "authenticated-visual-audit.mjs"
@@ -883,12 +981,63 @@ test("authenticated and admin smoke scripts use browser-context login exclusivel
 
 test("authenticated audit fails closed on axe and transport execution errors", async () => {
   const source = await readFile(new URL("authenticated-visual-audit.mjs", import.meta.url), "utf8")
+  const sourceFile = parseModuleSource("authenticated-visual-audit.mjs", source)
 
-  assert.match(source, /page\.on\("requestfailed", requestFailedHandler\)/u)
-  assert.match(source, /classifyAuthenticatedAuditSummaries/u)
-  assert.match(source, /classifyAuthenticatedAuditSummaries\(summaries\)/u)
-  assert.match(source, /if \(axeErrors\.length > 0\)/u)
-  assert.match(source, /if \(axeTimeout\) clearTimeout\(axeTimeout\)/u)
+  assert.ok(
+    collectAstNodes(
+      sourceFile,
+      (node) =>
+        ts.isCallExpression(node) &&
+        ts.isPropertyAccessExpression(node.expression) &&
+        ts.isIdentifier(node.expression.expression) &&
+        node.expression.expression.text === "page" &&
+        node.expression.name.text === "on" &&
+        node.arguments.length === 2 &&
+        ts.isStringLiteralLike(node.arguments[0]) &&
+        node.arguments[0].text === "requestfailed" &&
+        ts.isIdentifier(node.arguments[1]) &&
+        node.arguments[1].text === "requestFailedHandler"
+    ).length > 0,
+    "audit must register requestFailedHandler for requestfailed events"
+  )
+  assert.ok(
+    collectAstNodes(
+      sourceFile,
+      (node) =>
+        isNamedCall(node, "classifyAuthenticatedAuditSummaries") &&
+        node.arguments.length === 1 &&
+        ts.isIdentifier(node.arguments[0]) &&
+        node.arguments[0].text === "summaries"
+    ).length > 0,
+    "audit must classify summaries"
+  )
+  const axeErrorChecks = collectAstNodes(
+    sourceFile,
+    (node) =>
+      ts.isIfStatement(node) &&
+      isPositiveLengthCheck(node.expression, "axeErrors") &&
+      hasNonEmptyBody(node.thenStatement)
+  )
+  assert.ok(axeErrorChecks.length > 0, "axeErrors.length > 0 must have a non-empty body")
+  assert.ok(
+    axeErrorChecks.some(
+      (node) =>
+        collectAstNodes(node.thenStatement, (child) => ts.isThrowStatement(child)).length > 0
+    ),
+    "axeErrors.length > 0 must throw to fail closed"
+  )
+  assert.ok(
+    collectAstNodes(
+      sourceFile,
+      (node) =>
+        isNamedCall(node, "clearTimeout") &&
+        node.arguments.length === 1 &&
+        ts.isIdentifier(node.arguments[0]) &&
+        node.arguments[0].text === "axeTimeout" &&
+        isInsideFinallyBlock(node)
+    ).length > 0,
+    "clearTimeout(axeTimeout) must remain active in a finally block"
+  )
 })
 
 test("authenticated audit pins only the weather host; seeded media is served by the stand", async () => {

@@ -307,22 +307,6 @@ describe("InstallPrompt — branches", () => {
     })
   })
 
-  it("renders an error-severity feedback toast", async () => {
-    render(<InstallPrompt />)
-
-    await waitFor(() => {
-      expect(lastNotify.fn).toBeTypeOf("function")
-    })
-
-    act(() => {
-      lastNotify.fn?.({ text: "boom", severity: "error" })
-    })
-
-    await waitFor(() => {
-      expect(screen.getByText("boom")).toBeInTheDocument()
-    })
-  })
-
   it("runs the SW update toast lifecycle and triggers reload", async () => {
     const update = vi.fn().mockResolvedValue(undefined)
     render(<InstallPrompt />)

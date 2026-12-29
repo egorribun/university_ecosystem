@@ -934,7 +934,8 @@ describe("useEventCardLogic registration seed", () => {
     expect(onChange).not.toHaveBeenCalled()
   })
 
-  it("ignores late handleDelete failure after unmount", async () => {
+  it("settles a late handleDelete failure after unmount without throwing or calling onChange", async () => {
+    const onChange = vi.fn()
     let rejectDelete!: (error: Error) => void
     mockApiDelete.mockReturnValueOnce(
       new Promise<void>((_, reject) => {
@@ -942,7 +943,7 @@ describe("useEventCardLogic registration seed", () => {
       })
     )
     const { result, unmount } = renderHook(() =>
-      useEventCardLogic({ id: "event-unmount-delete-err" })
+      useEventCardLogic({ id: "event-unmount-delete-err", onChange })
     )
 
     let pending!: Promise<void>
@@ -952,11 +953,10 @@ describe("useEventCardLogic registration seed", () => {
     unmount()
     await act(async () => {
       rejectDelete(new Error("boom"))
-      await pending
+      await expect(pending).resolves.toBeUndefined()
     })
 
-    expect(result.current.snackbar).toBe("")
-    expect(result.current.loading).toBe(true)
+    expect(onChange).not.toHaveBeenCalled()
   })
 
   it("ignores handleDelete when already unmounted", async () => {

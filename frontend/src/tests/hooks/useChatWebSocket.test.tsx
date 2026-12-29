@@ -1243,27 +1243,47 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
 
   it("handles a typing timeout that races with cleanup", async () => {
     const { socket, unmount, result } = await mountAndOpen({ enabled: true })
+    const typingUserId = "00000000-0000-4000-8000-000000000099"
 
     vi.useFakeTimers()
-    act(() =>
-      socket.receive({
-        type: "typing",
-        chat_id: CHAT_ID,
-        user_id: "00000000-0000-4000-8000-000000000099",
-        user_name: "Racer",
-      })
-    )
-    expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([
-      { userId: "00000000-0000-4000-8000-000000000099", userName: "Racer" },
-    ])
-
-    // Cleanup's own clearTimeout is suppressed, so the pending typing timeout still fires.
+    // Suppress clearTimeout so the first entry's timer still fires after replacement.
     const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout").mockImplementation(() => {})
-    act(() => socket.close(1000))
-    act(() => vi.advanceTimersByTime(3_000))
-    clearTimeoutSpy.mockRestore()
+    try {
+      act(() =>
+        socket.receive({
+          type: "typing",
+          chat_id: CHAT_ID,
+          user_id: typingUserId,
+          user_name: "Racer",
+        })
+      )
+      expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([
+        { userId: typingUserId, userName: "Racer" },
+      ])
 
-    expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([])
+      act(() => vi.advanceTimersByTime(2_000))
+      act(() =>
+        socket.receive({
+          type: "typing",
+          chat_id: CHAT_ID,
+          user_id: typingUserId,
+          user_name: "Updated",
+        })
+      )
+      expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([
+        { userId: typingUserId, userName: "Updated" },
+      ])
+
+      act(() => vi.advanceTimersByTime(1_000))
+      expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([
+        { userId: typingUserId, userName: "Updated" },
+      ])
+
+      act(() => vi.advanceTimersByTime(2_000))
+      expect(result.current.getTypingUsersForChat(CHAT_ID)).toEqual([])
+    } finally {
+      clearTimeoutSpy.mockRestore()
+    }
     unmount()
   })
 

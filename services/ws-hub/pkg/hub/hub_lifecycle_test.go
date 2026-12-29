@@ -2,14 +2,18 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"hash"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -468,8 +472,27 @@ func TestHubBroadcast_TraceAndMarshalErrorBranches(t *testing.T) {
 func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 	//nolint:gosec // test-only HMAC secret
 	const secret = "handler-lifecycle-secret" // pragma: allowlist secret
-	h := newNatsTestHub(nil, secret, 10)
+	auth := &recordingAuthClient{}
+	var logBuf bytes.Buffer
+	h := newNatsTestHub(auth, secret, 10)
+	h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
 	ctx := context.Background()
+	activeBefore := testutil.ToFloat64(ActiveConnections)
+	t.Cleanup(func() { ActiveConnections.Set(activeBefore) })
+	clientCtx, cancelClient := context.WithCancel(ctx)
+	t.Cleanup(cancelClient)
+	client := &Client{
+		ID:     "client-1",
+		UserID: "user",
+		Hub:    h,
+		Rooms:  make(map[string]bool),
+		Send:   make(chan []byte, 1),
+		Conn:   &recordingSession{},
+		ctx:    clientCtx,
+		cancel: cancelClient,
+	}
+	h.handleRegister(ctx, client)
+	t.Cleanup(func() { h.handleUnregister(ctx, client) })
 	oldUnmarshal := hubJSONUnmarshalFunc
 	oldMarshal := hubJSONMarshalFunc
 	oldHMACWrite := hmacWriteFunc
@@ -488,19 +511,105 @@ func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 	})
 
 	hubJSONUnmarshalFunc = json.Unmarshal
-	hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("synthetic marshal failure") }
+	oldAck := jetStreamAckFunc
+	oldTerm := jetStreamTermFunc
+	var ackCalls, termCalls int
+	t.Cleanup(func() {
+		jetStreamAckFunc = oldAck
+		jetStreamTermFunc = oldTerm
+	})
+	jetStreamAckFunc = func(*nats.Msg) error { ackCalls++; return nil }
+	jetStreamTermFunc = func(*nats.Msg) error { termCalls++; return nil }
+
 	cachePayload := signedInvalidationPayload(t, secret, invalidationData{
 		RoomID: "22222222-2222-2222-2222-222222222222",
 		UserID: "11111111-1111-1111-1111-111111111111",
 	})
-	controlPayload := signedControlPayload(t, secret, testControlData{Action: "refresh", UserID: "user"})
-	h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: cachePayload})
-	h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: controlPayload})
+	controlPayload := signedControlPayload(t, secret, testControlData{Action: "disconnect", UserID: "user"})
+	cases := []struct {
+		name         string
+		setup        func()
+		subject      string
+		payload      []byte
+		handler      nats.MsgHandler
+		expectedTerm int
+		expectedLogs []string
+	}{
+		{
+			name: "cache invalidation marshal failure",
+			setup: func() {
+				hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("synthetic marshal failure") }
+				hmacWriteFunc = oldHMACWrite
+			},
+			subject:      "cache.invalidate",
+			payload:      cachePayload,
+			handler:      h.handleCacheInvalidation(ctx),
+			expectedTerm: 1,
+			expectedLogs: []string{"Failed to marshal validation data", "synthetic marshal failure"},
+		},
+		{
+			name: "control marshal failure",
+			setup: func() {
+				hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("synthetic marshal failure") }
+				hmacWriteFunc = oldHMACWrite
+			},
+			subject:      "ws_hub.control",
+			payload:      controlPayload,
+			handler:      h.handleControlMessage(ctx),
+			expectedTerm: 0,
+			expectedLogs: []string{"Failed to marshal control payload data for HMAC verification", "synthetic marshal failure"},
+		},
+		{
+			name: "cache invalidation HMAC write failure",
+			setup: func() {
+				hubJSONMarshalFunc = json.Marshal
+				hmacWriteFunc = func(hash.Hash, []byte) (int, error) { return 0, errors.New("synthetic HMAC write failure") }
+			},
+			subject:      "cache.invalidate",
+			payload:      cachePayload,
+			handler:      h.handleCacheInvalidation(ctx),
+			expectedTerm: 1,
+			expectedLogs: []string{"Failed to write data to HMAC", "synthetic HMAC write failure"},
+		},
+		{
+			name: "control HMAC write failure",
+			setup: func() {
+				hubJSONMarshalFunc = json.Marshal
+				hmacWriteFunc = func(hash.Hash, []byte) (int, error) { return 0, errors.New("synthetic HMAC write failure") }
+			},
+			subject:      "ws_hub.control",
+			payload:      controlPayload,
+			handler:      h.handleControlMessage(ctx),
+			expectedTerm: 0,
+			expectedLogs: []string{"Failed to write data to HMAC", "synthetic HMAC write failure"},
+		},
+	}
 
-	hubJSONMarshalFunc = json.Marshal
-	hmacWriteFunc = func(hash.Hash, []byte) (int, error) { return 0, errors.New("synthetic HMAC write failure") }
-	h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: cachePayload})
-	h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: controlPayload})
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			logBuf.Reset()
+			ackCalls, termCalls = 0, 0
+			invalidationsBefore := testutil.ToFloat64(CacheInvalidationsTotal)
+			revocationsBefore := testutil.ToFloat64(SessionsRevokedTotal)
+			tc.setup()
+
+			tc.handler(&nats.Msg{Subject: tc.subject, Data: tc.payload})
+
+			assert.Equal(t, tc.expectedTerm, termCalls)
+			assert.Zero(t, ackCalls)
+			assert.Empty(t, auth.calls())
+			h.mu.RLock()
+			_, connected := h.Clients[client.ID]
+			h.mu.RUnlock()
+			assert.True(t, connected)
+			assert.Equal(t, invalidationsBefore, testutil.ToFloat64(CacheInvalidationsTotal))
+			assert.Equal(t, revocationsBefore, testutil.ToFloat64(SessionsRevokedTotal))
+			logged := logBuf.String()
+			for _, expected := range tc.expectedLogs {
+				assert.Contains(t, logged, expected)
+			}
+		})
+	}
 
 	h.DisconnectUser("", 4401, "ignored")
 }
@@ -602,7 +711,11 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 
 	t.Run("keys rotation callback", func(t *testing.T) {
 		oldSubscribe := coreNATSSubscribeFunc
-		t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })
+		previousRefresh := _lastJWKSForceRefreshUnix.Load()
+		t.Cleanup(func() {
+			coreNATSSubscribeFunc = oldSubscribe
+			_lastJWKSForceRefreshUnix.Store(previousRefresh)
+		})
 		var rotationHandler nats.MsgHandler
 		coreNATSSubscribeFunc = func(conn *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
 			if subject == "keys.rotated" {
@@ -610,12 +723,30 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 			}
 			return conn.Subscribe(subject, handler)
 		}
+		var hits atomic.Int32
+		jwksServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"keys":[]}`))
+		}))
+		t.Cleanup(jwksServer.Close)
+
+		var logBuf bytes.Buffer
 		h := setupTestHub()
+		t.Cleanup(h.Stop)
 		h.Nats = nc
-		_lastJWKSForceRefreshUnix.Store(time.Now().Unix())
+		h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
+		require.NoError(t, h.SetupJWKS(context.Background(), jwksServer.URL))
+		hits.Store(0)
+		logBuf.Reset()
+		_lastJWKSForceRefreshUnix.Store(0)
+
 		require.NoError(t, h.SubscribeToNATS(context.Background()))
 		require.NotNil(t, rotationHandler)
 		rotationHandler(&nats.Msg{})
 		h.Stop()
+
+		assert.GreaterOrEqual(t, hits.Load(), int32(1))
+		assert.Contains(t, logBuf.String(), "JWKS rotation event received")
 	})
 }

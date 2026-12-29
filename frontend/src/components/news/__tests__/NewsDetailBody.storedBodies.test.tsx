@@ -1,13 +1,50 @@
-import { render, waitFor } from "@testing-library/react"
+import { act, render, waitFor } from "@testing-library/react"
 import { renderToString } from "react-dom/server"
-import { describe, expect, it } from "vitest"
+import { beforeEach, describe, expect, it, vi } from "vitest"
 import { NewsDetailBody } from "@/components/news/NewsDetailBody"
+import { deferred } from "@/tests/helpers/testHarness"
 import { estimateReadingTime } from "@/utils/readingTime"
 import { sanitizeNewsText } from "@/utils/sanitize"
 import { markdownToPreviewText } from "@/utils/markdownPreview"
 // The values the API stores, verified against the backend by
 // tests/test_news_body_escaping.py.
 import corpus from "./storedNewsBodies.json"
+
+const { ensureWasmSanitizerInitialized, sanitizeArticleFragment, sanitizerState } = vi.hoisted(
+  () => ({
+    ensureWasmSanitizerInitialized: vi.fn<() => Promise<boolean>>(),
+    sanitizeArticleFragment:
+      vi.fn<(html: string, headingIds?: readonly string[]) => DocumentFragment | null>(),
+    sanitizerState: {
+      real: undefined as
+        ((html: string, headingIds?: readonly string[]) => DocumentFragment | null) | undefined,
+    },
+  })
+)
+
+vi.mock("@/utils/wasmSanitizer", () => ({ ensureWasmSanitizerInitialized }))
+vi.mock("@/utils/sanitizeArticleHtml", async () => {
+  const actual = await vi.importActual<typeof import("@/utils/sanitizeArticleHtml")>(
+    "@/utils/sanitizeArticleHtml"
+  )
+  sanitizerState.real = actual.sanitizeArticleFragment
+  sanitizeArticleFragment.mockImplementation(actual.sanitizeArticleFragment)
+  return { ...actual, sanitizeArticleFragment }
+})
+
+const RAW_HTML_CORPUS_NAMES = new Set([
+  "nested tags",
+  "event handler",
+  "javascript links",
+  "attribute breakout",
+  "multiline allowed link",
+  "same line formatting comparison",
+  "block email",
+  "block generic list",
+  "block url",
+  "block comparison",
+  "block active unknown prose",
+])
 
 const stored = (name: string): string => {
   const entry = corpus.find((item) => item.name === name)
@@ -30,14 +67,50 @@ const expectInert = (root: ParentNode) => {
 }
 
 describe("stored news bodies", () => {
+  beforeEach(() => {
+    ensureWasmSanitizerInitialized.mockReset().mockResolvedValue(true)
+    sanitizeArticleFragment.mockReset()
+    if (sanitizerState.real) {
+      sanitizeArticleFragment.mockImplementation(sanitizerState.real)
+    }
+  })
+
   // The heading switches the body to the Markdown renderer; without it the
   // legacy plain-text renderer shows the value.
-  it.each(corpus)("renders $name without live markup", async ({ stored: body }) => {
+  it.each(corpus)("renders $name without live markup", async ({ name, stored: body }) => {
+    const realSanitizer = sanitizerState.real
+    if (!realSanitizer) throw new Error("real sanitizeArticleFragment was not loaded")
     for (const content of [body, `## Title\n\n${body}`]) {
+      const expectsSanitizer = content.startsWith("## Title\n\n") && RAW_HTML_CORPUS_NAMES.has(name)
+      const init = deferred<boolean>()
+      let sanitizerReady = !expectsSanitizer
+      let sanitizedCount = 0
+      if (expectsSanitizer) {
+        ensureWasmSanitizerInitialized.mockReturnValue(init.promise)
+        sanitizeArticleFragment.mockImplementation((html, headingIds) => {
+          if (!sanitizerReady) return null
+          const fragment = realSanitizer(html, headingIds)
+          if (fragment) sanitizedCount += 1
+          return fragment
+        })
+      }
       const { container, unmount } = render(<NewsDetailBody content={content} />)
-      // Raw HTML is sanitized in an effect.
-      await waitFor(() => expectInert(container))
-      unmount()
+      try {
+        if (expectsSanitizer) {
+          await waitFor(() => expect(sanitizeArticleFragment).toHaveBeenCalled())
+          await act(async () => {
+            sanitizerReady = true
+            init.resolve(true)
+            await init.promise
+          })
+          expect(sanitizedCount).toBeGreaterThan(0)
+        }
+        expectInert(container)
+      } finally {
+        ensureWasmSanitizerInitialized.mockReset().mockResolvedValue(true)
+        sanitizeArticleFragment.mockReset().mockImplementation(realSanitizer)
+        unmount()
+      }
       const server = document.createElement("template")
       server.innerHTML = renderToString(<NewsDetailBody content={content} />)
       expectInert(server.content)
@@ -193,14 +266,15 @@ describe("stored news bodies", () => {
     expectInert(container)
   })
 
-  it("renders stored active unknown tags inertly while keeping visible text", async () => {
+  it("renders stored active unknown tags inertly while keeping visible text", () => {
     const { container } = render(
       <NewsDetailBody content={`## Title\n\n${stored("active unknown tag")}`} />
     )
-    await waitFor(() => expectInert(container))
+    expect(container.querySelector("h2")?.textContent).toBe("Title")
     expect(container.querySelector("x-foo")).toBeNull()
     expect(container.querySelector("[onclick]")).toBeNull()
     expect(container.textContent).toContain("kept")
+    expectInert(container)
   })
 
   it("renders same-line formatting tags inertly around their content", async () => {

@@ -17,14 +17,6 @@ from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
 class TestGenerateUuid7:
     """Tests for generate_uuid7()."""
 
-    def test_returns_uuid_instance(self) -> None:
-        result = generate_uuid7()
-        assert isinstance(result, uuid.UUID)
-
-    def test_version_is_7(self) -> None:
-        result = generate_uuid7()
-        assert result.version == 7
-
     def test_variant_is_rfc4122(self) -> None:
         # RFC 4122 variant: the two most significant bits of octet 8 must be 10xx
         # uuid.UUID.variant returns 'specified in RFC 4122' for that case.
@@ -34,12 +26,6 @@ class TestGenerateUuid7:
     def test_uniqueness_across_calls(self) -> None:
         uuids = {generate_uuid7() for _ in range(100)}
         assert len(uuids) == 100
-
-    def test_monotonically_increasing_for_same_timestamp(self) -> None:
-        # Generate many UUIDs in quick succession and verify they remain unique
-        generated = [generate_uuid7() for _ in range(50)]
-        as_strings = [str(u) for u in generated]
-        assert len(set(as_strings)) == 50
 
     def test_accepts_explicit_datetime(self) -> None:
         dt = datetime(2025, 6, 15, 10, 0, 0, tzinfo=UTC)

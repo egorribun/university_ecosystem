@@ -4,10 +4,14 @@ package hub
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/lestrrat-go/httprc/v3"
+	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -25,18 +29,42 @@ func TestSetupJWKS_Scenarios(t *testing.T) {
 	})
 
 	t.Run("re-registration cancels old context", func(t *testing.T) {
-		err := h.SetupJWKS(ctx, "http://127.0.0.1:9999/first")
-		assert.NoError(t, err)
-		assert.NotNil(t, h.jwksCacheCancel)
+		oldNewCache := newJWKSCacheFunc
+		oldShutdown := shutdownJWKSCacheFunc
+		t.Cleanup(func() {
+			newJWKSCacheFunc = oldNewCache
+			shutdownJWKSCacheFunc = oldShutdown
+		})
 
-		// Capture old cancel function
-		oldCancel := h.jwksCacheCancel
+		var createdCtxs []context.Context
+		var createdCaches []*jwk.Cache
+		var shutdownCaches []*jwk.Cache
+		newJWKSCacheFunc = func(cacheCtx context.Context, client *httprc.Client) (*jwk.Cache, error) {
+			cache, err := oldNewCache(cacheCtx, client)
+			if err == nil {
+				createdCtxs = append(createdCtxs, cacheCtx)
+				createdCaches = append(createdCaches, cache)
+			}
+			return cache, err
+		}
+		shutdownJWKSCacheFunc = func(shutdownCtx context.Context, cache *jwk.Cache) error {
+			shutdownCaches = append(shutdownCaches, cache)
+			return oldShutdown(shutdownCtx, cache)
+		}
+
+		err := h.SetupJWKS(ctx, "http://127.0.0.1:9999/first")
+		require.NoError(t, err)
+		require.Len(t, createdCtxs, 1)
+		require.Len(t, createdCaches, 1)
+		assert.NoError(t, createdCtxs[0].Err())
 
 		err = h.SetupJWKS(ctx, "http://127.0.0.1:9999/second")
-		assert.NoError(t, err)
-
-		// Verify old context was cancelled
-		assert.NotNil(t, oldCancel)
+		require.NoError(t, err)
+		require.Len(t, createdCtxs, 2)
+		assert.ErrorIs(t, createdCtxs[0].Err(), context.Canceled)
+		assert.NoError(t, createdCtxs[1].Err())
+		require.Len(t, shutdownCaches, 1)
+		assert.Same(t, createdCaches[0], shutdownCaches[0])
 	})
 
 	t.Run("register invalid URL", func(t *testing.T) {
@@ -48,31 +76,58 @@ func TestSetupJWKS_Scenarios(t *testing.T) {
 
 // TestTryForceRefreshJWKS_CooldownAndRace tests tryForceRefreshJWKS cooldown rate limit.
 func TestTryForceRefreshJWKS_CooldownAndRace(t *testing.T) {
+	var hits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"keys":[]}`))
+	}))
+	t.Cleanup(server.Close)
+
 	h := setupTestHub()
+	t.Cleanup(h.Stop)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	previous := _lastJWKSForceRefreshUnix.Load()
-	t.Cleanup(func() { _lastJWKSForceRefreshUnix.Store(previous) })
+	oldCAS := jwksForceRefreshCASFunc
+	t.Cleanup(func() {
+		_lastJWKSForceRefreshUnix.Store(previous)
+		jwksForceRefreshCASFunc = oldCAS
+	})
 
-	newTestJWKSCache(t, h, ctx, "http://127.0.0.1:1/invalid")
-	h.jwksURL = "http://127.0.0.1:1/invalid"
+	require.NoError(t, h.SetupJWKS(ctx, server.URL))
 
 	t.Run("rate-limited cooldown path", func(t *testing.T) {
-		// Set last refresh time to now (so cooldown is active)
-		_lastJWKSForceRefreshUnix.Store(time.Now().Unix())
+		hits.Store(0)
+		var casCalls int
+		jwksForceRefreshCASFunc = func(old, updated int64) bool {
+			casCalls++
+			return oldCAS(old, updated)
+		}
+		cooldownStamp := time.Now().Unix()
+		_lastJWKSForceRefreshUnix.Store(cooldownStamp)
 
-		assert.NotPanics(t, func() {
-			h.tryForceRefreshJWKS(ctx)
-		})
+		h.tryForceRefreshJWKS(ctx)
+
+		assert.Zero(t, casCalls)
+		assert.Zero(t, hits.Load())
+		assert.Equal(t, cooldownStamp, _lastJWKSForceRefreshUnix.Load())
 	})
 
 	t.Run("CAS race path", func(t *testing.T) {
-		oldCAS := jwksForceRefreshCASFunc
-		t.Cleanup(func() { jwksForceRefreshCASFunc = oldCAS })
+		hits.Store(0)
+		var casCalls int
 		_lastJWKSForceRefreshUnix.Store(0)
-		jwksForceRefreshCASFunc = func(int64, int64) bool { return false }
+		jwksForceRefreshCASFunc = func(int64, int64) bool {
+			casCalls++
+			return false
+		}
 
-		assert.NotPanics(t, func() { h.tryForceRefreshJWKS(ctx) })
+		h.tryForceRefreshJWKS(ctx)
+
+		assert.Equal(t, 1, casCalls)
+		assert.Zero(t, hits.Load())
+		assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
 	})
 }
 

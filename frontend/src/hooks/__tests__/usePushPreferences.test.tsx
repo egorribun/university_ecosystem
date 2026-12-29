@@ -1983,16 +1983,29 @@ describe("usePushPreferences", () => {
     const pendingSubscription = new Promise<PushSubscription | null>((resolve) => {
       resolveSubscription = resolve
     })
+    const subscription: PushSubscription = {
+      endpoint: THIS_BROWSER,
+      expirationTime: null,
+      options: { applicationServerKey: null, userVisibleOnly: true },
+      getKey: () => null,
+      toJSON: () => ({ endpoint: THIS_BROWSER, expirationTime: null, keys: {} }),
+      unsubscribe: vi.fn(async () => true),
+    }
+    mockFetchPushTopics.mockResolvedValue(serverTopics(false))
     mockGetExistingPushSubscription.mockReturnValue(pendingSubscription)
 
-    const { unmount } = renderHook(() => usePushPreferences(), { wrapper })
+    const { result, unmount } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
     unmount()
-    resolveSubscription?.(null)
+    mockFetchPushTopics.mockClear()
+    resolveSubscription?.(subscription)
     await act(async () => {
       await pendingSubscription
+      await Promise.resolve()
+      await Promise.resolve()
     })
 
-    expect(mockGetExistingPushSubscription).toHaveBeenCalled()
+    expect(mockFetchPushTopics).not.toHaveBeenCalled()
   })
 
   it("does not log a late subscription detection failure after unmount", async () => {

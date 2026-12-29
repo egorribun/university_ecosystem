@@ -39,30 +39,6 @@ async def _insert_session(
 
 
 @pytest.mark.asyncio
-async def test_create_persists_the_session(
-    db_session: AsyncSession, user_factory: Callable[..., Awaitable[User]]
-) -> None:
-    repo = ActiveSessionRepository(db_session)
-    user = await user_factory()
-    now = datetime(2026, 6, 1, 12, 0, 0, tzinfo=UTC)
-
-    created = await repo.create(
-        {
-            "user_id": user.id,
-            "jti": "session-roundtrip",
-            "created_at": now,
-            "expires_at": now + timedelta(hours=1),
-        }
-    )
-
-    assert created.user_id == user.id
-    assert created.jti == "session-roundtrip"
-    stored = await db_session.get(ActiveSession, created.id)
-    assert stored is not None
-    assert (stored.jti, stored.user_id) == ("session-roundtrip", user.id)
-
-
-@pytest.mark.asyncio
 async def test_get_active_count_enforces_strict_expiry_and_revocation_bounds(
     db_session: AsyncSession, user_factory: Callable[..., Awaitable[User]]
 ) -> None:

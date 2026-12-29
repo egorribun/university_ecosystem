@@ -48,6 +48,10 @@ def _text(relative: str) -> str:
     return " ".join((ROOT / relative).read_text(encoding="utf-8").split())
 
 
+def _has_current_baseline_count(document: str) -> bool:
+    return f"baseline contains {_baseline_identities()} identities" in document
+
+
 def test_secrets_baseline_count_matches_the_workspace_file() -> None:
     assert _baseline_identities() == 232
 
@@ -66,7 +70,7 @@ def test_frozen_rc_record_follows_the_manifest() -> None:
 def test_docs_index_states_the_workspace_baseline_and_disposition_counts() -> None:
     document = _text("docs/README.md")
 
-    assert f"baseline contains {_baseline_identities()} identities" in document
+    assert _has_current_baseline_count(document)
     assert re.search(
         rf"working tree contains\s+{EXPECTED_DISPOSITION_RECORDS}\b", document
     )
@@ -84,7 +88,7 @@ def test_docs_index_states_the_workspace_baseline_and_disposition_counts() -> No
 def test_agents_guide_states_the_workspace_baseline_and_disposition_counts() -> None:
     guide = _text("AGENTS.md")
 
-    assert f"baseline contains {_baseline_identities()} identities" in guide
+    assert _has_current_baseline_count(guide)
     assert f"contains {EXPECTED_DISPOSITION_RECORDS} finite approved" in guide
     assert (
         "This count is inventory only, not evidence of a passing scan or required checks."
@@ -118,8 +122,8 @@ def test_count_census_detects_a_stale_claim() -> None:
     stale = "The current baseline contains 319 identities."
     current = f"The current baseline contains {_baseline_identities()} identities."
 
-    assert f"baseline contains {_baseline_identities()} identities" not in stale
-    assert f"baseline contains {_baseline_identities()} identities" in current
+    assert _has_current_baseline_count(stale) is False
+    assert _has_current_baseline_count(current) is True
 
 
 def test_ws_hub_readme_matches_capped_reconnect_behavior() -> None:

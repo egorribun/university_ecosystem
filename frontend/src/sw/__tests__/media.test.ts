@@ -206,6 +206,7 @@ describe("service-worker media cache", () => {
     for (const sensitivePath of [
       "/api/v1/secret.png",
       "/api/v1/users/me",
+      "/users/me",
       "/auth/login",
       "/csrf",
     ]) {

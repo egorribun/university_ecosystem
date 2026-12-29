@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,17 +50,233 @@ def test_apply_raw_k8s_hardens_gateway_class_name_and_vault_url() -> None:
     assert "validate_dns_name GATEWAY_CLASS_NAME" in script
 
 
-def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
-    wiring = (
-        "- name: JWT_ISSUER\n"
-        "              value: "
-        '{{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}'
+_HELM_COMMENT_RE = re.compile(r"\{\{-?\s*/\*[\s\S]*?\*/\s*-?\}\}")
+_HELM_ACTION_RE = re.compile(r"\{\{-?\s*(.*?)\s*-?\}\}")
+_FALSE_COND_RE = re.compile(r"""^(?:false|nil|0|""|''|not\s+true)$""")
+_TRUE_COND_RE = re.compile(r"""^(?:true|not\s+false)$""")
+_JWT_ISSUER_VALUE = (
+    'value: {{ required "global.jwtIssuer must be set" '
+    ".Values.global.jwtIssuer | quote }}"
+)
+
+
+def _strip_helm_comments(text: str) -> str:
+    return _HELM_COMMENT_RE.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+
+
+def _strip_yaml_comments(text: str) -> str:
+    cleaned_lines: list[str] = []
+    for line in text.splitlines():
+        in_quote: str | None = None
+        escaped = False
+        in_helm = False
+        cut = len(line)
+        i = 0
+        while i < len(line):
+            if in_helm:
+                if line.startswith("}}", i):
+                    in_helm = False
+                    i += 2
+                    continue
+                i += 1
+                continue
+            if in_quote is not None:
+                ch = line[i]
+                if escaped:
+                    escaped = False
+                elif ch == "\\" and in_quote == '"':
+                    escaped = True
+                elif ch == in_quote:
+                    in_quote = None
+                i += 1
+                continue
+            if line.startswith("{{", i):
+                in_helm = True
+                i += 2
+                continue
+            ch = line[i]
+            if ch in {'"', "'"}:
+                in_quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                cut = i
+                break
+            i += 1
+        cleaned_lines.append(line[:cut].rstrip())
+    return "\n".join(cleaned_lines)
+
+
+def _eval_helm_cond(cond: str) -> bool | None:
+    stripped = cond.strip()
+    if _FALSE_COND_RE.match(stripped):
+        return False
+    if _TRUE_COND_RE.match(stripped):
+        return True
+    return None
+
+
+def _apply_helm_action(action: str, control_stack: list[bool | None]) -> None:
+    expr = action.strip()
+    if expr.startswith("if "):
+        control_stack.append(_eval_helm_cond(expr[3:]))
+    elif expr.startswith("else if "):
+        if control_stack:
+            control_stack[-1] = _eval_helm_cond(expr[8:])
+    elif expr == "else":
+        if control_stack and control_stack[-1] is not None:
+            control_stack[-1] = not control_stack[-1]
+    elif expr == "end":
+        if control_stack:
+            control_stack.pop()
+    elif expr.startswith(("range ", "with ", "block ", "define ")):
+        control_stack.append(None)
+
+
+def _assert_container_env_jwt_issuer(template: str, component: str) -> None:
+    cleaned = _strip_yaml_comments(_strip_helm_comments(template))
+    control_stack: list[bool | None] = []
+    containers_indent: int | None = None
+    container_indent: int | None = None
+    current_container: str | None = None
+    env_indent: int | None = None
+    pending_jwt_issuer_indent: int | None = None
+    active_matches = 0
+
+    for line in cleaned.splitlines():
+        actions = list(_HELM_ACTION_RE.finditer(line))
+        yaml_only = _HELM_ACTION_RE.sub("", line).strip()
+        if not yaml_only:
+            for match in actions:
+                _apply_helm_action(match.group(1), control_stack)
+            continue
+
+        first_yaml_pos = 0
+        idx = 0
+        while idx < len(line):
+            if line[idx].isspace():
+                idx += 1
+                continue
+            action_at = next((m for m in actions if m.start() == idx), None)
+            if action_at is not None:
+                idx = action_at.end()
+                continue
+            first_yaml_pos = idx
+            break
+
+        for match in actions:
+            if match.end() <= first_yaml_pos:
+                _apply_helm_action(match.group(1), control_stack)
+
+        is_disabled = False in control_stack
+        indent = len(line) - len(line.lstrip(" "))
+        stripped = line.strip()
+
+        if (
+            pending_jwt_issuer_indent is not None
+            and indent <= pending_jwt_issuer_indent
+        ):
+            pending_jwt_issuer_indent = None
+
+        if not is_disabled:
+            if (
+                containers_indent is not None
+                and indent <= containers_indent
+                and not stripped.startswith("-")
+            ):
+                containers_indent = None
+                container_indent = None
+                current_container = None
+                env_indent = None
+            if container_indent is not None and indent <= container_indent:
+                if not stripped.startswith("- name: "):
+                    container_indent = None
+                    current_container = None
+                env_indent = None
+            if env_indent is not None and indent <= env_indent:
+                env_indent = None
+
+            if stripped == "containers:":
+                containers_indent = indent
+                container_indent = None
+                current_container = None
+                env_indent = None
+            elif (
+                containers_indent is not None
+                and indent > containers_indent
+                and stripped.startswith("- name: ")
+                and (container_indent is None or indent == container_indent)
+            ):
+                container_indent = indent
+                current_container = stripped.removeprefix("- name: ").strip()
+                env_indent = None
+            elif (
+                current_container == component
+                and container_indent is not None
+                and indent > container_indent
+                and stripped == "env:"
+            ):
+                env_indent = indent
+            elif (
+                current_container == component
+                and env_indent is not None
+                and indent > env_indent
+            ):
+                if (
+                    pending_jwt_issuer_indent is not None
+                    and indent > pending_jwt_issuer_indent
+                    and stripped == _JWT_ISSUER_VALUE
+                ):
+                    active_matches += 1
+                    pending_jwt_issuer_indent = None
+                elif stripped == "- name: JWT_ISSUER":
+                    pending_jwt_issuer_indent = indent
+
+        for match in actions:
+            if match.start() >= first_yaml_pos:
+                _apply_helm_action(match.group(1), control_stack)
+
+    assert active_matches == 1, (
+        f"Expected 1 active JWT_ISSUER wiring in {component} container env, "
+        f"got {active_matches}"
     )
+
+
+def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
     for component in ("backend", "frontend"):
         template = _read(
             f"charts/university-ecosystem/templates/{component}-deployment.yaml"
         )
-        assert wiring in template, component
+        _assert_container_env_jwt_issuer(template, component)
+
+
+def test_jwt_issuer_check_rejects_commented_and_disabled_wiring() -> None:
+    yaml_commented = (
+        "      containers:\n"
+        "        - name: frontend\n"
+        "          env:\n"
+        "            # - name: JWT_ISSUER\n"
+        f"            #   {_JWT_ISSUER_VALUE}\n"
+    )
+    helm_commented = (
+        "      containers:\n"
+        "        - name: frontend\n"
+        "          env:\n"
+        "            {{- /*\n"
+        "            - name: JWT_ISSUER\n"
+        f"              {_JWT_ISSUER_VALUE}\n"
+        "            */ -}}\n"
+    )
+    if_false_guarded = (
+        "      containers:\n"
+        "        - name: frontend\n"
+        "          env:\n"
+        "            {{- if false -}}\n"
+        "            - name: JWT_ISSUER\n"
+        f"              {_JWT_ISSUER_VALUE}\n"
+        "            {{- end -}}\n"
+    )
+    for sample in (yaml_commented, helm_commented, if_false_guarded):
+        with pytest.raises(AssertionError):
+            _assert_container_env_jwt_issuer(sample, "frontend")
 
 
 def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:

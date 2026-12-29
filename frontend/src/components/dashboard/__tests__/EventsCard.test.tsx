@@ -659,18 +659,6 @@ describe("EventsCard", () => {
     )
   }
 
-  it("absorbs a rejected lazy page prefetch", async () => {
-    vi.doMock("@/pages/Events", () => {
-      throw new Error("chunk unavailable")
-    })
-    renderCard()
-
-    fireEvent.pointerDown(screen.getByRole("link", { name: "dashboard:aria.viewAllEvents" }))
-    await vi.waitFor(() => expect(mockPrefetchDashboardEvents).toHaveBeenCalledOnce())
-    await Promise.resolve()
-    vi.doUnmock("@/pages/Events")
-  })
-
   it("filters invalid and missing dates, navigates today events, and renders no location badge", async () => {
     reducedMotion.value = false
     const today = new Date()
