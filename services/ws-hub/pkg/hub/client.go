@@ -349,7 +349,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 
 	msg.From = c.UserID
 	if err := c.authorizeAndHandleIncomingMessage(ctx, msg, data); err != nil {
-		if errors.Is(err, errConnectionClosed) || (ctx != nil && ctx.Err() != nil) || (c.ctx != nil && c.ctx.Err() != nil) {
+		if ctx.Err() != nil || (c.ctx != nil && c.ctx.Err() != nil) {
 			return false
 		}
 		if c.Hub != nil && c.Hub.Logger != nil {
@@ -2062,6 +2062,10 @@ func (c *Client) reserveControlFrameClose(closeCode int, reason string) {
 }
 
 func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
+	c.closeTransportWithControlFrameLog(closeCode, reason, "Failed to close session connection")
+}
+
+func (c *Client) closeTransportWithControlFrameLog(closeCode int, reason, logMessage string) {
 	c.transportCloseStateMu.Lock()
 	if !c.controlCloseRequested {
 		c.controlCloseRequested = true
@@ -2087,7 +2091,7 @@ func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
 				"error_type", fmt.Sprintf("%T", err))
 		}
 		if err := c.Conn.Close(); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to close session connection", "error_type", fmt.Sprintf("%T", err))
+			c.Hub.Logger.ErrorContext(c.ctx, logMessage, "error_type", fmt.Sprintf("%T", err))
 		}
 	})
 }
@@ -2098,7 +2102,7 @@ func (c *Client) closeTransport(logMessage string) {
 		closeCode := c.controlCloseCode
 		reason := c.controlCloseReason
 		c.transportCloseStateMu.Unlock()
-		c.closeTransportWithControlFrame(closeCode, reason)
+		c.closeTransportWithControlFrameLog(closeCode, reason, logMessage)
 		return
 	}
 	c.transportCloseStarted = true

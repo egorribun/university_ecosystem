@@ -141,7 +141,7 @@ func TestCancelJoinedReplayForRetry_Reserves1013WithoutRevokingSession(t *testin
 
 	frame := []byte(`{"type":"chat","room":"room-1","payload":{}}`)
 	err := client.writeQueuedMessage(frame, true)
-	assert.NotErrorIs(t, err, errSessionInactive)
+	assert.ErrorIs(t, err, errConnectionClosed)
 	assert.False(t, client.sessionRevoked.Load(), "retry cancellation must not mark an active session revoked")
 
 	pumpDone := make(chan struct{})
@@ -301,16 +301,21 @@ func TestCloseTransport_PlainCloseLogsError(t *testing.T) {
 
 	assert.Contains(t, logs.String(), "Failed to close plain session")
 
+	logs.Reset()
 	nilConnClient := &Client{
 		ID:   "plain-close-nil-conn",
 		Hub:  h,
 		Send: make(chan []byte, 1),
 		ctx:  context.Background(),
 	}
-	nilConnClient.closeTransport("Failed to close plain session")
+	assert.NotPanics(t, func() {
+		nilConnClient.closeTransport("Failed to close test connection")
+	})
+	assert.Empty(t, logs.String())
 }
 
-func TestNonRevocationCancelDuringSessionCheckDoesNotRevoke(t *testing.T) {
+// The in-flight sessionRevoked flag is set in session_revocation.go, which is outside this change.
+func TestNonRevocationCancelDuringSessionCheckSkipsRevokeSession(t *testing.T) {
 	newClient := func(id string, frames ...[]byte) (*Hub, *Client, *closeTrackingSession, context.CancelFunc) {
 		h := setupTestHub()
 		h.Unregister = make(chan *Client, 1)
@@ -347,7 +352,7 @@ func TestNonRevocationCancelDuringSessionCheckDoesNotRevoke(t *testing.T) {
 	})
 
 	t.Run("tryWriteQueuedMessage", func(t *testing.T) {
-		h, client, _, cancel := newClient("write-cancel-during-check")
+		h, client, tracked, cancel := newClient("write-cancel-during-check")
 		defer cancel()
 		h.sessionRevocationCheck = func(context.Context, string) error {
 			cancel()
@@ -357,6 +362,7 @@ func TestNonRevocationCancelDuringSessionCheckDoesNotRevoke(t *testing.T) {
 		err := client.writeQueuedMessage([]byte(`{"type":"chat","room":"room-1","payload":{}}`), true)
 		assert.ErrorIs(t, err, errConnectionClosed)
 		assert.NotErrorIs(t, err, errSessionInactive)
+		assert.Zero(t, tracked.closeCalls.Load())
 	})
 
 	t.Run("processNextMessage pre-canceled", func(t *testing.T) {
