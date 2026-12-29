@@ -37,6 +37,7 @@ from app.services.notifications import (
 )
 from app.services.webpush import WebPushResult
 from app.workers import notifications as notifications_worker
+from tests.helpers.schedule_lessons import FIXED_MONDAY_UTC
 
 
 def _reset_vapid_cache() -> None:
@@ -978,8 +979,7 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
     group_id = group.id
     user.group_id = group_id
 
-    observed_now = dt.datetime.now(dt.UTC)
-    fixed_now = observed_now.replace(hour=12, minute=0, second=0, microsecond=0)
+    fixed_now = FIXED_MONDAY_UTC.replace(hour=12)
     lesson_start = fixed_now + dt.timedelta(minutes=4)
     schedule = Schedule(
         group_id=group_id,
@@ -1137,11 +1137,12 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
 def schedule_reminder_now(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> dt.datetime:
-    """Exercise weekly fixtures before and across the UTC date boundary."""
+    """Exercise weekly fixtures before and across the UTC date boundary.
+
+    The date is a fixed Monday: no lesson can be stored on a Sunday.
+    """
     hour, minute = cast(tuple[int, int], request.param)
-    fixed_now = dt.datetime.now(dt.UTC).replace(
-        hour=hour, minute=minute, second=0, microsecond=0
-    )
+    fixed_now = FIXED_MONDAY_UTC.replace(hour=hour, minute=minute)
 
     class _FixedDatetime(dt.datetime):
         @classmethod

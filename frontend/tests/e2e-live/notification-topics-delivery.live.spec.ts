@@ -1543,6 +1543,8 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
       "saturday",
     ]
     const scheduleStart = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000)
+    // Lessons run Monday to Saturday: a Sunday start moves on to the Monday.
+    if (scheduleStart.getUTCDay() === 0) scheduleStart.setUTCDate(scheduleStart.getUTCDate() + 1)
     scheduleStart.setUTCHours(10, 0, 0, 0)
     const scheduleEnd = new Date(scheduleStart.getTime() + 50 * 60 * 1000)
     const scheduleTeacher = `Live teacher ${uniqueMarker}`

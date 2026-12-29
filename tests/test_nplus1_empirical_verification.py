@@ -6,7 +6,7 @@ Verifies that:
 """
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -21,6 +21,7 @@ from app.services.notifications.schedule_reminders import (
     build_schedule_reminder_message,
     generate_schedule_reminders,
 )
+from tests.helpers.schedule_lessons import FIXED_MONDAY_UTC, freeze_reminder_clock
 
 
 def _track_sql_queries(db_session):
@@ -112,7 +113,9 @@ async def test_chat_creation_service_get_users_by_ids_is_o1(
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("n_lessons", [1, 5, 10, 20, 50])
-async def test_notifications_dedupe_check_is_o1(db_session, user_factory, n_lessons):
+async def test_notifications_dedupe_check_is_o1(
+    db_session, user_factory, monkeypatch, n_lessons
+):
     """Empirically verify schedule notification deduplication executes 1 batched query regardless of N lessons."""
     group_id = uuid.uuid4()
     group = Group(id=group_id, name=f"Group {n_lessons}", course=1, faculty="CS")
@@ -120,7 +123,9 @@ async def test_notifications_dedupe_check_is_o1(db_session, user_factory, n_less
     await db_session.flush()
 
     user = await user_factory(group_id=group_id)
-    now_utc = datetime.now(UTC).replace(microsecond=0)
+    # A fixed Monday: the lessons below must never fall on a Sunday.
+    now_utc = FIXED_MONDAY_UTC
+    freeze_reminder_clock(monkeypatch, now_utc)
 
     # Insert N lessons in schedule with lowercase weekday matching ck_schedule_weekday_valid
     lessons = []

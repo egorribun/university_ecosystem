@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -50,6 +51,21 @@ def lesson_starting_in(
         **reference_week_fields(starts_at),
         **fields,
     )
+
+
+def freeze_reminder_clock(monkeypatch: Any, instant: datetime) -> None:
+    """Pin the clock that reminder generation and its delivery records read."""
+    from app.services.notifications import delivery, schedule_reminders
+
+    class _Clock(datetime):
+        @classmethod
+        def now(cls, tz: Any = None) -> datetime:
+            return instant.astimezone(tz) if tz else instant.replace(tzinfo=None)
+
+    clock = SimpleNamespace(**vars(dt))
+    clock.datetime = _Clock
+    monkeypatch.setattr(schedule_reminders, "dt", clock)
+    monkeypatch.setattr(delivery, "dt", clock)
 
 
 def freeze_api_clock(monkeypatch: Any, instant: datetime) -> None:
