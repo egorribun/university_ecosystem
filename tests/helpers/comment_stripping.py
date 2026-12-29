@@ -8,6 +8,8 @@ from collections import deque
 _HEREDOC_TAIL_RE = re.compile(
     r"(-?)[ \t]*(?:'([^']+)'|\"([^\"]+)\"|\\?([A-Za-z_][A-Za-z0-9_.-]*))"
 )
+_ARITH_PREFIX_CHARS = " \t;|&({"
+_ARITH_KEYWORDS = frozenset({"if", "elif", "while", "until", "then", "do", "else"})
 _HASH_COMMENT_PREFIXES = frozenset(";|()")
 _PS_COMMENT_PREFIXES = frozenset(";{}()|,")
 _JS_REGEX_PREFIXES = frozenset("=(,:;[!&|?{};\n")
@@ -62,12 +64,24 @@ def _strip_hash_comment_line(line: str) -> str:
     return line
 
 
+def _starts_shell_arithmetic(line: str, index: int) -> bool:
+    if index == 0 or line[index - 1] in _ARITH_PREFIX_CHARS:
+        return True
+    for keyword in _ARITH_KEYWORDS:
+        start = index - len(keyword)
+        if start < 0 or line[start:index] != keyword:
+            continue
+        if start == 0 or line[start - 1] in _ARITH_PREFIX_CHARS:
+            return True
+    return False
+
+
 def _extract_shell_heredocs(line: str) -> list[tuple[str, bool]]:
     heredocs: list[tuple[str, bool]] = []
     in_single = False
     in_double = False
     escaped = False
-    arith_depth = 0
+    arith_frames: list[int] = []
     index = 0
     length = len(line)
     while index < length:
@@ -90,22 +104,35 @@ def _extract_shell_heredocs(line: str) -> list[tuple[str, bool]]:
             continue
         if not in_single and not in_double:
             if line[index : index + 3] == "$((":
-                arith_depth += 1
+                arith_frames.append(0)
                 index += 3
                 continue
-            if line[index : index + 2] == "((" and (
-                index == 0 or line[index - 1] in " \t;|&("
-            ):
-                arith_depth += 1
-                index += 2
+            if arith_frames:
+                if char == "(":
+                    arith_frames[-1] += 1
+                    index += 1
+                    continue
+                if arith_frames[-1] == 0 and line[index : index + 2] == "))":
+                    arith_frames.pop()
+                    index += 2
+                    continue
+                if char == ")":
+                    if arith_frames[-1] > 0:
+                        arith_frames[-1] -= 1
+                    else:
+                        arith_frames.pop()
+                    index += 1
+                    continue
+                index += 1
                 continue
-            if arith_depth > 0 and line[index : index + 2] == "))":
-                arith_depth -= 1
+            if line[index : index + 2] == "((" and _starts_shell_arithmetic(
+                line, index
+            ):
+                arith_frames.append(0)
                 index += 2
                 continue
             if (
-                arith_depth == 0
-                and line[index : index + 2] == "<<"
+                line[index : index + 2] == "<<"
                 and (index == 0 or line[index - 1] != "<")
                 and (index + 2 >= length or line[index + 2] != "<")
             ):
@@ -200,27 +227,35 @@ def strip_powershell_comments(source: str) -> str:
                 index += 4
                 continue
 
+        if char == "`":
+            step = 2 if index + 1 < length else 1
+            result.append(source[index : index + step])
+            index += step
+            continue
+
         if char == "<" and next_char == "#":
             end = source.find("#>", index + 2)
             if end == -1:
                 break
             newlines = source[index : end + 2].count("\n")
-            if newlines:
-                result.append("\n" * newlines)
+            result.append("\n" * newlines if newlines else " ")
             index = end + 2
             continue
 
-        if char == "#" and (
-            at_line_start
-            or source[index - 1].isspace()
-            or source[index - 1] in _PS_COMMENT_PREFIXES
-        ):
-            newline = source.find("\n", index + 1)
-            if newline == -1:
-                break
-            result.append("\n")
-            index = newline + 1
-            continue
+        if char == "#":
+            prev_emitted = result[-1][-1] if result else ""
+            at_emitted_line_start = not result or prev_emitted == "\n"
+            if (
+                at_emitted_line_start
+                or prev_emitted.isspace()
+                or prev_emitted in _PS_COMMENT_PREFIXES
+            ):
+                newline = source.find("\n", index + 1)
+                if newline == -1:
+                    break
+                result.append("\n")
+                index = newline + 1
+                continue
 
         if char in ("'", '"'):
             in_quote = char

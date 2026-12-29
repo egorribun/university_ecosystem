@@ -192,3 +192,64 @@ def test_strip_js_comments_handles_nested_template_expressions() -> None:
     assert "`inner // keep`} tail`" in lines[0]
     assert "({ k: `b // keep` }).k" in lines[1]
     assert "} c`" in lines[1]
+
+
+def test_strip_hash_comments_handles_nested_parens_in_arithmetic() -> None:
+    nested_cmd = "(( (a + (b)) + (1 << FLAG) ))\n# comment"
+    assert _active_lines(strip_hash_comments(nested_cmd)) == [
+        "(( (a + (b)) + (1 << FLAG) ))",
+    ]
+    before_heredoc = "((a + (b))) && cat <<'EOF'\n# data\nEOF"
+    assert _active_lines(strip_hash_comments(before_heredoc)) == [
+        "((a + (b))) && cat <<'EOF'",
+        "# data",
+        "EOF",
+    ]
+    nested_exp = "$(( (1 + (2)) + (1 << FLAG) ))\n# comment"
+    assert _active_lines(strip_hash_comments(nested_exp)) == [
+        "$(( (1 + (2)) + (1 << FLAG) ))",
+    ]
+
+
+def test_strip_hash_comments_handles_subshell_before_heredoc() -> None:
+    source = "((echo a); echo b) && cat <<'EOF'\n# data\nEOF"
+    assert _active_lines(strip_hash_comments(source)) == [
+        "((echo a); echo b) && cat <<'EOF'",
+        "# data",
+        "EOF",
+    ]
+
+
+def test_strip_hash_comments_ignores_adjacent_arithmetic() -> None:
+    keyword_adjacent = "if((1<<FLAG)); then echo hi; fi\n# comment"
+    assert _active_lines(strip_hash_comments(keyword_adjacent)) == [
+        "if((1<<FLAG)); then echo hi; fi",
+    ]
+    brace_adjacent = "{((1<<FLAG));}\n# comment"
+    assert _active_lines(strip_hash_comments(brace_adjacent)) == [
+        "{((1<<FLAG));}",
+    ]
+
+
+def test_strip_powershell_comments_respects_outside_quote_backticks() -> None:
+    escaped_quote = 'Write-Host `"literal\n# real comment'
+    assert _active_lines(strip_powershell_comments(escaped_quote)) == [
+        'Write-Host `"literal',
+    ]
+    escaped_block = "Write-Host `<# literal\n# real comment"
+    assert _active_lines(strip_powershell_comments(escaped_block)) == [
+        "Write-Host `<# literal",
+    ]
+    trailing_backtick = "Write-Host end`"
+    assert _active_lines(strip_powershell_comments(trailing_backtick)) == [
+        "Write-Host end`",
+    ]
+
+
+def test_strip_powershell_comments_separates_tokens_on_inline_block() -> None:
+    assert _active_lines(strip_powershell_comments("Get-Item<#c#>-Path .")) == [
+        "Get-Item -Path .",
+    ]
+    assert _active_lines(strip_powershell_comments("Write-Host ok<#c#># comment")) == [
+        "Write-Host ok",
+    ]
