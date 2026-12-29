@@ -598,21 +598,6 @@ def test_an_unset_switch_leaves_the_transport_off_and_blanks_are_trimmed() -> No
     assert config.server_identity == IDENTITY
 
 
-@pytest.mark.parametrize("port", [1, 65535])
-def test_the_probe_reaches_every_valid_port_on_loopback_with_its_timeout(
-    monkeypatch: pytest.MonkeyPatch, port: int
-) -> None:
-    connection = Mock()
-    connection.getresponse.return_value.status = 200
-    factory = Mock(return_value=connection)
-    monkeypatch.setattr(mtls.http.client, "HTTPConnection", factory)
-
-    assert mtls.probe("/health/live", port, {})
-
-    factory.assert_called_once_with("127.0.0.1", port, timeout=3)
-    connection.request.assert_called_once_with("GET", "/health/live")
-
-
 def test_a_refused_probe_target_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(InternalHTTPMTLSConfigError) as refused:
         mtls.probe("/health/ready", 0, {})

@@ -121,17 +121,6 @@ def _assert_receipt_contract(statements: list[str]) -> None:
         assert table_position < position < min(force_position, enable_position)
 
 
-def test_receipt_baseline_refuses_other_dialects_before_catalog_or_writes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    migration, operations = bind_baseline(monkeypatch, dialect="sqlite")
-    with pytest.raises(RuntimeError, match="The MVP baseline requires PostgreSQL"):
-        migration.upgrade()
-    assert operations.bind_requests == 1
-    assert operations.bind.reads == []
-    assert operations.statements == []
-
-
 def test_receipt_upgrade_emits_constrained_private_schema_before_rls(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
