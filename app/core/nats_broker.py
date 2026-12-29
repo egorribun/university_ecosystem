@@ -203,10 +203,6 @@ def _serialize_task_uuid(value: Any) -> str:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
-def _noop() -> None:
-    return None
-
-
 # Semgrep cannot parse the PEP 695 form of a generic function, so the type is named.
 def _iter_pending(
     msgs: Sequence[Msg], pending: dict[int, Msg]
@@ -681,13 +677,14 @@ class NatsTaskBroker:
         payload: _NatsTaskPayload,
         error: str,
         *,
-        before_settle: Callable[[], None] = _noop,
+        before_settle: Callable[[], object] | None = None,
     ) -> None:
         """NAK with back-off, or park the task in the DLQ once retries are spent."""
         delivered = self._num_delivered(msg)
         if delivered >= _MAX_DELIVERIES:
             if await self._dead_letter(payload, error, delivered):
-                before_settle()
+                if before_settle is not None:
+                    before_settle()
                 await msg.term()
                 await self._erase_auth_email_message(msg)
                 return
@@ -704,7 +701,8 @@ class NatsTaskBroker:
         else:
             # Invalid configuration policy is unchanged by this bounded fix.
             delay = min(_RETRY_BASE_DELAY_S * 2 ** (delivered - 1), _RETRY_MAX_DELAY_S)
-        before_settle()
+        if before_settle is not None:
+            before_settle()
         await msg.nak(delay=delay)
 
     async def _dead_letter(
@@ -851,7 +849,7 @@ class NatsTaskBroker:
         _batch_size = max(
             1, min(100, int(os.environ.get("NATS_FETCH_BATCH_SIZE", "20")))
         )
-        sub: Any = None
+        sub: JetStreamContext.PullSubscription | None = None
         while True:
             if sub is None:
                 try:
@@ -907,6 +905,7 @@ class NatsTaskBroker:
                 pending = dict(enumerate(msgs))
                 heartbeat_task = asyncio.create_task(self._heartbeat_pending(pending))
                 for idx, msg in _iter_pending(msgs, pending):
+                    stop_heartbeat = functools.partial(pending.pop, idx, None)
                     # P1-W5-09: Validate schema before touching any field.
                     try:
                         payload = _NatsTaskPayload.model_validate(
@@ -923,7 +922,7 @@ class NatsTaskBroker:
                             len(msg.data),
                         )
                         # ACK to prevent infinite re-delivery of permanently invalid messages.
-                        pending.pop(idx, None)
+                        stop_heartbeat()
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                         continue
@@ -959,9 +958,7 @@ class NatsTaskBroker:
                                     msg,
                                     payload,
                                     f"no handler registered for task: {task_name}",
-                                    before_settle=functools.partial(
-                                        pending.pop, idx, None
-                                    ),
+                                    before_settle=stop_heartbeat,
                                 )
                                 continue
 
@@ -1034,13 +1031,11 @@ class NatsTaskBroker:
                                     msg,
                                     payload,
                                     "task timed out",
-                                    before_settle=functools.partial(
-                                        pending.pop, idx, None
-                                    ),
+                                    before_settle=stop_heartbeat,
                                 )
                                 continue
 
-                        pending.pop(idx, None)
+                        stop_heartbeat()
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
@@ -1049,7 +1044,7 @@ class NatsTaskBroker:
                             msg,
                             payload,
                             safe_error_text(exc),
-                            before_settle=functools.partial(pending.pop, idx, None),
+                            before_settle=stop_heartbeat,
                         )
             except nats.errors.TimeoutError:
                 continue
