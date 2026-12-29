@@ -125,7 +125,7 @@ describe("EventsFeature contracts", () => {
     })
   })
 
-  it("rebinds resetFilters when navigate or tab changes across renders", () => {
+  it("rebinds resetFilters when tab changes and when navigate changes", () => {
     const firstNavigate = vi.fn<(options: NavigateCall) => void>()
     const secondNavigate = vi.fn<(options: NavigateCall) => void>()
     const initial = { tab: "active", q: "ai", loc: "Room 1", cat: "lecture" }
@@ -133,13 +133,24 @@ describe("EventsFeature contracts", () => {
     routerState.navigate = firstNavigate
 
     const { rerender } = render(<EventsFeature />)
-    routerState.navigate = secondNavigate
     routerState.search = { ...initial, tab: "my" }
     rerender(<EventsFeature />)
 
     fireEvent.click(screen.getByRole("button", { name: enSchedule.empty.resetFilters }))
 
-    expect(firstNavigate).not.toHaveBeenCalled()
+    expect(firstNavigate).toHaveBeenCalledTimes(1)
+    expect(firstNavigate.mock.calls[0]?.[0].search(initial)).toEqual({
+      tab: "active",
+      q: "ai",
+      loc: "Room 1",
+    })
+
+    routerState.navigate = secondNavigate
+    rerender(<EventsFeature />)
+
+    fireEvent.click(screen.getByRole("button", { name: enSchedule.empty.resetFilters }))
+
+    expect(firstNavigate).toHaveBeenCalledTimes(1)
     expect(secondNavigate).toHaveBeenCalledTimes(1)
     expect(secondNavigate.mock.calls[0]?.[0].search(initial)).toEqual({
       tab: "active",
