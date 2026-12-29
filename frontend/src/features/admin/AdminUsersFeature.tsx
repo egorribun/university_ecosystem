@@ -102,6 +102,7 @@ export function AdminUsersFeature() {
     latestMutationRequestIds.current.clear()
     setMutationErrors(new Map())
     setUserToDelete(null)
+    setConfirmDeleteName("")
     setDeletingMutationScope(null)
   }, [actingUserId])
 
@@ -148,6 +149,7 @@ export function AdminUsersFeature() {
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
+        if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
@@ -482,7 +484,7 @@ export function AdminUsersFeature() {
             </>
           )}
 
-          <TeacherLinksCard />
+          <TeacherLinksCard key={actingUserId ?? "none"} />
         </div>
       </div>
       <ConfirmDialog

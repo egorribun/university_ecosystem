@@ -17,8 +17,46 @@ vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )
 
+const teacherLinksMockState = vi.hoisted(() => ({ enabled: false }))
+const confirmDialogMockState = vi.hoisted(() => ({ captureClosedMessage: false }))
+
 // The teacher names card has its own tests and its own requests.
-vi.mock("../components/TeacherLinksCard", () => ({ TeacherLinksCard: () => null }))
+vi.mock("../components/TeacherLinksCard", async () => {
+  const { useState } = await import("react")
+  return {
+    TeacherLinksCard: function TeacherLinksCardStub() {
+      const [outcome, setOutcome] = useState<string | null>(null)
+      if (!teacherLinksMockState.enabled) return null
+      return (
+        <div>
+          <button type="button" onClick={() => setOutcome("1 lesson linked")}>
+            Trigger teacher link
+          </button>
+          {outcome ? <p role="status">{outcome}</p> : null}
+        </div>
+      )
+    },
+  }
+})
+
+vi.mock("@/components/ui/ConfirmDialog", async () => {
+  const actual = await vi.importActual<typeof import("@/components/ui/ConfirmDialog")>(
+    "@/components/ui/ConfirmDialog"
+  )
+  return {
+    ...actual,
+    ConfirmDialog: function ConfirmDialogWithExitSnapshot(props: ConfirmDialogProps) {
+      return (
+        <>
+          <actual.ConfirmDialog {...props} />
+          {confirmDialogMockState.captureClosedMessage && !props.open ? (
+            <div data-testid="closed-confirm-dialog-message">{props.message}</div>
+          ) : null}
+        </>
+      )
+    },
+  }
+})
 
 vi.mock("@/api/client", () => ({
   default: {
@@ -32,6 +70,7 @@ vi.mock("@/api/client", () => ({
 
 import api from "@/api/client"
 import type { AdminUser, Group } from "@/api/hooks/adminUsers"
+import type { ConfirmDialogProps } from "@/components/ui/ConfirmDialog"
 import { AuthContext } from "@/contexts/AuthContext"
 import { createTestQueryClient } from "@/tests/helpers/renderWithRouter"
 import type { User } from "@/types/User"
@@ -227,6 +266,8 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup()
+  teacherLinksMockState.enabled = false
+  confirmDialogMockState.captureClosedMessage = false
   for (const client of activeClients.splice(0)) {
     client.clear()
   }
@@ -813,6 +854,89 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(within(table).getByRole("columnheader", { name: /Email/ })).toHaveAttribute(
       "aria-sort",
       "none"
+    )
+  })
+
+  it("remounts TeacherLinksCard and clears its state when the acting admin changes", async () => {
+    teacherLinksMockState.enabled = true
+    const adminA = makeAuthUser("admin-1", "Admin One", "admin1@example.edu")
+    const adminB = makeAuthUser("admin-2", "Admin Two", "admin2@example.edu")
+
+    const { user, rerenderWithAuth } = renderFeature({
+      authValue: makeAuthValue(adminA, false),
+    })
+    await screen.findByRole("table")
+
+    await user.click(screen.getByRole("button", { name: "Trigger teacher link" }))
+    expect(screen.getByRole("status")).toHaveTextContent("1 lesson linked")
+
+    rerenderWithAuth(makeAuthValue(adminB, false))
+
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("does not invalidate queries when a superseded group change resolves late", async () => {
+    const firstPatch = deferred<AxiosResponse<unknown>>()
+    const secondPatch = deferred<AxiosResponse<unknown>>()
+    apiPatchMock.mockReturnValueOnce(firstPatch.promise).mockReturnValueOnce(secondPatch.promise)
+
+    const { queryClient } = renderFeature()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const table = await screen.findByRole("table")
+    const groupSelect = within(getDesktopRow(table, "Bob Unassigned")).getByRole("combobox", {
+      name: "Group for Bob Unassigned",
+    })
+    await within(groupSelect).findByRole("option", { name: "Alpha" })
+
+    fireEvent.change(groupSelect, { target: { value: "g1" } })
+    fireEvent.change(groupSelect, { target: { value: "g2" } })
+
+    expect(apiPatchMock).toHaveBeenCalledTimes(2)
+    expect(apiPatchMock).toHaveBeenNthCalledWith(1, "/users/u-student-unassigned", {
+      group_id: "g1",
+    })
+    expect(apiPatchMock).toHaveBeenNthCalledWith(2, "/users/u-student-unassigned", {
+      group_id: "g2",
+    })
+
+    await act(async () => {
+      secondPatch.resolve(makeAxiosResponse({ success: true }))
+      await secondPatch.promise
+    })
+    await waitFor(() => {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
+    })
+
+    invalidateSpy.mockClear()
+
+    await act(async () => {
+      firstPatch.resolve(makeAxiosResponse({ success: true }))
+      await firstPatch.promise
+    })
+    expect(invalidateSpy).not.toHaveBeenCalled()
+  })
+
+  it("clears the delete confirmation name when the acting admin changes", async () => {
+    confirmDialogMockState.captureClosedMessage = true
+    const { user, rerenderWithAuth } = renderFeature({
+      authValue: makeAuthValue(currentAdmin, false),
+    })
+    const table = await screen.findByRole("table")
+
+    await user.click(
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
+    )
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+    expect(dialog).toHaveAccessibleDescription(/Alice Student/)
+
+    rerenderWithAuth(makeAuthValue(nextAdmin, false))
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(screen.getByTestId("closed-confirm-dialog-message")).not.toHaveTextContent(
+      /Alice Student/
     )
   })
 })
