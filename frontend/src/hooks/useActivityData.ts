@@ -44,6 +44,7 @@ import {
  */
 /** Items per section the backend returns in `recent` (mirrors analytics_service `_RECENT_LIMIT`). */
 const HEATMAP_SECTION_LIMIT = 5
+const HEATMAP_UNCOVERED_DATE = "9999-12-31"
 const DATE_ONLY_PATTERN = /^\d{4}-\d{2}-\d{2}$/
 
 const toCampusDayKey = (value: string, timeZone: string | null): string =>
@@ -51,10 +52,10 @@ const toCampusDayKey = (value: string, timeZone: string | null): string =>
 
 /** First complete day after a capped boundary, or null for an uncapped section. */
 const sectionCoverage = (
-  items: readonly { date: string }[] | undefined,
+  items: readonly { date: string }[],
   timeZone: string | null
 ): string | null => {
-  if (!items || items.length < HEATMAP_SECTION_LIMIT) return null
+  if (items.length < HEATMAP_SECTION_LIMIT) return null
   const oldest = items
     .map((item) => toCampusDayKey(item.date, timeZone))
     .reduce((day, candidate) => (candidate < day ? candidate : day))
@@ -254,13 +255,14 @@ export default function useActivityData() {
   // A row cap can truncate the oldest sampled day itself. Only subsequent days
   // are complete; the boundary day and all earlier days must remain unknown.
   const heatmapCoveredFrom = useMemo(() => {
-    const coverage = [attendance?.recent, grades?.recent, participation?.recent]
+    if (!attendance || !grades || !participation) return HEATMAP_UNCOVERED_DATE
+    const coverage = [attendance.recent, grades.recent, participation.recent]
       .map((section) => sectionCoverage(section, campusTimeZone))
       .filter((day): day is string => day !== null)
     return coverage.length > 0
       ? coverage.reduce((latest, day) => (day > latest ? day : latest))
       : null
-  }, [attendance?.recent, grades?.recent, participation?.recent, campusTimeZone])
+  }, [attendance, grades, participation, campusTimeZone])
 
   return {
     t,

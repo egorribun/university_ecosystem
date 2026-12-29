@@ -148,7 +148,7 @@ class UserAnalyticsService:
                 counts["registered"] += int(registered)
 
                 if registered:
-                    recent_candidates.append((self._as_utc(row.registered_at), row))
+                    recent_candidates.append((starts_at, row))
 
         percent = attended / total * 100 if total else 0.0
         previous_percent = (
