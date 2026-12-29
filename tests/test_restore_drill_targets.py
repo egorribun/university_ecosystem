@@ -9,6 +9,7 @@ import secrets
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -1084,6 +1085,49 @@ def test_role_bootstrap_cleans_up_and_redacts_when_psql_fails() -> None:
     mkdir_cmd = next(c for c in fake.commands if c[0] == "exec" and "mkdir" in c)
     scratch = mkdir_cmd[4]
     assert fake.commands[-1] == ["exec", endpoint.container, "rm", "-rf", scratch]
+
+
+@pytest.mark.parametrize("has_admin_password", [True, False])
+def test_role_bootstrap_scrubs_passwords_without_cli_redactor(
+    has_admin_password: bool,
+) -> None:
+    fake = FakeDocker()
+    endpoint = _target_endpoint()
+    if not has_admin_password:
+        endpoint = replace(endpoint, password="")
+    passwords = _role_passwords()
+    app_secret = passwords["app"]
+    admin_secret = endpoint.password
+    detail = (
+        f"ERROR: failed for {app_secret} and {admin_secret}"
+        if has_admin_password
+        else f"ERROR: failed for {app_secret}"
+    )
+
+    def failing_exec(argv: list[str]) -> Any:
+        if "psql" in argv:
+            return completed(2, stderr=detail)
+        return completed(0)
+
+    fake.exec_handler = failing_exec
+    cli = targets.DockerCli("docker", runner=fake, environ={})
+
+    with pytest.raises(targets.DrillError) as caught:
+        targets.run_role_bootstrap(
+            cli,
+            endpoint,
+            database=endpoint.database,
+            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
+            role_passwords=passwords,
+        )
+
+    message = str(caught.value)
+    assert app_secret not in message
+    if has_admin_password:
+        assert admin_secret not in message
+        assert "***" in message
+    else:
+        assert "ERROR: failed for ***" in message
 
 
 def test_role_bootstrap_cleans_up_when_cp_fails() -> None:

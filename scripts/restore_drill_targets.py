@@ -955,7 +955,15 @@ def run_role_bootstrap(
             timeout=300,
         )
         if result.returncode != 0:
-            tail = cli.redact(result.stderr.strip())[-400:]
+            cleaned = cli.redact(result.stderr.strip())
+            for secret in sorted(
+                (*role_passwords.values(), endpoint.password),
+                key=len,
+                reverse=True,
+            ):
+                if secret:
+                    cleaned = cleaned.replace(secret, "***")
+            tail = cleaned[-400:]
             raise DrillError(
                 f"role bootstrap failed with exit code {result.returncode}: {tail}"
             )
