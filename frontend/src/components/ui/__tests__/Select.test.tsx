@@ -820,6 +820,84 @@ describe("Select — keyboard", () => {
     fireEvent.keyDown(btn, { key: "a", altKey: true })
     expect(btn).toHaveAttribute("aria-activedescendant", optionId(1))
   })
+
+  it.each(["altKey", "ctrlKey", "metaKey"] as const)(
+    "ignores %s-modified Space when closed",
+    (modifier) => {
+      renderSelect()
+      const btn = trigger()
+      const event = new KeyboardEvent("keydown", {
+        key: " ",
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(btn, event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(btn).toHaveAttribute("aria-expanded", "false")
+    }
+  )
+
+  it.each(["altKey", "ctrlKey", "metaKey"] as const)(
+    "ignores %s-modified Space when open with no type-ahead buffer",
+    (modifier) => {
+      const onValueChange = vi.fn()
+      renderSelect({ onValueChange })
+      const btn = trigger()
+      fireEvent.click(btn)
+      const event = new KeyboardEvent("keydown", {
+        key: " ",
+        [modifier]: true,
+        bubbles: true,
+        cancelable: true,
+      })
+      fireEvent(btn, event)
+      expect(event.defaultPrevented).toBe(false)
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(btn).toHaveAttribute("aria-expanded", "true")
+    }
+  )
+
+  it.each(["altKey", "ctrlKey", "metaKey"] as const)(
+    "ignores %s-modified Space during active type-ahead",
+    (modifier) => {
+      vi.useFakeTimers()
+      try {
+        const onValueChange = vi.fn()
+        render(
+          <Select
+            id="sel"
+            options={[
+              { value: "1", label: "Ivan Ivanov" },
+              { value: "2", label: "Ivan Petrov" },
+            ]}
+            onValueChange={onValueChange}
+          />
+        )
+        const btn = trigger()
+        fireEvent.click(btn)
+
+        for (const key of ["i", "v", "a", "n"]) {
+          fireEvent.keyDown(btn, { key })
+        }
+        const event = new KeyboardEvent("keydown", {
+          key: " ",
+          [modifier]: true,
+          bubbles: true,
+          cancelable: true,
+        })
+        fireEvent(btn, event)
+        expect(event.defaultPrevented).toBe(false)
+        expect(onValueChange).not.toHaveBeenCalled()
+        expect(btn).toHaveAttribute("aria-expanded", "true")
+
+        fireEvent.keyDown(btn, { key: "p" })
+        expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
 })
 
 describe("Select — disabled", () => {
