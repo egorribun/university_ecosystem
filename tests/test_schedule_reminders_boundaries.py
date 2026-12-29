@@ -635,7 +635,7 @@ async def test_generate_reminders_sqlite_skips_out_of_window_empty_group_and_ded
             type="schedule.reminder",
             url="/schedule",
             dedupe_key=due_key,
-            created_at=fixed_now - dt.timedelta(minutes=30, seconds=30),
+            created_at=fixed_now - dt.timedelta(minutes=240, seconds=30),
             read=False,
         ),
         Notification(
@@ -645,7 +645,7 @@ async def test_generate_reminders_sqlite_skips_out_of_window_empty_group_and_ded
             type="schedule.reminder",
             url="/schedule",
             dedupe_key=exact_key,
-            created_at=fixed_now - dt.timedelta(minutes=30),
+            created_at=fixed_now - dt.timedelta(minutes=240),
             read=False,
         ),
     ]
