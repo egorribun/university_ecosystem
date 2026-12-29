@@ -4,7 +4,7 @@ import uuid
 from collections.abc import Sequence
 from typing import Any
 
-from sqlalchemy import or_, select, text
+from sqlalchemy import func, or_, select, text
 
 import app.models as models
 from app.repositories.base import BaseRepository
@@ -51,6 +51,7 @@ class ScheduleRepository(
 
     # Safety cap: a group cannot realistically have more schedule items than this.
     _MAX_ITEMS_PER_GROUP: int = 500
+    _TEACHER_WHITESPACE: str = " \t\n\r\v\f\u00a0"
 
     async def lock_schedule_mutations(self) -> None:
         """Serialize schedule conflict checks and writes for the active transaction.
@@ -75,7 +76,11 @@ class ScheduleRepository(
         )
 
     async def get_conflict_candidates(
-        self, group_id: uuid.UUID, teacher: str | Sequence[str] | None
+        self,
+        group_id: uuid.UUID,
+        teacher: str | Sequence[str] | None,
+        *,
+        teacher_id: uuid.UUID | None = None,
     ) -> Sequence[ScheduleDTO]:
         """Read every row relevant to a conflict check, bypassing the display limit.
 
@@ -84,13 +89,24 @@ class ScheduleRepository(
         so conflict checks use a fresh unbounded database query.
         """
         criteria = [self.model.group_id == group_id]
-        teachers: tuple[str, ...]
-        if isinstance(teacher, str):
-            teachers = (teacher,) if teacher else ()
-        else:
-            teachers = tuple(name for name in teacher or () if name)
-        if teachers:
-            criteria.append(self.model.teacher.in_(teachers))
+        raw_teachers = (teacher,) if isinstance(teacher, str) else (teacher or ())
+        normalized_teachers = tuple(
+            cleaned for name in raw_teachers if (cleaned := name.strip().lower())
+        )
+        is_sqlite = self.db.get_bind().dialect.name == "sqlite"
+        if normalized_teachers:
+            if is_sqlite:
+                # SQLite's built-in lower() is ASCII-only; fetch named rows and
+                # apply Unicode case folding below so Cyrillic matches cleanly.
+                criteria.append(self.model.teacher.is_not(None))
+            else:
+                criteria.append(
+                    func.lower(
+                        func.btrim(self.model.teacher, self._TEACHER_WHITESPACE)
+                    ).in_(normalized_teachers)
+                )
+        if teacher_id is not None:
+            criteria.append(self.model.teacher_id == teacher_id)
 
         stmt = (
             select(self.model)
@@ -99,7 +115,20 @@ class ScheduleRepository(
             .execution_options(populate_existing=True)
         )
         result = await self.db.execute(stmt)
-        return [self._to_dto(item) for item in result.scalars().all()]
+        rows = result.scalars().all()
+        if is_sqlite and normalized_teachers:
+            target_names = set(normalized_teachers)
+            rows = [
+                item
+                for item in rows
+                if item.group_id == group_id
+                or (teacher_id is not None and item.teacher_id == teacher_id)
+                or (
+                    isinstance(item.teacher, str)
+                    and item.teacher.strip().lower() in target_names
+                )
+            ]
+        return [self._to_dto(item) for item in rows]
 
     async def get_for_update_fresh(
         self, schedule_id: uuid.UUID | str

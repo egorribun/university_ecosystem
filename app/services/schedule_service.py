@@ -55,8 +55,12 @@ class ScheduleService:
             await require_teacher_account(
                 self.uow.session, data.teacher_id, tenant_id=tenant_id
             )
-        all_existing = await self.repo.get_conflict_candidates(
-            data.group_id, data.teacher
+        all_existing = (
+            await self.repo.get_conflict_candidates(
+                data.group_id, data.teacher, teacher_id=data.teacher_id
+            )
+            if data.teacher_id is not None
+            else await self.repo.get_conflict_candidates(data.group_id, data.teacher)
         )
 
         target = ScheduleItemInternal(
@@ -182,12 +186,16 @@ class ScheduleService:
             await require_teacher_account(
                 self.uow.session, teacher_id, tenant_id=tenant_id
             )
+        effective_teacher_id = update_values.get("teacher_id", sched.teacher_id)
         teacher = update_values.get("teacher", sched.teacher)
-        all_existing = [
-            item
-            for item in await self.repo.get_conflict_candidates(group_id, teacher)
-            if item.id != sched.id
-        ]
+        conflict_candidates = (
+            await self.repo.get_conflict_candidates(
+                group_id, teacher, teacher_id=effective_teacher_id
+            )
+            if effective_teacher_id is not None
+            else await self.repo.get_conflict_candidates(group_id, teacher)
+        )
+        all_existing = [item for item in conflict_candidates if item.id != sched.id]
         target = ScheduleItemInternal(
             id=sched.id,
             weekday=update_values.get("weekday", sched.weekday),

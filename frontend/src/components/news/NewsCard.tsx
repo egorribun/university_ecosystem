@@ -260,6 +260,9 @@ const areNewsCardPropsEqual = (prev: NewsCardProps, next: NewsCardProps) =>
   prev.content_en === next.content_en &&
   prev.created_at === next.created_at &&
   prev.image_url === next.image_url &&
+  prev.likes_count === next.likes_count &&
+  prev.comments_count === next.comments_count &&
+  prev.is_liked === next.is_liked &&
   prev.version === next.version &&
   prev.onChange === next.onChange &&
   prev.priority === next.priority

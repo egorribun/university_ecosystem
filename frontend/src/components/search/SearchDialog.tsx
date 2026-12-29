@@ -227,6 +227,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     enabled: showResults && !verifying && hasUser,
     staleTime: 30_000,
     meta: { persist: false },
+    networkMode: "online",
   })
 
   const local = useLocalSearch(open, debouncedQuery)

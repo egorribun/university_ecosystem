@@ -237,3 +237,120 @@ async def test_schedule_lock_is_one_key_that_the_server_can_run(db_session):
     await ScheduleRepository(server).lock_schedule_mutations()
 
     assert locks == [(namespace, operation)]
+
+
+async def test_conflict_candidates_match_teacher_id_across_groups(
+    db_session, user_factory
+):
+    teacher_user = await user_factory()
+    group_a = models.Group(name="Group A")
+    group_b = models.Group(name="Group B")
+    db_session.add_all([group_a, group_b])
+    await db_session.flush()
+
+    matched = models.Schedule(
+        group_id=group_a.id,
+        subject="Algorithms",
+        teacher="Иванов И.И.",
+        teacher_id=teacher_user.id,
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 10, 30, tzinfo=UTC),
+    )
+    unrelated = models.Schedule(
+        group_id=group_a.id,
+        subject="History",
+        teacher="Other",
+        teacher_id=None,
+        weekday="monday",
+        start_time=datetime(2026, 9, 1, 11, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 1, 12, 30, tzinfo=UTC),
+    )
+    db_session.add_all([matched, unrelated])
+    await db_session.flush()
+
+    candidates = await ScheduleRepository(db_session).get_conflict_candidates(
+        group_b.id, "И.И. Иванов", teacher_id=teacher_user.id
+    )
+
+    assert [row.id for row in candidates] == [matched.id]
+
+
+async def test_conflict_candidates_match_unicode_teacher_names_on_sqlite(db_session):
+    group_a = models.Group(name="Group A")
+    group_b = models.Group(name="Group B")
+    db_session.add_all([group_a, group_b])
+    await db_session.flush()
+
+    matched_ivanov = models.Schedule(
+        group_id=group_a.id,
+        subject="Linear Algebra",
+        teacher="  Иванов И.И.  ",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 10, 30, tzinfo=UTC),
+    )
+    unrelated_petrov = models.Schedule(
+        group_id=group_a.id,
+        subject="Physics",
+        teacher="Петров П.П.",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 11, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 12, 30, tzinfo=UTC),
+    )
+    unrelated_none = models.Schedule(
+        group_id=group_a.id,
+        subject="Seminar",
+        teacher=None,
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 13, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 14, 30, tzinfo=UTC),
+    )
+    group_b_lesson = models.Schedule(
+        group_id=group_b.id,
+        subject="Chemistry",
+        teacher="Сидоров С.С.",
+        teacher_id=None,
+        weekday="wednesday",
+        start_time=datetime(2026, 9, 3, 15, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 3, 16, 30, tzinfo=UTC),
+    )
+    db_session.add_all(
+        [matched_ivanov, unrelated_petrov, unrelated_none, group_b_lesson]
+    )
+    await db_session.flush()
+
+    repo = ScheduleRepository(db_session)
+    expected_ids = {group_b_lesson.id, matched_ivanov.id}
+    for teacher_query in ("Иванов И.И.", "иванов и.и.", "  ИВАНОВ И.И.  "):
+        candidates = await repo.get_conflict_candidates(group_b.id, teacher_query)
+        assert {row.id for row in candidates} == expected_ids
+
+
+async def test_conflict_candidates_trim_non_space_teacher_whitespace_on_sqlite(
+    db_session,
+):
+    group_a = models.Group(name="Group A")
+    group_b = models.Group(name="Group B")
+    db_session.add_all([group_a, group_b])
+    await db_session.flush()
+
+    matched = models.Schedule(
+        group_id=group_a.id,
+        subject="Topology",
+        teacher="\tИванов И.И.\n\u00a0",
+        teacher_id=None,
+        weekday="thursday",
+        start_time=datetime(2026, 9, 4, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 4, 10, 30, tzinfo=UTC),
+    )
+    db_session.add(matched)
+    await db_session.flush()
+
+    candidates = await ScheduleRepository(db_session).get_conflict_candidates(
+        group_b.id, "\r\nиванов и.и.\t"
+    )
+    assert [row.id for row in candidates] == [matched.id]

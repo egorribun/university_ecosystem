@@ -1,3 +1,4 @@
+import { onlineManager } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import * as v from "valibot"
 import { scheduleGroupsQueryOptions, pageScheduleQueryOptions } from "@/api/hooks/schedule"
@@ -26,12 +27,13 @@ export const Route = createFileRoute("/_auth/schedule")({
   // and error states.
   validateSearch: (search: Record<string, unknown>) => v.parse(scheduleSearchSchema, search),
   loader: async ({ context }) => {
-    if (import.meta.env.SSR) return
+    if (import.meta.env.SSR || !onlineManager.isOnline()) return
     const [userResult] = await Promise.allSettled([
       context.queryClient.ensureQueryData({ ...currentUserQueryOptions(), retry: false }),
       context.queryClient.ensureQueryData({ ...scheduleGroupsQueryOptions(), retry: false }),
     ])
     if (
+      onlineManager.isOnline() &&
       userResult.status === "fulfilled" &&
       userResult.value &&
       typeof userResult.value.group_id === "string"

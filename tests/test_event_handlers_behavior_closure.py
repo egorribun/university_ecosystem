@@ -93,7 +93,7 @@ async def test_created_notification_handler_uses_durable_locale(
 ) -> None:
     entity_id = uuid4()
     event = event_type(**{id_field: entity_id, "locale": "en"})
-    record = SimpleNamespace(id=entity_id)
+    record = SimpleNamespace(id=entity_id, is_active=True)
     db = AsyncMock()
     db.get.return_value = record
     notify = AsyncMock()

@@ -175,6 +175,7 @@ def cached_endpoint(
                         "if_none_match",
                         "background",
                         "notifications",
+                        "service",
                     )
                 }
 

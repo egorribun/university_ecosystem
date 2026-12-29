@@ -31,11 +31,10 @@ export function getScheduleEntries(
     )
     .map((lesson): SearchEntry => {
       const type = labels.type(lesson.lesson_type, lesson.lesson_type_display)
-      // A lesson outside one's own group is reached through its timetable.
-      const group =
-        lesson.group_name === undefined
-          ? ""
-          : `group=${encodeURIComponent(String(lesson.group_id))}&`
+      // Include the lesson's group when known so opening the link switches back
+      // even when the schedule page is showing another group.
+      const groupId = lesson.group_id?.trim()
+      const group = groupId ? `group=${encodeURIComponent(groupId)}&` : ""
       const summary = [
         labels.day(lesson.weekday),
         [getTimeStr(lesson), getEndTimeStr(lesson)].filter(Boolean).join("–"),

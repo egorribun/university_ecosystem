@@ -255,6 +255,25 @@ async def test_conflict_candidates_accept_multiple_teacher_names():
     assert candidates == [dto]
     statement = str(repo.db.execute.await_args.args[0])
     assert "schedule.group_id" in statement
-    assert "schedule.teacher IN" in statement
+    assert "lower(btrim(schedule.teacher," in statement
     assert " OR " in statement
     assert "LIMIT" not in statement.upper()
+
+
+@pytest.mark.asyncio
+async def test_conflict_candidates_postgresql_trims_non_space_teacher_whitespace():
+    from sqlalchemy.dialects import postgresql
+
+    repo = ScheduleRepository(MagicMock())
+    group_id = uuid4()
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = []
+    repo.db.execute = AsyncMock(return_value=result)
+
+    await repo.get_conflict_candidates(group_id, "\tИванов И.И.\n")
+
+    stmt = repo.db.execute.await_args.args[0]
+    compiled = stmt.compile(dialect=postgresql.dialect())
+    sql = str(compiled)
+    assert "lower(btrim(schedule.teacher," in sql
+    assert " \t\n\r\v\f\u00a0" in compiled.params.values()
