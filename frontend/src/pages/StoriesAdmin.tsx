@@ -212,6 +212,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     fileInputRef,
     handleCoverChange,
     resetCover: handleCoverReset,
+    resolvePendingCover,
   } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
   const updatingCoverRef = useRef(false)
@@ -263,7 +264,14 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     setActionError(null)
     setUpdatingCover(true)
     try {
-      const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
+      let coverToUpload = selectedCover
+      const pendingCover = resolvePendingCover()
+      if (pendingCover) {
+        const checkedCover = await pendingCover
+        if (!checkedCover) return
+        coverToUpload = checkedCover
+      }
+      const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
       const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
       await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
       handleCoverReset()
