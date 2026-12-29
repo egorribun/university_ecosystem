@@ -412,8 +412,23 @@ async def _prune_expired_partition(
                                 ),
                             )
                         )
+                await conn.exec_driver_sql(
+                    f"ALTER TABLE {parent} DETACH PARTITION {child}"
+                )
                 await conn.exec_driver_sql(f"DROP TABLE {child}")
     except (OSError, ConnectionError, SQLAlchemyError, TypeError, ValueError) as exc:
+        orig = getattr(exc, "orig", None)
+        if any(
+            getattr(err, "sqlstate", None) == "55P03"
+            or getattr(err, "pgcode", None) == "55P03"
+            for err in (exc, orig, getattr(orig, "__cause__", None))
+        ):
+            logger.warning(
+                "Deferring prune of busy partition %s (%s)",
+                candidate.partition_name,
+                type(exc).__name__,
+            )
+            return False
         logger.warning(
             "Could not safely prune partition %s (%s)",
             candidate.partition_name,

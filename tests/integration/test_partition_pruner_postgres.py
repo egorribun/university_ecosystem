@@ -14,7 +14,7 @@ from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import create_async_engine
 
@@ -662,7 +662,37 @@ async def test_ensure_partitions_prunes_expired_notifications_with_cross_month_d
     )
     monkeypatch.setattr(settings, "partition_warmup_months", -1)
     monkeypatch.setattr(settings, "partition_retention_days", retention_days)
-    assert await partition_manager.ensure_partitions_exist(strict=True) is True
+    executed_sql: list[str] = []
+
+    def _capture_sql(
+        _conn, _cursor, statement: str, _parameters, _context, _executemany
+    ) -> None:
+        executed_sql.append(" ".join(statement.split()).lower())
+
+    event.listen(engine.sync_engine, "before_cursor_execute", _capture_sql)
+    try:
+        assert await partition_manager.ensure_partitions_exist(strict=True) is True
+    finally:
+        event.remove(engine.sync_engine, "before_cursor_execute", _capture_sql)
+
+    delete_index = next(
+        index
+        for index, stmt in enumerate(executed_sql)
+        if stmt.startswith("delete from ") and "notification_deliveries" in stmt
+    )
+    detach_index = next(
+        index
+        for index, stmt in enumerate(executed_sql)
+        if stmt.startswith("alter table ")
+        and "detach partition" in stmt
+        and expired_notifications in stmt
+    )
+    drop_index = next(
+        index
+        for index, stmt in enumerate(executed_sql)
+        if stmt.startswith("drop table ") and expired_notifications in stmt
+    )
+    assert delete_index < detach_index < drop_index
 
     async with engine.connect() as connection:
         assert not await _exists(connection, schema, expired_notifications)
@@ -697,7 +727,7 @@ async def test_ensure_partitions_prunes_expired_notifications_with_cross_month_d
         assert linked_count == 0
 
 
-async def test_ensure_partitions_strict_raises_when_fk_child_blocks_drop(
+async def test_ensure_partitions_strict_defers_when_access_share_lock_blocks_prune(
     owned_fk_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from app.core.config import settings
@@ -768,11 +798,13 @@ async def test_ensure_partitions_strict_raises_when_fk_child_blocks_drop(
         await blocker.execute(
             text(f"LOCK TABLE ONLY {expired_notifications} IN ACCESS SHARE MODE")
         )
-        with pytest.raises(partition_manager.PartitionMaintenanceError):
+        assert (
             await asyncio.wait_for(
                 partition_manager.ensure_partitions_exist(strict=True),
                 timeout=10,
             )
+            is True
+        )
         await blocker.rollback()
 
     async with engine.connect() as connection:
@@ -795,3 +827,94 @@ async def test_ensure_partitions_strict_raises_when_fk_child_blocks_drop(
             )
         ).scalar_one()
         assert child_count == 1
+
+
+async def test_ensure_partitions_strict_raises_when_non_lock_fk_error_blocks_detach(
+    owned_fk_postgres: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.core.config import settings
+    from app.services import partition_manager
+
+    schema, engine = owned_fk_postgres.schema, owned_fk_postgres.engine
+    expired_start, later_start, _later_end, retention_days = _recent_prune_window()
+    expired_notifications = (
+        f"notifications_y{expired_start.year:04}m{expired_start.month:02}"
+    )
+    notification_id = uuid.uuid4()
+    notification_created_at = expired_start + timedelta(days=1)
+    pin_id = uuid.uuid4()
+
+    async with engine.begin() as connection:
+        await _create_month(
+            connection,
+            expired_notifications,
+            expired_start.isoformat(),
+            later_start.isoformat(),
+        )
+        await connection.execute(
+            text(
+                "CREATE TABLE notification_audit_pins ("
+                "id uuid PRIMARY KEY, "
+                "notification_id uuid NOT NULL, "
+                "notification_created_at timestamptz NOT NULL, "
+                "CONSTRAINT fk_notification_audit_pins_notification "
+                "FOREIGN KEY (notification_id, notification_created_at) "
+                "REFERENCES notifications(id, created_at) ON DELETE RESTRICT"
+                ")"
+            )
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO notifications (id, created_at, marker) "
+                "VALUES (:id, :created_at, 'pinned-parent')"
+            ),
+            {"id": notification_id, "created_at": notification_created_at},
+        )
+        await connection.execute(
+            text(
+                "INSERT INTO notification_audit_pins "
+                "(id, notification_id, notification_created_at) "
+                "VALUES (:pin_id, :notification_id, :notification_created_at)"
+            ),
+            {
+                "pin_id": pin_id,
+                "notification_id": notification_id,
+                "notification_created_at": notification_created_at,
+            },
+        )
+
+    monkeypatch.setattr(partition_manager, "engine", engine)
+    monkeypatch.setattr(
+        partition_manager,
+        "PARTITIONED_TABLES",
+        [
+            table
+            for table in partition_manager.PARTITIONED_TABLES
+            if table[0] in {"notification_deliveries", "notifications"}
+        ],
+    )
+    monkeypatch.setattr(settings, "partition_warmup_months", -1)
+    monkeypatch.setattr(settings, "partition_retention_days", retention_days)
+
+    with pytest.raises(partition_manager.PartitionMaintenanceError):
+        await asyncio.wait_for(
+            partition_manager.ensure_partitions_exist(strict=True),
+            timeout=10,
+        )
+
+    async with engine.connect() as connection:
+        assert await _exists(connection, schema, expired_notifications)
+        parent_count = (
+            await connection.execute(
+                text("SELECT count(*) FROM notifications WHERE id = :notification_id"),
+                {"notification_id": notification_id},
+            )
+        ).scalar_one()
+        assert parent_count == 1
+        pin_count = (
+            await connection.execute(
+                text("SELECT count(*) FROM notification_audit_pins WHERE id = :pin_id"),
+                {"pin_id": pin_id},
+            )
+        ).scalar_one()
+        assert pin_count == 1
