@@ -2413,15 +2413,21 @@ func (h *Hub) enqueueChatDelivery(
 	if h.stopped.Load() {
 		return
 	}
-	if requireSequence && wsMsg.replaySequence() > 0 {
-		reason := sequencedChatUndeliverableReason(wsMsg)
-		if reason == "oversized" {
-			reason = replaceOversizedChatPayload(wsMsg)
-		}
-		if reason != "" {
+	sequenced := requireSequence && wsMsg.replaySequence() > 0
+	reason := sequencedChatUndeliverableReason(wsMsg)
+	if reason == "oversized" {
+		reason = replaceOversizedChatPayload(wsMsg)
+	}
+	if reason != "" {
+		if sequenced {
 			h.rejectUndeliverableSequencedChat(ctx, msg, wsMsg, reason)
 			return
 		}
+		BroadcastDropsTotal.Inc()
+		h.Logger.WarnContext(ctx, "ws-hub: unsequenced chat message cannot be broadcast; resynchronizing room",
+			"room", wsMsg.Room, "reason", reason)
+		h.scheduleFailRoomClients(wsMsg.Room)
+		return
 	}
 	select {
 	case h.Broadcast <- wsMsg:
