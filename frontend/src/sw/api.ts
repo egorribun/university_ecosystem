@@ -332,9 +332,18 @@ export function initApiCaching() {
         request.cache === "no-store" ||
         /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {
-        // Bypassing storage must not bypass the session response fence.
+        // Bypassing storage must not bypass the session response fence or stale-cache invalidation.
         const response = await fetch(request)
-        return (await ownsSession(scope, lineage)) ? response : Response.error()
+        if (!(await ownsSession(scope, lineage))) return Response.error()
+        if (confirmed && scope) {
+          if (response.status === 401) {
+            await clearSessionCaches()
+          } else if (!allowsStorage(response)) {
+            const cache = await caches.open(`${API_CACHE}:${scope}`)
+            await cache.delete(request)
+          }
+        }
+        return response
       }
       const cacheName = `${API_CACHE}:${scope}`
       // Storage never waits: a suspended namespace is neither read nor written.
