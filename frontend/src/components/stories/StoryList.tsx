@@ -185,7 +185,7 @@ export const StoryList = memo(function StoryList({
     }
     window.addEventListener("click", clearDragged)
     return () => window.removeEventListener("click", clearDragged)
-  }, [loading, hasStories])
+  }, [])
 
   /** CSS mask for edge fade indicators; "none" has no mask */
   const fadeMask = FADE_MASKS[scrollEdge]
