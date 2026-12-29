@@ -824,6 +824,23 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         return result.scalar_one_or_none()
 
+    async def select_active_group_heir(
+        self, chat_id: uuid.UUID, excluded_user_id: uuid.UUID
+    ) -> uuid.UUID | None:
+        """Return the earliest-joined non-erased member other than ``excluded_user_id``."""
+        result = await self.db.execute(
+            select(chat_participants.c.user_id)
+            .join(User, User.id == chat_participants.c.user_id)
+            .where(
+                chat_participants.c.chat_id == chat_id,
+                chat_participants.c.user_id != excluded_user_id,
+                ~_account_erased(),
+            )
+            .order_by(chat_participants.c.joined_at, chat_participants.c.user_id)
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
     async def any_account_not_erased(self, user_ids: Sequence[uuid.UUID]) -> bool:
         """Return whether any of these members can still be somebody's account.
 
