@@ -50,6 +50,11 @@ export function EventAboutEditor({
   const [draft, setDraft] = useState(baseline)
   const [saving, setSaving] = useState(false)
   const sectionRef = useRef<HTMLHeadingElement | null>(null)
+  const savedVersionRef = useRef<{
+    eventId: string
+    baseVersion: string | null | undefined
+    nextVersion: string
+  } | null>(null)
   // What the textarea was filled from: the text and the version it was read at.
   const [opened, setOpened] = useState<AboutText>({ text: baseline, version: event.version })
 
@@ -60,8 +65,13 @@ export function EventAboutEditor({
   const conflict = useEditConflict(loadLatest)
 
   const handleEdit = () => {
+    const saved = savedVersionRef.current
+    const nextVersion =
+      saved !== null && saved.eventId === event.id && saved.baseVersion === event.version
+        ? saved.nextVersion
+        : event.version
     setDraft(baseline)
-    setOpened({ text: baseline, version: event.version })
+    setOpened({ text: baseline, version: nextVersion })
     conflict.clear()
     setEditing(true)
   }
@@ -78,13 +88,20 @@ export function EventAboutEditor({
     setSaving(true)
     try {
       const payloadKey = language === "en" ? "about_en" : "about"
-      await telemetryContext.run(() =>
-        api.patch(
+      const response = await telemetryContext.run(() =>
+        api.patch<Partial<Event>>(
           `/events/${event.id}`,
           { [payloadKey]: text.trim() },
           { headers: ifMatch(version) }
         )
       )
+      if (typeof response?.data?.version === "string" && response.data.version.length > 0) {
+        savedVersionRef.current = {
+          eventId: event.id,
+          baseVersion: event.version,
+          nextVersion: response.data.version,
+        }
+      }
       setEditing(false)
       onSuccess(t("events:detail.messages.aboutUpdated"))
       await telemetryContext.run(onUpdate)
