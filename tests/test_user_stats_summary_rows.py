@@ -21,7 +21,6 @@ def attendance_key(row):
     return (
         norm(row.starts_at),
         row.title,
-        norm(row.registered_at) if row.registered_at else None,
         bool(row.is_registered),
     )
 
@@ -228,10 +227,6 @@ async def test_summary_all_kind_subsets_match_existing_rows(db_session, user_fac
                     else []
                 )
                 assert all(x.starts_at.tzinfo == UTC for x in actual.attendance)
-                assert all(
-                    x.registered_at is None or x.registered_at.tzinfo == UTC
-                    for x in actual.attendance
-                )
                 assert all(
                     x.created_at.tzinfo == UTC and isinstance(x.score, float)
                     for x in actual.grades

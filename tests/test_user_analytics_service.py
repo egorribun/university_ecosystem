@@ -492,13 +492,11 @@ def test_attendance_recent_tie_break_never_compares_row_objects(
         UserAttendanceRow(
             starts_at=shared_start,
             title="First Registered",
-            registered_at=datetime(2026, 9, 28, 10, 0, tzinfo=UTC),
             is_registered=True,
         ),
         UserAttendanceRow(
             starts_at=shared_start,
             title="Second Registered",
-            registered_at=datetime(2026, 9, 29, 10, 0, tzinfo=UTC),
             is_registered=True,
         ),
     ]
@@ -527,14 +525,12 @@ def test_attendance_recent_orders_by_event_start_time(
         UserAttendanceRow(
             starts_at=datetime(2026, 9, 29, 10, 0, tzinfo=UTC),
             title="Newest Event",
-            registered_at=datetime(2026, 9, 1, 8, 0, tzinfo=UTC),
             is_registered=True,
         ),
         *[
             UserAttendanceRow(
                 starts_at=datetime(2026, 9, 24 - index, 10, 0, tzinfo=UTC),
                 title=f"Earlier Event {index}",
-                registered_at=datetime(2026, 9, 25 + index, 8, 0, tzinfo=UTC),
                 is_registered=True,
             )
             for index in range(5)
@@ -586,7 +582,6 @@ async def test_attendance_streak_anchor_uses_campus_timezone_not_host_timezone(
         UserAttendanceRow(
             starts_at=event_starts_at,
             title="Timezone Event",
-            registered_at=event_starts_at,
             is_registered=True,
         )
     ]
