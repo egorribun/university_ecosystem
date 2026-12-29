@@ -295,4 +295,71 @@ describe("useMessengerController — chat switch UI reset", () => {
     expect(latestController!.showSearchInChat).toBe(true)
     expect(latestController!.searchQuery).toBe("fresh")
   })
+
+  it("closes an open confirmation dialog when switching chats or navigating back to the list", async () => {
+    const snapshots: { chatId: string | null; hasConfirmDialog: boolean }[] = []
+    let latestController: ReturnType<typeof useMessengerController> | null = null
+
+    function ConfirmDialogResetHarness() {
+      const controller = useMessengerController()
+      useLayoutEffect(() => {
+        latestController = controller
+        snapshots.push({
+          chatId: controller.selectedChatId,
+          hasConfirmDialog: controller.confirmDialog !== null,
+        })
+      })
+      return null
+    }
+
+    const { HookWrapper } = createHarness()
+    const { rerender } = render(
+      <HookWrapper>
+        <ConfirmDialogResetHarness />
+      </HookWrapper>
+    )
+
+    await waitFor(() => expect(latestController?.messages[0]?.id).toBe("m-1"))
+
+    act(() => {
+      latestController!.handleClearChat()
+    })
+    expect(latestController!.confirmDialog).not.toBeNull()
+
+    snapshots.length = 0
+    mocks.paramsRef.current = { chatId: "chat-2" }
+    await act(async () => {
+      rerender(
+        <HookWrapper>
+          <ConfirmDialogResetHarness />
+        </HookWrapper>
+      )
+    })
+    expect(snapshots[0]).toEqual({ chatId: "chat-2", hasConfirmDialog: false })
+
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    await act(async () => {
+      rerender(
+        <HookWrapper>
+          <ConfirmDialogResetHarness />
+        </HookWrapper>
+      )
+    })
+    expect(latestController!.confirmDialog).toBeNull()
+
+    act(() => {
+      latestController!.handleDeleteChat()
+    })
+    expect(latestController!.confirmDialog).not.toBeNull()
+
+    mocks.paramsRef.current = {}
+    await act(async () => {
+      rerender(
+        <HookWrapper>
+          <ConfirmDialogResetHarness />
+        </HookWrapper>
+      )
+    })
+    expect(latestController!.confirmDialog).toBeNull()
+  })
 })

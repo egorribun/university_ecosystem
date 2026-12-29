@@ -401,6 +401,16 @@ const EMPTY_CHAT_UI: Omit<ScopedChatUiState, "chatId"> = {
   showGroupInfo: false,
 }
 
+type ConfirmDialogState = {
+  open: boolean
+  title: string
+  message: string
+  variant: "danger" | "warning" | "default"
+  confirmText?: string
+  cancelText?: string
+  onConfirm: () => void
+}
+
 export const useMessengerController = () => {
   const { t, i18n } = useTranslation(["messenger", "common"])
   const { user } = useAuth()
@@ -540,15 +550,23 @@ export const useMessengerController = () => {
   const [profileUser, setProfileUser] = useState<UserPublicOut | null>(null)
 
   // Dialog State
-  const [confirmDialog, setConfirmDialog] = useState<{
-    open: boolean
-    title: string
-    message: string
-    variant: "danger" | "warning" | "default"
-    confirmText?: string
-    cancelText?: string
-    onConfirm: () => void
+  const [confirmDialogState, setConfirmDialogState] = useState<{
+    chatId: string | null
+    dialog: ConfirmDialogState
   } | null>(null)
+  const confirmDialog =
+    selectedChatId !== null && confirmDialogState?.chatId === selectedChatId
+      ? confirmDialogState.dialog
+      : null
+  const setConfirmDialog = useCallback(
+    (next: ConfirmDialogState | null) => {
+      setConfirmDialogState(next ? { chatId: selectedChatId, dialog: next } : null)
+    },
+    [selectedChatId]
+  )
+  useEffect(() => {
+    setConfirmDialogState(null)
+  }, [selectedChatId])
 
   // Track Blob URLs created by optimistic message attachments
   // so they can be revoked on cleanup (component unmount) AND on mutation
@@ -1792,7 +1810,9 @@ export const useMessengerController = () => {
           ? t("messenger:confirmLeaveGroupLast")
           : t("messenger:confirmLeaveGroup")
         // Only the dialog that asked: it may be closed or replaced by now.
-        setConfirmDialog((shown) => (shown === dialog ? { ...dialog, message } : shown))
+        setConfirmDialogState((shown) =>
+          shown?.dialog === dialog ? { ...shown, dialog: { ...dialog, message } } : shown
+        )
       },
       () => undefined
     )
