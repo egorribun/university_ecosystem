@@ -317,7 +317,7 @@ describe("Dashboard page", () => {
         expect(requestedUrls).toEqual(["/schedule/group-42"])
       })
       expect(
-        queryClient.getQueryData(["dashboard", "schedule", "student", "group-42"])
+        queryClient.getQueryData(["dashboard", "schedule", "student", "group-42", "en"])
       ).toHaveLength(1)
     } finally {
       queryClient.clear()
