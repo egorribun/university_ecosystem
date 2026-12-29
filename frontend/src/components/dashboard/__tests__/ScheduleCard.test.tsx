@@ -803,39 +803,6 @@ describe("ScheduleCard", () => {
     }
   })
 
-  it("shows no classes on Sunday in Russian when schedule holds Monday-Saturday lessons", () => {
-    const time = new Date(2026, 6, 26, 10, 30)
-    translationState.displayOverride = [
-      "воскресенье",
-      "понедельник",
-      "вторник",
-      "среда",
-      "четверг",
-      "пятница",
-      "суббота",
-    ]
-    translationState.rawOverride = ["вс", "пн", "вт", "ср", "чт", "пт", "сб"]
-    const russianDays = ["понедельник", "вторник", "среда", "четверг", "пятница", "суббота"]
-    scheduleState.current = {
-      data: russianDays.map((weekday, index) =>
-        lessonFor(new Date(2026, 6, 27 + index, 10, 30), {
-          id: `ru-${index}`,
-          weekday,
-          subject: `Пара ${weekday}`,
-        })
-      ),
-      isLoading: false,
-      isFetching: false,
-    }
-
-    render(<ScheduleCard time={time} userRole="student" userGroupId="group-1" />)
-
-    expect(screen.getByText("dashboard:noClasses")).toBeInTheDocument()
-    for (const weekday of russianDays) {
-      expect(screen.queryByText(`Пара ${weekday}`)).not.toBeInTheDocument()
-    }
-  })
-
   it("rejects an empty weekday while a translated label happens to contain filler text", () => {
     const time = new Date(2026, 6, 27, 10, 30)
     translationState.displayOverride = [

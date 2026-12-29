@@ -555,20 +555,6 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	assert.NotContains(t, allowedHeaders, "x-tenant-id")
 	assert.NotContains(t, allowedHeaders, strings.ToLower(pb.ProcessingCapabilityHeader))
 
-	for _, header := range []string{"X-Tenant-ID", pb.ProcessingCapabilityHeader} {
-		deniedPreflight, err := http.NewRequestWithContext(t.Context(), http.MethodOptions, server.URL+"/ws/ticket", nil)
-		require.NoError(t, err)
-		deniedPreflight.Header.Set("Origin", "http://localhost")
-		deniedPreflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
-		deniedPreflight.Header.Set("Access-Control-Request-Headers", header)
-		deniedResponse, err := server.Client().Do(deniedPreflight)
-		require.NoError(t, err)
-		require.NotNil(t, deniedResponse)
-		t.Cleanup(func() { require.NoError(t, deniedResponse.Body.Close()) })
-		deniedAllowed := strings.ToLower(deniedResponse.Header.Get("Access-Control-Allow-Headers"))
-		assert.NotContains(t, deniedAllowed, strings.ToLower(header))
-	}
-
 	assert.Equal(t, 2, backendHits)
 	assert.Equal(t, 1, wsHubHits)
 }

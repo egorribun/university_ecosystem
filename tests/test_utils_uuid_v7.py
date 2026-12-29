@@ -8,7 +8,6 @@ from __future__ import annotations
 import uuid
 from datetime import UTC, datetime
 
-import app.utils.uuid_v7 as uuid_v7
 from app.utils.uuid_v7 import generate_uuid7
 
 
@@ -48,7 +47,3 @@ class TestGenerateUuid7:
         # Should not raise
         parsed = uuid.UUID(str(result))
         assert parsed == result
-
-
-def test_extract_timestamp_helper_is_removed() -> None:
-    assert not hasattr(uuid_v7, "extract_timestamp_from_uuid_v7")

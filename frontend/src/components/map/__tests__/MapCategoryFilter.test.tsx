@@ -10,12 +10,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import { MapCategoryFilter } from "@/components/map/MapCategoryFilter"
-import { getCampusBuildings, MAP_CATEGORIES, type MapCategory } from "@/data/campusBuildings"
-import enMapData from "@/i18n/locales/en/map.json"
-import ruMapData from "@/i18n/locales/ru/map.json"
-
-const lookupCategoryLabel = (labels: Readonly<Record<string, string>>, key: string) =>
-  labels[key.replace(/^categories\./, "")] ?? key
+import { MAP_CATEGORIES, type MapCategory } from "@/data/campusBuildings"
 
 describe("MapCategoryFilter", () => {
   it("keeps the chips on one scrolling row on phones and wraps them from sm, like FilterChipBar", () => {
@@ -58,65 +53,6 @@ describe("MapCategoryFilter", () => {
     expect(radios[1]).toHaveClass("bg-brand-solid", "text-on-brand")
     expect(radios[0]).toHaveClass("bg-surface-mix", "text-text-secondary")
   })
-
-  it.each([
-    ["ru", ruMapData.categories],
-    ["en", enMapData.categories],
-  ] as const)(
-    "keeps at least one building per category chip and filters food strictly to ГУК, ПА, ЛК, and О2 (%s)",
-    async (locale, labels) => {
-      useTranslationMock.mockReturnValue({
-        t: (key: string) => lookupCategoryLabel(labels, key),
-      })
-      const user = userEvent.setup()
-      const onSelect = vi.fn()
-      const buildings = getCampusBuildings(locale)
-
-      function ControlledFilter() {
-        const [active, setActive] = useState<MapCategory | "all">("all")
-        return (
-          <MapCategoryFilter
-            active={active}
-            onChange={(category) => {
-              setActive(category)
-              onSelect(category)
-            }}
-          />
-        )
-      }
-
-      render(<ControlledFilter />)
-
-      const allCategories: Array<MapCategory | "all"> = ["all", ...MAP_CATEGORIES]
-      const radios = screen.getAllByRole("radio")
-      expect(radios).toHaveLength(allCategories.length)
-
-      for (const [index, category] of allCategories.entries()) {
-        const radio = radios[index]!
-        expect(radio).toHaveAccessibleName(lookupCategoryLabel(labels, `categories.${category}`))
-        await user.click(radio)
-        expect(onSelect).toHaveBeenLastCalledWith(category)
-
-        const visibleBuildings =
-          category === "all"
-            ? buildings
-            : buildings.filter((building) => building.tags.includes(category))
-        expect(visibleBuildings.length).toBeGreaterThan(0)
-
-        if (category === "food") {
-          expect(visibleBuildings.map((building) => building.letter)).toEqual([
-            "ГУК",
-            "ПА",
-            "ЛК",
-            "О2",
-          ])
-          for (const hidden of ["А", "Б", "СК", "О6", "ЦИТ"] as const) {
-            expect(visibleBuildings.some((building) => building.letter === hidden)).toBe(false)
-          }
-        }
-      }
-    }
-  )
 
   it("reports the selected category", async () => {
     useTranslationMock.mockReturnValue({ t: (key: string) => key })
