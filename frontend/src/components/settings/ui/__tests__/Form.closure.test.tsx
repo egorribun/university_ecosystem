@@ -1,18 +1,9 @@
 import { render, screen } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 
-import {
-  Button,
-  fadeDelayStyle,
-  FormControlLabel,
-  SwitchControl,
-} from "@/components/settings/ui/Form"
+import { Button, FormControlLabel, SwitchControl } from "@/components/settings/ui/Form"
 
 describe("settings Form compatibility wrappers", () => {
-  it("builds the typed fade-delay custom property", () => {
-    expect(fadeDelayStyle("120ms")).toEqual({ "--fade-delay": "120ms" })
-  })
-
   it("maps supported legacy variants and sizes", () => {
     render(
       <div>

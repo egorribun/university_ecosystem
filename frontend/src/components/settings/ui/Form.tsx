@@ -1,4 +1,4 @@
-import React, { ChangeEvent, type CSSProperties } from "react"
+import React, { ChangeEvent } from "react"
 import { cn } from "@/utils/cn"
 import {
   Button as GlobalButton,
@@ -55,10 +55,6 @@ export function Button<T extends React.ElementType = "button">({
 
 // Types
 export type ThemeMode = "system" | "light" | "dark"
-
-// Helper functions
-export const fadeDelayStyle = (value: string): CSSProperties =>
-  ({ "--fade-delay": value }) as CSSProperties
 
 export { TextField } from "@/components/ui/TextField"
 
