@@ -571,6 +571,7 @@ export function useChatWebSocket({
   // render cache. Keep transport deduplication independent and bounded for the
   // complete authenticated hook session, including reconnects.
   const seenMessageIdsRef = useRef<Set<string>>(new Set())
+  const suppressedEchoesRef = useRef<Map<string, Set<string>>>(new Map())
   const seenMessageSessionRef = useRef(currentUserId)
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
@@ -579,6 +580,7 @@ export function useChatWebSocket({
       accountEpochRef.current += 1
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
+      suppressedEchoesRef.current.clear()
       replayRestRecoveryRef.clear()
       pendingRevocationChecksRef.current.clear()
       seenMessageSessionRef.current = currentUserId
@@ -601,11 +603,38 @@ export function useChatWebSocket({
     mountedRef.current = true
     return () => {
       mountedRef.current = false
+      suppressedEchoesRef.current.clear()
       replayRestRecoveryRef.dispose()
     }
   }, [])
 
   useEffect(() => retainReplayCheckpoints(currentUserId), [currentUserId])
+
+  useEffect(() => {
+    return queryClient.getMutationCache().subscribe(() => {
+      if (suppressedEchoesRef.current.size === 0) return
+      const pendingChatIds = new Set<string>()
+      for (const mutation of queryClient
+        .getMutationCache()
+        .findAll({ mutationKey: SEND_MESSAGE_MUTATION_KEY, status: "pending" })) {
+        const variables = mutation.state.variables as { chatId?: unknown } | undefined
+        if (variables?.chatId !== undefined) pendingChatIds.add(String(variables.chatId))
+      }
+      for (const [chatId, messageIds] of [...suppressedEchoesRef.current.entries()]) {
+        if (pendingChatIds.has(chatId)) continue
+        suppressedEchoesRef.current.delete(chatId)
+        const items =
+          queryClient.getQueryData<MessagesListResponse>(["messages", chatId])?.items ?? []
+        if ([...messageIds].some((id) => !items.some((message) => message.id === id))) {
+          void queryClient.invalidateQueries({
+            queryKey: ["messages", chatId],
+            refetchType: "active",
+          })
+          void queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
+        }
+      }
+    })
+  }, [queryClient])
 
   const sendRoomJoin = useConstant(
     () =>
@@ -1229,8 +1258,13 @@ export function useChatWebSocket({
                 if (
                   selfAuthored &&
                   isPendingSendEcho(queryClient, validated.chat_id, validated.message.content)
-                )
+                ) {
+                  const suppressed =
+                    suppressedEchoesRef.current.get(validated.chat_id) ?? new Set<string>()
+                  suppressed.add(validated.message.id)
+                  suppressedEchoesRef.current.set(validated.chat_id, suppressed)
                   break
+                }
 
                 // `validated.message` is the Valibot `ParsedMessage`
                 // (attachments/sender validated shape-only as Record<string,unknown>);
