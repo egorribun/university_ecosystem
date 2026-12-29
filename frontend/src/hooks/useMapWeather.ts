@@ -55,16 +55,16 @@ const OpenMeteoResponseSchema = v.object({
     temperature_2m: FiniteNumberSchema,
     weather_code: FiniteNumberSchema,
     is_day: FiniteNumberSchema,
-    apparent_temperature: v.optional(FiniteNumberSchema),
-    wind_speed_10m: v.optional(FiniteNumberSchema),
-    relative_humidity_2m: v.optional(FiniteNumberSchema),
-    uv_index: v.optional(FiniteNumberSchema),
+    apparent_temperature: v.nullish(FiniteNumberSchema),
+    wind_speed_10m: v.nullish(FiniteNumberSchema),
+    relative_humidity_2m: v.nullish(FiniteNumberSchema),
+    uv_index: v.nullish(FiniteNumberSchema),
   }),
-  hourly: v.optional(
+  hourly: v.nullish(
     v.object({
-      time: v.optional(v.unknown()),
-      temperature_2m: v.optional(v.array(FiniteNumberSchema)),
-      weather_code: v.optional(v.array(FiniteNumberSchema)),
+      time: v.nullish(v.unknown()),
+      temperature_2m: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
+      weather_code: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
     })
   ),
 })
