@@ -31,6 +31,7 @@ import type { ReactNode } from "react"
 // ---------- Hoisted mocks ----------
 
 const mocks = vi.hoisted(() => ({
+  apiGet: vi.fn(),
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
@@ -63,6 +64,7 @@ class TestWebSocket {
 
 vi.mock("@/api/client", () => ({
   default: {
+    get: mocks.apiGet,
     post: mocks.apiPost,
   },
 }))
@@ -103,6 +105,7 @@ const wrapper = ({ children }: { children: ReactNode }) => {
 beforeEach(() => {
   vi.clearAllMocks()
   window.sessionStorage.clear()
+  mocks.apiGet.mockResolvedValue({ data: {} })
   mocks.apiPost.mockResolvedValue({ data: { ticket: "mock-ticket", expires_in: 15 } })
   mocks.parseWsMessage.mockReturnValue(null)
 })
@@ -1377,6 +1380,9 @@ describe("useChatWebSocket", () => {
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"] })
     expect(mocks.logError).not.toHaveBeenCalled()
+    expect(mocks.apiGet).toHaveBeenCalledExactlyOnceWith(`/chats/${chatId}`, {
+      headers: { "Cache-Control": "no-store" },
+    })
 
     session.unmount()
     vi.unstubAllGlobals()

@@ -201,7 +201,6 @@ export function usePasswordChange({
         }
 
         if (!handled) {
-          setPasswordError(message)
           setSnackbar({ text: message, severity: "error" })
         }
       } finally {

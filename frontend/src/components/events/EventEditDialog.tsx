@@ -73,6 +73,7 @@ export function EventEditDialog({
   const submittingRef = useRef(false)
   const openSessionRef = useRef(0)
   const [pendingSaveFile, setPendingSaveFile] = useState<File | null>(null)
+  const [checkingImage, setCheckingImage] = useState(false)
   const language = i18n.language.startsWith("en") ? "en" : "ru"
 
   const cancelUpload = useCallback(() => {
@@ -88,6 +89,7 @@ export function EventEditDialog({
     if (!open) {
       openSessionRef.current += 1
       setPendingSaveFile(null)
+      setCheckingImage(false)
       pendingImageCheckRef.current = null
       submittingRef.current = false
     }
@@ -124,12 +126,12 @@ export function EventEditDialog({
     },
     { timeZone: campusTimezone, originals: originalTimes }
   )
-  const busy = loading || imageLoading
+  const saving = loading || imageLoading
+  const busy = saving || checkingImage
   const blocked = conflict !== undefined && blocksSaving(conflict.state)
-  const canSave = validation.valid && !busy && !blocked
 
   const asShown = (values: EventEditDraft) => draftAsShown(values, campusTimezone)
-  const { requestClose, confirmation } = useDiscardConfirmation({
+  const { requestClose, confirmation, asking } = useDiscardConfirmation({
     open,
     dirty:
       newImage !== null ||
@@ -140,6 +142,8 @@ export function EventEditDialog({
       onClose()
     },
   })
+  const canSubmit = validation.valid && !saving && !blocked && !asking
+  const canSave = canSubmit && !checkingImage
 
   // The fields of the new version that this form shows, in its language.
   const describeLatest = (latest: EventFormDraft): ConflictField[] => {
@@ -183,10 +187,11 @@ export function EventEditDialog({
   useEffect(() => {
     if (open && pendingSaveFile !== null && newImage === pendingSaveFile) {
       setPendingSaveFile(null)
+      setCheckingImage(false)
       submittingRef.current = false
-      onSave(startUpload())
+      if (canSubmit) onSave(startUpload())
     }
-  }, [open, pendingSaveFile, newImage, onSave, startUpload])
+  }, [open, pendingSaveFile, newImage, canSubmit, onSave, startUpload])
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -197,10 +202,13 @@ export function EventEditDialog({
       return
     }
     submittingRef.current = true
+    setCheckingImage(true)
     const session = openSessionRef.current
     void pendingCheck.then((checkedFile) => {
-      if (openSessionRef.current !== session || checkedFile === null) {
-        if (openSessionRef.current === session) submittingRef.current = false
+      if (openSessionRef.current !== session) return
+      if (checkedFile === null) {
+        submittingRef.current = false
+        setCheckingImage(false)
         return
       }
       setPendingSaveFile(checkedFile)

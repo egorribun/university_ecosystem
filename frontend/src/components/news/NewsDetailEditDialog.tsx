@@ -141,7 +141,16 @@ export function NewsDetailEditDialog({
     if (imageInputRef.current) imageInputRef.current.value = ""
   }, [open, newsId, language, cancelUpload, clearConflict])
 
-  useEffect(() => cancelUpload, [cancelUpload])
+  useEffect(
+    () => () => {
+      openingRef.current += 1
+      imageCheckIdRef.current += 1
+      pendingImageCheckRef.current = null
+      savingRef.current = false
+      cancelUpload()
+    },
+    [cancelUpload]
+  )
 
   const handleFieldChange = (
     field: "title" | "content" | "title_en" | "content_en",

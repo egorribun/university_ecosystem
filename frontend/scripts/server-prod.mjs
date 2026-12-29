@@ -353,7 +353,10 @@ const server = createServer(async (req, res) => {
       const nonce = randomBytes(16).toString("base64")
       const notFoundHtml = replaceCspNoncePlaceholder(notFoundDocument, nonce)
       response = applyNodeCspToHtmlResponse(
-        createNotFoundResponse(notFoundHtml, { method: req.method }),
+        createNotFoundResponse(notFoundHtml, {
+          method: req.method,
+          contentLanguage: cookieLanguage(req.headers.cookie),
+        }),
         nonce,
         {
           upgradeInsecureRequests: shouldUpgradeInsecureRequests({
@@ -418,16 +421,20 @@ const server = createServer(async (req, res) => {
 
 // Independent of the renderer and its assets. Only supported cookie values
 // select static trusted text; malformed preferences retain the SSR RU default.
-function serverErrorDocument(cookie, nonce) {
-  let language = "ru"
+function cookieLanguage(cookie) {
   const preference = (cookie ?? "").split(/;\s*/u).find((part) => part.startsWith("ue:language="))
   try {
     if (preference && decodeURIComponent(preference.slice("ue:language=".length)) === "en") {
-      language = "en"
+      return "en"
     }
   } catch {
     // Keep the default for invalid percent encoding.
   }
+  return "ru"
+}
+
+function serverErrorDocument(cookie, nonce) {
+  const language = cookieLanguage(cookie)
   const english = language === "en"
   const title = english ? "Something went wrong" : "Что-то пошло не так"
   const description = english

@@ -218,6 +218,16 @@ describe("static shell i18n integration", () => {
       expect(htmlText).not.toMatch(/карт[ауы]\s+кампуса/i)
       expect(ruStringsText).not.toMatch(/карт[ауы]\s+кампуса/i)
       expect(enStringsText).not.toMatch(/campus map/i)
+      expect(htmlText).not.toMatch(/отложенн\S*\s+действ/i)
+      expect(ruStringsText).not.toMatch(/отложенн\S*\s+действ/i)
+      expect(enStringsText).not.toMatch(/queued\s+actions/i)
+
+      expect(collapseWhitespace(ruOffline?.description)).toBe(
+        "Эта страница не загрузится без подключения к сети."
+      )
+      expect(collapseWhitespace(enOffline?.description)).toBe(
+        "This page cannot load without a connection."
+      )
 
       expect(
         collapseWhitespace(document.querySelector('[data-i18n="offline.description"]')?.textContent)

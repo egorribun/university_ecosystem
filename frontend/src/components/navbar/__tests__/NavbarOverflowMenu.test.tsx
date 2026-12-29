@@ -119,6 +119,26 @@ describe("NavbarOverflowMenu", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
+  it("prevents trigger mousedown blur and keeps the menu closed after blur before click", async () => {
+    await renderMenu()
+    const trigger = screen.getByRole("button")
+    await userEvent.click(trigger)
+    const firstItem = screen.getByRole("menuitem", { name: "News" })
+    expect(firstItem).toHaveFocus()
+
+    const down = createEvent.mouseDown(trigger, { cancelable: true })
+    fireEvent(trigger, down)
+    if (!down.defaultPrevented) {
+      fireEvent.blur(firstItem, { relatedTarget: null })
+    }
+    fireEvent.click(trigger)
+
+    expect(down.defaultPrevented).toBe(true)
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
+
   it("invokes go() and closes when an item is clicked", async () => {
     const props = await renderMenu()
     await userEvent.click(screen.getByRole("button"))

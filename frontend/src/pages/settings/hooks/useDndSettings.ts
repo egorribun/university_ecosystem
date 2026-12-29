@@ -123,6 +123,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
     try {
       while (active) {
         active = false
+        if (!isCurrent()) return
         const normalizedStart = start.trim()
         const normalizedEnd = end.trim()
         const previous = baseUser?.preferences
@@ -142,6 +143,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
           enabled === previousEnabled &&
           (!enabled || (normalizedStart === previousStart && normalizedEnd === previousEnd))
         ) {
+          setDraft(draftFromUser(baseUser))
           return
         }
 
@@ -275,6 +277,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const serverStart = toInputTime(user?.preferences?.dnd_start)
   const serverEnd = toInputTime(user?.preferences?.dnd_end)
   useEffect(() => {
+    if (toggleSavingRef.current) return
     setDraft({
       enabled: serverEnabled,
       start: serverStart || (serverEnabled ? DEFAULT_DND_START : ""),

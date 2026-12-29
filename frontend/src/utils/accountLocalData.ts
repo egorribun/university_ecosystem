@@ -157,7 +157,7 @@ export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: str
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
-    const prunedTopics = keepKey === PUSH_TOPICS_KEY ? false : prunePushTopicsStorage(keepOwner)
+    const prunedTopics = prunePushTopicsStorage(keepOwner)
     return stale.length > 0 || prunedTopics
   } catch {
     // Storage is blocked: there is nothing stored to clear.

@@ -183,12 +183,11 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       if (
         !e.altKey &&
         !e.shiftKey &&
-        !e.repeat &&
         (e.metaKey || e.ctrlKey) &&
         (e.code === "KeyK" || e.key.toLowerCase() === "k")
       ) {
         e.preventDefault()
-        setOpen((prev) => !prev)
+        if (!e.repeat) setOpen((prev) => !prev)
       }
       if (e.key === "Escape" && open && !e.defaultPrevented) {
         e.preventDefault()

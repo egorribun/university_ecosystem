@@ -291,16 +291,21 @@ describe("clearAccountLocalStorage", () => {
       expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBeNull()
     })
 
-    it("leaves push last topics untouched when explicitly kept", () => {
-      const raw = JSON.stringify({
-        version: 2,
-        shared: ["news.published"],
-        perUser: { A: ["news.published"], B: ["events.published"] },
-      })
-      localStorage.setItem(PUSH_TOPICS_KEY, raw)
+    it("prunes push last topics even when another key matches its name", () => {
+      localStorage.setItem(
+        PUSH_TOPICS_KEY,
+        JSON.stringify({
+          version: 2,
+          shared: ["news.published"],
+          perUser: { A: ["news.published"], B: ["events.published"] },
+        })
+      )
 
-      expect(clearAccountLocalStorage("B", PUSH_TOPICS_KEY)).toBe(false)
-      expect(localStorage.getItem(PUSH_TOPICS_KEY)).toBe(raw)
+      expect(clearAccountLocalStorage("B", PUSH_TOPICS_KEY)).toBe(true)
+      expect(JSON.parse(localStorage.getItem(PUSH_TOPICS_KEY) ?? "null")).toEqual({
+        version: 2,
+        perUser: { B: ["events.published"] },
+      })
     })
 
     it("returns false when only the staying account's topics are present", () => {

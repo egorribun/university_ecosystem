@@ -91,6 +91,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
+  const openSessionRef = useRef(0)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -155,11 +156,20 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       setSubmissionError(null)
       setDiscardConfirmationOpen(false)
     } else {
+      openSessionRef.current += 1
+      submittingRef.current = false
       cancelUpload()
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
 
-  useEffect(() => cancelUpload, [cancelUpload])
+  useEffect(
+    () => () => {
+      openSessionRef.current += 1
+      submittingRef.current = false
+      cancelUpload()
+    },
+    [cancelUpload]
+  )
 
   // Handle image preview
   useEffect(() => {
@@ -204,8 +214,10 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const onSubmit = async (
     data: NewsFormValues,
     telemetryContext: CapturedTelemetryContext,
-    opened: NewsEditData
+    opened: NewsEditData,
+    session: number
   ) => {
+    if (openSessionRef.current !== session) return
     setSubmissionError(null)
     try {
       let imgUrl = opened.image_url
@@ -261,6 +273,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
         logError(error)
         return
       }
+      if (openSessionRef.current !== session) return
       telemetryContext.run(() => onSuccess?.())
       onClose()
     } catch (e) {
@@ -272,10 +285,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     event?.preventDefault()
     if (submittingRef.current) return
     submittingRef.current = true
+    const session = openSessionRef.current
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext, opened))(event).finally(() => {
-      submittingRef.current = false
-    })
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opened, session))(event).finally(
+      () => {
+        if (openSessionRef.current === session) submittingRef.current = false
+      }
+    )
   }
 
   const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {

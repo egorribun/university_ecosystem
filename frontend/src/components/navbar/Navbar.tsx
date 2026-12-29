@@ -8,7 +8,13 @@ import { NavbarPill } from "./NavbarPill"
 import { useNavbarMorph } from "./useNavbarMorph"
 
 const loadMobileMenu = () => import("./MobileMenu")
-const MobileMenu = lazy(loadMobileMenu)
+let cachedMobileMenu = lazy(loadMobileMenu)
+const getMobileMenu = () => cachedMobileMenu
+const resetMobileMenu = () => {
+  cachedMobileMenu = lazy(loadMobileMenu)
+  return cachedMobileMenu
+}
+const MOBILE_DRAWER_PLACEHOLDER = <div id="mobile-drawer" hidden />
 const preloadMobileMenu = () => {
   void loadMobileMenu().catch(() => undefined)
 }
@@ -51,6 +57,8 @@ const Navbar = () => {
   const showPill = morph.isCompact
 
   const [hasOpenedMobileMenu, setHasOpenedMobileMenu] = useState(false)
+  const [mobileMenuAttempt, setMobileMenuAttempt] = useState(0)
+  const [MobileMenu, setMobileMenuComponent] = useState(getMobileMenu)
   const shouldMountMobileMenu = mobileMenu || hasOpenedMobileMenu
 
   useEffect(() => {
@@ -124,11 +132,18 @@ const Navbar = () => {
       {isMobile &&
         (shouldMountMobileMenu ? (
           <WidgetErrorBoundary
+            key={mobileMenuAttempt}
             widgetName="mobile-menu"
-            fallback={<div id="mobile-drawer" hidden />}
-            onError={() => setMobileMenu(false)}
+            fallback={MOBILE_DRAWER_PLACEHOLDER}
+            onError={() => {
+              setMobileMenu(false)
+              setHasOpenedMobileMenu(false)
+              setMobileMenuAttempt((attempt) => attempt + 1)
+              const nextMobileMenu = resetMobileMenu()
+              setMobileMenuComponent(() => nextMobileMenu)
+            }}
           >
-            <Suspense fallback={null}>
+            <Suspense fallback={MOBILE_DRAWER_PLACEHOLDER}>
               <MobileMenu
                 isOpen={mobileMenu}
                 onClose={() => setMobileMenu(false)}
@@ -142,7 +157,7 @@ const Navbar = () => {
             </Suspense>
           </WidgetErrorBoundary>
         ) : (
-          <div id="mobile-drawer" hidden />
+          MOBILE_DRAWER_PLACEHOLDER
         ))}
     </>
   )

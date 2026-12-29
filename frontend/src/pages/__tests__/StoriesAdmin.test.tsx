@@ -1802,6 +1802,87 @@ describe("StoriesAdmin", () => {
       revokeObjectUrl.mockRestore()
     }
   })
+
+  it("waits for a pending replacement cover check before updating a story cover", async () => {
+    const second = createDeferredPngFile("second.png")
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:replacement-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.uploadStoryCover.mockResolvedValueOnce({ url: "https://cdn.example/second.png" })
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const itemInput = screen.getByLabelText("stories:list.actions.pickCover")
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+
+      fireEvent.change(itemInput, { target: { files: [pngFile("first.png")] } })
+      await screen.findByAltText("stories:list.coverAlt")
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      fireEvent.change(itemInput, { target: { files: [second.file] } })
+      fireEvent.click(updateCover)
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+
+      await act(async () => {
+        second.header.resolve(PNG_BYTES.slice().buffer)
+        await second.header.promise
+      })
+
+      await waitFor(() => {
+        expect(mocks.uploadStoryCover).toHaveBeenCalledExactlyOnceWith(second.file)
+        expect(mocks.updateStory).toHaveBeenCalledExactlyOnceWith(story.id, {
+          cover_url: "https://cdn.example/second.png",
+        })
+      })
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("stops updating a story cover when a pending replacement cover check rejects the file", async () => {
+    const heicBytes = new Uint8Array([
+      0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63,
+    ])
+    const fake = createDeferredPngFile("fake.png", heicBytes)
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:first-valid-cover")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const itemInput = screen.getByLabelText("stories:list.actions.pickCover")
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+
+      fireEvent.change(itemInput, { target: { files: [pngFile("first.png")] } })
+      await screen.findByAltText("stories:list.coverAlt")
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      fireEvent.change(itemInput, { target: { files: [fake.file] } })
+      fireEvent.click(updateCover)
+
+      await act(async () => {
+        fake.header.resolve(heicBytes.slice().buffer)
+        await fake.header.promise
+      })
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "news:form.validation.imageFormats"
+      )
+      expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+      expect(mocks.updateStory).not.toHaveBeenCalled()
+      expect(updateCover).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
 })
 
 describe("dashboard stories cache invalidation", () => {

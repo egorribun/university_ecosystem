@@ -383,6 +383,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         setPendingTopicsOwner(confirmedUserId)
         return
       }
+      pendingExplicitTopicsRef.current = undefined
+      setPendingTopicsOwner(null)
       pendingTopicWritesRef.current += 1
       setTopicWriteCount(pendingTopicWritesRef.current)
       // Writes run one at a time in toggle order, so the server settles on the
@@ -484,6 +486,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     }
   }, [])
 
+  const tRef = useRef(t)
+  useEffect(() => {
+    tRef.current = t
+  }, [t])
+
   useEffect(() => {
     let active = true
     // A newer device can take this one's place on the server: push is then off here.
@@ -523,7 +530,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         return subscription
       } catch (error) {
         if (active) {
-          logWarning(t("notifications:messages.detectFailed"), error)
+          logWarning(tRef.current("notifications:messages.detectFailed"), error)
         }
       } finally {
         if (active) setPushInitializing(false)
@@ -534,7 +541,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     return () => {
       active = false
     }
-  }, [confirmedUserId, refetchTopics, t])
+  }, [confirmedUserId, refetchTopics])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,

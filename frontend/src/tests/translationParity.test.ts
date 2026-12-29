@@ -3,6 +3,8 @@ import { readdirSync, readFileSync } from "node:fs"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import { supportedLngs } from "@/i18n/metadata"
+import enSettings from "@/i18n/locales/en/settings.json"
+import ruSettings from "@/i18n/locales/ru/settings.json"
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
@@ -230,5 +232,12 @@ describe("ru common upload status wording", () => {
         ? statuses["uploading"]
         : undefined
     expect(uploading).toBe("Загрузка…")
+  })
+})
+
+describe("email MFA description wording", () => {
+  it("does not restrict email MFA codes to a university email address", () => {
+    expect(enSettings.security.emailMfa.description).not.toMatch(/university\s+email/i)
+    expect(ruSettings.security.emailMfa.description).not.toMatch(/университетск\S*\s+почт/i)
   })
 })

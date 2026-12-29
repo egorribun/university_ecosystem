@@ -333,9 +333,9 @@ describe("useAvatarUpload edge cases", () => {
       act(() => {
         activeOp = result.current.upload(imageFile("account-b.png"))
       })
-      await waitFor(() => expect(result.current.busy).toBe(true))
+      await waitFor(() => expect(result.current.avatarSrc).toMatch(/^blob:preview-/u))
       const activePreview = result.current.avatarSrc
-      expect(activePreview).toMatch(/^blob:preview-/u)
+      expect(result.current.busy).toBe(true)
 
       await act(async () => {
         obsoletePending.resolve({ data: {} })
@@ -608,9 +608,9 @@ describe("useAvatarUpload edge cases", () => {
       act(() => {
         activeOp = result.current.upload(imageFile("account-b.png"))
       })
-      await waitFor(() => expect(result.current.busy).toBe(true))
+      await waitFor(() => expect(result.current.avatarSrc).toMatch(/^blob:preview-/u))
       const activePreview = result.current.avatarSrc
-      expect(activePreview).toMatch(/^blob:preview-/u)
+      expect(result.current.busy).toBe(true)
 
       try {
         await act(async () => {
@@ -743,5 +743,71 @@ describe("useAvatarUpload edge cases", () => {
       text: enSettings.media.avatar.updated,
       severity: "success",
     })
+  })
+
+  it("ignores remove while an avatar upload header check is pending", async () => {
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, resolveBuffer }
+    }
+
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    const first = makeDeferredFile("first.png")
+    let uploadOp!: Promise<void>
+    let removeOp!: Promise<void>
+    act(() => {
+      uploadOp = result.current.upload(first.file)
+    })
+    expect(result.current.busy).toBe(true)
+
+    act(() => {
+      removeOp = result.current.remove()
+    })
+
+    await act(async () => {
+      first.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await Promise.all([uploadOp, removeOp])
+    })
+
+    expect(mocks.delete).not.toHaveBeenCalled()
+    expect(mocks.post).toHaveBeenCalledTimes(1)
+    expect((mocks.post.mock.calls[0]?.[1] as FormData).get("file")).toBe(first.file)
+    expect(result.current.busy).toBe(false)
+  })
+
+  it("ignores upload while an avatar remove request is pending", async () => {
+    const pendingDelete = deferred<{ data: object }>()
+    mocks.delete.mockReturnValueOnce(pendingDelete.promise)
+    const setSnackbar = vi.fn()
+    const { wrapper } = createHookWrapper(await createSettingsI18n())
+    const { result } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
+
+    let removeOp!: Promise<void>
+    let uploadOp!: Promise<void>
+    act(() => {
+      removeOp = result.current.remove()
+    })
+    expect(result.current.busy).toBe(true)
+
+    act(() => {
+      uploadOp = result.current.upload(imageFile("during-remove.png"))
+    })
+
+    await act(async () => {
+      pendingDelete.resolve({ data: {} })
+      await Promise.all([removeOp, uploadOp])
+    })
+
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(mocks.delete).toHaveBeenCalledTimes(1)
+    expect(result.current.busy).toBe(false)
   })
 })

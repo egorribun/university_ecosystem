@@ -641,4 +641,43 @@ describe("settings session isolation", () => {
     expect(mocks.put).not.toHaveBeenCalled()
     expect(result.current.dnd.dndSaving).toBe(false)
   })
+
+  it("rechecks DND ownership before sending a queued toggle after the first save", async () => {
+    mocks.user = {
+      ...account("account-a"),
+      preferences: { dnd_enabled: true, dnd_start: "22:00:00", dnd_end: "07:00:00" },
+    } as User
+    let resolvePut!: (value: { data: User }) => void
+    mocks.put.mockImplementationOnce(
+      () =>
+        new Promise<{ data: User }>((resolve) => {
+          resolvePut = resolve
+        })
+    )
+    const updatedUser = {
+      ...account("account-a"),
+      preferences: { dnd_enabled: true, dnd_start: "20:00:00", dnd_end: "07:00:00" },
+    } as User
+    mocks.setUser.mockImplementationOnce(() => {
+      localStorage.setItem(
+        "ecosystem.session.generation.v1",
+        JSON.stringify({ nonce: "other-tab", hash: null })
+      )
+    })
+
+    const { result } = renderSettings()
+    act(() => {
+      result.current.dnd.handleDndStartBlur({
+        currentTarget: { value: "20:00" },
+      } as FocusEvent<HTMLInputElement>)
+      result.current.dnd.handleDndToggle({} as ChangeEvent<HTMLInputElement>, false)
+    })
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolvePut({ data: updatedUser })
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+  })
 })

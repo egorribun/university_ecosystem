@@ -195,7 +195,7 @@
       "limitReached": "Only one authenticator app can be connected at a time. Remove the existing app to start over."
     },
     "emailMfa": {
-      "description": "Receive a single-use 6-digit code at your verified university email address.",
+      "description": "Receive a single-use 6-digit code at your verified email address.",
       "sentTo": "Enter the code sent to {{hint}}.",
       "enable": "Enable email codes",
       "disable": "Disable email codes",
