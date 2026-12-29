@@ -296,6 +296,38 @@ describe("TeacherLinksCard", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("resets a selected account when a refetch no longer includes it", async () => {
+    let accounts = ACCOUNTS
+    vi.mocked(api.get).mockImplementation(async (url: string) => ({
+      data: url === "/schedule/unlinked-teachers" ? unlinked : accounts,
+    }))
+    const user = userEvent.setup()
+    const { client } = renderCard()
+
+    const select = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+
+    await user.selectOptions(select, "t-1")
+    expect(select).toHaveValue("t-1")
+    expect(linkButton).toBeEnabled()
+
+    accounts = ACCOUNTS.filter((account) => account.id === "t-2")
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await waitFor(() =>
+      expect(
+        within(select).queryByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+      ).not.toBeInTheDocument()
+    )
+    expect(within(select).getByRole("option", { name: "noname@example.com" })).toBeInTheDocument()
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
+  })
+
   it("asks for nothing without an account", async () => {
     await renderCard(null).translated()
 
