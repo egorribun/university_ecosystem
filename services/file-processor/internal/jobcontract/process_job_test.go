@@ -1,7 +1,6 @@
 package jobcontract
 
 import (
-	"encoding/json"
 	"strings"
 	"testing"
 
@@ -91,16 +90,10 @@ func TestValidateRejectsOptionsOutsideScalarBoundaries(t *testing.T) {
 		{name: "null", options: map[string]interface{}{"width": nil}, code: "invalid_option_value"},
 		{name: "nested", options: map[string]interface{}{"metadata": map[string]interface{}{"x": true}}, code: "invalid_option_value"},
 		{name: "long string", options: map[string]interface{}{"width": strings.Repeat("1", MaxOptionValueLen+1)}, code: "invalid_option_value"},
-		{name: "json number", options: map[string]interface{}{"width": json.Number("100")}, code: "__valid__"},
-		{name: "long numeric stringer", options: map[string]interface{}{"width": json.Number(strings.Repeat("1", MaxOptionValueLen+1))}, code: "invalid_option_value"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
 			err := Validate("job", "image_resize", "in/a", "out/a", test.options)
-			if test.code == "__valid__" {
-				require.NoError(t, err)
-				return
-			}
 			requireCode(t, err, test.code)
 		})
 	}

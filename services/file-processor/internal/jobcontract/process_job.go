@@ -4,7 +4,6 @@
 package jobcontract
 
 import (
-	"encoding/json"
 	"errors"
 	"strings"
 	"unicode"
@@ -123,13 +122,6 @@ func validateOptionValue(value interface{}) error {
 		}
 	case bool, float64:
 		return nil
-	case json.Number:
-		// json.Decoder may produce json.Number when UseNumber is enabled.  It is
-		// still a scalar and its bounded textual form is safe to persist.
-		if len(v) <= MaxOptionValueLen {
-			return nil
-		}
-		return errors.New("option_value_too_long")
 	default:
 		return errors.New("nested_option_value")
 	}
