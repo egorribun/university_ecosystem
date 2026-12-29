@@ -3814,3 +3814,22 @@ def test_workload_env_preserves_scalar_and_template_formatting(
     for name, expected_value in expected.items():
         assert type(env[name]) is str
         assert env[name] == expected_value
+
+
+def test_backend_omits_noop_otel_sampler_env_vars() -> None:
+    resources = _render_staging(release_name="otel-sampler-contract")
+    backend = _component_resource(resources, "Deployment", "backend")
+    backend_env_names = {
+        item["name"]
+        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert "OTEL_TRACES_SAMPLER" not in backend_env_names
+    assert "OTEL_TRACES_SAMPLER_ARG" not in backend_env_names
+
+    gateway = _component_resource(resources, "Deployment", "gateway")
+    gateway_env_names = {
+        item["name"]
+        for item in gateway["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert "OTEL_TRACES_SAMPLER" in gateway_env_names
+    assert "OTEL_TRACES_SAMPLER_ARG" in gateway_env_names
