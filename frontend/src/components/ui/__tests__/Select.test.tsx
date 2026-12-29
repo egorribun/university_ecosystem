@@ -512,7 +512,7 @@ describe("Select — selection", () => {
 
     fireEvent.keyDown(btn, { key: "Enter" })
     expect(onValueChange).not.toHaveBeenCalled()
-    expect(btn).toHaveAttribute("aria-expanded", "true")
+    expect(btn).toHaveAttribute("aria-expanded", "false")
   })
 })
 
@@ -1018,5 +1018,44 @@ describe("Select — empty options", () => {
 
     fireEvent.keyDown(btn, { key: "ArrowDown" })
     expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it.each<{ label: string; shrunkOptions: React.ComponentProps<typeof Select>["options"] }>([
+    { label: "a shorter list", shrunkOptions: [OPTIONS[0]!] },
+    { label: "an empty list", shrunkOptions: [] },
+  ])("keeps active index cleared after shrinking to $label and regrowing", ({ shrunkOptions }) => {
+    const onValueChange = vi.fn()
+    const view = render(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={shrunkOptions} onValueChange={onValueChange} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    view.rerender(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "Enter" })
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(btn).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("ignores Enter right after shrinking to a shorter list", () => {
+    const onValueChange = vi.fn()
+    const view = render(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} onValueChange={onValueChange} />)
+    fireEvent.keyDown(btn, { key: "Enter" })
+
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(btn).toHaveAttribute("aria-expanded", "false")
   })
 })

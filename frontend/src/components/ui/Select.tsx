@@ -65,6 +65,9 @@ const Select = ({
   // state separate from a valid array index prevents closed comboboxes from
   // ever exposing a synthetic option id to assistive technology.
   const [activeIndex, setActiveIndex] = React.useState<number>()
+  if (activeIndex !== undefined && activeIndex >= options.length) {
+    setActiveIndex(undefined)
+  }
   const containerRef = React.useRef<HTMLDivElement>(null)
   const typeAheadBuffer = React.useRef("")
   const typeAheadTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -116,15 +119,13 @@ const Select = ({
   }, [options.length, selectedIndex])
 
   const selectOption = (index: number | undefined) => {
-    if (index === undefined) {
+    const option = index === undefined ? undefined : options[index]
+    if (!option) {
       closeListbox()
       return
     }
-    const option = options[index]
-    const optionValue = option && option.value
-    if (!option) return
     const notifyValueChange = onValueChange ?? noopValueChange
-    notifyValueChange(optionValue as string)
+    notifyValueChange(option.value)
     closeListbox()
   }
 
@@ -196,7 +197,7 @@ const Select = ({
               ? undefined
               : previous === undefined
                 ? 0
-                : Math.max(Math.min(previous - 1, options.length - 1), 0)
+                : Math.max(previous - 1, 0)
           )
         }
         break
@@ -245,9 +246,7 @@ const Select = ({
         // The listbox exists only while open; never reference a missing element.
         aria-controls={isOpen ? listboxId : undefined}
         aria-activedescendant={
-          isOpen && activeIndex !== undefined && activeIndex < options.length
-            ? computeOptionId(activeIndex)
-            : undefined
+          isOpen && activeIndex !== undefined ? computeOptionId(activeIndex) : undefined
         }
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
