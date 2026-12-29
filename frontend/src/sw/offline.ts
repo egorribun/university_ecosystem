@@ -304,9 +304,9 @@ async function replayRecord(
   now: number,
   ownership: ReplayOwnership
 ): Promise<"stop" | undefined> {
-  // An unbound record has no proven owner, so no window can release it.
-  if (!record.sessionNonce) return
-  if (record.sessionNonce !== passSessionNonce) {
+  // Unbound records and records from another session are never sent;
+  // both are deleted once past the cross-session retention limit.
+  if (!record.sessionNonce || record.sessionNonce !== passSessionNonce) {
     if (isExpiredOtherSessionRecord(record.timestamp, now)) {
       const outcome = await commitReplayRecord(db, store, record, ownership, { kind: "delete" })
       if (outcome === "stop") return "stop"
