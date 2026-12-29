@@ -30,7 +30,6 @@ RUN --mount=type=cache,id=apt-lists-builder,target=/var/lib/apt/lists \
     && apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends \
     build-essential \
-    curl \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy Rust toolchain from the dedicated stage.
