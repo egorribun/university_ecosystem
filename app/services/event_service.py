@@ -810,7 +810,10 @@ class EventService:
                 normalized_locale,
                 files=()
                 if isinstance(event, EventDTO)
-                else tuple(EventFileDTO.model_validate(f) for f in event.files),
+                else tuple(
+                    EventFileDTO.model_validate(f)
+                    for f in sorted(event.files, key=lambda item: item.id)
+                ),
                 is_registered=True,
                 my_qr_token=attendance_tokens.issue_token(user_attendance),
             )
@@ -887,7 +890,10 @@ class EventService:
                     participant_count=participant_count,
                     files=()
                     if isinstance(event, EventDTO)
-                    else tuple(EventFileDTO.model_validate(f) for f in event.files),
+                    else tuple(
+                        EventFileDTO.model_validate(f)
+                        for f in sorted(event.files, key=lambda item: item.id)
+                    ),
                     is_registered=True,
                     my_qr_token=qr_token,
                 )
@@ -945,7 +951,9 @@ class EventService:
         attendee's registration; a visible event without that registration and
         a missing event are indistinguishable to the caller.
         """
-        result = await self.repo.get_event_with_details(event_id, user_id)
+        result = await self.repo.get_event_with_details(
+            event_id, user_id, include_files=False
+        )
         if result is None or result.user_attendance is None:
             return None
         attendance = await self._with_secret_material(
