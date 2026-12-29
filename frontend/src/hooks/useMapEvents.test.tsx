@@ -131,8 +131,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "e1",
         title: "Lecture",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "ГУК-305",
         location_en: null,
         participant_count: 12,
@@ -161,8 +161,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "e2",
         title: "Practice",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: null,
         location_en: "ПА-201",
         participant_count: null,
@@ -185,8 +185,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "skip",
         title: "Off-site",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: null,
         location_en: null,
       },
@@ -204,8 +204,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "no-dash",
         title: "X",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         // "Спорт. зал" — no dash → parseBuildingRoom returns null.
         location: "Спорт. зал",
         location_en: null,
@@ -213,8 +213,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "non-numeric-room",
         title: "Y",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         // Dash present but room must start with a digit.
         location: "ГУК-room",
         location_en: null,
@@ -233,8 +233,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "unknown-building",
         title: "External",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         // 'XX' is not a valid GUU building.
         location: "XX-101",
         location_en: null,
@@ -254,8 +254,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "missing-catalog-entry",
         title: "Temporarily unavailable building",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "ГУК-305",
         location_en: null,
       },
@@ -274,32 +274,32 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "ok-1",
         title: "Lecture",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "ГУК-305",
         location_en: null,
       },
       {
         id: "skip-no-loc",
         title: "X",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: null,
         location_en: null,
       },
       {
         id: "ok-2",
         title: "Practice",
-        starts_at: "2026-05-15T13:00:00Z",
-        ends_at: "2026-05-15T15:00:00Z",
+        starts_at: "2099-05-15T13:00:00Z",
+        ends_at: "2099-05-15T15:00:00Z",
         location: "ПА-201",
         location_en: null,
       },
       {
         id: "skip-unknown",
         title: "External",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "ZZ-1",
         location_en: null,
       },
@@ -318,8 +318,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "translated-en",
         title: "Open Lecture",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "Main Building 305",
         location_en: "Main Building 305",
         location_original: "ГУК-305",
@@ -345,8 +345,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "off-campus-original",
         title: "Conference",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: "City Convention Center",
         location_en: "City Convention Center",
         location_original: "Городской центр",
@@ -354,8 +354,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "translated-without-original",
         title: "Seminar",
-        starts_at: "2026-05-15T13:00:00Z",
-        ends_at: "2026-05-15T15:00:00Z",
+        starts_at: "2099-05-15T13:00:00Z",
+        ends_at: "2099-05-15T15:00:00Z",
         location: "Main Building 305",
         location_en: "Main Building 305",
         location_original: null,
@@ -373,8 +373,8 @@ describe("useMapEvents — building resolution", () => {
       {
         id: "original-only",
         title: "Workshop",
-        starts_at: "2026-05-15T10:00:00Z",
-        ends_at: "2026-05-15T12:00:00Z",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "2099-05-15T12:00:00Z",
         location: null,
         location_en: null,
         location_original: "ГУК-305",
@@ -396,8 +396,8 @@ describe("useMapEvents — building resolution", () => {
   it.each(["", "   "])("treats a %j event location as absent", (blank) => {
     const event = {
       title: "Workshop",
-      starts_at: "2026-05-15T10:00:00Z",
-      ends_at: "2026-05-15T12:00:00Z",
+      starts_at: "2099-05-15T10:00:00Z",
+      ends_at: "2099-05-15T12:00:00Z",
     }
     stubEventsHook([
       // Only the translation was filled in; the untranslated text stays blank.
@@ -425,5 +425,106 @@ describe("useMapEvents — building resolution", () => {
       ["blank-original", "ПА-201"],
       ["blank-localized", "Main Building 305"],
     ])
+  })
+})
+
+describe("useMapEvents — ended event filtering", () => {
+  it("omits events whose ends_at is in the past while keeping ongoing and future events", () => {
+    const now = Date.now()
+    const iso = (offsetMs: number) => new Date(now + offsetMs).toISOString()
+    stubEventsHook([
+      {
+        id: "ended",
+        title: "Finished Lecture",
+        starts_at: iso(-2 * 60 * 60_000),
+        ends_at: iso(-5 * 60_000),
+        location: "ГУК-305",
+        location_en: null,
+      },
+      {
+        id: "ongoing",
+        title: "Live Workshop",
+        starts_at: iso(-30 * 60_000),
+        ends_at: iso(30 * 60_000),
+        location: "ГУК-305",
+        location_en: null,
+      },
+      {
+        id: "future",
+        title: "Upcoming Seminar",
+        starts_at: iso(60 * 60_000),
+        ends_at: iso(2 * 60 * 60_000),
+        location: "ПА-201",
+        location_en: null,
+      },
+    ])
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.events.map((e) => e.id)).toEqual(["ongoing", "future"])
+  })
+
+  it("removes an event when the minute clock crosses its ends_at boundary", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2099-05-15T11:59:30Z"))
+      stubEventsHook([
+        {
+          id: "ending-soon",
+          title: "Closing Lecture",
+          starts_at: "2099-05-15T10:00:00Z",
+          ends_at: "2099-05-15T12:00:00Z",
+          location: "ГУК-305",
+          location_en: null,
+        },
+      ])
+
+      const client = newClient()
+      const { result, unmount } = renderHook(() => useMapEvents(), {
+        wrapper: wrapper(client),
+      })
+      try {
+        expect(result.current.events.map((e) => e.id)).toEqual(["ending-soon"])
+        act(() => {
+          vi.advanceTimersByTime(31_000)
+        })
+        expect(result.current.events).toEqual([])
+      } finally {
+        unmount()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("keeps events whose ends_at is unparseable", () => {
+    stubEventsHook([
+      {
+        id: "empty-end",
+        title: "Open Hours",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "",
+        location: "ГУК-305",
+        location_en: null,
+      },
+      {
+        id: "invalid-end",
+        title: "TBD Talk",
+        starts_at: "2099-05-15T10:00:00Z",
+        ends_at: "invalid",
+        location: "ПА-201",
+        location_en: null,
+      },
+    ])
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapEvents(), {
+      wrapper: wrapper(client),
+    })
+
+    expect(result.current.events.map((e) => e.id)).toEqual(["empty-end", "invalid-end"])
   })
 })
