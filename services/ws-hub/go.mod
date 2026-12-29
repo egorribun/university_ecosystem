@@ -13,7 +13,7 @@ require (
 	// university-backend → ws-hub NATS message contract.  pact-go/v2 wraps the
 	// Pact Rust FFI library; requires CGO and the pact_ffi shared library.
 	// Install the FFI once: go run github.com/pact-foundation/pact-go/v2/install
-	github.com/pact-foundation/pact-go/v2 v2.9.1
+	github.com/pact-foundation/pact-go/v2 v2.9.2
 	github.com/prometheus/client_golang v1.25.0
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/spiffe/go-spiffe/v2 v2.10.0 // indirect
