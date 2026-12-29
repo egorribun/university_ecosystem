@@ -132,7 +132,7 @@ async def test_send_receipt_replay_reports_message_sender_presence(
         )
     )
     is_online = AsyncMock(return_value=online)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with patch.object(command_service.presence_service, "is_online", is_online):
         result = await dispatcher.send_message(
@@ -169,7 +169,7 @@ async def test_legacy_idempotency_hit_reports_message_sender_presence(
         return_value=json.dumps({"status": "completed", "message_id": str(message_id)})
     )
     is_online = AsyncMock(return_value=online)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with (
         patch("app.deps.cache.get_cache_client", AsyncMock(return_value=cache)),
@@ -197,7 +197,7 @@ async def test_send_message_reload_fallback_reports_sender_presence(
     created = _capture_created_messages(uow)
     uow.chats.get_last_messages = AsyncMock(return_value={})
     is_online = AsyncMock(return_value=online)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with patch.object(command_service.presence_service, "is_online", is_online):
         result = await dispatcher.send_message(chat.id, sender, "fallback", [], "en")
@@ -234,7 +234,7 @@ async def test_send_message_reloaded_response_reports_sender_presence(
 
     uow.chats.get_last_messages = AsyncMock(side_effect=reload_created)
     is_online = AsyncMock(return_value=online)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with patch.object(command_service.presence_service, "is_online", is_online):
         result = await dispatcher.send_message(chat.id, sender, "normal", [], "en")
@@ -286,7 +286,7 @@ async def test_forward_messages_queries_forwarder_presence_once(
     uow.chats.get_user_display_names = AsyncMock(return_value={})
     _capture_created_messages(uow)
     is_online = AsyncMock(return_value=online)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with patch.object(command_service.presence_service, "is_online", is_online):
         responses = await dispatcher.forward_messages(
@@ -333,7 +333,7 @@ async def test_forward_messages_preserves_empty_sender_name() -> None:
     uow.chats.get_last_messages = AsyncMock(side_effect=load_messages)
     uow.chats.get_user_display_names = AsyncMock(return_value={source.sender_id: ""})
     _capture_created_messages(uow)
-    dispatcher = ChatMessageDispatcher(uow, MagicMock(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, MagicMock())
 
     with patch.object(
         command_service.presence_service, "is_online", AsyncMock(return_value=False)

@@ -62,7 +62,7 @@ def _dispatcher(
     attachment_service = SimpleNamespace(
         process_upload=AsyncMock(), cleanup_files=AsyncMock()
     )
-    sender = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    sender = ChatMessageDispatcher(uow, attachment_service)
     return sender, uow, created, chat
 
 

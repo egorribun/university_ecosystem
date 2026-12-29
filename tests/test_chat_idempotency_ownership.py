@@ -119,7 +119,7 @@ def dispatcher(user, chat_id, created, *, upload=None):
     attachments = SimpleNamespace(
         process_upload=AsyncMock(side_effect=upload), cleanup_files=AsyncMock()
     )
-    return ChatMessageDispatcher(uow, attachments, MagicMock())
+    return ChatMessageDispatcher(uow, attachments)
 
 
 @pytest.fixture
@@ -450,12 +450,8 @@ async def test_simultaneous_dispatchers_persist_one_real_message(
         AsyncSession(db_session.bind, expire_on_commit=False) as owner_session,
         AsyncSession(db_session.bind, expire_on_commit=False) as loser_session,
     ):
-        owner = ChatMessageDispatcher(
-            uow_from_session(owner_session), attachments, MagicMock()
-        )
-        loser = ChatMessageDispatcher(
-            uow_from_session(loser_session), attachments, MagicMock()
-        )
+        owner = ChatMessageDispatcher(uow_from_session(owner_session), attachments)
+        loser = ChatMessageDispatcher(uow_from_session(loser_session), attachments)
         task = asyncio.create_task(
             owner.send_message(
                 chat_id,

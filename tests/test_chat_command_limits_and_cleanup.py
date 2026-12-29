@@ -39,7 +39,7 @@ def _dispatcher_for_member():
     chat = _mock_chat(user.id)
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=True)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     return dispatcher, user, chat
 
 
@@ -133,9 +133,7 @@ async def test_failed_send_keeps_files_that_a_stored_attachment_references(
     )
     await db_session.flush()
     attachment_service = _mock_attachment_service()
-    dispatcher = ChatMessageDispatcher(
-        uow_from_session(db_session), attachment_service, MagicMock()
-    )
+    dispatcher = ChatMessageDispatcher(uow_from_session(db_session), attachment_service)
 
     await dispatcher._cleanup_unreferenced_uploaded_files([kept, orphan])
 
@@ -228,7 +226,7 @@ async def test_an_outsider_is_refused_in_the_request_locale(action):
     chat = _mock_chat(uuid.uuid4(), chat_type="group")
     uow.chats.get_by_id = AsyncMock(return_value=chat)
     uow.chats.check_participant = AsyncMock(return_value=False)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
     service = ChatMaintenanceService(uow, _mock_attachment_service())
     calls = {
         "send": lambda: dispatcher.send_message(chat.id, user, "text", [], "ru"),
@@ -368,7 +366,7 @@ async def test_forwarding_refusals_use_the_request_locale(memberships, found, de
     uow.chats.get_by_id = AsyncMock(return_value=destination)
     uow.chats.check_participant = AsyncMock(side_effect=memberships)
     uow.chats.message_exists_in_chat = AsyncMock(return_value=found)
-    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service(), MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
     with pytest.raises(HTTPException) as refused:
         await dispatcher.forward_messages(

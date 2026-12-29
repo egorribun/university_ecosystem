@@ -150,7 +150,7 @@ async def test_non_member_upload_is_rejected_before_attachment_processing() -> N
     attachment_service = MagicMock()
     attachment_service.process_upload = AsyncMock()
     upload = SimpleNamespace(size=4)
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     with pytest.raises(HTTPException) as denied:
         await dispatcher.send_message(

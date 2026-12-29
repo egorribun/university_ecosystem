@@ -43,12 +43,10 @@ class ChatProvider(Provider):
         self,
         uow: UnitOfWork,
         attachments: ChatAttachmentService,
-        notifications: ChatWSNotificationService,
     ) -> ChatMessageDispatcher:
         return ChatMessageDispatcher(
             uow=uow,
             attachment_service=attachments,
-            notification_service=notifications,
         )
 
     @provide(scope=Scope.REQUEST)

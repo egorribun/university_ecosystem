@@ -443,7 +443,6 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
     svc = cmd_mod.ChatMessageDispatcher(
         uow=uow,
         attachment_service=MagicMock(),
-        notification_service=MagicMock(),
     )
     user = SimpleNamespace(id=user_id)
     resp = await svc.send_message(

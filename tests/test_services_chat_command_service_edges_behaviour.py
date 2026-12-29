@@ -11,7 +11,7 @@ import uuid
 from collections.abc import Awaitable, Callable, Iterator
 from datetime import UTC, datetime, timedelta, timezone
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import fakeredis.aioredis
 import pytest
@@ -102,7 +102,7 @@ def _maintenance(uow: UnitOfWork) -> ChatMaintenanceService:
 
 
 def _dispatcher(uow: UnitOfWork) -> ChatMessageDispatcher:
-    return ChatMessageDispatcher(uow, _Storage(), MagicMock())
+    return ChatMessageDispatcher(uow, _Storage())
 
 
 async def _group(

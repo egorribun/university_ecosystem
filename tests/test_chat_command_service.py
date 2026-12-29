@@ -97,12 +97,6 @@ def _mock_attachment_service():
     return svc
 
 
-def _mock_notification_service():
-    svc = MagicMock()
-    svc.notify_new_message = AsyncMock()
-    return svc
-
-
 def _mock_user(role: str = "student") -> MagicMock:
     user = MagicMock()
     user.id = uuid.uuid4()
@@ -211,9 +205,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=None)
         chat_id = uuid.uuid4()
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         user = _mock_user()
 
         with pytest.raises(HTTPException) as exc_info:
@@ -234,9 +226,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=False)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         user = _mock_user()
 
         with pytest.raises(Exception):  # noqa: B017  # noqa: B017
@@ -250,9 +240,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with pytest.raises(HTTPException) as refusal:
             await dispatcher.send_message(chat.id, user, "   ", [], "ru")
@@ -274,9 +262,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with pytest.raises(HTTPException) as refusal:
             await dispatcher.send_message(chat.id, user, "A" * 200, [], "ru")
@@ -298,9 +284,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         files = [MagicMock() for _ in range(5)]
 
@@ -317,9 +301,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
         attachments = _mock_attachment_service()
-        dispatcher = ChatMessageDispatcher(
-            uow, attachments, _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, attachments)
         upload = MagicMock()
         upload.filename = "f" * 256
 
@@ -347,9 +329,7 @@ class TestSendMessageValidation:
         chat = _mock_chat(user.id)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         upload = MagicMock()
         upload.filename = "f" * 255
         upload.size = 0
@@ -374,9 +354,7 @@ class TestSendMessageValidation:
         chat = _mock_chat(user.id)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         upload = MagicMock()
         upload.filename = None
         upload.size = 0
@@ -439,9 +417,7 @@ class TestSendMessageSuccess:
 
         uow.chats.get_last_messages = AsyncMock(side_effect=_get_last)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with patch(
             "app.services.chat.command_service.presence_service.is_online",
@@ -490,9 +466,7 @@ class TestSendMessageSuccess:
         cached_msg.replied_to = None  # Avoid truthy auto-mock in from_message
         uow.chats.get_message_by_id = AsyncMock(return_value=cached_msg)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with (
             patch(
@@ -566,9 +540,7 @@ class TestSendMessageSuccess:
         mock_file.size = 1024
         attachment_svc = _mock_attachment_service()
 
-        dispatcher = ChatMessageDispatcher(
-            uow, attachment_svc, _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
         with patch(
             "app.services.chat.command_service.presence_service.is_online",
