@@ -42,6 +42,14 @@ function deferred<T>() {
   return { promise, resolve }
 }
 
+function createFailingIndexedDB() {
+  return {
+    open() {
+      throw new DOMException("IndexedDB blocked", "SecurityError")
+    },
+  }
+}
+
 const entries = new Map<string, Map<string, Response>>()
 let beforePut: (() => Promise<void>) | undefined
 
@@ -217,5 +225,89 @@ describe("service-worker expiration metadata cleanup", () => {
 
     expect(await storage.keys()).not.toContain(retiredCacheName)
     expect(await readMetadataCacheNames()).not.toContain(retiredCacheName)
+  })
+
+  it("delivers a 401 response and clears session caches when IndexedDB rejects", async () => {
+    api.setSessionHash("hash-idb-401")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    await seedCache(`api-cache:${scope}`)
+    await seedCache(`media-private:${scope}`)
+    await seedCache("fonts-cache")
+
+    fetchMock.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
+
+    try {
+      vi.stubGlobal("indexedDB", createFailingIndexedDB())
+      const req = new Request("https://app.test/api/v1/events/private")
+      const waits: Promise<unknown>[] = []
+      const event = Object.assign(new Event("fetch"), {
+        clientId: "client-a",
+        waitUntil: (pending: Promise<unknown>) => {
+          waits.push(pending)
+        },
+      }) as unknown as ExtendableEvent
+      const route = routes.find((item) => item.match({ url: new URL(req.url), request: req }))
+      expect(route).toBeDefined()
+
+      const response = await route!.handle({ request: req, event })
+      await Promise.all(waits)
+
+      expect(response.status).toBe(401)
+      expect(api.getSessionCacheScope()).toBeNull()
+
+      const cacheNames = await storage.keys()
+      expect(cacheNames).not.toContain(`api-cache:${scope}`)
+      expect(cacheNames).not.toContain(`media-private:${scope}`)
+      expect(cacheNames).toContain("fonts-cache")
+    } finally {
+      vi.stubGlobal("indexedDB", new IDBFactory())
+    }
+  })
+
+  it("completes purgeLegacyCaches and suspendSessionCaches when IndexedDB rejects", async () => {
+    await seedCache("api-cache")
+    await seedCache("api-news-cache")
+    await seedCache("fonts-cache")
+
+    try {
+      vi.stubGlobal("indexedDB", createFailingIndexedDB())
+      await expect(api.purgeLegacyCaches()).resolves.toBeUndefined()
+
+      const legacyCacheNames = await storage.keys()
+      expect(legacyCacheNames).not.toContain("api-cache")
+      expect(legacyCacheNames).not.toContain("api-news-cache")
+      expect(legacyCacheNames).toContain("fonts-cache")
+
+      vi.stubGlobal("indexedDB", new IDBFactory())
+      api.setSessionHash("hash-idb-suspend")
+      const scope = api.getSessionCacheScope()
+      expect(scope).toBeTruthy()
+      await seedCache(`api-cache:${scope}`)
+      await seedCache(`media-private:${scope}`)
+
+      vi.stubGlobal("indexedDB", createFailingIndexedDB())
+      await expect(api.suspendSessionCaches()).resolves.toBeUndefined()
+
+      const sessionCacheNames = await storage.keys()
+      expect(sessionCacheNames).not.toContain(`api-cache:${scope}`)
+      expect(sessionCacheNames).not.toContain(`media-private:${scope}`)
+      expect(sessionCacheNames).toContain("fonts-cache")
+    } finally {
+      vi.stubGlobal("indexedDB", new IDBFactory())
+    }
+  })
+
+  it("does not hide a caches.delete failure during cache purge", async () => {
+    await seedCache("api-cache:hash-del-fail:scope-1")
+    const deleteSpy = vi
+      .spyOn(storage, "delete")
+      .mockRejectedValueOnce(new Error("cache delete failed"))
+
+    try {
+      await expect(api.clearSessionCaches()).rejects.toThrow("cache delete failed")
+    } finally {
+      deleteSpy.mockRestore()
+    }
   })
 })

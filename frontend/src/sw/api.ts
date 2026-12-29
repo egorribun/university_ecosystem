@@ -11,7 +11,12 @@ const API_CACHE_EXPIRATION = { maxEntries: 100, maxAgeSeconds: 60 * 60 }
 
 async function deleteCacheAndMetadata(name: string): Promise<void> {
   await caches.delete(name)
-  await new CacheExpiration(name, API_CACHE_EXPIRATION).delete()
+  try {
+    await new CacheExpiration(name, API_CACHE_EXPIRATION).delete()
+  } catch {
+    // Cache deletion already removed the stored responses; missing or blocked
+    // IndexedDB must not fail the purge or block 401 delivery.
+  }
 }
 /** How long a page may take to re-derive its key before a suspension fails closed. */
 export const SESSION_SUSPENSION_LIMIT_MS = 4_000
