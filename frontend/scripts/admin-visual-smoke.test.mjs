@@ -141,7 +141,6 @@ test("admin smoke accepts only the requested admin page and its expected heading
 test("admin smoke recognizes the requested locale heading for each configured admin page", () => {
   const pages = [
     ["/admin/audit", "Secure Audit Logs", "Защищённый аудит"],
-    ["/admin/feature-flags", "Feature Flag Diagnostics", "Диагностика флагов функций"],
     ["/admin/notifications", "Notifications", "Уведомления"],
     ["/admin/stories", "Stories management", "Управление сторис"],
     ["/admin/users", "Users", "Пользователи"],
@@ -1150,7 +1149,6 @@ test("every admin route has a seeded value to show and the API it comes from", a
   const { routes, deniedToNormalUser } = await loadAdminSmokeExpectations()
   assert.deepEqual(Object.keys(routes).sort(), [
     "/admin/audit",
-    "/admin/feature-flags",
     "/admin/notifications",
     "/admin/stories",
     "/admin/users",
@@ -1163,7 +1161,7 @@ test("every admin route has a seeded value to show and the API it comes from", a
   assert.ok(
     deniedToNormalUser.includes("/api/v1/push/admin/topics/00000000-0000-0000-0000-000000000000")
   )
-  assert.equal(deniedToNormalUser.length, 4)
+  assert.equal(deniedToNormalUser.length, 3)
 })
 
 function studentContext({ denied = 403, users = [{ id: "1" }], finalPath = "/dashboard" }) {
@@ -1198,7 +1196,6 @@ async function studentViolations(options) {
 test("the access check fails when a student gets anything meant for admins", async () => {
   assert.deepEqual(await studentViolations({}), [])
   assert.deepEqual(await studentViolations({ denied: 200 }), [
-    "admin_data_not_denied",
     "admin_data_not_denied",
     "admin_data_not_denied",
     "admin_data_not_denied",

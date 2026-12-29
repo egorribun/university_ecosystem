@@ -70,6 +70,8 @@ helper `tests/minio_chaos_client.py`.
 - **Feature-flag scaffold** (flagd, admin page, OpenFeature) stays empty until
   the first flag is registered together with its evaluation call site
   (`tests/test_feature_flag_architecture_contract.py`).
+  Status note (2026-12-27): the owner had the scaffold removed completely
+  ([ADR-009](ADR-009-openfeature-feature-flags.md) is superseded).
 - **`app/cli/migrate_passwords.py`** stays as the read-only bcrypt deployment
   gate.
 - **Legacy non-Dishka auth adapters** stay until the tests that override them

@@ -11,6 +11,10 @@ The production Temporal server has a chart form since 2026-12-25
 (`temporal.server.enabled`, off by default; chart README). The kind profile keeps
 the development server, and no cluster has run the chart's server.
 
+Status note (2026-12-27): feature flags and flagd were removed
+([ADR-009](ADR-009-openfeature-feature-flags.md) is superseded). `k8s/flagd/` and
+`deploy/kind/flagd/` no longer exist; the mentions of flagd below are historical.
+
 ## Date
 
 2026-12-16

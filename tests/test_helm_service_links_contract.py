@@ -1,14 +1,13 @@
 """Pods must not receive Kubernetes Service-link environment variables.
 
 By default the kubelet injects ``<SERVICE>_SERVICE_HOST``, ``<SERVICE>_PORT`` and
-``<SERVICE>_PORT_<n>_TCP*`` for every Service of the namespace into every pod. A
-Service named ``flagd`` therefore produced ``FLAGD_PORT=tcp://10.x.x.x:8013``,
-which collides with the application's own ``FLAGD_PORT`` setting and broke the
-migration Job in a real kind run, because the Job does not set that variable
-itself. Nothing in the repository reads a service-link variable; every
-dependency is addressed through explicit configuration. Every pod template that
-the chart renders, and every pod-bearing raw manifest that can be applied, must
-therefore set ``enableServiceLinks: false``.
+``<SERVICE>_PORT_<n>_TCP*`` for every Service of the namespace into every pod.
+Such a variable can populate an unset application setting of the same name: a Service
+once named like a ``<NAME>_PORT`` setting broke the migration Job in a real kind
+run. Nothing in the repository reads a service-link variable; every dependency is
+addressed through explicit configuration. Every pod template that the chart
+renders, and every pod-bearing raw manifest that can be applied, must therefore
+set ``enableServiceLinks: false``.
 """
 
 from __future__ import annotations
@@ -70,11 +69,10 @@ CHART_WORKLOAD_SUFFIXES = frozenset(
         "-redis-master",
     }
 )
-# Raw manifests that are applied to a cluster: the flagd kustomize tree, the
-# SPIRE bootstrap and the disposable chaos target.
+# Raw manifests that are applied to a cluster: the SPIRE bootstrap and the
+# disposable chaos target.
 RAW_POD_MANIFESTS = (
     "k8s/chaos/fixtures/live-chaos-target.yaml",
-    "k8s/flagd/deployment.yaml",
     "k8s/spire/spire-agent.yaml",
     "k8s/spire/spire-server.yaml",
 )

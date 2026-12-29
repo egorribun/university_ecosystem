@@ -385,7 +385,6 @@ export const dynamicTranslationRegistry = {
   sectionTitleKey: [
     "navigation:menu.activity",
     "navigation:menu.audit",
-    "navigation:menu.featureFlags",
     "navigation:menu.notificationsAdmin",
     "navigation:menu.users",
     "navigation:menu.map",

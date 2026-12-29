@@ -1,7 +1,7 @@
 /**
  * Admin Feature
  *
- * Handles admin panels: users, audit, notifications, feature flags.
+ * Handles admin panels: users, audit, notifications.
  *
  * Features/admin/ structure migration.
  * Mirror of Activity orchestrator pattern: page-level files
@@ -11,7 +11,6 @@
 
 // Feature orchestrators
 export { AdminUsersFeature } from "./AdminUsersFeature"
-export { AdminFeatureFlagsFeature } from "./AdminFeatureFlagsFeature"
 export { AdminAuditFeature } from "./AdminAuditFeature"
 export { AdminNotificationsFeature } from "./AdminNotificationsFeature"
 

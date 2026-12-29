@@ -16,7 +16,7 @@ of v1.0.x ([ADR-054](../adr/ADR-054-mvp-docker-compose-deployment-target.md)).
   the cluster.
 - The six first-party workloads from the published digests, the chart's cache
   Redis and NATS, the revocation store, and in-cluster PostgreSQL, SeaweedFS,
-  SpiceDB, a Temporal development server and flagd.
+  SpiceDB and a Temporal development server.
 - One public origin, `https://ue.localhost:8443`, bound to loopback only. Plain HTTP
   on `http://ue.localhost:8080` redirects to it.
 - Legacy `/reset-password?token=...` and `/reset-password/<token>` links redirect
@@ -38,7 +38,6 @@ section 5; not yet run in a cluster).
 | `deploy/kind/values-kind.yaml` | Helm overlay for `charts/university-ecosystem` (no secret) |
 | `deploy/kind/edge/` | Calico address pools and their admission policy, Envoy settings, GatewayClass, CA, Gateway, routes, policies, extra NetworkPolicies |
 | `deploy/kind/deps/` | Namespace, PostgreSQL, SeaweedFS, SpiceDB, Temporal development server |
-| `deploy/kind/flagd/` | Kustomize overlay of `k8s/flagd/` without the ServiceMonitor |
 | `tests/test_kind_envoy_deployment_contract.py` | Static contract, no cluster needed |
 
 The chart gained one optional value, `backend.probeHostHeader` (empty by default).
@@ -154,12 +153,9 @@ does.
 
 Fixed in the profile:
 
-- `kubectl apply -k k8s/flagd` failed on its ServiceMonitor (no Prometheus Operator
-  CRD); `deploy/kind/flagd` drops it.
-- The flagd Service made Kubernetes inject `FLAGD_PORT=tcp://...` into every pod,
-  which the migration Job's Settings could not parse. The chart's pods now set
-  `enableServiceLinks: false`, so the Service keeps the name `flagd` and the overlay
-  only drops the ServiceMonitor.
+- A Service named like one of the application's `<NAME>_PORT` settings made
+  Kubernetes inject that variable as `tcp://...` into every pod, which the migration
+  Job's Settings could not parse. The chart's pods set `enableServiceLinks: false`.
 - `temporal server start-dev` needs `USER` set when it runs as UID 10001.
 - In development, `ALLOWED_HOSTS` defaults to localhost: the kubelet probe (Host: pod
   IP) got 400 and the backend never became Ready. The overlay lists exactly the hosts

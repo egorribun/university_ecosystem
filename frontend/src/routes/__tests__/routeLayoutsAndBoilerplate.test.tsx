@@ -6,7 +6,6 @@ import { Route as AdminRoute } from "../_admin"
 import { Route as AuthRoute } from "../_auth"
 import { Route as PublicRoute } from "../_public"
 import { Route as AdminAuditRoute } from "../_admin/admin.audit"
-import { Route as AdminFeatureFlagsRoute } from "../_admin/admin.feature-flags"
 import { Route as AdminNotificationsRoute } from "../_admin/admin.notifications"
 import { Route as AdminStoriesRoute } from "../_admin/admin.stories"
 import { Route as AdminUsersRoute } from "../_admin/admin.users"
@@ -62,9 +61,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 })
 
 vi.mock("@/pages/AdminAudit", () => ({ default: () => <div data-testid="route-admin-audit" /> }))
-vi.mock("@/pages/AdminFeatureFlags", () => ({
-  default: () => <div data-testid="route-admin-feature-flags" />,
-}))
 vi.mock("@/pages/AdminNotifications", () => ({
   default: () => <div data-testid="route-admin-notifications" />,
 }))
@@ -193,23 +189,20 @@ describe("Routes layouts and boilerplate", () => {
     view.unmount()
   })
 
-  it("renders Audit, FeatureFlags, Notifications, Stories, Users route components", async () => {
+  it("renders Audit, Notifications, Stories, Users route components", async () => {
     const AuditComp = AdminAuditRoute.options.component as any
-    const FFComp = AdminFeatureFlagsRoute.options.component as any
     const NotifComp = AdminNotificationsRoute.options.component as any
     const UsersComp = AdminUsersRoute.options.component as any
     const StoriesComp = AdminStoriesRoute.options.component as ComponentType
 
     const views = [
       render(<AuditComp />),
-      render(<FFComp />),
       render(<NotifComp />),
       render(<UsersComp />),
       render(<StoriesComp />),
     ]
     await waitFor(() => {
       expect(screen.getByTestId("route-admin-audit")).toBeInTheDocument()
-      expect(screen.getByTestId("route-admin-feature-flags")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-notifications")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-users")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-stories")).toBeInTheDocument()

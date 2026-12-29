@@ -212,7 +212,7 @@ def test_chaos_manifests_target_university_ecosystem_namespace_and_helm_labels()
             ), path.name
 
 
-def test_spire_and_flagd_manifests_hardening() -> None:
+def test_spire_manifests_hardening() -> None:
     spire_agent = _load_yaml_docs("k8s/spire/spire-agent.yaml")
     daemonset = next(d for d in spire_agent if d.get("kind") == "DaemonSet")
     pod_spec = daemonset["spec"]["template"]["spec"]
@@ -228,10 +228,6 @@ def test_spire_and_flagd_manifests_hardening() -> None:
         statefulset["spec"]["template"]["spec"]["containers"][0]["imagePullPolicy"]
         == "Always"
     )
-
-    flagd = _load_yaml_docs("k8s/flagd/deployment.yaml")[0]
-    spread = flagd["spec"]["template"]["spec"]["topologySpreadConstraints"][0]
-    assert spread["whenUnsatisfiable"] == "ScheduleAnyway"
 
 
 def test_start_docker_core_services_and_hygiene_fixes() -> None:

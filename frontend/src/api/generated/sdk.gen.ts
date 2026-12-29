@@ -221,9 +221,6 @@ import type {
   ListAuditLogsApiV1AdminAuditGetData,
   ListAuditLogsApiV1AdminAuditGetErrors,
   ListAuditLogsApiV1AdminAuditGetResponses,
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetData,
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
   ListNotificationsApiV1NotificationsGetData,
   ListNotificationsApiV1NotificationsGetErrors,
   ListNotificationsApiV1NotificationsGetResponses,
@@ -446,31 +443,6 @@ export const listAuditLogsApiV1AdminAuditGet = <ThrowOnError extends boolean = f
     responseType: "json",
     security: [{ scheme: "bearer", type: "http" }],
     url: "/api/v1/admin/audit",
-    ...options,
-  })
-
-/**
- * List Feature Flags
- *
- * List registered flags and their effective read-only evaluations.
- *
- * @deprecated
- */
-export const listFeatureFlagsApiV1AdminFeatureFlagsGet = <ThrowOnError extends boolean = false>(
-  options?: Options<ListFeatureFlagsApiV1AdminFeatureFlagsGetData, ThrowOnError>
-): RequestResult<
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
-  ThrowOnError
-> =>
-  (options?.client ?? client).get<
-    ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses,
-    ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors,
-    ThrowOnError
-  >({
-    responseType: "json",
-    security: [{ scheme: "bearer", type: "http" }],
-    url: "/api/v1/admin/feature-flags",
     ...options,
   })
 

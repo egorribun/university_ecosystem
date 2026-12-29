@@ -305,7 +305,6 @@ def test_tier0_matching_is_identical_to_the_coverage_normalizer(
         "frontend/src/api/client.ts",
         "app/services/auth_service.py",
         "app/services/news.py",
-        "app/core/feature_flags.py",
         "services/gateway/middleware/ratelimit.go",
     ):
         assert classifier.classify(path)[1] == any(

@@ -71,3 +71,24 @@ def test_removal_list_names_the_addresses_the_application_served() -> None:
     assert replacements
     for method, path in replacements:
         assert method.lower() in paths.get(path, {}), f"{method} {path}"
+
+
+def test_marked_for_removal_section_matches_deprecated_openapi_operations() -> None:
+    """Every operation listed as marked for removal matches OpenAPI deprecated ops."""
+    paths = json.loads(
+        (_ROOT / "tests/contracts/snapshots/api_openapi_v1.json").read_text("utf-8")
+    )["paths"]
+    deprecated_ops = {
+        (method.upper(), path)
+        for path, item in paths.items()
+        for method, operation in item.items()
+        if isinstance(operation, dict) and operation.get("deprecated") is True
+    }
+
+    policy = (_ROOT / "docs/api_versioning.md").read_text(encoding="utf-8")
+    section = policy.partition("## Marked for removal")[2].split("\n## ", 1)[0]
+    documented_ops = set(re.findall(r"`([A-Z]+) (/api/v1/[^`]+)`", section))
+
+    assert documented_ops == deprecated_ops, (
+        f"documented={sorted(documented_ops)}, openapi={sorted(deprecated_ops)}"
+    )

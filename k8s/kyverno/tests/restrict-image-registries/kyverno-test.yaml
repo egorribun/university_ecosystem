@@ -77,10 +77,11 @@ results:
     resources: [university-ecosystem/canonical-release-pod]
     kind: Pod
     result: pass
+  # The flag daemon left the allow list: both of its images stay rejected.
   - policy: restrict-image-registries
     resources: [university-ecosystem/flagd-pod]
     kind: Pod
-    result: pass
+    result: fail
   - policy: restrict-image-registries
     resources: [university-ecosystem/staging-dependencies-pod]
     kind: Pod

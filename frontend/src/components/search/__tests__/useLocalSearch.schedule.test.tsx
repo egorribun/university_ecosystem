@@ -118,13 +118,13 @@ describe("useLocalSearch: account confirmation, offline state, labels, and sched
 
   it("hides role-restricted sections and delays teacher and student queries while loading", async () => {
     signIn({ id: "admin-1", role: "admin" }, true)
-    const admin = renderLocalSearch(true, "feature flags")
+    const admin = renderLocalSearch(true, "stories")
     await waitFor(() => expect(admin.result.current.isPending).toBe(false))
-    expect(sectionTitles(admin.result.current)).not.toContain("Feature flags")
+    expect(sectionTitles(admin.result.current)).not.toContain("Stories")
     expect(apiGet).not.toHaveBeenCalled()
 
     act(() => useAuthStore.setState({ loading: false }))
-    await waitFor(() => expect(sectionTitles(admin.result.current)).toContain("Feature flags"))
+    await waitFor(() => expect(sectionTitles(admin.result.current)).toContain("Stories"))
     admin.unmount()
 
     apiGet.mockResolvedValue({ data: [] })

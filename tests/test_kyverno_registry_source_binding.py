@@ -219,17 +219,8 @@ def test_every_chart_image_is_allowed(chart_renders: list[str]) -> None:
 def test_every_allowed_image_is_rendered_or_has_a_reason(
     chart_renders: list[str],
 ) -> None:
-    manifest = (REPOSITORY_ROOT / "k8s" / "flagd" / "deployment.yaml").read_text(
-        encoding="utf-8"
-    )
-    (flagd,) = {
-        container["image"]
-        for document in yaml.safe_load_all(manifest)
-        for container in _containers(document)
-    }
     # Allowed, but rendered by neither chart, each with why it stays.
     reasons = {
-        flagd: "k8s/flagd deploys it beside the chart",
         BITNAMI_PATTERN: (
             "left from the Bitnami subcharts that redis-compat and the official "
             "NATS chart replaced; narrowing the policy is the owner's decision"
@@ -299,44 +290,6 @@ def test_first_party_allowlist_tracks_release_workloads() -> None:
     assert built_images == deployed_images | {"caddy"}
     assert policy_match is not None
     assert set(policy_match.group(1).split("|")) == deployed_images
-
-
-def test_flagd_fixture_and_policy_match_pinned_manifest_identity() -> None:
-    flagd_manifest = REPOSITORY_ROOT / "k8s" / "flagd" / "deployment.yaml"
-    kustomization = REPOSITORY_ROOT / "k8s" / "flagd" / "kustomization.yaml"
-    fixture = (
-        REPOSITORY_ROOT
-        / "k8s"
-        / "kyverno"
-        / "tests"
-        / "restrict-image-registries"
-        / "flagd-pod.yaml"
-    )
-    policy = (REPOSITORY_ROOT / "k8s" / "kyverno" / "cluster-policies.yaml").read_text(
-        encoding="utf-8"
-    )
-
-    deployment = next(
-        resource
-        for resource in yaml.safe_load_all(flagd_manifest.read_text(encoding="utf-8"))
-        if resource
-        and resource.get("kind") == "Deployment"
-        and resource.get("metadata", {}).get("name") == "flagd"
-    )
-    expected_namespace = yaml.safe_load(kustomization.read_text(encoding="utf-8"))[
-        "namespace"
-    ]
-    expected_image = next(
-        container["image"]
-        for container in deployment["spec"]["template"]["spec"]["containers"]
-        if container["name"] == "flagd"
-    )
-    fixture_pod = yaml.safe_load(fixture.read_text(encoding="utf-8"))
-    fixture_image = fixture_pod["spec"]["containers"][0]["image"]
-
-    assert expected_namespace == fixture_pod["metadata"]["namespace"]
-    assert fixture_image == expected_image
-    assert f"container.image == '{expected_image}'" in policy
 
 
 def test_staging_dependency_hold_fixture_tracks_chart_digests() -> None:

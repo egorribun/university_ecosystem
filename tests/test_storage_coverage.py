@@ -1,8 +1,6 @@
-"""Coverage tests: Feature Flags and Storage backends.
+"""Coverage tests: Storage backends.
 
 Targets uncovered paths in:
-- app/core/feature_flags.py: FeatureFlag model, OpenFeature provider,
-  FeatureFlagService (init, shutdown, CRUD, pub/sub)
 - app/services/storage.py: StaticFSStorage, S3Storage (save/delete/exists/read,
   path normalization, error handling)
 """

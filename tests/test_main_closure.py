@@ -112,6 +112,4 @@ def test_unprefixed_admin_router_is_not_mounted():
 
     paths = app.openapi()["paths"]
     assert "/admin/audit" not in paths
-    assert "/admin/feature-flags" not in paths
     assert "/api/v1/admin/audit" in paths
-    assert "/api/v1/admin/feature-flags" in paths

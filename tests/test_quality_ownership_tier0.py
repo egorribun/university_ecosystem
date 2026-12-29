@@ -27,7 +27,6 @@ ORIGINAL_TIER0_RULES = (
     "**/mfa/**",
     "**/ticketing/**",
     "alembic/versions/**",
-    "app/core/feature_flags.py",
     "native/rust_ext/**",
     "frontend/rust-crypto/**",
     "frontend/wasm-sanitizer/**",

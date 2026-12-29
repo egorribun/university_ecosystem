@@ -108,7 +108,6 @@ def _environment(environment: str) -> dict[str, str]:
                 "API_HOST": "api.campus.example.org",
                 "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,
                 "CERT_MANAGER_ISSUER_NAME": "campus-issuer",
-                "FLAGD_HOST": "flagd.campus.example.org",
                 "OTLP_ENDPOINT": "otel:4317",
                 "MINIO_ENDPOINT": "minio:9000",
                 "TEMPORAL_HOST": "temporal:7233",

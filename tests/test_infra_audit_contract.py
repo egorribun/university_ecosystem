@@ -370,10 +370,8 @@ def test_raw_k8s_scope_declares_helm_as_canonical_application_producer() -> None
 
     for component in deployment_templates:
         assert not list((ROOT / "k8s").rglob(f"{component}*deployment*.yaml"))
-    # The only raw Deployment file left in the tree is the flagd side service.
-    assert [path.parent.name for path in (ROOT / "k8s").rglob("*deployment*.yaml")] == [
-        "flagd"
-    ]
+    # No raw Deployment file is left in the tree.
+    assert list((ROOT / "k8s").rglob("*deployment*.yaml")) == []
 
 
 def test_helm_canonical_scope_is_recorded_in_adr_index() -> None:
