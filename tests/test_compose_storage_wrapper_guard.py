@@ -67,12 +67,17 @@ def _environment(
     volumes: tuple[str, ...],
     inspect_fails: bool,
     compose_fails: bool,
+    file_processor_running: bool = False,
+    fp_ps_fails: bool = False,
 ) -> dict[str, str]:
     env = os.environ.copy()
     env["TEST_COMPOSE_ROOT"] = str(tmp_path)
     env["TEST_VOLUMES"] = ",".join(volumes)
     env["TEST_INSPECTION_FAIL"] = "1" if inspect_fails else "0"
     env["TEST_COMPOSE_FAIL"] = "1" if compose_fails else "0"
+    env["TEST_FP_RUNNING"] = "1" if file_processor_running else "0"
+    env["TEST_FP_PS_FAIL"] = "1" if fp_ps_fails else "0"
+    env["TEST_FP_PROBE_LOG"] = str(tmp_path / "fp_probe.log")
     # Legacy sessions may keep the retired acknowledgement in their environment.
     env["S3_CUTOVER_ACK"] = "VERIFIED_S3_CUTOVER"
     env.pop("COMPOSE_PROJECT_NAME", None)
@@ -114,6 +119,8 @@ def _run_powershell_wrapper(
     inspect_fails: bool = False,
     env_project: str | None = None,
     compose_fails: bool = False,
+    file_processor_running: bool = False,
+    fp_ps_fails: bool = False,
     attestation: str | None = None,
     trailing_newline: bool = True,
     extra_env_lines: tuple[str, ...] = (),
@@ -137,6 +144,11 @@ def _run_powershell_wrapper(
         "if ($env:TEST_INSPECTION_FAIL -eq '1') { $global:LASTEXITCODE = 7; return }; "
         "foreach ($name in ($env:TEST_VOLUMES -split ',')) { "
         "if ($name) { Write-Output $name } }; return }; "
+        "if ($args -contains 'ps' -and $args -contains '-q' -and $args -contains 'file-processor') { "
+        "Add-Content -LiteralPath $env:TEST_FP_PROBE_LOG "
+        "-Value ($args -join ' '); "
+        "if ($env:TEST_FP_PS_FAIL -eq '1') { $global:LASTEXITCODE = 5; return }; "
+        "if ($env:TEST_FP_RUNNING -eq '1') { Write-Output 'fp-running' }; return }; "
         "Write-Output ('COMPOSE_CALLED=' + ($args -join ' ')); "
         "if ($env:TEST_COMPOSE_FAIL -eq '1') { $global:LASTEXITCODE = 9 } "
         "}; "
@@ -145,7 +157,14 @@ def _run_powershell_wrapper(
         "exit $LASTEXITCODE"
     )
     _write_attestation(tmp_path, attestation)
-    env = _environment(tmp_path, volumes, inspect_fails, compose_fails)
+    env = _environment(
+        tmp_path,
+        volumes,
+        inspect_fails,
+        compose_fails,
+        file_processor_running=file_processor_running,
+        fp_ps_fails=fp_ps_fails,
+    )
     # -NoProfile still shares the .NET startup cache on Unix. Parallel children
     # can corrupt it (PowerShell/PowerShell#26528); keep it inside this test root.
     env["XDG_CACHE_HOME"] = str(tmp_path / ".powershell-cache")
@@ -167,6 +186,8 @@ def _run_shell_wrapper(
     inspect_fails: bool = False,
     env_project: str | None = None,
     compose_fails: bool = False,
+    file_processor_running: bool = False,
+    fp_ps_fails: bool = False,
     attestation: str | None = None,
     trailing_newline: bool = True,
     extra_env_lines: tuple[str, ...] = (),
@@ -195,6 +216,20 @@ def _run_shell_wrapper(
         '  printf "%s\\n" "$TEST_VOLUMES" | tr "," "\\n"\n'
         "  exit 0\n"
         "fi\n"
+        "has_ps=0; has_q=0; has_fp=0\n"
+        'for stub_arg in "$@"; do\n'
+        '  case "$stub_arg" in\n'
+        "    ps) has_ps=1 ;;\n"
+        "    -q) has_q=1 ;;\n"
+        "    file-processor) has_fp=1 ;;\n"
+        "  esac\n"
+        "done\n"
+        'if [ "$has_ps" -eq 1 ] && [ "$has_q" -eq 1 ] && [ "$has_fp" -eq 1 ]; then\n'
+        '  printf "%s\\n" "$*" >> "$TEST_FP_PROBE_LOG"\n'
+        '  [ "$TEST_FP_PS_FAIL" = 1 ] && exit 5\n'
+        '  [ "$TEST_FP_RUNNING" = 1 ] && printf "fp-running\\n"\n'
+        "  exit 0\n"
+        "fi\n"
         'printf "COMPOSE_CALLED=%s\\n" "$*"\n'
         '[ "$TEST_COMPOSE_FAIL" = 1 ] && exit 9\n'
         "exit 0\n",
@@ -202,7 +237,14 @@ def _run_shell_wrapper(
     )
     docker.chmod(0o755)
     _write_attestation(tmp_path, attestation)
-    env = _environment(tmp_path, volumes, inspect_fails, compose_fails)
+    env = _environment(
+        tmp_path,
+        volumes,
+        inspect_fails,
+        compose_fails,
+        file_processor_running=file_processor_running,
+        fp_ps_fails=fp_ps_fails,
+    )
     env["PATH"] = f"{bin_dir}{os.pathsep}{env['PATH']}"
     return subprocess.run(  # noqa: S603 - fixed local shell and test-only stubs
         [shell, str(ROOT / "scripts" / "dc.sh"), *arguments],
@@ -711,3 +753,112 @@ def test_wrapper_down_resets_crlf_file_processing_enabled_in_env_docker(
     assert "FILE_PROCESSING_ENABLED=false" in env_lines
     assert "FILE_PROCESSING_ENABLED=true" not in env_lines
     assert "COMPOSE_PROJECT_NAME='university_ecosystem'" in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+@pytest.mark.parametrize(
+    "arguments",
+    [("down", "backend"), ("down", "--dry-run")],
+    ids=["service-scoped", "dry-run"],
+)
+def test_wrapper_down_keeps_file_processing_enabled_when_file_processor_running(
+    tmp_path: Path, run, arguments: tuple[str, ...]
+) -> None:
+    result = run(
+        tmp_path,
+        *arguments,
+        env_project="university_ecosystem",
+        file_processor_running=True,
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "COMPOSE_CALLED=" in result.stdout
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=true" in env_lines
+    assert "FILE_PROCESSING_ENABLED=false" not in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_down_keeps_file_processing_enabled_when_file_processor_probe_fails(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        env_project="university_ecosystem",
+        fp_ps_fails=True,
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "COMPOSE_CALLED=" in result.stdout
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=true" in env_lines
+    assert "FILE_PROCESSING_ENABLED=false" not in env_lines
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+def test_wrapper_down_dry_run_preserves_file_processing_enabled_when_stopped(
+    tmp_path: Path, run
+) -> None:
+    result = run(
+        tmp_path,
+        "down",
+        "--dry-run",
+        env_project="university_ecosystem",
+        file_processor_running=False,
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "COMPOSE_CALLED=" in result.stdout
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=true" in env_lines
+    assert "FILE_PROCESSING_ENABLED=false" not in env_lines
+    assert not (tmp_path / "fp_probe.log").exists()
+
+
+@pytest.mark.parametrize("run", WRAPPERS)
+@pytest.mark.parametrize(
+    ("arguments", "expected_fragment"),
+    [
+        (("down",), "--profile temporal ps -q file-processor"),
+        (
+            ("-p", "custom-proj", "down"),
+            "-p custom-proj --profile temporal ps -q file-processor",
+        ),
+        (
+            ("--project-name", "custom-proj", "down"),
+            "-p custom-proj --profile temporal ps -q file-processor",
+        ),
+        (
+            ("--project-name=custom-proj", "down"),
+            "-p custom-proj --profile temporal ps -q file-processor",
+        ),
+    ],
+    ids=["default", "short-project", "long-project", "equals-project"],
+)
+def test_wrapper_down_probe_includes_temporal_profile_and_project_override(
+    tmp_path: Path,
+    run,
+    arguments: tuple[str, ...],
+    expected_fragment: str,
+) -> None:
+    result = run(
+        tmp_path,
+        *arguments,
+        env_project="university_ecosystem",
+        file_processor_running=False,
+        extra_env_lines=("FILE_PROCESSING_ENABLED=true",),
+    )
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    env_lines = (tmp_path / ".env.docker").read_text(encoding="utf-8").splitlines()
+    assert "FILE_PROCESSING_ENABLED=false" in env_lines
+    assert "FILE_PROCESSING_ENABLED=true" not in env_lines
+    probe_lines = (tmp_path / "fp_probe.log").read_text(encoding="utf-8").splitlines()
+    assert len(probe_lines) == 1
+    assert expected_fragment in probe_lines[0]
+    if arguments == ("down",):
+        assert " -p " not in f" {probe_lines[0]}"

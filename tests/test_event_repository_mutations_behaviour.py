@@ -273,7 +273,11 @@ async def test_delete_event_files_returns_non_empty_urls_for_target_event_only(
         "https://example.com/b.pdf",
     ]
     assert await repo.get_event_files(target.id) == []
-    assert await repo.get_event_file_urls(other.id) == ["https://example.com/other.pdf"]
+    assert [f.file_url for f in await repo.get_event_files(other.id)] == [
+        "https://example.com/other.pdf"
+    ]
 
     assert await repo.delete_event_files(target.id) == []
-    assert await repo.get_event_file_urls(other.id) == ["https://example.com/other.pdf"]
+    assert [f.file_url for f in await repo.get_event_files(other.id)] == [
+        "https://example.com/other.pdf"
+    ]

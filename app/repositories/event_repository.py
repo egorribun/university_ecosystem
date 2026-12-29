@@ -613,15 +613,6 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         result = await self.db.execute(stmt)
         return [(row[0], row[1], int(row[2] or 0)) for row in result.all()]
 
-    async def get_event_file_urls(self, event_id: uuid.UUID | int | str) -> list[str]:
-        """Get all file URLs associated with an event."""
-        event_id = self._cast_id(event_id)
-        stmt = select(models.EventFile.file_url).where(
-            models.EventFile.event_id == event_id
-        )
-        result = await self.db.execute(stmt)
-        return [row[0] for row in result.all() if row[0]]
-
     async def delete_event_files(self, event_id: uuid.UUID | int | str) -> list[str]:
         """Delete all file records associated with an event and return their URLs."""
         from sqlalchemy import delete

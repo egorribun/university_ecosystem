@@ -220,6 +220,8 @@ class _Database:
             self.granted.discard(_bare(relation))
         elif statement.startswith("LOCK TABLE ONLY "):
             return
+        elif statement.startswith("ALTER TABLE ") and " DETACH PARTITION " in statement:
+            return
         elif statement.startswith("DROP TABLE "):
             name = _bare(statement.removeprefix("DROP TABLE "))
             self._fail(f"drop:{name}")

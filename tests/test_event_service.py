@@ -234,13 +234,13 @@ async def test_delete_event(event_service, mock_uow, mock_repo):
     mock_event = create_mock_event(event_id)
     mock_repo.get_for_edit.return_value = mock_event
     mock_repo.delete_event_files.return_value = ["url1", "url2"]
-    with patch("app.utils.files.delete_static_file", new=AsyncMock()):
+    with patch("app.utils.files.delete_static_file", new=AsyncMock()) as delete_file:
         success = await event_service.delete_event(event_id)
     assert success is True
     mock_repo.get.assert_not_awaited()
     mock_repo.get_for_edit.assert_awaited_once_with(event_id)
-    mock_repo.get_event_file_urls.assert_not_awaited()
     mock_repo.delete_event_files.assert_awaited_once_with(event_id)
+    assert [call.args[0] for call in delete_file.await_args_list] == ["url1", "url2"]
     mock_repo.delete.assert_awaited_once_with(event_id)
     mock_uow.commit.assert_awaited_once()
 
@@ -503,7 +503,6 @@ async def test_delete_event_swallows_file_cleanup_errors(
         assert await event_service.delete_event(event_id) is True
 
     mock_repo.get.assert_not_awaited()
-    mock_repo.get_event_file_urls.assert_not_awaited()
     mock_uow.commit.assert_awaited_once()
     assert delete_static_file.await_count == 2
     assert caplog.text.count("Failed to delete event file") == 2

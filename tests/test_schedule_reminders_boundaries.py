@@ -771,3 +771,132 @@ async def test_generate_schedule_reminders_reschedules_within_four_hours_and_ded
         f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}",
         f"schedule-reminder:{lesson.id}:{int(t2.timestamp())}",
     }
+
+
+@pytest.mark.asyncio
+async def test_generate_schedule_reminders_suppresses_legacy_bare_tag_within_four_hours(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+
+    group = Group(name="Legacy-Tag-Active-Group")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 11, 32, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.flush()
+
+    occurrence_ts = int(dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC).timestamp())
+    bare_tag = f"schedule-reminder:{lesson.id}"
+    expected_key = f"{bare_tag}:{occurrence_ts}"
+    db_session.add(
+        Notification(
+            user_id=user.id,
+            title="Legacy reminder",
+            body="Earlier reminder",
+            type="schedule.reminder",
+            url="/schedule",
+            dedupe_key=bare_tag,
+            created_at=fixed_now - dt.timedelta(hours=1),
+            read=False,
+        )
+    )
+    await db_session.commit()
+
+    locked_keys: list[str] = []
+
+    async def _spy_lock(_db: object, dedupe_key: str) -> None:
+        locked_keys.append(dedupe_key)
+
+    monkeypatch.setattr(schedule_reminders, "lock_notification_dedupe", _spy_lock)
+
+    created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=6
+    )
+
+    assert created == 0
+    assert bare_tag not in locked_keys
+    assert locked_keys == [expected_key]
+    rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert [row.dedupe_key for row in rows] == [bare_tag]
+
+
+@pytest.mark.asyncio
+async def test_generate_schedule_reminders_allows_new_reminder_after_legacy_bare_tag_expires(
+    db_session: AsyncSession,
+    user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = dt.datetime(2026, 1, 5, 10, 0, tzinfo=dt.UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+    monkeypatch.setattr(schedule_reminders.settings, "campus_timezone", "UTC")
+
+    group = Group(name="Legacy-Tag-Expired-Group")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        weekday="monday",
+        parity="both",
+        start_time=dt.datetime(1970, 1, 5, 10, 2, tzinfo=dt.UTC),
+        end_time=dt.datetime(1970, 1, 5, 11, 32, tzinfo=dt.UTC),
+    )
+    db_session.add(lesson)
+    await db_session.flush()
+
+    occurrence_ts = int(dt.datetime(2026, 1, 5, 10, 2, tzinfo=dt.UTC).timestamp())
+    bare_tag = f"schedule-reminder:{lesson.id}"
+    expected_key = f"{bare_tag}:{occurrence_ts}"
+    db_session.add(
+        Notification(
+            user_id=user.id,
+            title="Legacy reminder",
+            body="Stale reminder",
+            type="schedule.reminder",
+            url="/schedule",
+            dedupe_key=bare_tag,
+            created_at=fixed_now - dt.timedelta(hours=4, minutes=1),
+            read=False,
+        )
+    )
+    await db_session.commit()
+
+    created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=6
+    )
+
+    assert created == 1
+    rows = (
+        (
+            await db_session.execute(
+                select(Notification).where(Notification.user_id == user.id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert {row.dedupe_key for row in rows} == {bare_tag, expected_key}

@@ -71,7 +71,6 @@ async def test_delete_event_locks_row_and_cleans_concurrent_event_file(
         return locked
 
     get_spy = AsyncMock(side_effect=service.repo.get)
-    get_urls_spy = AsyncMock(side_effect=service.repo.get_event_file_urls)
     original_delete_event_files = service.repo.delete_event_files
     returned_urls: list[str] = []
 
@@ -87,7 +86,6 @@ async def test_delete_event_locks_row_and_cleans_concurrent_event_file(
 
     monkeypatch.setattr(service.repo, "get", get_spy)
     monkeypatch.setattr(service.repo, "get_for_edit", tracked_get_for_edit)
-    monkeypatch.setattr(service.repo, "get_event_file_urls", get_urls_spy)
     monkeypatch.setattr(service.repo, "delete_event_files", tracked_delete_event_files)
     monkeypatch.setattr("app.utils.files.delete_static_file", record_delete)
     monkeypatch.setattr(
@@ -98,7 +96,6 @@ async def test_delete_event_locks_row_and_cleans_concurrent_event_file(
     assert await service.delete_event(event.id) is True
     assert uow.get_for_edit_depths == [1]
     get_spy.assert_not_awaited()
-    get_urls_spy.assert_not_awaited()
     assert set(returned_urls) == {old_url, concurrent_url}
     assert set(deleted_urls) == {old_url, concurrent_url}
 
