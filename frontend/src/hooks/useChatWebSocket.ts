@@ -632,12 +632,13 @@ export function useChatWebSocket({
       markSuppressedStale()
       return
     }
+    const ownsEffectSession = captureSessionEpoch()
     const unsubscribe = queryClient.getMutationCache().subscribe((event) => {
       if (
         suppressedEchoes.size === 0 ||
         !mountedRef.current ||
         !transportEnabledRef.current ||
-        !isCurrentBrowserSession() ||
+        !ownsEffectSession() ||
         event.type !== "updated" ||
         (event.action.type !== "success" && event.action.type !== "error")
       ) {
@@ -660,7 +661,6 @@ export function useChatWebSocket({
           const sharesEarlierRequest =
             earlier?.fetchStatus === "fetching" && earlier.data === undefined
           const accountEpoch = accountEpochRef.current
-          const ownsSession = captureSessionEpoch()
           const invalidation = queryClient.invalidateQueries({
             queryKey: ["messages", chatId],
             refetchType: "active",
@@ -672,7 +672,7 @@ export function useChatWebSocket({
                 !mountedRef.current ||
                 !transportEnabledRef.current ||
                 accountEpochRef.current !== accountEpoch ||
-                !ownsSession()
+                !ownsEffectSession()
               ) {
                 return
               }
@@ -689,7 +689,7 @@ export function useChatWebSocket({
       unsubscribe()
       markSuppressedStale()
     }
-  }, [queryClient, enabled])
+  }, [queryClient, enabled, currentUserId])
 
   const sendRoomJoin = useConstant(
     () =>
