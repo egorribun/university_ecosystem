@@ -30,10 +30,11 @@ def test_optimize_image_svg_rejected():
         patch.object(img_mod, "VIPS_AVAILABLE", True),
         patch.object(img_mod, "optimize_image_vips", mock_vips),
         patch.object(img_mod.Image, "open") as mock_open,
-        pytest.raises(ValueError, match="SVG images are not supported"),
+        pytest.raises(ValueError) as exc_info,
     ):
         img_mod.optimize_image(svg_data, content_type="image/svg+xml")
 
+    assert str(exc_info.value) == "SVG images are not supported"
     mock_vips.assert_not_called()
     mock_open.assert_not_called()
 
@@ -836,8 +837,10 @@ def test_a_vips_failure_is_reported_before_the_fallback() -> None:
 def test_an_indented_svg_document_is_rejected_without_a_content_type() -> None:
     document = b"  \n<svg><circle/></svg>"
 
-    with pytest.raises(ValueError, match="SVG images are not supported"):
+    with pytest.raises(ValueError) as exc_info:
         img_mod.optimize_image(document)
+
+    assert str(exc_info.value) == "SVG images are not supported"
 
 
 def test_an_unreadable_payload_is_reported_as_invalid() -> None:
