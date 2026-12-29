@@ -3361,6 +3361,7 @@ describe("usePushPreferences", () => {
 
         expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
         expect(onNotify).not.toHaveBeenCalled()
+        expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
       } finally {
         unmountHook?.()
         localStorage.clear()

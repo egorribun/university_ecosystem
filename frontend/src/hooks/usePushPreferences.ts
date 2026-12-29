@@ -562,6 +562,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     setPushConnectStatus("idle")
     setPushSubscription(null)
     setPendingTopicsOwner(null)
+    setAppliedTopicSource(null)
   }, [confirmedUserId, sessionEpoch, sessionGeneration])
 
   useEffect(() => {
