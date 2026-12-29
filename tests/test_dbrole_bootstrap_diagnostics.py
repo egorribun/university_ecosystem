@@ -1,5 +1,6 @@
 """Execute the bootstrap wrapper against a fake psql, never a database."""
 
+import asyncio
 import os
 import shutil
 import subprocess
@@ -84,3 +85,49 @@ def test_bootstrap_wrapper_projects_only_sqlstate(
     else:
         assert result.stdout == "[postgres-roles-init] Reconciled database roles.\n"
         assert result.stderr == ""
+
+
+def test_bootstrap_wrapper_reads_a_file_with_windows_line_endings(
+    tmp_path: Path,
+) -> None:
+    git_sh = Path("C:/Program Files/Git/bin/sh.exe")
+    shell = str(git_sh) if os.name == "nt" and git_sh.is_file() else shutil.which("sh")
+    assert shell is not None, "POSIX shell is required for the wrapper contract"
+    stub = tmp_path / "psql"
+    stub.write_text(
+        '#!/bin/sh\nprintf \'%s\' "$UE_BACKUP_DB_PASSWORD" > "$RECEIVED"\n',
+        newline="\n",
+    )
+    stub.chmod(0o700)
+    received = tmp_path / "received"
+    expected = uuid.uuid4().hex
+    secret_file = tmp_path / "ue_backup_db_password"
+    secret_file.write_bytes(f"{expected}\r\n".encode())
+    environment = {
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "RECEIVED": received.as_posix(),
+        "POSTGRES_DB": "university",
+        "UE_BACKUP_DB_PASSWORD_FILE": secret_file.as_posix(),
+    }
+    for name in (
+        "PGPASSWORD",
+        "UE_MIGRATOR_DB_PASSWORD",
+        "UE_APP_DB_PASSWORD",
+        "UE_WORKER_DB_PASSWORD",
+        "UE_SPICEDB_DB_PASSWORD",
+        "UE_TEMPORAL_DB_PASSWORD",
+    ):
+        environment[name] = uuid.uuid4().hex
+    if "SYSTEMROOT" in os.environ:
+        environment["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+
+    async def run() -> int:
+        process = await asyncio.create_subprocess_exec(
+            shell,
+            str(ROOT / "infrastructure/postgres-roles/run-bootstrap.sh"),
+            env=environment,
+        )
+        return await asyncio.wait_for(process.wait(), timeout=10)
+
+    assert asyncio.run(run()) == 0
+    assert received.read_bytes() == expected.encode()

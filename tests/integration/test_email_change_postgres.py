@@ -242,3 +242,35 @@ async def test_a_security_change_passes_over_a_link_that_is_being_confirmed(
         _, links = await _stored(db)
 
     assert links == {held: False, free: True}
+
+
+async def _request_change(db) -> None:
+    async with db.sessions() as session:
+        await AuthRepository(session).create_email_change_token(
+            db.owner,
+            f"wanted-{uuid4().hex}@example.test",
+            _hash_token(uuid4().hex),
+            datetime.now(UTC) + timedelta(hours=1),
+        )
+        await session.commit()
+
+
+@pytest.mark.asyncio
+async def test_two_requests_for_a_change_leave_one_usable_link(
+    request: pytest.FixtureRequest,
+) -> None:
+    async with _database(request) as db:
+        async with asyncio.timeout(120), asyncio.TaskGroup() as group:
+            async with db.engine.connect() as blocker, blocker.begin():
+                await blocker.execute(
+                    text("SELECT id FROM users WHERE id = :id FOR UPDATE"),
+                    {"id": db.owner},
+                )
+                for _ in range(2):
+                    group.create_task(_request_change(db))
+                while await blocker.scalar(_ROW_LOCK_WAITERS_SQL) != 2:
+                    await blocker.execute(text("SELECT pg_stat_clear_snapshot()"))
+                    await asyncio.sleep(0.05)
+        _, links = await _stored(db)
+
+    assert sorted(links.values()) == [False, True]

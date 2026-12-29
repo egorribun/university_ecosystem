@@ -1137,6 +1137,13 @@ func (m *JWTMiddleware) rsaVerificationKeyAt(token *jwt.Token, now time.Time) (i
 	return nil, fmt.Errorf("RS256 token received but JWKS_PUBLIC_KEY_PEM is not configured")
 }
 
+// JWKSReady reports whether RS256 tokens can be checked: with a JWKS endpoint
+// configured it needs a key snapshot that is present and still fresh.
+func (m *JWTMiddleware) JWKSReady() bool {
+	_, err := m.jwksKeysAt(time.Now().UTC())
+	return err == nil
+}
+
 func (m *JWTMiddleware) jwksKeysAt(now time.Time) (rsaKeySet, error) {
 	if m.jwksConfigured.Load() {
 		snapshot := m.jwksSnapshot.Load()

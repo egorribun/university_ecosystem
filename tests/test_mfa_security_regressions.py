@@ -1671,7 +1671,7 @@ async def test_disable_email_endpoint_publishes_revocations_and_audits() -> None
 @pytest.mark.asyncio
 async def test_totp_confirmation_without_active_session_rolls_back() -> None:
     user = SimpleNamespace(id=uuid.uuid4())
-    enrollment = SimpleNamespace(id=uuid.uuid4(), user_id=user.id)
+    enrollment = SimpleNamespace(id=uuid.uuid4(), user_id=user.id, confirmed_at=None)
     db = AsyncMock()
     db.get.return_value = enrollment
     audit = MagicMock()

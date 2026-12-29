@@ -39,7 +39,8 @@ never started; see [ADR-046](ADR-046-codebase-consolidation-audit.md).
 ## Rationale
 1. **Bounded fallback**: The cache supports temporary live-call failures without
    becoming the normal authorization path.
-2. **Invalidation**: Relationship updates evict matching local decisions in the
+2. **Invalidation**: Relationship updates evict matching local decisions, and
+   those of the resource types that can inherit from the changed one, in the
    API process consuming them; no fleet-wide millisecond guarantee is established.
 3. **Watch gaps**: Clearing local state on stream end prevents decisions from
    being carried across a missed-update window.

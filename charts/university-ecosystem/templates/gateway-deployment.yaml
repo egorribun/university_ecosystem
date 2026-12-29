@@ -1,5 +1,5 @@
 {{- $jwksEndpoint := printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
-{{- if or (eq .Values.global.environment "staging") (eq .Values.global.environment "production") -}}
+{{- if and (not .Values.internalHttpMTLS.enabled) (or (eq .Values.global.environment "staging") (eq .Values.global.environment "production")) -}}
 {{- $jwksEndpoint = printf "%s/.well-known/jwks.json" (trimSuffix "/" (required "global.jwtIssuer must be set" .Values.global.jwtIssuer)) -}}
 {{- end -}}
 {{- $applicationSecretName := include "university-ecosystem.applicationSecretName" . -}}

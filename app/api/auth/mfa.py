@@ -271,6 +271,8 @@ async def confirm_totp_enrollment(
             mfa_enrollment_not_found_text(request, user),
         )
 
+    # A retry of a confirmation must not end the other sessions again.
+    retried = enrollment.confirmed_at is not None
     try:
         updated = await mfa.complete_totp_enrollment(
             db,
@@ -297,18 +299,19 @@ async def confirm_totp_enrollment(
             mfa_failed_text(request, user),
         )
     try:
-        pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
-            db,
-            user_id=user.id,
-            current_session_id=session.id,
-        )
-        await mfa.record_mfa_success(
-            db,
-            user=user,
-            session=session,
-            method=mfa.MFA_METHOD_TOTP,
-        )
-        await mfa.publish_mfa_session_revocations(pending_revocations)
+        if not retried:
+            pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
+                db,
+                user_id=user.id,
+                current_session_id=session.id,
+            )
+            await mfa.record_mfa_success(
+                db,
+                user=user,
+                session=session,
+                method=mfa.MFA_METHOD_TOTP,
+            )
+            await mfa.publish_mfa_session_revocations(pending_revocations)
         await db.commit()
     except (
         Exception

@@ -37,6 +37,15 @@ _MAX_BACKOFF_S: float = 60.0
 # authzed.api.v1.RelationshipUpdate.OPERATION_DELETE protobuf enum value.
 _OPERATION_DELETE: int = 3
 
+# The resource types whose permissions can come from a resource of the keyed
+# type, as the relations of schema.zed chain them (a test keeps the two equal).
+_INHERITING_TYPES: dict[str, frozenset[str]] = {
+    "tenant": frozenset({"campus", "semester", "course", "group", "event"}),
+    "campus": frozenset({"semester", "course", "group", "event"}),
+    "semester": frozenset({"course", "group", "event"}),
+    "course": frozenset({"group"}),
+}
+
 
 async def _watch_once(token: str, host: str, port: int, use_ssl: bool) -> None:
     """Open a single Watch stream and process updates until it closes/errors."""
@@ -93,13 +102,15 @@ async def _invalidate_for_update(
         is_user_subject and getattr(update, "operation", None) == _OPERATION_DELETE
     )
 
-    # 1. Local _permission_cache eviction (all relationship updates)
+    # 1. Local _permission_cache eviction (all relationship updates). Which
+    # children a resource has is not known here, so every cached decision of an
+    # inheriting type goes with it.
+    inheriting = _INHERITING_TYPES.get(resource_type, frozenset())
     keys_to_evict = [
         k
         for k in cache
         if len(k) >= 3
-        and k[1] == resource_type
-        and k[2] == resource_id
+        and ((k[1] == resource_type and k[2] == resource_id) or k[1] in inheriting)
         and (not is_user_subject or k[0] == user_id)
     ]
     for key in keys_to_evict:

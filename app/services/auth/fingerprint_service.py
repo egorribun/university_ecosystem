@@ -16,6 +16,7 @@ from app.auth.fingerprint import (
 )
 from app.auth.mfa.lifecycle import retire_sign_in_push_subscriptions
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.models import ActiveSession, User
@@ -83,7 +84,7 @@ class AuthFingerprintService:
                 # FIX-44-03: Skip revocation in development — Docker proxy layers
                 # can cause subtle header differences (Accept-Language normalization).
                 # Production retains full fingerprint enforcement.
-                if env not in ("testing", "development"):
+                if str(env or "").strip().lower() not in _DEVELOPMENT_ENVIRONMENTS:
                     await retire_sign_in_push_subscriptions(
                         db, user_id=user.id, session_id=session.id
                     )

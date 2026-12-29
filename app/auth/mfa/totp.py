@@ -241,6 +241,13 @@ async def complete_totp_enrollment(
             span.set_attribute("mfa.result", "invalid_code")
             raise_validation_error("errors.mfa.invalid_code", locale)
 
+        # A retry of a confirmation that already went through answers as before
+        # and changes nothing: no second epoch step, no forgotten devices.
+        if locked_enrollment.confirmed_at is not None:
+            span.set_attribute("mfa.result", "success")
+            span.set_status(Status(StatusCode.OK))
+            return locked_enrollment
+
         # The User row is locked above before counting. This serializes two
         # distinct pending enrollment confirmations, so only one can consume the
         # last active-factor slot even when both requests start concurrently.
@@ -262,6 +269,8 @@ async def complete_totp_enrollment(
         now = _utcnow()
         locked_enrollment.confirmed_at = now
         locked_enrollment.is_active = True
+        # The code that confirmed the app is used up (RFC 6238, section 5.2).
+        locked_enrollment.last_used_timecode = matched_timecode
         locked_user.mfa_epoch = int(locked_user.mfa_epoch or 0) + 1
         await db.execute(
             delete(TrustedDevice).where(TrustedDevice.user_id == locked_user.id)

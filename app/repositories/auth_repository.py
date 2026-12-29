@@ -168,22 +168,12 @@ class AuthRepository(
     ) -> EmailChangeTokenDTO:
         """
         Create an email change token, invalidating previous unused ones.
-
-        SELECT FOR UPDATE added before the
-        invalidation UPDATE so that two concurrent email-change requests for
-        the same user serialise here instead of both passing the "no active
-        token" check and inserting duplicate rows (TOCTOU fix, mirrors the
-        pattern already used in create_password_reset_token).
         """
-        # Lock existing active tokens for this user so concurrent requests queue
-        # behind this transaction rather than racing through the UPDATE+INSERT.
+        # The account row first, as in create_password_reset_token and in the
+        # confirmation (User -> token). Two requests queue here even when no
+        # link exists yet, so only one link stays usable.
         await self.db.execute(
-            select(models.EmailChangeToken.id)
-            .where(
-                models.EmailChangeToken.user_id == user_id,
-                models.EmailChangeToken.used.is_(False),
-            )
-            .with_for_update()
+            select(models.User.id).where(models.User.id == user_id).with_for_update()
         )
 
         await self.db.execute(

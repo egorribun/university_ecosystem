@@ -273,7 +273,11 @@ def test_flag_on_wires_backend_listener_probes_and_spiffe_clients() -> None:
     assert "SPIFFE_ENABLED" not in gateway_env, (
         "gRPC file-processor transport must keep its own contract"
     )
-    assert gateway_env["JWKS_ENDPOINT"].startswith("https://")
+    # The public address leads back to the gateway itself, which is not ready
+    # before it has the keys: only the backend can hand them out.
+    assert gateway_env["JWKS_ENDPOINT"] == (
+        "https://university-ecosystem-backend:8000/.well-known/jwks.json"
+    )
     socket_volume = _volume(gateway, "spiffe-workload-api")
     assert socket_volume == {
         "name": "spiffe-workload-api",
