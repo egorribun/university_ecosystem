@@ -357,10 +357,15 @@ describe("EventsCard", () => {
     expect(screen.queryByText("dashboard:events.empty")).not.toBeInTheDocument()
   })
 
-  it("shows no events until the campus timezone is known", () => {
+  it("shows the loading state until the campus timezone is known", () => {
     campusZone.current = null
     renderCard()
-    expect(screen.getByText("dashboard:events.empty")).toBeInTheDocument()
+    expect(screen.getByText("dashboard:events.heading").closest("[aria-busy]")).toHaveAttribute(
+      "aria-busy",
+      "true"
+    )
+    expect(screen.getByRole("presentation").querySelectorAll('[aria-busy="true"]')).toHaveLength(9)
+    expect(screen.queryByText("dashboard:events.empty")).not.toBeInTheDocument()
     expect(screen.queryByRole("list")).not.toBeInTheDocument()
   })
 

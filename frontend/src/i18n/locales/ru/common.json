@@ -3,6 +3,7 @@
   "dateUnknown": "Дата недоступна",
   "noResults": "Ничего не найдено.",
   "ariaDatePublished": "Опубликовано: {{date}}",
+  "ariaDateStarts": "Начало: {{date}}",
   "ariaCurrentTime": "Текущее время",
   "ariaCurrentLessonProgress": "Прогресс текущего занятия",
   "active": "Активен",

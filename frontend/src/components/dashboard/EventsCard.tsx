@@ -100,9 +100,11 @@ const EventsCardContent = memo(function EventsCardContent({
     !isOnline &&
     events.length === 0 &&
     (dashboardEventsQuery.isPending || dashboardEventsQuery.isError)
-  const loadingEvents = !offline && dashboardEventsQuery.isPending && events.length === 0
   // A failed fetch must not read as "no events today" (same contract as ScheduleCard).
   const eventsQueryFailed = !offline && dashboardEventsQuery.isError
+  const awaitingTimezone = !offline && !eventsQueryFailed && events.length > 0 && !campusToday
+  const loadingEvents =
+    (!offline && dashboardEventsQuery.isPending && events.length === 0) || awaitingTimezone
 
   const prefetchEventsList = () => {
     void prefetchDashboardEvents(queryClient)
@@ -266,6 +268,7 @@ const EventsCardContent = memo(function EventsCardContent({
                         locale={language}
                         size="compact"
                         descriptionId={eventDescriptionId}
+                        labelKey="ariaDateStarts"
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
                         <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">

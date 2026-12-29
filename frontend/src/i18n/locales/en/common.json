@@ -3,6 +3,7 @@
   "dateUnknown": "Date unavailable",
   "noResults": "No results.",
   "ariaDatePublished": "Published on {{date}}",
+  "ariaDateStarts": "Starts on {{date}}",
   "ariaCurrentTime": "Current time",
   "ariaCurrentLessonProgress": "Progress of the current lesson",
   "active": "Active",
