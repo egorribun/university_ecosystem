@@ -106,6 +106,8 @@ export function ForwardModal({
   // never meets portalled markup.
   if (typeof document === "undefined") return null
 
+  const needsScrollTabStop = contacts.length === 0 && !(hasMoreChats && onLoadMoreChats)
+
   return createPortal(
     <AnimatePresence>
       {open && (
@@ -167,7 +169,9 @@ export function ForwardModal({
                 </div>
               ) : null}
               <div
-                tabIndex={contacts.length === 0 ? 0 : undefined}
+                tabIndex={needsScrollTabStop ? 0 : undefined}
+                role={needsScrollTabStop ? "region" : undefined}
+                aria-labelledby={needsScrollTabStop ? titleId : undefined}
                 className="min-h-0 flex-1 max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
               >
                 {contacts.length === 0 ? (

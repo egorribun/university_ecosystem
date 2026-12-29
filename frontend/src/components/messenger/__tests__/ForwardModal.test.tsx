@@ -360,6 +360,7 @@ describe("ForwardModal", () => {
   it("makes the scrollable empty-state region keyboard-focusable when there are no chats", () => {
     render(<ForwardModal open onClose={() => {}} contacts={[]} onSelect={() => {}} />)
 
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
     const status = screen.getByRole("status")
     const scrollContainer = status.parentElement!
 
@@ -367,6 +368,28 @@ describe("ForwardModal", () => {
     expectBaseUtility(scrollContainer, "min-height", "0")
     expectBaseUtility(scrollContainer, "overflow-y", "auto")
     expect(scrollContainer).toHaveAttribute("tabindex", "0")
+    expect(scrollContainer).toHaveAttribute("role", "region")
+    expect(scrollContainer).toHaveAttribute("aria-labelledby", heading.id)
+    expect(screen.getByRole("region", { name: "messenger:forwardTo" })).toBe(scrollContainer)
+  })
+
+  it("omits tabindex and region role from the empty-state scroll container when load more is available", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={[]}
+        onSelect={() => {}}
+        hasMoreChats
+        onLoadMoreChats={vi.fn()}
+      />
+    )
+
+    const status = screen.getByRole("status")
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).not.toHaveAttribute("tabindex")
+    expect(scrollContainer).not.toHaveAttribute("role")
   })
 
   it("disables destination buttons during isForwarding", () => {
