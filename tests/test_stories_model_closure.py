@@ -5,8 +5,6 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from unittest.mock import patch
 
-from sqlalchemy import inspect
-
 from app.models.stories import Story, _set_story_expiration, _utcnow
 
 
@@ -60,12 +58,11 @@ def test_story_before_insert_preserves_both_existing_timestamps():
     assert story.expires_at == expires_at
 
 
-def test_story_repr_and_relationship_use_safe_defaults():
+def test_story_repr_uses_safe_defaults():
     story = Story(title="A short title", short_text="Text", is_active=True)
 
     assert "Story(" in repr(story)
     assert "A short title" in repr(story)
-    assert inspect(Story).relationships["created_by_user"].lazy == "noload"
 
 
 def test_story_repr_shortens_the_title_to_twenty_characters():

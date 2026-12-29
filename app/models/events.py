@@ -102,22 +102,15 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     # Changed lazy="selectin" → lazy="noload".
     # lazy="selectin" fires unconditional secondary SELECTs on every Event load,
-    # even when .files/.attendance are never accessed (list pages, calendar views).
-    # With lazy="noload" the decision is explicit: query paths that need these
-    # collections add .options(selectinload(Event.files)) themselves.
+    # even when .files is never accessed (list pages, calendar views).
+    # With lazy="noload" the decision is explicit: query paths that need this
+    # collection add .options(selectinload(Event.files)) themselves.
     files = relationship(
         "EventFile",
         cascade="all, delete-orphan",
         passive_deletes=True,
         lazy="noload",
     )
-    attendance = relationship(
-        "EventAttendance",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="noload",
-    )
-    organizer = relationship("User", lazy="noload")  # Avoid implicit load
 
     def __repr__(self) -> str:
         return (

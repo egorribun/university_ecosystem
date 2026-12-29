@@ -127,7 +127,6 @@ class NewsLike(Base, UUID7PrimaryKeyMixin, UserFK):
 
     # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="likes", lazy="noload")
-    user = relationship("User", lazy="noload")
 
     def __repr__(self) -> str:
         return (
@@ -154,7 +153,6 @@ class NewsComment(Base, EventEmitterMixin, UUID7PrimaryKeyMixin, UserFK):
 
     # Noload on back-references — load explicitly when needed.
     news = relationship("News", back_populates="comments", lazy="noload")
-    user = relationship("User", lazy="noload")
 
     def __repr__(self) -> str:
         return (
