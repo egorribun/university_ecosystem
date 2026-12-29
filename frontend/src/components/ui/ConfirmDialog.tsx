@@ -47,12 +47,11 @@ export function ConfirmDialog({
   const wasLoadingRef = useRef(isLoading)
   useEffect(() => {
     const wasLoading = wasLoadingRef.current
-    wasLoadingRef.current = isLoading
+    wasLoadingRef.current = open ? isLoading : false
     if (!open || isLoading || !wasLoading) return
-    const dialog = dialogRef.current!
-    if (!dialog.contains(document.activeElement)) {
-      dialog.focus({ preventScroll: true })
-    }
+    const dialog = dialogRef.current
+    if (!dialog || dialog.contains(document.activeElement)) return
+    dialog.focus({ preventScroll: true })
   }, [isLoading, open, dialogRef])
 
   return (

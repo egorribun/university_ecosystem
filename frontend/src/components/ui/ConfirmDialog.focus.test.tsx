@@ -282,6 +282,25 @@ describe("ConfirmDialog focus lifecycle", () => {
     expect(dialog).toHaveFocus()
     expect(dialog.contains(document.activeElement)).toBe(true)
   })
+
+  it("does not pull focus to the dialog when reopening after closing while loading", async () => {
+    const view = render(<LoadingOutcomeHarness loading openOverride />)
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(dialog).toHaveFocus())
+
+    view.rerender(<LoadingOutcomeHarness loading openOverride={false} />)
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    const opener = screen.getByRole("button", { name: "Open confirmation" })
+    act(() => opener.focus())
+    expect(opener).toHaveFocus()
+
+    view.rerender(<LoadingOutcomeHarness loading={false} openOverride />)
+    const reopenedDialog = screen.getByRole("alertdialog")
+    expect(reopenedDialog).not.toHaveFocus()
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+  })
 })
 
 it("keeps the Escape it handles away from the page behind the dialog", () => {

@@ -397,7 +397,7 @@ export default function NotificationsBell() {
                         role="alert"
                         className="flex shrink-0 items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
                       >
-                        <p className="text-sm text-error-text">
+                        <p className="min-w-0 break-words text-sm text-error-text">
                           {t("system:errorBoundary.title")}: {actionDetail}
                         </p>
                         <button
@@ -413,7 +413,7 @@ export default function NotificationsBell() {
                               })
                               .catch(() => undefined)
                           }}
-                          className="min-h-11 shrink-0 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
+                          className="min-h-11 shrink-0 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover) max-w-full whitespace-normal break-words text-left"
                         >
                           {retryLabel}
                         </button>
