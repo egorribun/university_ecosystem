@@ -9,6 +9,7 @@ export function createResidentialStructure(): BuildingStructure[] {
       structureId: "стр. 2",
       tags: ["housing", "events"],
       geoCoords: [55.71384, 37.81577],
+      floorCount: 16,
       floors: [
         {
           floor: 1,
@@ -35,6 +36,7 @@ export function createResidentialStructure(): BuildingStructure[] {
       structureId: "к. 6",
       tags: ["housing"],
       geoCoords: [55.71495, 37.81547],
+      floorCount: 18,
       floors: [
         {
           floor: 1,
