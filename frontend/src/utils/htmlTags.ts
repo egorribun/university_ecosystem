@@ -319,6 +319,8 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
   const cursor: TagNameScan = { nameFrom: 0, nameEnd: -1, otherInName: -1 }
   let pastTagEnd = 0
   let commentSearch = 0
+  // Every "<" inside one long name asks about the same attributes: search them for a quote once.
+  let quotelessNameEnd = -1
 
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
     const offset = match.index
@@ -343,16 +345,12 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
       continue
     }
     if (!COMPARABLE_ELEMENTS.has(name)) {
-      if (!closing) {
+      if (!closing && cursor.nameEnd !== quotelessNameEnd) {
         const read = readAttributes(source, cursor.nameEnd, state)
-        const attrs = read.valued ? source.slice(cursor.nameEnd, read.end) : ""
-        if (
-          read.ended &&
-          !read.angled &&
-          read.valued &&
-          (attrs.includes('"') || attrs.includes("'"))
-        ) {
-          pastTagEnd = read.end
+        if (read.ended && !read.angled && read.valued) {
+          const attrs = source.slice(cursor.nameEnd, read.end)
+          if (attrs.includes('"') || attrs.includes("'")) pastTagEnd = read.end
+          else quotelessNameEnd = cursor.nameEnd
         }
       }
       continue

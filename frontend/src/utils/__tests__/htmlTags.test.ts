@@ -521,3 +521,28 @@ describe("word-adjacent bare tag-like text", () => {
     expect(escapeTextAngles(source)).toBe(expected)
   })
 })
+
+describe("angles inside one long name", () => {
+  it("search its attributes for a quote only once", () => {
+    // The bare word tag makes the whole text be read; no quote ends the attributes.
+    const source = `a<b> ${"<x".repeat(2000)}${" a=1".repeat(2000)}>`
+    const includes = String.prototype.includes
+    let searched = 0
+    const spy = vi.spyOn(String.prototype, "includes").mockImplementation(function (
+      this: string,
+      part: string,
+      from?: number
+    ) {
+      if (part === '"' || part === "'") searched += this.length
+      return includes.call(this, part, from)
+    })
+    try {
+      escapeTextAngles(source)
+    } finally {
+      spy.mockRestore()
+    }
+
+    expect(searched).toBeGreaterThan(0)
+    expect(searched).toBeLessThanOrEqual(2 * source.length)
+  })
+})

@@ -328,6 +328,9 @@ def _text_angles(source: str) -> dict[int, bool]:
     visible_end = len(source.rstrip(" \t\n\f\r"))
     name_end = -1
     other_in_name = -1
+    # Every "<" inside one long name asks about the same attributes: search them
+    # for a quote once.
+    quoteless_name_end = -1
     for angle in _LETTER_ANGLE.finditer(source):
         offset = angle.start()
         if offset >= word_tag_end:
@@ -376,15 +379,18 @@ def _text_angles(source: str) -> dict[int, bool]:
                 read = _read_attributes(source, name_end, seen, value_ends)
                 if (
                     offset >= word_tag_end
+                    and name_end != quoteless_name_end
                     and read.ended
                     and not read.angled
                     and read.valued
-                    and (
+                ):
+                    if (
                         source.find('"', name_end, read.end) != -1
                         or source.find("'", name_end, read.end) != -1
-                    )
-                ):
-                    word_tag_end = read.end
+                    ):
+                        word_tag_end = read.end
+                    else:
+                        quoteless_name_end = name_end
                 if read.active and read.ended and not read.angled:
                     continue
                 acts = read.active

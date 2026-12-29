@@ -10,6 +10,7 @@ from collections.abc import Callable
 from html.entities import html5
 from pathlib import Path
 from types import ModuleType
+from typing import Any
 
 import nh3
 import pytest
@@ -876,3 +877,25 @@ def test_generic_type_angles_take_work_in_proportion_to_the_length(
         return sum(read)
 
     assert work(400) <= 2.5 * work(200)
+
+
+class _CountedQuoteSearches(str):
+    """A text that counts how many characters are searched for a quote."""
+
+    searched = 0
+
+    def find(self, sub: str, start: Any = 0, end: Any = None, /) -> int:
+        stop = len(self) if end is None else end
+        found = super().find(sub, start, stop)
+        if sub in ('"', "'"):
+            self.searched += (stop if found == -1 else found) - start
+        return found
+
+
+def test_angles_inside_one_long_name_search_its_attributes_for_a_quote_once() -> None:
+    # Each "<" of the name leads to the same attributes, and no quote ends them.
+    body = _CountedQuoteSearches("<x" * 2000 + " a=1" * 2000 + ">")
+
+    sanitization.escape_text_angles(body)
+
+    assert 0 < body.searched <= 2 * len(body)
