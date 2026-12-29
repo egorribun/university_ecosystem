@@ -62,9 +62,6 @@ var (
 	initGRPCFunc                 = initGRPC
 	newGRPCClientFunc            = grpc.NewClient
 	newSpiffeClientFunc          = spiffe.NewClient
-	newSpiffeGRPCCredentialsFunc = func(client *spiffe.Client, expectedServerID string) (credentials.TransportCredentials, error) {
-		return client.GRPCClientCredentials(expectedServerID)
-	}
 	newSpiffeClientTLSConfigFunc = func(client *spiffe.Client, expectedServerID string) (*tls.Config, error) {
 		return client.ClientTLSConfig(expectedServerID)
 	}
@@ -119,11 +116,11 @@ func callInitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerPr
 	return fn(ctx, cfg)
 }
 
-func callInitGRPC(cfg *config.Config, logger *slog.Logger, spiffeClients ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+func callInitGRPC(cfg *config.Config, logger *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 	hooksMu.RLock()
 	fn := initGRPCFunc
 	hooksMu.RUnlock()
-	return fn(cfg, logger, spiffeClients...)
+	return fn(cfg, logger)
 }
 
 func callNewGRPCClient(target string, opts ...grpc.DialOption) (*grpc.ClientConn, error) {
@@ -138,13 +135,6 @@ func callNewSpiffeClient(ctx context.Context, cfg spiffe.Config, logger *slog.Lo
 	fn := newSpiffeClientFunc
 	hooksMu.RUnlock()
 	return fn(ctx, cfg, logger)
-}
-
-func callNewSpiffeGRPCCredentials(client *spiffe.Client, expectedServerID string) (credentials.TransportCredentials, error) {
-	hooksMu.RLock()
-	fn := newSpiffeGRPCCredentialsFunc
-	hooksMu.RUnlock()
-	return fn(client, expectedServerID)
 }
 
 func callNewSpiffeClientTLSConfig(client *spiffe.Client, expectedServerID string) (*tls.Config, error) {
@@ -433,7 +423,7 @@ func run() error {
 	var grpcConn *grpc.ClientConn
 	var fileClient pb.FileProcessingServiceClient
 	if !cfg.FileProcessingDisabled {
-		grpcConn, fileClient, err = callInitGRPC(cfg, logger, spiffeClient)
+		grpcConn, fileClient, err = callInitGRPC(cfg, logger)
 		if err != nil {
 			logger.ErrorContext(ctx, "gRPC initialization failed", "err", err)
 			return err
@@ -491,24 +481,11 @@ func initSentry(cfg *config.Config, logger *slog.Logger) {
 	logger.InfoContext(context.Background(), "Sentry initialized", "environment", cfg.Environment)
 }
 
-func initGRPC(cfg *config.Config, logger *slog.Logger, spiffeClients ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
-	var spiffeClient *spiffe.Client
-	if len(spiffeClients) > 0 {
-		spiffeClient = spiffeClients[0]
-	}
+// initGRPC dials the file processor with conventional TLS. SPIFFE_ENABLED does
+// not reach this hop: it covers the backend and ws-hub hops only.
+func initGRPC(cfg *config.Config, logger *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 	var grpcCreds grpc.DialOption
-	if cfg.SpiffeEnabled {
-		if spiffeClient == nil {
-			logger.ErrorContext(context.Background(), "SPIFFE is enabled but spiffeClient is nil")
-			return nil, nil, http.ErrServerClosed
-		}
-		creds, err := callNewSpiffeGRPCCredentials(spiffeClient, cfg.FileProcessorSpiffeID)
-		if err != nil {
-			logger.ErrorContext(context.Background(), "Failed to create SPIFFE gRPC credentials", "err", err)
-			return nil, nil, err
-		}
-		grpcCreds = grpc.WithTransportCredentials(creds)
-	} else if cfg.GrpcUseTLS {
+	if cfg.GrpcUseTLS {
 		if cfg.GRPCCAFile != "" || cfg.GRPCClientCertFile != "" || cfg.GRPCClientKeyFile != "" || cfg.GRPCServerName != "" {
 			creds, err := conventionalGRPCClientCredentials(cfg)
 			if err != nil {
@@ -844,9 +821,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		}
 		c.Next()
 	})
-
-	// Request metrics. They stay behind the limiter and in front of sign-in.
-	router.Use(middleware.RequestMetrics(cfg.AllowedOrigins))
 
 	// Admin/Metrics separation
 	public := router.Group("/")

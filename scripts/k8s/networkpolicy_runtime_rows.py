@@ -167,13 +167,14 @@ ROWS: tuple[Row, ...] = (
     ),
     Row(
         "AUD-188",
-        "aud188-nats-allow",
+        "aud188-nats-deny",
         "a-fp",
         "a-nats-pod",
         "tcp",
         NATS_PORT,
-        True,
-        "file-processor (A) to its release NATS dependency (app.kubernetes.io/name=nats), Pod IP",
+        False,
+        "file-processor (A) to its release NATS pod: the processor has no NATS egress",
+        control=("unrelated", "a-nats-pod", "tcp", NATS_PORT),
     ),
     Row(
         "AUD-188",

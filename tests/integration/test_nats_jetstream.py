@@ -135,16 +135,16 @@ async def test_publish_jetstream_propagates_subject_correctly() -> None:
     """
     broker, mock_js = _build_broker_with_mocked_js()
 
-    await broker.publish("files.process", {"file_id": "abc"})
+    await broker.publish("outbox.user_created", {"user_id": "abc"})
 
     call_subject = mock_js.publish.call_args[0][0]
-    assert call_subject == "files.process"
+    assert call_subject == "outbox.user_created"
 
 
-async def test_nats_jetstream_six_file_backed_streams_with_seven_day_retention() -> (
+async def test_nats_jetstream_five_file_backed_streams_with_seven_day_retention() -> (
     None
 ):
-    """NatsTaskBroker.connect() provisions 6 file-backed streams with 7-day retention."""
+    """NatsTaskBroker.connect() provisions 5 file-backed streams with 7-day retention."""
     broker = NatsTaskBroker()
 
     mock_js = AsyncMock()
@@ -155,10 +155,9 @@ async def test_nats_jetstream_six_file_backed_streams_with_seven_day_retention()
     with patch("app.core.nats_broker.NATS", return_value=mock_nc):
         await broker.connect()
 
-    assert mock_js.add_stream.await_count == 6
+    assert mock_js.add_stream.await_count == 5
     expected_streams = {
         "TASK_QUEUE": ["tasks.>"],
-        "FILES_PROCESS": ["files.process"],
         "CHAT_EVENTS": ["chat.*"],
         "NOTIFICATIONS_EVENTS": ["notifications.*"],
         "OUTBOX_EVENTS": ["outbox.*"],

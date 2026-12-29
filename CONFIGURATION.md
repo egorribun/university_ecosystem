@@ -526,7 +526,7 @@ precedence over the unprefixed name.
 |----------|-------------|---------|
 | `GATEWAY_PORT` | Gateway HTTP listen port. | `8080` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). The gateway also labels its request metrics with the host of these origins, and with `other` for any other `Host`. | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
@@ -535,7 +535,6 @@ precedence over the unprefixed name.
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
 | `FILE_PROCESSOR_ADDR` | gRPC address of the file-processor service. | `file-processor:50051` |
 | `FILE_PROCESSING_ENABLED` | Gateway: `false` says that the file processor is not deployed. The gateway then does not dial it, `/health/ready` does not wait for it, and `POST /api/v1/files/process/sync` answers `503 {"error":"file_processing_disabled"}`. Compose defaults it to `false` (the launcher's `-Temporal` sets `true`); the Helm chart takes it from `fileProcessor.enabled`. When it is `false`, no gRPC client certificate is required; a value that is not a boolean stops the gateway at startup. | `true` |
-| `FILE_PROCESSOR_SPIFFE_ID` | SPIFFE ID expected for the file-processor peer. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
 | `FILE_PROCESSING_CAPABILITY_SECRET` | Gateway secret that signs file-processing capabilities (`_FILE` supported); minimum strength enforced at startup. | Validated at startup |
 | `WSHUB_URL` | Gateway upstream URL for the ws-hub service. | `http://ws-hub:8081` |
 | `WSHUB_SPIFFE_ID` | SPIFFE ID expected for the ws-hub peer. | `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
@@ -582,7 +581,6 @@ precedence over the unprefixed name.
 | `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
-| `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
 | `FP_GRPC_PORT` | file-processor gRPC listen port. | `50051` |
@@ -601,20 +599,17 @@ precedence over the unprefixed name.
 | `FP_JWT_ACTIVE_KID` | Key identifier for the static PEM fallback. | `primary` |
 | `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
-| `FP_SENTRY_DSN` | Sentry DSN for the file-processor. | Unset |
 | `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |
 | `FP_OTLP_INSECURE` | Disables TLS for the OpenTelemetry exporter; staging and production require `false`. | `true` |
-| `FP_SPIFFE_ENABLED` | Enables SPIFFE identity on the gRPC listener. | `false` |
 | `FP_SPIFFE_ENDPOINT_SOCKET` | SPIFFE Workload API socket path. | `unix:///run/spire/sockets/agent.sock` |
 | `FP_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain. | `university.ecosystem` |
 | `FP_SPIFFE_MY_ID` | SPIFFE identity of the file-processor. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
-| `FP_ALLOWED_CLIENT_SPIFFE_IDS` | Exact SPIFFE client identities permitted by the gRPC listener. | `spiffe://university.ecosystem/ns/default/sa/gateway` |
 | `FP_INTERNAL_HTTP_MTLS_ENABLED` | Enables SPIFFE mTLS for HTTP requests to the backend, independently of the gRPC listener. | `false` |
 | `FP_BACKEND_SPIFFE_ID` | Exact backend identity required when internal HTTP mTLS is enabled. | Unset |
-| `FP_GRPC_TLS_CERT_FILE` | Server certificate for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_TLS_KEY_FILE` | Server key for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Empty |
+| `FP_GRPC_TLS_CERT_FILE` | Server certificate for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_TLS_KEY_FILE` | Server key for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production. | Empty |
 
 **Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`; mapped to `TRUSTED_PROXIES` for ws-hub), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.

@@ -95,16 +95,15 @@ type Config struct {
 	// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 	SentryTracesSampleRate float64
 	// SPIFFE Workload API & mTLS configuration
-	SpiffeEnabled         bool
-	SpiffeEndpointSocket  string
-	SpiffeTrustDomain     string
-	SpiffeMyID            string
-	FileProcessorSpiffeID string
-	BackendSpiffeID       string
-	WsHubSpiffeID         string
+	SpiffeEnabled        bool
+	SpiffeEndpointSocket string
+	SpiffeTrustDomain    string
+	SpiffeMyID           string
+	BackendSpiffeID      string
+	WsHubSpiffeID        string
 	// InternalHTTPMTLSEnabled (INTERNAL_HTTP_MTLS_ENABLED) turns on SPIFFE mTLS for
 	// the token-bearing backend HTTP hops. It is deliberately separate
-	// from SPIFFE_ENABLED, which also switches the file-processor gRPC transport.
+	// from SPIFFE_ENABLED, which also switches the ws-hub hop.
 	InternalHTTPMTLSEnabled bool
 
 	WsHubURL string // WSHUB_URL (default: "http://ws-hub:8081")
@@ -218,7 +217,6 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		SpiffeEndpointSocket:    getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
 		SpiffeTrustDomain:       getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
 		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/gateway"),
-		FileProcessorSpiffeID:   getEnv("FILE_PROCESSOR_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/file-processor"),
 		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
 		WsHubSpiffeID:           getEnv("WSHUB_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
 		InternalHTTPMTLSEnabled: internalHTTPMTLSEnabled,
@@ -252,7 +250,7 @@ func validateConfig(cfg *Config) error {
 			return fmt.Errorf("GRPC_USE_TLS=true is required in %s", environment)
 		}
 		// Without the file processor no gRPC connection is opened.
-		if !cfg.SpiffeEnabled && !cfg.FileProcessingDisabled {
+		if !cfg.FileProcessingDisabled {
 			if err := validateConventionalGRPCConfig(cfg, environment); err != nil {
 				return err
 			}

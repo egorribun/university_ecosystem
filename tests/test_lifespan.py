@@ -1604,39 +1604,6 @@ async def test_startup_runs_spicedb_watch_only_in_api_processes(
 
 
 @pytest.mark.asyncio
-async def test_startup_attaches_dead_letter_queue_to_event_bus() -> None:
-    """Failed non-durable handlers must land in the DLQ instead of vanishing."""
-    from app.core.event_dlq import dead_letter_queue
-    from app.core.events import event_bus
-
-    app = FastAPI()
-    app.state.dishka_container = AsyncMock()
-    nats = AsyncMock()
-    nats.is_connected = False
-    app.state.dishka_container.get.return_value = nats
-    previous = event_bus._dlq
-
-    try:
-        with (
-            patch("app.core.lifespan.settings") as mock_settings,
-            patch("app.core.spicedb_watch.start_permission_watch", new=AsyncMock()),
-        ):
-            mock_settings.environment = "production"
-            mock_settings.app_process_role = "worker"
-            mock_settings.partition_management_enabled = False
-            mock_settings.embedded_outbox_worker_enabled = False
-
-            await _startup_background_workers(app)
-
-            assert event_bus._dlq is dead_letter_queue
-            for task in app.state.background_tasks:
-                task.cancel()
-            await asyncio.gather(*app.state.background_tasks, return_exceptions=True)
-    finally:
-        event_bus._dlq = previous
-
-
-@pytest.mark.asyncio
 async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects() -> (
     None
 ):
@@ -1644,7 +1611,6 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
     from types import SimpleNamespace
 
     from app.core.di.infrastructure import InfrastructureProvider
-    from app.core.events import event_bus
     from app.core.nats_broker import NatsTaskBroker
 
     broker = NatsTaskBroker()
@@ -1674,7 +1640,6 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
         return client
 
     legacy_connect = AsyncMock(side_effect=legacy_connect_impl)
-    previous_dlq = event_bus._dlq
     app = FastAPI()
     app.state.dishka_container = AsyncMock()
     provider_generator = InfrastructureProvider().nats_broker()
@@ -1747,10 +1712,7 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
                     asyncio.gather(*tasks, return_exceptions=True), timeout=1
                 )
         finally:
-            try:
-                await asyncio.wait_for(provider_generator.aclose(), timeout=1)
-            finally:
-                event_bus._dlq = previous_dlq
+            await asyncio.wait_for(provider_generator.aclose(), timeout=1)
 
     second_client.close.assert_awaited_once()
 

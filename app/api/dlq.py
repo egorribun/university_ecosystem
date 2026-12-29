@@ -33,8 +33,6 @@ from app.api.validation import (
     raise_validation_error,
 )
 from app.core.di.read_replica import READ_COMPONENT
-from app.core.event_dlq import dead_letter_queue as in_memory_dlq
-from app.core.events import event_bus
 from app.core.nats_broker import NatsTaskBroker
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit.circuit_breaker import get_circuit_breaker
@@ -59,9 +57,6 @@ class DLQStatsResponse(BaseModel):
 class DLQStatusResponse(BaseModel):
     """Response model for detailed DLQ & Circuit Breaker status."""
 
-    in_memory_queue_depth: int
-    in_memory_max_size: int
-    in_memory_is_replaying: bool
     db_pending: int
     db_retrying: int
     db_failed: int
@@ -78,7 +73,7 @@ class DLQReplayRequest(BaseModel):
 
     batch_size: int = Field(default=20, ge=1, le=500)
     force: bool = False
-    target: str = "all"  # "all", "in_memory", or "db"
+    target: str = "db"  # "all" or "db"
 
 
 class DLQReplayResponse(BaseModel):
@@ -86,8 +81,6 @@ class DLQReplayResponse(BaseModel):
 
     success: bool
     target: str
-    in_memory_replayed: int
-    in_memory_failed: int
     db_replayed: int
     db_failed: int
     message: str
@@ -129,8 +122,8 @@ async def _count_unresolved_outbox_failures(db: AsyncDatabaseSession) -> int:
     response_model=DLQStatusResponse,
     summary="Get Detailed DLQ Status & Circuit Breaker Metrics",
     description=(
-        "Returns comprehensive metrics on in-memory event DLQ queue depth, "
-        "DB-backed dead letter jobs, circuit breaker state, and replay status."
+        "Returns comprehensive metrics on DB-backed dead letter jobs, "
+        "circuit breaker state, and replay status."
     ),
 )
 @inject
@@ -142,7 +135,6 @@ async def get_dlq_status(
     db_dlq = DeadLetterQueue(db)
     db_stats = await db_dlq.get_queue_stats()
 
-    in_mem_status = await in_memory_dlq.get_replay_status()
     cb = get_circuit_breaker()
     cb_state = cb.state.name
 
@@ -153,14 +145,9 @@ async def get_dlq_status(
     db_active = db_pending + db_retrying
     outbox_unresolved = await _count_unresolved_outbox_failures(db)
 
-    is_replaying = bool(in_mem_status.get("is_replaying", False)) or bool(
-        getattr(DeadLetterQueue, "_is_replaying", False)
-    )
+    is_replaying = bool(getattr(DeadLetterQueue, "_is_replaying", False))
 
     return DLQStatusResponse(
-        in_memory_queue_depth=in_mem_status.get("size", 0),
-        in_memory_max_size=in_mem_status.get("max_size", 1000),
-        in_memory_is_replaying=bool(in_mem_status.get("is_replaying", False)),
         db_pending=db_pending,
         db_retrying=db_retrying,
         db_failed=db_failed,
@@ -178,8 +165,8 @@ async def get_dlq_status(
     response_model=DLQReplayResponse,
     summary="Trigger Manual DLQ Replay",
     description=(
-        "Manually triggers DLQ replay for in-memory events, DB dead letter jobs, "
-        "or both, with options for batch size and forcing execution regardless of circuit breaker state."
+        "Manually triggers DLQ replay for DB dead letter jobs, "
+        "with options for batch size and forcing execution regardless of circuit breaker state."
     ),
 )
 @inject
@@ -190,47 +177,31 @@ async def trigger_dlq_replay(
     locale: str = Depends(get_locale),
     _: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> DLQReplayResponse:
-    """Manually trigger DLQ replay for in-memory domain events and/or DB jobs."""
-    if request.target not in ("all", "in_memory", "db"):
+    """Manually trigger DLQ replay for DB jobs."""
+    if request.target not in ("all", "db"):
         raise_validation_error(
             "errors.dlq.invalid_target",
             locale,
-            targets="all, in_memory, db",
+            targets="all, db",
         )
 
-    in_mem_success, in_mem_failed = 0, 0
-    db_success, db_failed = 0, 0
-
-    if request.target in ("all", "in_memory"):
-        in_mem_success, in_mem_failed = await in_memory_dlq.auto_replay(
-            bus=event_bus,
-            batch_size=request.batch_size,
-            force=request.force,
-        )
-
-    if request.target in ("all", "db"):
-        db_dlq = DeadLetterQueue(db)
-        cb = get_circuit_breaker()
-        db_success, db_failed = await db_dlq.auto_replay_jobs(
-            broker.replay_dead_letter,
-            batch_size=request.batch_size,
-            circuit_breaker=cb,
-            force=request.force,
-            commit_each_batch=True,
-        )
-        await db.commit()
-
-    total_replayed = in_mem_success + db_success
-    total_failed = in_mem_failed + db_failed
+    db_dlq = DeadLetterQueue(db)
+    cb = get_circuit_breaker()
+    db_success, db_failed = await db_dlq.auto_replay_jobs(
+        broker.replay_dead_letter,
+        batch_size=request.batch_size,
+        circuit_breaker=cb,
+        force=request.force,
+        commit_each_batch=True,
+    )
+    await db.commit()
 
     return DLQReplayResponse(
-        success=total_failed == 0,
+        success=db_failed == 0,
         target=request.target,
-        in_memory_replayed=in_mem_success,
-        in_memory_failed=in_mem_failed,
         db_replayed=db_success,
         db_failed=db_failed,
-        message=f"Replayed {total_replayed} items ({total_failed} failures)",
+        message=f"Replayed {db_success} items ({db_failed} failures)",
     )
 
 

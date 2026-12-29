@@ -1,11 +1,11 @@
 package main
 
 // Coverage tests (testing session 16) for cmd bootstrap helpers that don't need
-// a live Temporal/NATS/MinIO connection: initLogger, initSentry (no-DSN + bad-DSN),
+// a live Temporal/MinIO connection: initLogger,
 // initTracer (production-insecure guard + dev success path), stream-auth
 // behavior, and runMain's startup error propagation through narrow function
 // seams. The genuinely infrastructure-shaped success paths (connectTemporal
-// Dial loop, setupTemporalWorker, startNatsSubscriber, and live server serving)
+// Dial loop, setupTemporalWorker and live server serving)
 // remain covered by the integration suite rather than synthetic mocks.
 
 import (
@@ -13,7 +13,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -28,13 +27,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/file-processor/internal/config"
 	"github.com/university-ecosystem/file-processor/internal/workflow"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/sdk/resource"
@@ -42,7 +39,6 @@ import (
 	"go.temporal.io/sdk/client"
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
@@ -69,72 +65,6 @@ func TestInitLogger_ReturnsJSONLogger(t *testing.T) {
 	require.NotNil(t, logger)
 	// Smoke: a log call must not panic with the custom ReplaceAttr time handler.
 	logger.InfoContext(context.Background(), "init-logger-smoke", "k", "v")
-}
-
-func TestInitSentry_NoDSNIsNoOp(t *testing.T) {
-	// Empty DSN takes the early return without logging or replacing the hub client.
-	hub := sentry.CurrentHub()
-	client := hub.Client()
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	initSentry(context.Background(), &config.Config{SentryDSN: "", Environment: "test"}, logger)
-	require.Empty(t, output.String())
-	require.Same(t, hub, sentry.CurrentHub())
-	require.True(t, client == sentry.CurrentHub().Client(), "empty DSN changed the Sentry hub client")
-}
-
-func TestInitSentry_MalformedDSNLogsError(t *testing.T) {
-	// A malformed DSN makes sentry.Init return an error → the error branch runs.
-	// sentry.Init parses the DSN synchronously and does no network on a bad parse.
-	const malformedDSN = "not-a-valid-dsn"
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	initSentry(context.Background(), &config.Config{SentryDSN: malformedDSN, Environment: "test"}, logger)
-	var record map[string]any
-	require.NoError(t, json.Unmarshal(output.Bytes(), &record))
-	require.Equal(t, "ERROR", record["level"])
-	require.Equal(t, "Sentry initialization failed", record["msg"])
-	require.NotContains(t, output.String(), malformedDSN)
-}
-
-func TestInitSpiffeClient_DisabledReturnsNil(t *testing.T) {
-	client, err := initSpiffeClient(context.Background(), &config.Config{}, discardLogger())
-	require.NoError(t, err)
-	assert.Nil(t, client)
-}
-
-func TestInitSpiffeClient_InvalidTrustDomainFailsClosed(t *testing.T) {
-	client, err := initSpiffeClient(context.Background(), &config.Config{
-		SpiffeEnabled:     true,
-		SpiffeTrustDomain: "invalid trust domain with spaces!",
-	}, discardLogger())
-	assert.Nil(t, client)
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "trust")
-}
-
-func TestInitSpiffeClient_DisabledErrorFallsBackToNil(t *testing.T) {
-	oldNewClient := newSpiffeClientFunc
-	t.Cleanup(func() { newSpiffeClientFunc = oldNewClient })
-	newSpiffeClientFunc = func(context.Context, spiffe.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, errors.New("synthetic SPIFFE failure")
-	}
-
-	client, err := initSpiffeClient(context.Background(), &config.Config{}, discardLogger())
-	require.NoError(t, err)
-	assert.Nil(t, client)
-}
-
-func TestInitSpiffeClient_EnabledNilClientFailsClosed(t *testing.T) {
-	oldNewClient := newSpiffeClientFunc
-	t.Cleanup(func() { newSpiffeClientFunc = oldNewClient })
-	newSpiffeClientFunc = func(context.Context, spiffe.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
-	}
-
-	client, err := initSpiffeClient(context.Background(), &config.Config{SpiffeEnabled: true}, discardLogger())
-	assert.Nil(t, client)
-	require.EqualError(t, err, "SPIFFE is enabled but client initialization returned nil")
 }
 
 func TestInitTracer_ProductionInsecureForbidden(t *testing.T) {
@@ -359,32 +289,6 @@ func TestConnectTemporal_ExhaustsRetriesWithoutWaiting(t *testing.T) {
 	assert.Equal(t, 10, attempts)
 	assert.Equal(t, 9, waits)
 	assert.Equal(t, 90*time.Second, totalWait)
-}
-
-func TestStartNatsSubscriber_FailGracefully(t *testing.T) {
-	t.Run("connecting in background", func(t *testing.T) {
-		cfg := &config.Config{
-			NatsURL:     "nats://127.0.0.1:1",
-			Environment: "testing",
-		}
-		assert.NotPanics(t, func() {
-			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
-			assert.Nil(t, stopNats)
-			assert.Error(t, err)
-		})
-	})
-
-	t.Run("invalid URL returns error", func(t *testing.T) {
-		cfg := &config.Config{
-			NatsURL:     "nats://127.0.0.1:1,,",
-			Environment: "testing",
-		}
-		assert.NotPanics(t, func() {
-			stopNats, err := startNatsSubscriber(context.Background(), cfg, nil, discardLogger())
-			assert.Nil(t, stopNats)
-			assert.Error(t, err)
-		})
-	})
 }
 
 func TestRunServers_CleanShutdown(t *testing.T) {
@@ -771,14 +675,12 @@ func TestStartTemporalWorker_ClosesClientOnWorkerStartFailure(t *testing.T) {
 func TestMain_SuccessLifecycle(t *testing.T) {
 	oldDial := dialTemporalFunc
 	oldNewWorker := newWorkerFunc
-	oldStartNatsSubscriber := startNatsSubscriberFunc
 	oldExporter := newOTLPTraceExporterFunc
 	oldGRPCServe := grpcServeFunc
 	oldMetricsServe := metricsListenAndServeFunc
 	t.Cleanup(func() {
 		dialTemporalFunc = oldDial
 		newWorkerFunc = oldNewWorker
-		startNatsSubscriberFunc = oldStartNatsSubscriber
 		newOTLPTraceExporterFunc = oldExporter
 		grpcServeFunc = oldGRPCServe
 		metricsListenAndServeFunc = oldMetricsServe
@@ -794,11 +696,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	}
 	newOTLPTraceExporterFunc = func(context.Context, ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
 		return &recordingTraceExporter{}, nil
-	}
-
-	var natsDrained atomic.Bool
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
-		return func() { natsDrained.Store(true) }, nil
 	}
 
 	grpcStarted := make(chan struct{})
@@ -817,7 +714,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "0")
 	t.Setenv("FP_METRICS_PORT", "0")
 	t.Setenv("FP_JWT_SECRET", strings.Repeat("a", 32))
-	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
 	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
 	t.Setenv("FP_OTLP_INSECURE", "true")
 
@@ -855,35 +751,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runMain did not exit cleanly within 5 seconds")
 	}
-	assert.True(t, natsDrained.Load(), "expected NATS subscriber drain on clean shutdown")
-}
-
-func TestInitSentry_ValidDSNSucceeds(t *testing.T) {
-	hub := sentry.CurrentHub()
-	previousClient := hub.Client()
-	t.Cleanup(func() {
-		createdClient := hub.Client()
-		hub.BindClient(previousClient)
-		if createdClient != nil && createdClient != previousClient {
-			createdClient.Close()
-		}
-	})
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	const dsn = "http://pubkey@127.0.0.1/1"
-
-	initSentry(context.Background(), &config.Config{SentryDSN: dsn, Environment: "test"}, logger)
-
-	client := hub.Client()
-	require.NotNil(t, client)
-	require.True(t, previousClient != client, "valid DSN must replace the Sentry client")
-	require.Equal(t, dsn, client.Options().Dsn)
-	require.Equal(t, "test", client.Options().Environment)
-	require.Equal(t, "file-processor@1.0.0", client.Options().Release)
-	var record map[string]any
-	require.NoError(t, json.Unmarshal(output.Bytes(), &record))
-	require.Equal(t, "INFO", record["level"])
-	require.Equal(t, "Sentry initialized", record["msg"])
 }
 
 func TestParseRSAPublicKey_InvalidPEM(t *testing.T) {
@@ -976,19 +843,14 @@ func configureRunMainStubs(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "0")
 	t.Setenv("FP_METRICS_PORT", "0")
 	t.Setenv("FP_JWT_SECRET", "run-main-test-secret")
-	t.Setenv("FP_NATS_URL", "nats://127.0.0.1:1")
 	t.Setenv("FP_OTLP_ENDPOINT", "127.0.0.1:4317")
 	t.Setenv("FP_OTLP_INSECURE", "true")
 
 	oldStartTemporalWorker := startTemporalWorkerFunc
-	oldStartNatsSubscriber := startNatsSubscriberFunc
-	oldInitSpiffeClient := initSpiffeClientFunc
 	oldSetupGRPCServer := setupGRPCServerFunc
 	oldRunServers := runServersFunc
 	t.Cleanup(func() {
 		startTemporalWorkerFunc = oldStartTemporalWorker
-		startNatsSubscriberFunc = oldStartNatsSubscriber
-		initSpiffeClientFunc = oldInitSpiffeClient
 		setupGRPCServerFunc = oldSetupGRPCServer
 		runServersFunc = oldRunServers
 	})
@@ -1000,26 +862,10 @@ func configureRunMainStubs(t *testing.T) {
 		}
 		return c, &mockWorker{}, nil
 	}
-	startNatsSubscriberFunc = func(context.Context, *config.Config, client.Client, *slog.Logger, ...any) (func(), error) {
-		return func() {}, nil
-	}
-}
-
-func TestRunMain_PropagatesSpiffeInitFailure(t *testing.T) {
-	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, errors.New("spiffe init failed")
-	}
-
-	err := runMain(context.Background())
-	require.EqualError(t, err, "spiffe init failed")
 }
 
 func TestRunMain_PropagatesGRPCSetupFailure(t *testing.T) {
 	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
-	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return nil, errors.New("grpc setup failed")
 	}
@@ -1030,9 +876,6 @@ func TestRunMain_PropagatesGRPCSetupFailure(t *testing.T) {
 
 func TestRunMain_PropagatesServerLifecycleFailure(t *testing.T) {
 	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
-	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
 	}
@@ -1042,79 +885,6 @@ func TestRunMain_PropagatesServerLifecycleFailure(t *testing.T) {
 
 	err := runMain(context.Background())
 	require.EqualError(t, err, "server lifecycle failed")
-}
-
-func TestRunMain_ClosesInitializedSpiffeClientOnServerFailure(t *testing.T) {
-	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		// A zero-value client has a no-op Close method and lets this test exercise
-		// the production defer without requiring a live SPIRE Workload API socket.
-		return &spiffe.Client{}, nil
-	}
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(), nil
-	}
-	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
-		return errors.New("server lifecycle failed after SPIFFE initialization")
-	}
-
-	err := runMain(context.Background())
-	require.EqualError(t, err, "server lifecycle failed after SPIFFE initialization")
-}
-
-func TestSetupGRPCServer_SpiffeNilClientError(t *testing.T) {
-	cfg := &config.Config{
-		JWTSecret:     "secret",
-		SpiffeEnabled: true,
-	}
-	_, err := setupGRPCServer(context.Background(), cfg, nil, nil, discardLogger())
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "SPIFFE is enabled but spiffeClient is nil")
-}
-
-func TestSetupGRPCServer_SpiffeCredentialFailure(t *testing.T) {
-	cfg := &config.Config{
-		JWTSecret:     "secret",
-		SpiffeEnabled: true,
-	}
-	_, err := setupGRPCServer(context.Background(), cfg, nil, nil, discardLogger(), &spiffe.Client{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "uninitialized")
-}
-
-func TestSetupGRPCServer_SpiffeCredentialsAreAttached(t *testing.T) {
-	oldCredentials := grpcServerCredentialsFunc
-	t.Cleanup(func() { grpcServerCredentialsFunc = oldCredentials })
-	grpcServerCredentialsFunc = func(*spiffe.Client, ...string) (credentials.TransportCredentials, error) {
-		return insecure.NewCredentials(), nil
-	}
-
-	server, err := setupGRPCServer(context.Background(), &config.Config{
-		JWTSecret:     "secret",
-		SpiffeEnabled: true,
-	}, nil, nil, discardLogger(), &spiffe.Client{})
-	require.NoError(t, err)
-	require.NotNil(t, server)
-	server.Stop()
-}
-
-func TestRunMain_ClosesSpiffeClientErrorIsLogged(t *testing.T) {
-	configureRunMainStubs(t)
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return &spiffe.Client{}, nil
-	}
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(grpc.Creds(insecure.NewCredentials())), nil
-	}
-	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
-		return errors.New("synthetic server failure")
-	}
-	oldClose := closeSpiffeClientFunc
-	t.Cleanup(func() { closeSpiffeClientFunc = oldClose })
-	closeSpiffeClientFunc = func(*spiffe.Client) error { return errors.New("synthetic SPIFFE close failure") }
-
-	err := runMain(context.Background())
-	require.EqualError(t, err, "synthetic server failure")
 }
 
 type cancellationTraceExporter struct {

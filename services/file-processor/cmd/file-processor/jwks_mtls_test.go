@@ -194,7 +194,6 @@ func TestJWKSInitialAndBackgroundFetchPresentClientCertificate(t *testing.T) {
 	assert.NotNil(t, source.tlsConfig.ClientSessionCache)
 	assert.NotSame(t, source.tlsConfig, transport.TLSClientConfig)
 	assert.Equal(t, cfg.BackendSpiffeID, source.target)
-	assert.False(t, cfg.SpiffeEnabled)
 	if client.CheckRedirect == nil {
 		t.Fatal("missing internal JWKS redirect guard")
 	}

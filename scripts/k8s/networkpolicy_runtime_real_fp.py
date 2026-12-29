@@ -50,37 +50,10 @@ from networkpolicy_runtime_temporal import (
     _mount,
     _object,
     bootstrap_temporal,
-    compose_image,
     secret_volume,
     wire_processor_temporal,
 )
 
-NATS_INIT = r"""
-import json, socket
-from pathlib import Path
-password = Path('/auth/password').read_text()
-s = socket.create_connection(('127.0.0.1',4222), timeout=5)
-s.settimeout(5)
-f = s.makefile('rb')
-if not f.readline(16385).startswith(b'INFO '): raise SystemExit(1)
-connect = json.dumps({'user':'netpol','pass':password,'verbose':False}).encode()
-s.sendall(b'CONNECT '+connect+b'\r\nSUB _INBOX.netpol 1\r\n')
-config = json.dumps({'name':'FILES_PROCESS','subjects':['files.process'],'storage':'memory','retention':'workqueue'}).encode()
-s.sendall(b'PUB $JS.API.STREAM.CREATE.FILES_PROCESS _INBOX.netpol '+str(len(config)).encode()+b'\r\n'+config+b'\r\nPING\r\n')
-for _ in range(32):
-    line = f.readline(16385)
-    if line == b'PING\r\n': s.sendall(b'PONG\r\n'); continue
-    if line.startswith(b'-ERR'): raise SystemExit(1)
-    if line.startswith(b'MSG '):
-        size=int(line.split()[-1])
-        if not 0 < size < 65536: raise SystemExit(1)
-        data=f.read(size)
-        if len(data)!=size or f.read(2)!=b'\r\n': raise SystemExit(1)
-        response=json.loads(data)
-        if response.get('error') or response.get('config',{}).get('subjects') != ['files.process']: raise SystemExit(1)
-        print('{"result":"ready"}'); break
-else: raise SystemExit(1)
-"""
 REDIS_REVOKE = r"""
 import json, socket, sys
 args = json.load(sys.stdin)
@@ -100,99 +73,6 @@ with socket.create_connection((args['host'],6379),timeout=3) as s:
         if reader.readline(512)!=b'+OK\r\n': raise SystemExit(1)
 print(json.dumps({'result':'unrevoked' if args.get('action') == 'check' else 'revoked'}))
 """
-
-
-def bootstrap_nats(root: Path, namespace: str, python_image: str) -> str:
-    """Return PRIVATE URL only after a real authenticated JetStream response."""
-    image = compose_image(root, "nats")
-    password = secrets.token_hex(32)
-    config = json.dumps(
-        {
-            "port": 4222,
-            "jetstream": {"store_dir": "/data"},
-            "authorization": {"user": "netpol", "password": password},
-        }
-    )
-    objects = [
-        _object(
-            "Secret",
-            "netpol-nats-auth",
-            namespace,
-            stringData={"password": password, "nats.conf": config},
-        ),
-        _object(
-            "Service",
-            "netpol-nats",
-            namespace,
-            spec={"selector": {"netpol-fixture": "nats"}, "ports": [{"port": 4222}]},
-        ),
-        _object(
-            "Pod",
-            "netpol-nats",
-            namespace,
-            spec={
-                "automountServiceAccountToken": False,
-                "containers": [
-                    {
-                        "name": "nats",
-                        "image": image,
-                        "command": ["nats-server", "-c", "/auth/nats.conf"],
-                        "volumeMounts": [
-                            _mount("auth", "/auth"),
-                            {"name": "data", "mountPath": "/data"},
-                        ],
-                        "readinessProbe": {
-                            "tcpSocket": {"port": 4222},
-                            "periodSeconds": 2,
-                        },
-                    },
-                    {
-                        "name": "probe",
-                        "image": python_image,
-                        "command": ["sleep", "infinity"],
-                        "volumeMounts": [_mount("auth", "/auth")],
-                    },
-                ],
-                "volumes": [
-                    secret_volume("auth", "netpol-nats-auth"),
-                    {"name": "data", "emptyDir": {}},
-                ],
-            },
-        ),
-    ]
-    objects[-1]["metadata"]["labels"] = {
-        "app.kubernetes.io/name": "nats",
-        "netpol-fixture": "nats",
-    }
-    apply_objects(objects)
-    kubectl(
-        "-n",
-        namespace,
-        "wait",
-        "--for=condition=Ready",
-        "pod/netpol-nats",
-        "--timeout=120s",
-    )
-    result = run_command(
-        [
-            "kubectl",
-            "-n",
-            namespace,
-            "exec",
-            "netpol-nats",
-            "-c",
-            "probe",
-            "--",
-            "python3",
-            "-I",
-            "-c",
-            NATS_INIT,
-        ],
-        timeout=30,
-    )
-    if json.loads(result.stdout).get("result") != "ready":
-        raise ValueError("JetStream not ready")
-    return f"nats://netpol:{password}@netpol-nats:4222"
 
 
 def grpc_credentials(
@@ -330,10 +210,8 @@ KUBECTL_TARGETS = frozenset(
         "deployment",
         "job",
         "netpol-grpc-client",
-        "netpol-nats",
         "pod",
         "pod/netpol-grpc-client",
-        "pod/netpol-nats",
         "pods",
     }
 )
@@ -533,7 +411,6 @@ def prepare_processor_fixture(
     setup: dict[str, Any],
     *,
     password: str,
-    nats_url: str,
     signer: Any,
     processor_image: str,
     diagnostic_image: str,
@@ -573,7 +450,6 @@ def prepare_processor_fixture(
         )
         redis_host = pods[short + "-redis"].ip
         values = {
-            "FP_NATS_URL_FILE": nats_url,
             "FP_MINIO_ACCESS_KEY_FILE": secrets.token_hex(16),
             "FP_MINIO_SECRET_KEY_FILE": secrets.token_hex(32),
             "FP_PROCESSING_CAPABILITY_SECRET_FILE": secrets.token_hex(32),
@@ -1171,8 +1047,6 @@ def actual_processor_phase(
                     "checks": checks,
                     "prerequisite": setup,
                 }
-            stage = f"{release}:nats"
-            nats_url = bootstrap_nats(root, release, python_image)
             old = generate_signing_key("primary")
             new = generate_signing_key("netpol-rotated")
             stage = f"{release}:processor-config"
@@ -1182,7 +1056,6 @@ def actual_processor_phase(
                 pods,
                 setup,
                 password=passwords[release],
-                nats_url=nats_url,
                 signer=old,
                 processor_image=processor_image,
                 diagnostic_image=diagnostic_image,
@@ -1258,7 +1131,6 @@ def actual_processor_phase(
                 "pod",
                 "netpol-temporal",
                 "netpol-postgres",
-                "netpol-nats",
                 "netpol-grpc-client",
                 "--wait=true",
                 "--timeout=60s",

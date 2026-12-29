@@ -45,7 +45,6 @@ import app.core.otel_span_privacy as span_privacy
 from app.core import database
 from app.core import database_error_privacy as privacy
 from app.core import logging as app_logging
-from app.core.event_dlq import DeadLetterQueue as EventDeadLetterQueue
 from app.core.nats_broker import NatsTaskBroker
 from app.core.otel_logging import RedactingLoggingHandler
 from app.core.otel_span_privacy import ScrubbingSpanExporter
@@ -540,14 +539,6 @@ def test_server_record_leaves_other_root_handlers_as_they_are(
 
     assert written.getvalue() == "own format: stopping\n"
     assert json.loads(server_logging.getvalue())["message"] == "stopping"
-
-
-def test_in_memory_event_queue_stores_the_description() -> None:
-    queue = EventDeadLetterQueue()
-    event = SimpleNamespace(event_type="news.created")
-    asyncio.run(queue.add(event, _violation()))
-    (stored,) = list(queue._queue)
-    assert stored.error.startswith("UniqueViolationError: SQLSTATE 23505")
 
 
 async def test_dead_letter_row_stores_no_database_value() -> None:

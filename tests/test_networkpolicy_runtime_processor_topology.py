@@ -468,7 +468,6 @@ def test_optional_snapshot_failure_does_not_change_processor_verdict(
     monkeypatch.setattr(
         real_fp, "bootstrap_temporal", lambda *args: {"result": "ready"}
     )
-    monkeypatch.setattr(real_fp, "bootstrap_nats", lambda *args: "nats://fixture")
     monkeypatch.setattr(real_fp, "generate_signing_key", lambda *args: object())
     monkeypatch.setattr(
         real_fp, "prepare_processor_fixture", lambda *args, **kwargs: fixture

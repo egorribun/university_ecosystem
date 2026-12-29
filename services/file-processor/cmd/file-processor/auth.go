@@ -102,9 +102,8 @@ func (g *redisCapabilityReplayGuard) consumeWithTTL(ctx context.Context, nonce s
 func replaySetAdmissionResult(result string, err error) (bool, error) {
 	// go-redis represents a successful SET NX miss (the nonce was already
 	// admitted) as redis.Nil. That is a normal replay result, not an outage;
-	// returning it as an error would make every legitimate duplicate delivery
-	// look like a transient infrastructure failure and trigger needless NATS
-	// redelivery.
+	// returning it as an error would report every legitimate duplicate as a
+	// transient infrastructure failure.
 	if errors.Is(err, redis.Nil) {
 		return false, nil
 	}

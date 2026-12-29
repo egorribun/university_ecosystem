@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/minio/minio-go/v7"
-	"github.com/nats-io/nats.go"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.temporal.io/sdk/client"
@@ -21,7 +20,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/university-ecosystem/file-processor/internal/config"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 type recordingWorker struct {
@@ -83,55 +81,6 @@ func TestSetupTemporalWorker_SetsBoundedConcurrencyOptions(t *testing.T) {
 	require.Equal(t, 32, captured.MaxConcurrentWorkflowTaskExecutionSize)
 }
 
-type subReturningLegacyJetStream struct {
-	fakeLegacyNatsJetStream
-	sub *nats.Subscription
-}
-
-func (s *subReturningLegacyJetStream) QueueSubscribe(subject, queue string, cb nats.MsgHandler, opts ...nats.SubOpt) (*nats.Subscription, error) {
-	_, err := s.fakeLegacyNatsJetStream.QueueSubscribe(subject, queue, cb, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return s.sub, nil
-}
-
-func TestStartNatsSubscriber_StopDrainsSubscriptionAndLogsDrainError(t *testing.T) {
-	oldConnect := connectLegacyNats
-	oldDrain := drainSubscriptionFunc
-	t.Cleanup(func() {
-		connectLegacyNats = oldConnect
-		drainSubscriptionFunc = oldDrain
-	})
-
-	js := &subReturningLegacyJetStream{sub: &nats.Subscription{}}
-	conn := &fakeLegacyNatsConnection{js: js, closed: make(chan struct{})}
-	connectLegacyNats = func(_ string, _ ...nats.Option) (legacyNatsConnection, error) {
-		return conn, nil
-	}
-
-	require.Error(t, drainSubscriptionFunc(&nats.Subscription{}))
-
-	drainCalls := 0
-	drainSubscriptionFunc = func(sub *nats.Subscription) error {
-		drainCalls++
-		require.Same(t, js.sub, sub)
-		return errors.New("drain failed")
-	}
-
-	stopNats, err := startNatsSubscriber(context.Background(), &config.Config{Environment: "testing"}, nil, discardLogger())
-	require.NoError(t, err)
-	stopNats()
-	// Second call is idempotent via sync.Once.
-	stopNats()
-	require.Equal(t, 1, drainCalls)
-	select {
-	case <-conn.closed:
-	default:
-		t.Fatal("expected NATS connection to be closed after drain")
-	}
-}
-
 func TestRSAKeySetStoreWait_JoinsRefresherAndHandlesNil(t *testing.T) {
 	var nilStore *rsaKeySetStore
 	require.NotPanics(t, func() { nilStore.Wait() })
@@ -161,18 +110,15 @@ type orderRecordingWorker struct {
 func (w *orderRecordingWorker) Start() error { return nil }
 func (w *orderRecordingWorker) Stop()        { w.record("temporal_worker_stop") }
 
-func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T) {
+func TestRunMain_StopsServersBeforeTemporalAndClosesJWKSLast(t *testing.T) {
 	configureRunMainStubs(t)
 
 	redisServer := newCoverageRedisServer(t, "active")
 	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://"+redisServer.addr()+"/0")
 
 	var (
-		mu                      sync.Mutex
-		events                  []string
-		natsCtx                 context.Context
-		parentCtxErrDuringDrain error
-		natsCtxErrDuringDrain   error
+		mu     sync.Mutex
+		events []string
 	)
 	recordEvent := func(event string) {
 		mu.Lock()
@@ -207,21 +153,6 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 		}
 		return c, &orderRecordingWorker{record: recordEvent}, nil
 	}
-	startNatsSubscriberFunc = func(subCtx context.Context, _ *config.Config, _ client.Client, _ *slog.Logger, _ ...any) (func(), error) {
-		mu.Lock()
-		natsCtx = subCtx
-		mu.Unlock()
-		return func() {
-			mu.Lock()
-			parentCtxErrDuringDrain = ctx.Err()
-			natsCtxErrDuringDrain = subCtx.Err()
-			events = append(events, "nats_stop")
-			mu.Unlock()
-		}, nil
-	}
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
-	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil
 	}
@@ -239,17 +170,10 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 	require.NoError(t, runMain(ctx))
 
 	mu.Lock()
-	gotNatsCtx := natsCtx
-	gotParentErr := parentCtxErrDuringDrain
-	gotNatsErr := natsCtxErrDuringDrain
 	gotEvents := append([]string(nil), events...)
 	mu.Unlock()
 
-	require.NotNil(t, gotNatsCtx)
-	require.ErrorIs(t, gotParentErr, context.Canceled)
-	require.NoError(t, gotNatsErr, "subscriber context must not be canceled while stopNats drains")
-	require.ErrorIs(t, gotNatsCtx.Err(), context.Canceled, "subscriber context must be canceled after stopNats finishes")
-	require.Equal(t, []string{"nats_stop", "servers_done", "temporal_worker_stop", "redis_close", "jwks_close"}, gotEvents)
+	require.Equal(t, []string{"servers_done", "temporal_worker_stop", "redis_close", "jwks_close"}, gotEvents)
 }
 
 func TestRunServers_ClosesMetricsServerAndCancelsHandlerContextOnShutdownError(t *testing.T) {

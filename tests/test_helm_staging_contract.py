@@ -2551,7 +2551,7 @@ def test_dependency_network_policies_require_explicit_client_labels() -> None:
         "backend": {"redis", "revocation-redis", "nats"},
         "gateway": {"redis", "revocation-redis"},
         "ws-hub": {"redis", "revocation-redis", "nats"},
-        "file-processor": {"nats"},
+        "file-processor": {"revocation-redis"},
         "outbox-worker": {"redis", "nats"},
     }
     workloads = [
@@ -2621,7 +2621,6 @@ def test_dependency_network_policies_require_explicit_client_labels() -> None:
     assert matching_clients["nats"] >= {
         "backend",
         "ws-hub",
-        "file-processor",
         "outbox-worker",
     }
 
@@ -3166,7 +3165,6 @@ def test_file_processor_default_jwks_uses_release_backend_port_and_preserves_dep
     )
 
     expected_dependencies = {
-        "nats": 4222,
         "temporal": 7233,
         "minio": 9000,
         "otel-collector": 4317,

@@ -1490,9 +1490,6 @@
           "type": "object",
           "additionalProperties": false,
           "properties": {
-            "natsURL": {
-              "type": "string"
-            },
             "minioEndpoint": {
               "type": "string"
             },

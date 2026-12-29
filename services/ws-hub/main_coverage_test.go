@@ -316,7 +316,6 @@ func TestDefaultCloseSpiffeAdapterDelegates(t *testing.T) {
 
 func TestRun_PropagatesNATSInitializationFailure(t *testing.T) {
 	t.Setenv("WS_HUB_INTERNAL_SECRET", "test-secret-at-least-32-characters-long")
-	t.Setenv("SENTRY_DSN", "not-a-valid-dsn")
 	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "127.0.0.1:4317")
 	t.Setenv("OTEL_EXPORTER_OTLP_INSECURE", "true")
 

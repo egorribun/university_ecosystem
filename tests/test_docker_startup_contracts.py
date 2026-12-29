@@ -1907,7 +1907,7 @@ def test_go_overlay_uses_the_base_nats_credential_contract() -> None:
 
     for service_name, env_name in (
         ("ws-hub", "NATS_URL"),
-        ("file-processor", "FP_NATS_URL"),
+        # The file processor has no NATS connection.
     ):
         nats_url = services[service_name]["environment"][env_name]
         assert "${NATS_PASSWORD:?" in nats_url
@@ -2240,7 +2240,7 @@ OUTBOX_APPLICATION_SECRET_KEYS = {
 }
 GATEWAY_CONNECTION_SECRET_KEYS = {"redis-gateway-url", "redis-revocation-url"}
 GATEWAY_APPLICATION_SECRET_KEYS = {"jwt-secret", "internal-hmac-secret"}
-FILE_PROCESSOR_CONNECTION_SECRET_KEYS = {"redis-revocation-url", "nats-url"}
+FILE_PROCESSOR_CONNECTION_SECRET_KEYS = {"redis-revocation-url"}
 FILE_PROCESSOR_APPLICATION_SECRET_KEYS = {
     "minio-access-key",
     "minio-secret-key",
@@ -2705,7 +2705,7 @@ def test_rendered_helm_services_and_scalers_target_real_pods() -> None:
         file_processor_env,
         connections_secret,
         {
-            "FP_NATS_URL": "nats-url",
+            # Its only connection Secret value is the revocation store's.
             "FP_REVOCATION_REDIS_URL": "redis-revocation-url",
         },
     )

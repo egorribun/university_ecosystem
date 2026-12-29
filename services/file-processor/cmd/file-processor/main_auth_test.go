@@ -4,7 +4,7 @@ package main
 // parseRSAPublicKey, jwtKeyFunc (FIX-ALG-01 algorithm-confusion guards),
 // authFuncWithOptions (gRPC metadata path) and the setupGRPCServer smoke.
 //
-// connectTemporal / startNatsSubscriber / runServers need live infrastructure.
+// connectTemporal / runServers need live infrastructure.
 
 import (
 	"bytes"

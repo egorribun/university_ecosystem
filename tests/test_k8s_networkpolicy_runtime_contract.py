@@ -68,7 +68,7 @@ FINDING_PROBES = (
     "aud189-linklocal-backend",
     "aud189-linklocal-backup",
     "aud188-temporal-allow",
-    "aud188-nats-allow",
+    "aud188-nats-deny",
     "aud188-temporal-decoy",
     "aud188-nats-decoy",
     "aud438-metrics-prometheus",
@@ -396,29 +396,23 @@ def test_metrics_rows_are_http_get_on_metrics_and_deny_unselected_sources() -> N
     assert rows["aud438-metrics-ingress"].expect_allow is False
 
 
-def test_file_processor_reaches_only_release_temporal_and_nats() -> None:
+def test_file_processor_reaches_release_temporal_and_never_nats() -> None:
     rows = _rows_by_id()
     module = _rows_module()
     temporal = rows["aud188-temporal-allow"]
-    nats = rows["aud188-nats-allow"]
     assert (temporal.source, temporal.target, temporal.port) == (
         "a-fp",
         "a-temporal-pod",
         module.TEMPORAL_PORT,
     )
     assert temporal.expect_allow is True
-    assert (nats.source, nats.target, nats.port) == (
-        "a-fp",
-        "a-nats-pod",
-        module.NATS_PORT,
-    )
-    assert nats.expect_allow is True
-    for probe_id, decoy in (
+    for probe_id, target in (
         ("aud188-temporal-decoy", "decoy-temporal-pod"),
+        ("aud188-nats-deny", "a-nats-pod"),
         ("aud188-nats-decoy", "decoy-nats-pod"),
     ):
         row = rows[probe_id]
-        assert row.source == "a-fp" and row.target == decoy, probe_id
+        assert row.source == "a-fp" and row.target == target, probe_id
         assert row.expect_allow is False
         assert row.control is not None and row.control[0] == "unrelated"
 
@@ -921,14 +915,6 @@ def test_rotation_mints_fresh_retired_token_after_wait():
     assert isinstance(delay, ast.BinOp) and isinstance(delay.op, ast.Add)
     assert isinstance(delay.left, ast.Name) and delay.left.id == "refresh"
     assert isinstance(delay.right, ast.Constant) and delay.right.value == 10
-
-
-def test_nats_stream_bootstrap_does_not_publish_work():
-    m = _real_runtime_module("networkpolicy_runtime_real_fp")
-
-    assert "PUB $JS.API.STREAM.CREATE.FILES_PROCESS" in m.NATS_INIT
-    assert "PUB files.process" not in m.NATS_INIT
-    assert "socket.create_connection" in m.NATS_INIT
 
 
 def test_unpublished_token_is_independently_validated():
@@ -1694,9 +1680,6 @@ def run_phase(fault=""):
             )
         )
         stack.enter_context(
-            patch.object(m, "bootstrap_nats", return_value="nats://fixture")
-        )
-        stack.enter_context(
             patch.object(m, "real_processor_deployment", return_value=declaration)
         )
         stack.enter_context(patch.object(m, "wire_processor_temporal"))
@@ -1772,36 +1755,6 @@ def test_every_failed_precondition_is_inconclusive(fault):
 
 def test_wrong_actual_status_cannot_pass():
     assert run_phase("status")["verdict"] == "fail"
-
-
-def test_nats_native_bootstrap_uses_tracked_image_and_authenticated_reply():
-    from types import SimpleNamespace
-    from unittest.mock import patch
-
-    m = _real_runtime_module("networkpolicy_runtime_real_fp")
-
-    with (
-        patch.object(m, "apply_objects") as applied,
-        patch.object(m, "kubectl"),
-        patch.object(
-            m, "run_command", return_value=SimpleNamespace(stdout='{"result":"ready"}')
-        ),
-    ):
-        url = m.bootstrap_nats(ROOT, "probe-a", "python")
-    assert url.startswith("nats://netpol:")
-    objects = applied.call_args.args[0]
-    assert objects[-1]["spec"]["containers"][0]["image"] == m.compose_image(
-        ROOT, "nats"
-    )
-    with (
-        patch.object(m, "apply_objects"),
-        patch.object(m, "kubectl"),
-        patch.object(
-            m, "run_command", return_value=SimpleNamespace(stdout='{"result":"failed"}')
-        ),
-        pytest.raises(ValueError),
-    ):
-        m.bootstrap_nats(ROOT, "probe-a", "python")
 
 
 def secret_deployment():
@@ -2497,7 +2450,6 @@ def test_real_helm_processor_preparation_preserves_config_and_scopes_io_failure(
     ):
         arguments = {
             "password": m.secrets.token_hex(32),
-            "nats_url": "nats://netpol-nats:4222",
             "signer": m.generate_signing_key("primary"),
             "processor_image": "ue-netpol-fp:" + sha,
             "diagnostic_image": "ue-netpol-diagnostic:" + sha,

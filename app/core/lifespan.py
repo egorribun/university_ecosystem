@@ -258,13 +258,6 @@ async def _startup_background_workers(app: FastAPI) -> None:
             asyncio.create_task(nats_broker.run_worker(), name="nats_worker")
         )
 
-        # Handler failures of non-durable events were logged and dropped because
-        # the bus had no dead-letter sink; record them so /admin/dlq can replay.
-        from app.core.event_dlq import dead_letter_queue
-        from app.core.events import event_bus
-
-        event_bus.set_dlq(dead_letter_queue)
-
         # ADR-020: push SpiceDB relationship changes into the local permission
         # cache so revocations apply immediately instead of after the grace TTL.
         # Only request-serving processes hold that cache.

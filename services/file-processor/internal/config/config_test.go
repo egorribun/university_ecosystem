@@ -14,7 +14,7 @@ const validProcessingCapabilitySecret = "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReturnsDefaultValues(t *testing.T) {
 	fpEnvVars := []string{
-		"FP_GRPC_PORT", "FP_METRICS_PORT", "FP_NATS_URL",
+		"FP_GRPC_PORT", "FP_METRICS_PORT",
 		"FP_TEMPORAL_HOST", "FP_MINIO_BUCKET", "FP_MINIO_ENDPOINT",
 		"FP_MINIO_ACCESS_KEY", "FP_MINIO_SECRET_KEY", "FP_MINIO_SECURE",
 		"FP_TEMPORAL_TLS_DISABLED", "FP_ENVIRONMENT",
@@ -46,7 +46,6 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 
 	assert.Equal(t, "50051", cfg.GRPCPort)
 	assert.Equal(t, "8080", cfg.MetricsPort)
-	assert.Equal(t, "nats://nats:4222", cfg.NatsURL)
 	assert.Equal(t, "temporal:7233", cfg.TemporalHost)
 	assert.Equal(t, "uploads", cfg.MinioBucket)
 	assert.Equal(t, "minio:9000", cfg.MinioEndpoint)
@@ -67,7 +66,6 @@ func TestLoad_ReturnsDefaultValues(t *testing.T) {
 // Use FP_ prefix — SetEnvPrefix("FP") in Load() requires it.
 func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	t.Setenv("FP_GRPC_PORT", "9999")
-	t.Setenv("FP_NATS_URL", "nats://custom:4222")
 	t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 	t.Setenv("FP_JWT_AUDIENCE", "api.example")
 	t.Setenv("FP_JWT_ISSUER", "https://issuer.example")
@@ -81,7 +79,6 @@ func TestLoad_ReadsEnvironmentVariables(t *testing.T) {
 	assert.NoError(t, err)
 
 	assert.Equal(t, "9999", cfg.GRPCPort)
-	assert.Equal(t, "nats://custom:4222", cfg.NatsURL)
 	assert.Equal(t, "api.example", cfg.JWTAudience)
 	assert.Equal(t, "https://issuer.example", cfg.JWTIssuer)
 	assert.Equal(t, "https://issuer.example/.well-known/jwks.json", cfg.JWKSURL)
@@ -159,7 +156,10 @@ func TestValidateConfig_AllowsJWKSOnlyReleaseTrustRoot(t *testing.T) {
 		TemporalTLSDisabled:        false,
 		OTLPInsecure:               false,
 		ProcessingCapabilitySecret: validProcessingCapabilitySecret,
-		SpiffeEnabled:              true,
+		GRPCTLSCertFile:            "/run/secrets/internal-grpc-mtls/tls.crt",
+		GRPCTLSKeyFile:             "/run/secrets/internal-grpc-mtls/tls.key",
+		GRPCClientCAFile:           "/run/secrets/internal-grpc-mtls/ca.crt",
+		GRPCAllowedClientURIs:      []string{"spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway"},
 	}
 
 	assert.NoError(t, validateConfig(cfg))
@@ -311,7 +311,7 @@ func TestLoad_UnmarshalErrorIsReturned(t *testing.T) {
 	assert.EqualError(t, err, "synthetic unmarshal failure")
 }
 
-func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
+func TestLoad_ReleaseAlwaysRequiresConventionalMTLSFiles(t *testing.T) {
 	required := map[string]string{
 		"FP_GRPC_TLS_CERT_FILE":       "FP_GRPC_TLS_CERT_FILE",
 		"FP_GRPC_TLS_KEY_FILE":        "FP_GRPC_TLS_KEY_FILE",
@@ -328,11 +328,12 @@ func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
 			t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 			t.Setenv("FP_OTLP_INSECURE", "false")
 			t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", validProcessingCapabilitySecret)
-			t.Setenv("FP_SPIFFE_ENABLED", "false")
 			for name := range required {
 				t.Setenv(name, "/run/secrets/internal-grpc-mtls/value")
 			}
 			t.Setenv(missing, "")
+			// A left-over switch of an older release changes nothing.
+			t.Setenv("FP_SPIFFE_ENABLED", "true")
 
 			cfg, err := Load()
 
@@ -342,7 +343,7 @@ func TestLoad_ReleaseWithoutSPIFFERequiresConventionalMTLSFiles(t *testing.T) {
 	}
 }
 
-func TestValidateReleaseConfig_SPIFFEProvidesReleaseTransportIdentity(t *testing.T) {
+func TestValidateReleaseConfig_RequiresConventionalMTLSFiles(t *testing.T) {
 	cfg := &Config{
 		MinioAccessKey:             "release-access-key",
 		MinioSecretKey:             "release-secret-key",
@@ -350,10 +351,9 @@ func TestValidateReleaseConfig_SPIFFEProvidesReleaseTransportIdentity(t *testing
 		TemporalTLSDisabled:        false,
 		OTLPInsecure:               false,
 		ProcessingCapabilitySecret: validProcessingCapabilitySecret,
-		SpiffeEnabled:              true,
 	}
 
-	assert.NoError(t, validateReleaseConfig(cfg, "staging"))
+	assert.ErrorContains(t, validateReleaseConfig(cfg, "staging"), "FP_GRPC_TLS_CERT_FILE")
 }
 
 func TestLoad_ReleaseValidatesAllowedClientURIs(t *testing.T) {
@@ -367,7 +367,6 @@ func TestLoad_ReleaseValidatesAllowedClientURIs(t *testing.T) {
 		t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 		t.Setenv("FP_OTLP_INSECURE", "false")
 		t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", validProcessingCapabilitySecret)
-		t.Setenv("FP_SPIFFE_ENABLED", "false")
 		t.Setenv("FP_GRPC_TLS_CERT_FILE", "/run/secrets/internal-grpc-mtls-server/tls.crt")
 		t.Setenv("FP_GRPC_TLS_KEY_FILE", "/run/secrets/internal-grpc-mtls-server/tls.key")
 		t.Setenv("FP_GRPC_CLIENT_CA_FILE", "/run/secrets/internal-grpc-mtls-server/ca.crt")
@@ -413,7 +412,6 @@ func TestLoad_ReleaseValidatesAllowedClientURIs(t *testing.T) {
 func TestLoad_DevelopmentAllowsPlaintextGRPCWithoutMTLSFiles(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "dummy-secret-value-for-testing-purposes-only")
 	t.Setenv("FP_ENVIRONMENT", "development")
-	t.Setenv("FP_SPIFFE_ENABLED", "false")
 	for _, name := range []string{
 		"FP_GRPC_TLS_CERT_FILE", "FP_GRPC_TLS_KEY_FILE", "FP_GRPC_CLIENT_CA_FILE",
 	} {

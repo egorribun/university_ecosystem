@@ -1,16 +1,13 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -24,12 +21,9 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/grpc-ecosystem/go-grpc-middleware/v2/interceptors/auth"
 	grpc_prometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
-	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
-	enumspb "go.temporal.io/api/enums/v1"
 	"go.temporal.io/sdk/client"
-	"go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -38,7 +32,6 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 
-	"github.com/getsentry/sentry-go"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
@@ -51,11 +44,9 @@ import (
 
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/file-processor/internal/config"
-	"github.com/university-ecosystem/file-processor/internal/jobcontract"
 	"github.com/university-ecosystem/file-processor/internal/service"
 	"github.com/university-ecosystem/file-processor/internal/workflow"
 	"github.com/university-ecosystem/services/pkg/logging"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 type contextKey string
@@ -72,16 +63,8 @@ var (
 	buildMinIOClientFunc      = workflow.BuildMinIOClient
 	newFileActivitiesFunc     = workflow.NewFileActivities
 	startTemporalWorkerFunc   = startTemporalWorker
-	startNatsSubscriberFunc   = startNatsSubscriber
-	drainSubscriptionFunc     = func(sub *nats.Subscription) error { return drainSubscriptionAndWait(sub, fileProcessDrainTimeout) }
-	initSpiffeClientFunc      = initSpiffeClient
 	setupGRPCServerFunc       = setupGRPCServer
 	runServersFunc            = runServers
-	newSpiffeClientFunc       = spiffe.NewClient
-	closeSpiffeClientFunc     = func(client *spiffe.Client) error { return client.Close() }
-	grpcServerCredentialsFunc = func(client *spiffe.Client, allowedIDs ...string) (credentials.TransportCredentials, error) {
-		return client.GRPCServerCredentials(allowedIDs...)
-	}
 	temporalRetryWaitFunc     = func(duration time.Duration) <-chan time.Time { return time.After(duration) }
 	grpcServeFunc             = func(server *grpc.Server, listener net.Listener) error { return server.Serve(listener) }
 	metricsListenAndServeFunc = func(server *http.Server) error { return server.ListenAndServe() }
@@ -97,42 +80,6 @@ var (
 	}
 	newOTelBatchSpanProcessorFunc = sdktrace.NewBatchSpanProcessor
 )
-
-// legacyNatsJetStream keeps the legacy subscriber seam narrow enough to test
-// message handling without replacing the production NATS client. The real
-// nats.JetStreamContext is adapted below; tests can provide a deterministic
-// callback harness instead of requiring a broker for every error branch.
-type legacyNatsJetStream interface {
-	QueueSubscribe(subject, queue string, cb nats.MsgHandler, opts ...nats.SubOpt) (*nats.Subscription, error)
-	StreamNameBySubject(subject string, opts ...nats.JSOpt) (string, error)
-	ConsumerInfo(stream, consumer string, opts ...nats.JSOpt) (*nats.ConsumerInfo, error)
-	UpdateConsumer(stream string, cfg *nats.ConsumerConfig, opts ...nats.JSOpt) (*nats.ConsumerInfo, error)
-}
-
-type legacyNatsConnection interface {
-	JetStream() (legacyNatsJetStream, error)
-	Close()
-}
-
-type legacyNatsConnectionAdapter struct {
-	conn *nats.Conn
-}
-
-func (a legacyNatsConnectionAdapter) JetStream() (legacyNatsJetStream, error) {
-	return a.conn.JetStream()
-}
-
-func (a legacyNatsConnectionAdapter) Close() {
-	a.conn.Close()
-}
-
-var connectLegacyNats = func(url string, opts ...nats.Option) (legacyNatsConnection, error) {
-	conn, err := nats.Connect(url, opts...)
-	if err != nil {
-		return nil, err
-	}
-	return legacyNatsConnectionAdapter{conn: conn}, nil
-}
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -182,7 +129,6 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 	defer closeRevocation()
-	initSentry(ctx, cfg, logger)
 
 	defer initializeTracerShutdown(ctx, cfg, logger)()
 
@@ -194,24 +140,7 @@ func runMain(ctx context.Context) error {
 	defer w.Stop()
 	logger.InfoContext(ctx, "Temporal Worker started", "queue", "FILE_PROCESSING_TASK_QUEUE")
 
-	drainNats, err := startDrainable(ctx, func(ctx context.Context) (func(), error) {
-		return startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)
-	})
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to start NATS subscriber", "err", err)
-		return err
-	}
-	// Drain NATS deliveries with a live subscriber context before canceling it
-	// or closing Temporal and Redis clients during shutdown.
-	defer drainNats()
-
-	spiffeClient, err := initSpiffeClientFunc(ctx, cfg, logger)
-	if err != nil {
-		return err
-	}
-	defer closeSpiffeClientOnExit(ctx, logger, spiffeClient)
-
-	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, spiffeClient, logger, jwtOptions, replayGuard)
+	grpcSrv, err := setupGRPCServerFunc(ctx, cfg, rsaPublicKey, c, logger, jwtOptions, replayGuard)
 	if err != nil {
 		logger.ErrorContext(ctx, "Failed to setup gRPC server", "err", err)
 		return err
@@ -219,23 +148,7 @@ func runMain(ctx context.Context) error {
 
 	metricsSrv := newMetricsServer(cfg)
 
-	serverCtx, cancelServers := context.WithCancel(context.WithoutCancel(ctx))
-	shutdownDone := make(chan struct{})
-	go func() {
-		defer close(shutdownDone)
-		select {
-		case <-ctx.Done():
-			drainNats()
-			cancelServers()
-		case <-serverCtx.Done():
-		}
-	}()
-	defer func() {
-		cancelServers()
-		<-shutdownDone
-	}()
-
-	return runServersFunc(serverCtx, grpcSrv, metricsSrv, cfg, logger)
+	return runServersFunc(ctx, grpcSrv, metricsSrv, cfg, logger)
 }
 
 // initRevocationAndReplay wires the optional shared Redis authority used for
@@ -276,33 +189,6 @@ func logCloseError(ctx context.Context, logger *slog.Logger, msg string, closeFn
 	if err := closeFn(); err != nil {
 		logger.WarnContext(ctx, msg, "err", err)
 	}
-}
-
-// startDrainable runs start with a context that outlives the shutdown signal of
-// parent. The returned drain stops the subscriber and only then ends that
-// context; further calls do nothing.
-func startDrainable(parent context.Context, start func(context.Context) (func(), error)) (func(), error) {
-	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
-	stop, err := start(ctx)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	return sync.OnceFunc(func() {
-		stop()
-		cancel()
-	}), nil
-}
-
-// closeSpiffeClientOnExit is deferred by runMain. A nil client means the
-// SPIFFE workload API is disabled, so there is nothing to close.
-func closeSpiffeClientOnExit(ctx context.Context, logger *slog.Logger, spiffeClient *spiffe.Client) {
-	if spiffeClient == nil {
-		return
-	}
-	logCloseError(ctx, logger, "Failed to close SPIFFE client", func() error {
-		return closeSpiffeClientFunc(spiffeClient)
-	})
 }
 
 func loadRSAPublicKey(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*rsa.PublicKey, error) {
@@ -372,46 +258,8 @@ func closeTemporalClient(c client.Client) {
 	c.Close()
 }
 
-func initSpiffeClient(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*spiffe.Client, error) {
-	client, err := newSpiffeClientFunc(ctx, spiffe.Config{
-		Enabled:     cfg.SpiffeEnabled,
-		SocketPath:  cfg.SpiffeEndpointSocket,
-		TrustDomain: cfg.SpiffeTrustDomain,
-		MySpiffeID:  cfg.SpiffeMyID,
-	}, logger)
-	if err != nil {
-		logger.ErrorContext(ctx, "SPIFFE initialization failed", "err", err)
-		if cfg.SpiffeEnabled {
-			return nil, err
-		}
-		return nil, nil
-	}
-	if cfg.SpiffeEnabled && client == nil {
-		logger.ErrorContext(ctx, "SPIFFE is enabled but client initialization returned nil")
-		return nil, errors.New("SPIFFE is enabled but client initialization returned nil")
-	}
-	return client, nil
-}
-
 func initLogger() *slog.Logger {
 	return logging.NewJSONLogger(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
-}
-
-func initSentry(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
-	if cfg.SentryDSN == "" {
-		return
-	}
-	err := sentry.Init(sentry.ClientOptions{
-		Dsn:              cfg.SentryDSN,
-		Environment:      cfg.Environment,
-		Release:          "file-processor@1.0.0",
-		TracesSampleRate: 1.0,
-	})
-	if err != nil {
-		logger.ErrorContext(ctx, "Sentry initialization failed")
-	} else {
-		logger.InfoContext(ctx, "Sentry initialized", "environment", cfg.Environment)
-	}
 }
 
 func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logger) (client.Client, error) {
@@ -525,379 +373,9 @@ func setupTemporalWorker(ctx context.Context, c client.Client, cfg *config.Confi
 	return w, activities, nil
 }
 
-const (
-	fileProcessSubject    = "files.process"
-	fileProcessConsumer   = "file-processors-temporal"
-	fileProcessMaxDeliver = 5
-	// fileProcessNakDelay is the wait before the first redelivery; see nakDelay.
-	fileProcessNakDelay     = 5 * time.Second
-	fileProcessWorkflowTTL  = 30 * time.Minute
-	fileProcessStartTimeout = 5 * time.Second
-	// fileProcessDrainTimeout bounds how long shutdown waits for in-flight
-	// deliveries after Drain; it covers one bounded workflow start with margin.
-	fileProcessDrainTimeout = 2 * fileProcessStartTimeout
-)
-
-// drainSubscriptionAndWait drains sub and blocks until the client reports it
-// closed, which happens only after the last in-flight callback has returned,
-// or until timeout elapses. Subscription.Drain itself is asynchronous, so
-// closing the connection immediately after it would abort the drain.
-func drainSubscriptionAndWait(sub *nats.Subscription, timeout time.Duration) error {
-	closed := sub.StatusChanged(nats.SubscriptionClosed)
-	if err := sub.Drain(); err != nil {
-		return err
-	}
-	timer := time.NewTimer(timeout)
-	defer timer.Stop()
-	select {
-	case <-closed:
-		return nil
-	case <-timer.C:
-		return fmt.Errorf("NATS subscription drain did not finish within %s", timeout)
-	}
-}
-
-// processDeliveryMessage is the small acknowledgement seam used by the
-// callback. Keeping it transport-neutral makes every disposition testable
-// without relying on a live broker or accidentally inspecting payload bytes.
-type processDeliveryMessage interface {
-	Payload() []byte
-	Ack() error
-	NakWithDelay(time.Duration) error
-	Term() error
-	// Deliveries counts how often the message was handed out, this time included.
-	Deliveries() uint64
-}
-
-type natsProcessDeliveryMessage struct{ msg *nats.Msg }
-
-func (m natsProcessDeliveryMessage) Payload() []byte { return m.msg.Data }
-func (m natsProcessDeliveryMessage) Ack() error      { return m.msg.Ack() }
-func (m natsProcessDeliveryMessage) NakWithDelay(d time.Duration) error {
-	return m.msg.NakWithDelay(d)
-}
-func (m natsProcessDeliveryMessage) Term() error { return m.msg.Term() }
-
-// Deliveries takes a message without JetStream metadata for a new one.
-func (m natsProcessDeliveryMessage) Deliveries() uint64 {
-	metadata, err := m.msg.Metadata()
-	if err != nil {
-		return 1
-	}
-	return metadata.NumDelivered
-}
-
-func startNatsSubscriber(ctx context.Context, cfg *config.Config, c client.Client, logger *slog.Logger, options ...any) (func(), error) {
-	var replayGuard pb.CapabilityReplayGuard
-	for _, option := range options {
-		if guard, ok := option.(pb.CapabilityReplayGuard); ok {
-			replayGuard = guard
-		}
-	}
-	var opts []nats.Option
-	if cfg.Environment == "testing" {
-		opts = append(opts, nats.Timeout(50*time.Millisecond))
-	} else {
-		opts = append(opts, nats.RetryOnFailedConnect(true), nats.MaxReconnects(-1))
-	}
-
-	nc, err := connectLegacyNats(cfg.NatsURL, opts...)
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to connect to NATS (Legacy)", "err", err)
-		return nil, fmt.Errorf("connect to NATS: %w", err)
-	}
-
-	js, err := nc.JetStream()
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to get JetStream context", "err", err)
-		nc.Close()
-		return nil, fmt.Errorf("initialize JetStream: %w", err)
-	}
-
-	stream, existing, err := reconcileFileProcessConsumer(js, fileProcessSubject, fileProcessConsumer)
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to reconcile NATS consumer", "err", err,
-			"subject", fileProcessSubject, "consumer", fileProcessConsumer)
-		nc.Close()
-		return nil, fmt.Errorf("reconcile NATS consumer: %w", err)
-	}
-
-	var subOpts []nats.SubOpt
-	if existing {
-		subOpts = append(subOpts, nats.Bind(stream, fileProcessConsumer))
-	} else {
-		// QueueSubscribe creates the durable with explicit bounded delivery when
-		// this is the first replica to start. A concurrent creator converges via
-		// the reconciliation/refetch path in the NATS client.
-		subOpts = append(subOpts, nats.Durable(fileProcessConsumer), nats.MaxDeliver(fileProcessMaxDeliver))
-	}
-	subOpts = append(subOpts, nats.ManualAck())
-	sub, err := js.QueueSubscribe(fileProcessSubject, fileProcessConsumer, func(msg *nats.Msg) {
-		handleFileProcessDelivery(ctx, natsProcessDeliveryMessage{msg: msg}, c, logger, []byte(strings.TrimSpace(cfg.ProcessingCapabilitySecret)), replayGuard)
-	}, subOpts...)
-	if err != nil {
-		logger.ErrorContext(ctx, "Failed to subscribe to NATS queue", "err", err,
-			"subject", fileProcessSubject, "consumer", fileProcessConsumer)
-		nc.Close()
-		return nil, fmt.Errorf("subscribe to NATS queue: %w", err)
-	}
-
-	var stopOnce sync.Once
-	stopNats := func() {
-		stopOnce.Do(func() {
-			if sub != nil {
-				if drainErr := drainSubscriptionFunc(sub); drainErr != nil {
-					logger.WarnContext(ctx, "Failed to drain NATS subscription", "err", drainErr)
-				}
-			}
-			nc.Close()
-		})
-	}
-	return stopNats, nil
-}
-
-// reconcileFileProcessConsumer migrates the existing queue durable in place.
-// It deliberately changes only MaxDeliver, preserving pending state and every
-// other server-owned delivery setting. A bounded refetch loop handles two
-// replicas racing during rollout without deleting/recreating the durable.
-func reconcileFileProcessConsumer(js legacyNatsJetStream, subject, consumer string) (stream string, existing bool, err error) {
-	stream, err = js.StreamNameBySubject(subject)
-	if err != nil {
-		return "", false, err
-	}
-	info, err := js.ConsumerInfo(stream, consumer)
-	if errors.Is(err, nats.ErrConsumerNotFound) {
-		return stream, false, nil
-	}
-	if err != nil {
-		return "", false, err
-	}
-	if info == nil {
-		return "", false, errors.New("NATS consumer info was nil")
-	}
-	if info.Config.MaxDeliver == fileProcessMaxDeliver {
-		return stream, true, nil
-	}
-
-	for attempt := 0; attempt < 3; attempt++ {
-		updated := info.Config
-		updated.MaxDeliver = fileProcessMaxDeliver
-		if _, updateErr := js.UpdateConsumer(stream, &updated); updateErr == nil {
-			return stream, true, nil
-		}
-		// Another replica may have completed the update. Refetch before deciding
-		// that reconciliation failed, and never delete/recreate the durable.
-		latest, refetchErr := js.ConsumerInfo(stream, consumer)
-		if refetchErr != nil {
-			return "", false, refetchErr
-		}
-		if latest == nil {
-			return "", false, errors.New("NATS consumer info was nil after update conflict")
-		}
-		if latest.Config.MaxDeliver == fileProcessMaxDeliver {
-			return stream, true, nil
-		}
-		info = latest
-	}
-	return "", false, fmt.Errorf("consumer %q did not converge to MaxDeliver=%d", consumer, fileProcessMaxDeliver)
-}
-
-func handleFileProcessDelivery(ctx context.Context, msg processDeliveryMessage, c client.Client, logger *slog.Logger, capabilityOptions ...any) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			logger.ErrorContext(ctx, "Recovered panic while handling NATS file-process message",
-				"reason", "callback_panic", "consumer", fileProcessConsumer)
-			nakWithDelay(ctx, msg, logger, "callback_panic")
-		}
-	}()
-
-	job, err := decodeProcessJob(msg.Payload())
-	if err != nil {
-		logger.ErrorContext(ctx, "Rejected NATS file-process message",
-			"reason", "malformed_payload", "consumer", fileProcessConsumer)
-		terminateWithFallback(ctx, msg, logger, "malformed_payload")
-		return
-	}
-	if err := jobcontract.Validate(job.ID, job.Type, job.SourceKey, job.DestKey, job.Options); err != nil {
-		var validationErr *jobcontract.ValidationError
-		reason := "validation_error"
-		if errors.As(err, &validationErr) && validationErr != nil {
-			reason = validationErr.Code
-		}
-		logger.ErrorContext(ctx, "Rejected NATS file-process message",
-			"reason", reason, "consumer", fileProcessConsumer)
-		terminateWithFallback(ctx, msg, logger, reason)
-		return
-	}
-	capabilitySecret, replayGuard := capabilityOptionsFrom(capabilityOptions...)
-	var capabilityClaims pb.ProcessingCapabilityClaims
-	var capabilityNow time.Time
-	capabilityVerified := false
-	if len(capabilitySecret) > 0 {
-		capabilityNow = time.Now().UTC()
-		claims, verifyErr := verifyProcessingCapabilityForJob(job, capabilitySecret, capabilityNow)
-		if verifyErr != nil {
-			logger.ErrorContext(ctx, "Rejected NATS file-process message",
-				"reason", "capability_invalid", "consumer", fileProcessConsumer)
-			terminateWithFallback(ctx, msg, logger, "capability_invalid")
-			return
-		}
-		capabilityClaims = claims
-		capabilityVerified = true
-	}
-	// Capability is transport-only metadata. Verify the original proof first
-	// when verification is configured, then always strip the field before any
-	// Temporal call so optional development-mode verification cannot persist an
-	// untrusted bearer value in workflow history.
-	job.Capability = ""
-	if c == nil {
-		logger.ErrorContext(ctx, "Failed to execute workflow from NATS",
-			"reason", "temporal_client_unavailable", "consumer", fileProcessConsumer)
-		nakWithDelay(ctx, msg, logger, "temporal_client_unavailable")
-		return
-	}
-
-	opt := client.StartWorkflowOptions{
-		ID:                       "file-process-" + job.ID,
-		TaskQueue:                "FILE_PROCESSING_TASK_QUEUE",
-		WorkflowExecutionTimeout: fileProcessWorkflowTTL,
-		WorkflowIDReusePolicy:    enumspb.WORKFLOW_ID_REUSE_POLICY_REJECT_DUPLICATE,
-	}
-	wfCtx, wfCancel := context.WithTimeout(ctx, fileProcessStartTimeout)
-	defer wfCancel()
-	alreadyStarted, execErr := executeFileProcessWorkflow(wfCtx, c, opt, job)
-	if execErr != nil {
-		logger.ErrorContext(ctx, "Failed to execute workflow from NATS",
-			"reason", "temporal_start_failed", "consumer", fileProcessConsumer)
-		nakWithDelay(ctx, msg, logger, "temporal_start_failed")
-		return
-	}
-	if alreadyStarted {
-		ackProcessMessage(ctx, msg, logger, "workflow_already_started")
-		return
-	}
-	// Temporal's deterministic workflow ID is the authoritative idempotency
-	// boundary shared with the gRPC ingress. Consume the nonce only after
-	// ExecuteWorkflow succeeds; a transient start failure must leave the proof
-	// retryable. A failure to record this defense-in-depth signal cannot undo an
-	// already-started workflow, so acknowledge the message and rely on Temporal's
-	// REJECT_DUPLICATE policy for subsequent deliveries.
-	if capabilityVerified && replayGuard != nil {
-		accepted, replayErr := pb.ConsumeCapabilityReplay(
-			ctx,
-			replayGuard,
-			capabilityClaims.Nonce,
-			time.Unix(capabilityClaims.ExpiresAt, 0),
-			capabilityNow,
-		)
-		if replayErr != nil {
-			logger.ErrorContext(ctx, "Recorded NATS file-process workflow without replay admission",
-				"reason", "capability_replay_record_failed", "consumer", fileProcessConsumer)
-		} else if !accepted {
-			logger.InfoContext(ctx, "NATS file-process workflow already has replay admission",
-				"reason", "capability_replay_recorded_elsewhere", "consumer", fileProcessConsumer)
-		}
-	}
-	ackProcessMessage(ctx, msg, logger, "workflow_started")
-}
-
-func capabilityOptionsFrom(options ...any) ([]byte, pb.CapabilityReplayGuard) {
-	var capabilityKey []byte
-	var replayGuard pb.CapabilityReplayGuard
-	for _, option := range options {
-		switch value := option.(type) {
-		case []byte:
-			if capabilityKey == nil {
-				capabilityKey = value
-			}
-		case pb.CapabilityReplayGuard:
-			replayGuard = value
-		}
-	}
-	return capabilityKey, replayGuard
-}
-
-func verifyProcessingCapabilityForJob(job workflow.ProcessJob, secret []byte, now time.Time) (pb.ProcessingCapabilityClaims, error) {
-	claims, err := pb.VerifyProcessingCapability(job.Capability, secret, now)
-	if err != nil {
-		return pb.ProcessingCapabilityClaims{}, err
-	}
-	if !claims.Matches(pb.ProcessingCapabilityExpectation{
-		ID: job.ID, Type: job.Type, SourceKey: job.SourceKey, DestKey: job.DestKey,
-		// The NATS envelope has no live user/session context. Those claims
-		// were authenticated and bound at the gRPC ingress; echo them
-		// from the MAC-verified proof here so Matches still compares every
-		// security-relevant field without making valid async proofs
-		// impossible to consume.
-		UserID: claims.UserID, SessionID: claims.SessionID, TenantID: claims.TenantID,
-	}) {
-		return pb.ProcessingCapabilityClaims{}, errors.New("processing capability does not match job")
-	}
-	return claims, nil
-}
-
-func executeFileProcessWorkflow(ctx context.Context, c client.Client, options client.StartWorkflowOptions, job workflow.ProcessJob) (bool, error) {
-	_, err := c.ExecuteWorkflow(ctx, options, workflow.FileProcessingWorkflow, job)
-	if temporal.IsWorkflowExecutionAlreadyStartedError(err) {
-		return true, nil
-	}
-	return false, err
-}
-
 func closeRevocationRedis(ctx context.Context, logger *slog.Logger, client *redis.Client) {
 	if err := closeRevocationRedisClientFunc(client); err != nil {
 		logger.WarnContext(ctx, "Failed to close session revocation Redis", "err", err)
-	}
-}
-
-func decodeProcessJob(payload []byte) (workflow.ProcessJob, error) {
-	var job workflow.ProcessJob
-	decoder := json.NewDecoder(bytes.NewReader(payload))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&job); err != nil {
-		return workflow.ProcessJob{}, err
-	}
-	var trailing interface{}
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return workflow.ProcessJob{}, errors.New("multiple JSON values")
-		}
-		return workflow.ProcessJob{}, err
-	}
-	return job, nil
-}
-
-func ackProcessMessage(ctx context.Context, msg processDeliveryMessage, logger *slog.Logger, reason string) {
-	if err := msg.Ack(); err != nil {
-		logger.ErrorContext(ctx, "Failed to ack NATS file-process message",
-			"reason", reason, "ack_error", true, "consumer", fileProcessConsumer)
-		nakWithDelay(ctx, msg, logger, "ack_failed")
-	}
-}
-
-func terminateWithFallback(ctx context.Context, msg processDeliveryMessage, logger *slog.Logger, reason string) {
-	if err := msg.Term(); err != nil {
-		logger.ErrorContext(ctx, "Failed to terminate NATS file-process message",
-			"reason", reason, "term_error", true, "consumer", fileProcessConsumer)
-		nakWithDelay(ctx, msg, logger, "term_failed")
-	}
-}
-
-// nakDelay grows with the delivery count (5 s, 20 s, 80 s, 320 s), so that the
-// deliveries span about seven minutes: long enough for a restart of Temporal or
-// a deploy, and within the 15 minutes a processing capability lives.
-func nakDelay(deliveries uint64) time.Duration {
-	delay := fileProcessNakDelay
-	for delivery := uint64(1); delivery < min(deliveries, fileProcessMaxDeliver-1); delivery++ {
-		delay *= 4
-	}
-	return delay
-}
-
-func nakWithDelay(ctx context.Context, msg processDeliveryMessage, logger *slog.Logger, reason string) {
-	if err := msg.NakWithDelay(nakDelay(msg.Deliveries())); err != nil {
-		logger.ErrorContext(ctx, "Failed to delay NATS file-process message",
-			"reason", reason, "nak_error", true, "consumer", fileProcessConsumer)
 	}
 }
 
@@ -942,7 +420,7 @@ type authedServerStream struct {
 func (s *authedServerStream) Context() context.Context { return s.ctx }
 
 func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.PublicKey, c client.Client, opts ...any) (*grpc.Server, error) {
-	logger, spiffeClient, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
+	logger, providedAuthOptions, replayGuard := parseGRPCServerOptions(opts...)
 	authOptions, err := resolveGRPCAuthOptions(cfg, rsaPub, providedAuthOptions)
 	if err != nil {
 		return nil, err
@@ -964,7 +442,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 		),
 	}
 
-	serverOpts, err = addGRPCServerCredentials(ctx, cfg, spiffeClient, logger, serverOpts)
+	serverOpts, err = addGRPCServerCredentials(cfg, serverOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -988,17 +466,14 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 	return grpcServer, nil
 }
 
-func parseGRPCServerOptions(opts ...any) (*slog.Logger, *spiffe.Client, *jwtAuthOptions, pb.CapabilityReplayGuard) {
+func parseGRPCServerOptions(opts ...any) (*slog.Logger, *jwtAuthOptions, pb.CapabilityReplayGuard) {
 	logger := slog.Default()
-	var spiffeClient *spiffe.Client
 	var authOptions *jwtAuthOptions
 	var replayGuard pb.CapabilityReplayGuard
 	for _, opt := range opts {
 		switch value := opt.(type) {
 		case *slog.Logger:
 			logger = value
-		case *spiffe.Client:
-			spiffeClient = value
 		case jwtAuthOptions:
 			copy := value
 			authOptions = &copy
@@ -1006,7 +481,7 @@ func parseGRPCServerOptions(opts ...any) (*slog.Logger, *spiffe.Client, *jwtAuth
 			replayGuard = value
 		}
 	}
-	return logger, spiffeClient, authOptions, replayGuard
+	return logger, authOptions, replayGuard
 }
 
 func resolveGRPCAuthOptions(cfg *config.Config, rsaPub *rsa.PublicKey, provided *jwtAuthOptions) (jwtAuthOptions, error) {
@@ -1020,19 +495,7 @@ func resolveGRPCAuthOptions(cfg *config.Config, rsaPub *rsa.PublicKey, provided 
 	return authOptions, nil
 }
 
-func addGRPCServerCredentials(ctx context.Context, cfg *config.Config, spiffeClient *spiffe.Client, logger *slog.Logger, serverOpts []grpc.ServerOption) ([]grpc.ServerOption, error) {
-	if cfg.SpiffeEnabled {
-		if spiffeClient == nil {
-			logger.ErrorContext(ctx, "SPIFFE is enabled but spiffeClient is nil")
-			return nil, errors.New("SPIFFE is enabled but spiffeClient is nil")
-		}
-		creds, err := grpcServerCredentialsFunc(spiffeClient, cfg.AllowedClientSpiffeIDs...)
-		if err != nil {
-			logger.ErrorContext(ctx, "Failed to create SPIFFE gRPC server credentials", "err", err)
-			return nil, fmt.Errorf("failed to create SPIFFE gRPC server credentials: %w", err)
-		}
-		return append(serverOpts, grpc.Creds(creds)), nil
-	}
+func addGRPCServerCredentials(cfg *config.Config, serverOpts []grpc.ServerOption) ([]grpc.ServerOption, error) {
 	if cfg.GRPCTLSCertFile == "" && cfg.GRPCTLSKeyFile == "" && cfg.GRPCClientCAFile == "" {
 		return serverOpts, nil
 	}

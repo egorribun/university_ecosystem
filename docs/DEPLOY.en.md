@@ -1212,6 +1212,14 @@ The upgrade deletes nothing of the old server. Do that by hand:
   With `deploy.yml`, delete the environment variables `ELASTICSEARCH_URL` and
   `ELASTICSEARCH_EGRESS_CIDRS` at that time too.
 
+### Upgrading from a release with the `files.process` queue
+
+The file processor takes its work over gRPC and Temporal only. An existing installation keeps
+an empty NATS stream `FILES_PROCESS` with its consumer `file-processors-temporal`; both are
+harmless. `FP_NATS_URL` and `FP_NATS_URL_FILE` are no longer read. Remove
+`fileProcessor.config.natsURL` from your own Helm values, because the chart schema rejects it.
+`keda.fileProcessor.natsJetstream` and `keda.fileProcessor.minReplicas` are ignored.
+
 ### Upgrading: clear old stored error texts
 
 Earlier releases stored the raw text of an error in `stored_events.last_error`,

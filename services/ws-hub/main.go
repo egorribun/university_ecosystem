@@ -92,10 +92,6 @@ func run() error {
 		return err
 	}
 
-	if err := telemetry.InitSentry(cfg); err != nil {
-		logger.ErrorContext(context.Background(), "Sentry initialization failed", "err", err)
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
