@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.dialects import postgresql
 
 from app.models import Notification, NotificationDelivery
 from app.services.notifications import cleanup
@@ -237,3 +238,106 @@ async def test_unusable_batch_size_falls_back_to_five_hundred(monkeypatch, confi
 
     for call in db.scalars.await_args_list:
         assert 500 in call.args[0].compile().params.values()
+
+
+async def test_batch_deletes_recheck_cutoff_for_postgresql():
+    db = AsyncMock()
+    db.get_bind = MagicMock()
+    db.get_bind.return_value.dialect.name = "postgresql"
+    delivery_id = uuid4()
+    notification_id = uuid4()
+    delivery_batch = MagicMock()
+    delivery_batch.all.return_value = [delivery_id]
+    notification_batch = MagicMock()
+    notification_batch.all.return_value = [notification_id]
+    empty_batch = MagicMock()
+    empty_batch.all.return_value = []
+    db.scalars = AsyncMock(
+        side_effect=[
+            delivery_batch,
+            empty_batch,
+            notification_batch,
+            empty_batch,
+            empty_batch,
+        ]
+    )
+    db.execute = AsyncMock(side_effect=[MagicMock(rowcount=1), MagicMock(rowcount=1)])
+    now = datetime(2027, 3, 31, 12, 0, tzinfo=UTC)
+    retention_days = 30
+    cutoff = now - timedelta(days=retention_days)
+
+    await cleanup_stale_notifications(
+        db=db,
+        retention_days=retention_days,
+        now=now,
+    )
+
+    assert db.execute.await_count == 2
+    delivery_delete, notification_delete = (
+        call.args[0] for call in db.execute.await_args_list
+    )
+    pg_dialect = postgresql.dialect()
+    delivery_compiled = delivery_delete.compile(dialect=pg_dialect)
+    notification_compiled = notification_delete.compile(dialect=pg_dialect)
+
+    assert "notification_deliveries.attempted_at <" in str(delivery_compiled)
+    assert cutoff in delivery_compiled.params.values()
+    assert "notifications.created_at <" in str(notification_compiled)
+    assert cutoff in notification_compiled.params.values()
+
+
+async def test_retention_keeps_rows_at_or_newer_than_cutoff(db_session, user_factory):
+    now = datetime(2027, 3, 31, 12, 0, tzinfo=UTC)
+    retention_days = 30
+    cutoff = now - timedelta(days=retention_days)
+    older = cutoff - timedelta(seconds=1)
+    newer = cutoff + timedelta(seconds=1)
+    user = await user_factory()
+
+    def _notification(created_at):
+        return Notification(
+            id=uuid4(),
+            user_id=user.id,
+            title="t",
+            body="b",
+            type="system",
+            read=True,
+            created_at=created_at,
+        )
+
+    old_notification = _notification(older)
+    boundary_notification = _notification(cutoff)
+    newer_notification = _notification(newer)
+    db_session.add_all([old_notification, boundary_notification, newer_notification])
+
+    def _delivery(attempted_at):
+        return NotificationDelivery(
+            id=uuid4(),
+            notification_id=boundary_notification.id,
+            notification_created_at=cutoff,
+            channel="push",
+            status="delivered",
+            attempted_at=attempted_at,
+        )
+
+    old_delivery = _delivery(older)
+    boundary_delivery = _delivery(cutoff)
+    newer_delivery = _delivery(newer)
+    db_session.add_all([old_delivery, boundary_delivery, newer_delivery])
+    kept_notifications = {boundary_notification.id, newer_notification.id}
+    kept_deliveries = {boundary_delivery.id, newer_delivery.id}
+    await db_session.commit()
+
+    result = await cleanup_stale_notifications(
+        db=db_session,
+        retention_days=retention_days,
+        now=now,
+    )
+
+    assert result == (1, 1)
+    remaining_notifications = (await db_session.scalars(select(Notification.id))).all()
+    assert set(remaining_notifications) == kept_notifications
+    remaining_deliveries = (
+        await db_session.scalars(select(NotificationDelivery.id))
+    ).all()
+    assert set(remaining_deliveries) == kept_deliveries
