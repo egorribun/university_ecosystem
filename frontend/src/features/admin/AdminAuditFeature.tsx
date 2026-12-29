@@ -331,6 +331,8 @@ const Row = memo(function Row({ log, locale }: { log: AuditLog; locale: string }
   )
 })
 
+const MAX_AUDIT_OFFSET = 100_000
+
 /** Audit-log table with server-backed filters and offset pagination. */
 export function AdminAuditFeature() {
   const [page, setPage] = useState(0)
@@ -364,12 +366,18 @@ export function AdminAuditFeature() {
     data,
     isPending: loading,
     isError,
+    refetch,
   } = useAdminAuditLogsQuery(filters, {
     page,
     rowsPerPage,
   })
   const logs: AuditLog[] = data?.items ?? []
   const total = data?.total ?? 0
+  const hasErrorWithoutData = isError && data === undefined
+  const nextDisabled =
+    hasErrorWithoutData ||
+    (page + 1) * rowsPerPage >= total ||
+    (page + 1) * rowsPerPage > MAX_AUDIT_OFFSET
 
   return (
     <div className="w-full pb-12">
@@ -431,60 +439,85 @@ export function AdminAuditFeature() {
             >
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-brand border-t-transparent" />
             </div>
-          ) : isError && data === undefined ? (
-            <div role="alert" className="p-6 text-center text-sm text-(--error-text)">
-              {t("common:statuses.error")}
-            </div>
           ) : (
             <>
-              {isError && (
-                <div role="alert" className="p-4 text-center text-sm text-(--error-text)">
-                  {t("common:statuses.error")}
-                </div>
-              )}
-              <AdminTableScroll label={t("audit.table.aria")}>
-                <table
-                  className="w-full text-left border-collapse"
-                  aria-label={t("audit.table.aria")}
+              {hasErrorWithoutData ? (
+                <div
+                  role="alert"
+                  className="flex flex-col items-center gap-3 p-6 text-center text-sm text-(--error-text)"
                 >
-                  <thead>
-                    <tr className="border-b border-border-subtle">
-                      <th scope="col" className="w-12 px-4 py-3">
-                        <span className="sr-only">{t("audit.table.expandColumn")}</span>
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
-                        {t("audit.table.time")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
-                        {t("audit.table.actor")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
-                        {t("audit.table.action")}
-                      </th>
-                      <th scope="col" className="px-4 py-3 text-xs font-medium text-text-secondary">
-                        {t("audit.table.target")}
-                      </th>
-                      <th
-                        scope="col"
-                        className="px-4 py-3 text-center text-xs font-medium text-text-secondary"
-                      >
-                        {t("audit.table.integrity")}
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border-subtle">
-                    {logs.length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="p-12 text-center text-sm text-text-secondary">
-                          {t("audit.empty")}
-                        </td>
-                      </tr>
-                    ) : (
-                      logs.map((log) => <Row key={log.id} log={log} locale={locale} />)
-                    )}
-                  </tbody>
-                </table>
-              </AdminTableScroll>
+                  <span>{t("common:statuses.error")}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void refetch()}>
+                    {t("common:statuses.tryAgain")}
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  {isError && (
+                    <div role="alert" className="p-4 text-center text-sm text-(--error-text)">
+                      {t("common:statuses.error")}
+                    </div>
+                  )}
+                  <AdminTableScroll label={t("audit.table.aria")}>
+                    <table
+                      className="w-full text-left border-collapse"
+                      aria-label={t("audit.table.aria")}
+                    >
+                      <thead>
+                        <tr className="border-b border-border-subtle">
+                          <th scope="col" className="w-12 px-4 py-3">
+                            <span className="sr-only">{t("audit.table.expandColumn")}</span>
+                          </th>
+                          <th
+                            scope="col"
+                            className="px-4 py-3 text-xs font-medium text-text-secondary"
+                          >
+                            {t("audit.table.time")}
+                          </th>
+                          <th
+                            scope="col"
+                            className="px-4 py-3 text-xs font-medium text-text-secondary"
+                          >
+                            {t("audit.table.actor")}
+                          </th>
+                          <th
+                            scope="col"
+                            className="px-4 py-3 text-xs font-medium text-text-secondary"
+                          >
+                            {t("audit.table.action")}
+                          </th>
+                          <th
+                            scope="col"
+                            className="px-4 py-3 text-xs font-medium text-text-secondary"
+                          >
+                            {t("audit.table.target")}
+                          </th>
+                          <th
+                            scope="col"
+                            className="px-4 py-3 text-center text-xs font-medium text-text-secondary"
+                          >
+                            {t("audit.table.integrity")}
+                          </th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-border-subtle">
+                        {logs.length === 0 ? (
+                          <tr>
+                            <td
+                              colSpan={6}
+                              className="p-12 text-center text-sm text-text-secondary"
+                            >
+                              {t("audit.empty")}
+                            </td>
+                          </tr>
+                        ) : (
+                          logs.map((log) => <Row key={log.id} log={log} locale={locale} />)
+                        )}
+                      </tbody>
+                    </table>
+                  </AdminTableScroll>
+                </>
+              )}
 
               <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle px-4 py-3">
                 <div className="text-sm text-text-secondary" aria-live="polite">
@@ -506,7 +539,7 @@ export function AdminAuditFeature() {
                     variant="outline"
                     size="sm"
                     onClick={() => setPage((currentPage) => currentPage + 1)}
-                    disabled={(page + 1) * rowsPerPage >= total}
+                    disabled={nextDisabled}
                   >
                     {t("audit.pagination.next")}
                   </Button>
