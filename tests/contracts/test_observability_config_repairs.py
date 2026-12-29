@@ -59,3 +59,55 @@ def test_loki_config_has_no_dead_localhost_alertmanager_ruler() -> None:
     ruler = loki.get("ruler") or {}
 
     assert "localhost:9093" not in str(ruler.get("alertmanager_url", ""))
+
+
+def test_k8s_ws_hub_memory_alert_fires_with_headroom_below_limit() -> None:
+    import re
+
+    values = yaml.safe_load(
+        (ROOT / "charts/university-ecosystem/values.yaml").read_text(encoding="utf-8")
+    )
+    raw_limit = str(values["wsHub"]["resources"]["limits"]["memory"])
+    limit_match = re.fullmatch(r"(\d+)Mi", raw_limit)
+    assert limit_match is not None, f"unexpected wsHub memory limit: {raw_limit}"
+    limit_bytes = int(limit_match.group(1)) * 1024 * 1024
+
+    rule = _k8s_alert("WebSocketHubMemHigh")
+    threshold_match = re.search(r">\s*(\d+)\b", rule["expr"])
+    assert threshold_match is not None, f"no byte threshold in: {rule['expr']}"
+    threshold = int(threshold_match.group(1))
+
+    assert 0 < threshold <= int(limit_bytes * 0.85)
+    assert "512MB" not in rule["annotations"]["summary"]
+
+
+def test_production_backup_runbook_documents_both_postgres_loopback_ports() -> None:
+    import re
+
+    base = yaml.safe_load((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    infra = yaml.safe_load(
+        (ROOT / "docker-compose.infra.yml")
+        .read_text(encoding="utf-8")
+        .replace("!override", "")
+    )
+    base_host_port = ":".join(
+        str(base["services"]["postgres"]["ports"][0]).split(":")[:2]
+    )
+    infra_host_port = ":".join(
+        str(infra["services"]["postgres"]["ports"][0]).split(":")[:2]
+    )
+    assert base_host_port == "127.0.0.1:15432"
+    assert infra_host_port == "127.0.0.1:54321"
+
+    runbook = (ROOT / "docs/runbooks/database-backup-restore.md").read_text(
+        encoding="utf-8"
+    )
+    section_match = re.search(
+        r"(?ms)^## Production Compose stack\n(.*?)(?=^## |\Z)", runbook
+    )
+    assert section_match is not None
+    section = " ".join(section_match.group(1).split())
+
+    assert "docker-compose.infra.yml" in section
+    assert base_host_port in section
+    assert infra_host_port in section

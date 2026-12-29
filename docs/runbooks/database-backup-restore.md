@@ -192,7 +192,7 @@ production, and a first production start needs no copy from it.
    not prove that no other writer exists.
 2. Run the CLI from a host that reaches both stores, for example with the loopback
    publications of `docker-compose.infra.yml` or through an SSH tunnel; `minio` publishes no host port in the production stack otherwise (`postgres`
-   publishes `127.0.0.1:15432`). Supply, in the
+   publishes `127.0.0.1:15432` when running `docker-compose.yml` + `docker-compose.prod.yml` without `docker-compose.infra.yml`, and `127.0.0.1:54321` when `docker-compose.infra.yml` is also layered via `ports: !override`). Supply, in the
    process environment, `DATABASE_URL` with the `ue_migrator` login (the value of
    `MIGRATION_DATABASE_URL_SOURCE_FILE`, host replaced by the reachable address),
    `STORAGE_BACKEND=minio`, `STORAGE_S3_BUCKET=uploads`,

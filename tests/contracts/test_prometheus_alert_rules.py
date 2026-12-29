@@ -460,3 +460,25 @@ def test_ws_hub_dashboard_json_structure() -> None:
         assert isinstance(targets, list) and targets
         for target in targets:
             assert isinstance(target.get("expr"), str) and target["expr"].strip()
+
+
+def test_k8s_container_memory_alert_uses_working_set_and_workload_containers() -> None:
+    manifest = yaml.safe_load(
+        (ROOT / "k8s/monitoring/prometheus-rules.yaml").read_text(encoding="utf-8")
+    )
+    rules = [rule for group in manifest["spec"]["groups"] for rule in group["rules"]]
+    [rule] = [item for item in rules if item.get("alert") == "ContainerMemoryHigh"]
+    expr = rule["expr"]
+
+    assert "container_memory_working_set_bytes" in expr
+    assert "container_memory_usage_bytes" not in expr
+
+    numerator = re.search(r"container_memory_working_set_bytes\{([^}]*)\}", expr)
+    denominator = re.search(
+        r"container_spec_memory_limit_bytes\{([^}]*)\}\s*>\s*0\b", expr
+    )
+    assert numerator is not None
+    assert denominator is not None
+    for selector in (numerator.group(1), denominator.group(1)):
+        assert 'container!=""' in selector
+        assert 'container!="POD"' in selector
