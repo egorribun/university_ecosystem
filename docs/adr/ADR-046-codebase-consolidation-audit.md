@@ -4,6 +4,8 @@
 
 Accepted. [ADR-066](ADR-066-search-in-postgresql.md) replaces the Search row and
 the Elasticsearch notes below: news and events are searched in PostgreSQL.
+The in-memory DLQ of the Dead letters row was removed in 2026-12: a failed
+handler of a non-durable event is now only logged.
 
 ## Date
 
