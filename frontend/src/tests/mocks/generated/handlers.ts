@@ -9086,14 +9086,7 @@ export function getAddScheduleApiV1SchedulePost200Response() {
     subject: faker.lorem.words(),
     teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
     teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-    weekday: faker.helpers.arrayElement([
-      "monday",
-      "tuesday",
-      "wednesday",
-      "thursday",
-      "friday",
-      "saturday",
-    ]),
+    weekday: faker.lorem.words(),
   };
 }
 
@@ -9158,14 +9151,7 @@ export function getGetMyLessonsApiV1ScheduleMineGet200Response() {
       subject: faker.lorem.words(),
       teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
       teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-      weekday: faker.helpers.arrayElement([
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-      ]),
+      weekday: faker.lorem.words(),
     }));
   })();
 }
@@ -9312,14 +9298,7 @@ export function getGetScheduleApiV1ScheduleIdGet200Response() {
       subject: faker.lorem.words(),
       teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
       teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-      weekday: faker.helpers.arrayElement([
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-      ]),
+      weekday: faker.lorem.words(),
     }));
   })();
 }
@@ -9378,14 +9357,7 @@ export function getUpdateScheduleApiV1ScheduleIdPatch200Response() {
     subject: faker.lorem.words(),
     teacher: faker.helpers.arrayElement([faker.lorem.words(), null]),
     teacher_id: faker.helpers.arrayElement([faker.string.uuid(), null]),
-    weekday: faker.helpers.arrayElement([
-      "monday",
-      "tuesday",
-      "wednesday",
-      "thursday",
-      "friday",
-      "saturday",
-    ]),
+    weekday: faker.lorem.words(),
   };
 }
 

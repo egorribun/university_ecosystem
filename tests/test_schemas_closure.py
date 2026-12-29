@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from app.models import User
 from app.models.enums import UserRole
 from app.schemas import schemas
-from app.schemas.schedule import ScheduleCreate, ScheduleUpdate
+from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleUpdate
 
 USER_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NOW = datetime(2026, 7, 23, 9, 0, tzinfo=UTC)
@@ -284,4 +284,12 @@ def test_schedule_schemas_reject_non_string_weekday(
         else:
             ScheduleUpdate(weekday=123)
 
-    assert [item["type"] for item in error.value.errors()] == ["literal_error"]
+    assert [item["type"] for item in error.value.errors()] == ["string_type"]
+
+
+def test_a_stored_sunday_lesson_is_still_answered() -> None:
+    # Only a write refuses Sunday: an answer built from an older row or from a
+    # cached one must not fail the whole timetable.
+    stored = _lesson().model_dump() | {"id": uuid.UUID(int=2), "weekday": "sunday"}
+
+    assert ScheduleOut.model_validate(stored).weekday == "sunday"

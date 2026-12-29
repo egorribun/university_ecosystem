@@ -1295,7 +1295,7 @@ export type MyScheduleOut = {
   /**
    * Weekday
    */
-  weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday"
+  weekday: string
 }
 
 /**
@@ -2116,7 +2116,7 @@ export type ScheduleCreate = {
   /**
    * Weekday
    */
-  weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday"
+  weekday: string
 }
 
 /**
@@ -2178,7 +2178,7 @@ export type ScheduleOut = {
   /**
    * Weekday
    */
-  weekday: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday"
+  weekday: string
 }
 
 /**
@@ -2224,7 +2224,7 @@ export type ScheduleUpdate = {
   /**
    * Weekday
    */
-  weekday?: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | null
+  weekday?: string | null
 }
 
 /**

@@ -2352,7 +2352,6 @@
             "title": "Teacher Id"
           },
           "weekday": {
-            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
             "title": "Weekday",
             "type": "string"
           }
@@ -3712,7 +3711,6 @@
             "title": "Teacher Id"
           },
           "weekday": {
-            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
             "title": "Weekday",
             "type": "string"
           }
@@ -3841,7 +3839,6 @@
             "title": "Teacher Id"
           },
           "weekday": {
-            "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
             "title": "Weekday",
             "type": "string"
           }
@@ -3959,7 +3956,6 @@
           "weekday": {
             "anyOf": [
               {
-                "enum": ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
                 "type": "string"
               },
               {
