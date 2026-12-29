@@ -289,8 +289,8 @@ export function NewsDetailEditDialog({
         updateNews(
           newsId,
           {
-            title: values.title,
-            content: values.content,
+            title: values.title.trim(),
+            content: values.content.trim(),
             title_en: values.title_en.trim() || null,
             content_en: values.content_en.trim() || null,
             image_url: finalImageUrl || null,

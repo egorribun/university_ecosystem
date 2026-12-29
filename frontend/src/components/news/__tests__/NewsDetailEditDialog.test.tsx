@@ -92,6 +92,34 @@ describe("NewsDetailEditDialog", () => {
 
     expect(screen.getByRole("dialog", { name: "news:dialogs.edit.title" })).toBeInTheDocument()
   })
+
+  it("trims title and content before saving", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    const content = screen.getByDisplayValue(initialData.content)
+    await user.clear(title)
+    await user.type(title, "  Trimmed Title  ")
+    await user.clear(content)
+    await user.type(content, "  Trimmed Content  ")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: "Trimmed Title",
+        content: "Trimmed Content",
+        title_en: initialData.title_en,
+        content_en: initialData.content_en,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
 })
 
 describe("NewsDetailEditDialog - a text the server could not process", () => {
