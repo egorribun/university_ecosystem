@@ -681,6 +681,180 @@ async def test_fetch_batch_size_one_lock_and_retry_age_guard(
 
 
 @pytest.mark.asyncio
+async def test_fetch_batch_blocked_retry_does_not_starve_eligible_retry(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e0 = _event(201, aggregate_id="C1", sequence_number=1, created_offset_s=0)
+    e1 = _event(
+        202,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C1",
+        sequence_number=2,
+        error_count=1,
+        created_offset_s=1,
+    )
+    e2 = _event(
+        206,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C2",
+        sequence_number=1,
+        error_count=2,
+        created_offset_s=5,
+    )
+    ord1 = _event(
+        203,
+        event_type="test.ordinary",
+        aggregate_id="C3",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=2,
+    )
+    ord2 = _event(
+        204,
+        event_type="test.ordinary",
+        aggregate_id="C4",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=3,
+    )
+    ord3 = _event(
+        205,
+        event_type="test.ordinary",
+        aggregate_id="C5",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=4,
+    )
+    worker = outbox.OutboxWorker(batch_size=2, max_retries=5)
+    worker._prefer_membership_retry_next = True
+
+    claimed = await _run_fetch(
+        db_session,
+        monkeypatch,
+        worker,
+        [e0, e1, e2, ord1, ord2, ord3],
+        in_flight={e0.id},
+    )
+
+    assert [ev.id for ev in claimed] == [e2.id, ord1.id]
+
+
+@pytest.mark.asyncio
+async def test_fetch_batch_size_one_blocked_retry_falls_through_to_ordinary(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e0 = _event(211, aggregate_id="C1", sequence_number=1, created_offset_s=0)
+    e1 = _event(
+        212,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C1",
+        sequence_number=2,
+        error_count=1,
+        created_offset_s=1,
+    )
+    ord1 = _event(
+        213,
+        event_type="test.ordinary",
+        aggregate_id="C3",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=2,
+    )
+    worker = outbox.OutboxWorker(batch_size=1, max_retries=5)
+    worker._prefer_membership_retry_next = True
+
+    claimed = await _run_fetch(
+        db_session,
+        monkeypatch,
+        worker,
+        [e0, e1, ord1],
+        in_flight={e0.id},
+    )
+
+    assert [ev.id for ev in claimed] == [ord1.id]
+
+
+@pytest.mark.asyncio
+async def test_fetch_batch_size_one_blocked_retry_clears_retry_preference(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e0 = _event(221, aggregate_id="C1", sequence_number=1, created_offset_s=0)
+    e1 = _event(
+        222,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C1",
+        sequence_number=2,
+        error_count=1,
+        created_offset_s=1,
+    )
+    fresh_crit = _event(
+        223,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C3",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=2,
+    )
+    worker = outbox.OutboxWorker(batch_size=1, max_retries=5)
+    worker._prefer_membership_retry_next = True
+
+    claimed = await _run_fetch(
+        db_session,
+        monkeypatch,
+        worker,
+        [e0, e1, fresh_crit],
+        in_flight={e0.id},
+    )
+
+    assert [ev.id for ev in claimed] == [fresh_crit.id]
+    assert worker._prefer_membership_retry_next is False
+
+
+@pytest.mark.asyncio
+async def test_fetch_batch_size_one_blocked_retry_does_not_starve_eligible_retry(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    e0 = _event(231, aggregate_id="C1", sequence_number=1, created_offset_s=0)
+    e1 = _event(
+        232,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C1",
+        sequence_number=2,
+        error_count=1,
+        created_offset_s=1,
+    )
+    e2 = _event(
+        233,
+        event_type=_CRITICAL_REMOVED,
+        aggregate_id="C2",
+        sequence_number=1,
+        error_count=2,
+        created_offset_s=5,
+    )
+    ord1 = _event(
+        234,
+        event_type="test.ordinary",
+        aggregate_id="C3",
+        sequence_number=1,
+        error_count=0,
+        created_offset_s=2,
+    )
+    worker = outbox.OutboxWorker(batch_size=1, max_retries=5)
+    worker._prefer_membership_retry_next = True
+
+    claimed = await _run_fetch(
+        db_session,
+        monkeypatch,
+        worker,
+        [e0, e1, e2, ord1],
+        in_flight={e0.id},
+    )
+
+    assert [ev.id for ev in claimed] == [e2.id]
+    assert worker._prefer_membership_retry_next is False
+
+
+@pytest.mark.asyncio
 async def test_fetch_batch_predecessor_ordering_matrix(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

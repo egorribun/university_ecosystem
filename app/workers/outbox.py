@@ -348,16 +348,66 @@ class OutboxWorker:
         """
         async with async_session() as db:
             in_flight_snapshot = tuple(_IN_FLIGHT_EVENT_IDS)
+
+            def _membership_retry(target: Any) -> Any:
+                return and_(
+                    target.processed_at.is_(None),
+                    target.event_type.in_(_CRITICAL_CHAT_EVENTS),
+                    target.error_count > 0,
+                )
+
+            def _has_pending_predecessor(target: Any) -> Any:
+                # Aggregate identity is the non-null (type, textual ID) pair;
+                # StoredEvent has no separate tenant key. Compare the complete
+                # persisted order key without requiring contiguous sequence IDs.
+                prior = aliased(StoredEvent)
+                same_sequence = or_(
+                    prior.sequence_number == target.sequence_number,
+                    and_(
+                        prior.sequence_number.is_(None),
+                        target.sequence_number.is_(None),
+                    ),
+                )
+                prior_order_key_is_less = or_(
+                    and_(
+                        prior.sequence_number.is_not(None),
+                        target.sequence_number.is_(None),
+                    ),
+                    and_(
+                        prior.sequence_number.is_not(None),
+                        target.sequence_number.is_not(None),
+                        prior.sequence_number < target.sequence_number,
+                    ),
+                    and_(
+                        same_sequence,
+                        or_(
+                            prior.created_at < target.created_at,
+                            and_(
+                                prior.created_at == target.created_at,
+                                prior.id < target.id,
+                            ),
+                        ),
+                    ),
+                )
+                return (
+                    select(prior.id)
+                    .where(
+                        prior.aggregate_type == target.aggregate_type,
+                        prior.aggregate_id == target.aggregate_id,
+                        prior.processed_at.is_(None),
+                        prior_order_key_is_less,
+                    )
+                    .correlate(target)
+                    .exists()
+                )
+
             # Only the earliest pending row visible in this poll snapshot is
             # eligible for its aggregate. An in-flight or locked predecessor
             # keeps processed_at IS NULL, so the predecessor check still blocks
             # its committed successors from being claimed out of order. SKIP
             # LOCKED leaves rows another worker is dispatching to that worker.
-            membership_retry = and_(
-                StoredEvent.processed_at.is_(None),
-                StoredEvent.event_type.in_(_CRITICAL_CHAT_EVENTS),
-                StoredEvent.error_count > 0,
-            )
+            membership_retry = _membership_retry(StoredEvent)
+            has_pending_predecessor = _has_pending_predecessor(StoredEvent)
             normal_pending = and_(
                 StoredEvent.processed_at.is_(None),
                 StoredEvent.error_count < self.max_retries,
@@ -381,16 +431,20 @@ class OutboxWorker:
                 # Select one retry candidate ahead of ordinary work, then
                 # let the remaining batch slots retain the normal causal
                 # ordering.
-                retry_candidate_stmt = select(StoredEvent.id).where(membership_retry)
+                retry_event = aliased(StoredEvent)
+                retry_candidate_stmt = select(retry_event.id).where(
+                    _membership_retry(retry_event),
+                    ~_has_pending_predecessor(retry_event),
+                )
                 if in_flight_snapshot:
                     retry_candidate_stmt = retry_candidate_stmt.where(
-                        StoredEvent.id.not_in(in_flight_snapshot)
+                        retry_event.id.not_in(in_flight_snapshot)
                     )
                 retry_candidate_id = (
                     retry_candidate_stmt.order_by(
-                        StoredEvent.error_count,
-                        StoredEvent.created_at,
-                        StoredEvent.id,
+                        retry_event.error_count,
+                        retry_event.created_at,
+                        retry_event.id,
                     )
                     .limit(1)
                     .with_for_update(skip_locked=True)
@@ -408,8 +462,15 @@ class OutboxWorker:
                     else_=2,
                 )
 
+            pending_retry = aliased(StoredEvent)
             membership_retry_pending = (
-                select(StoredEvent.id).where(membership_retry).limit(1).exists()
+                select(pending_retry.id)
+                .where(
+                    _membership_retry(pending_retry),
+                    ~_has_pending_predecessor(pending_retry),
+                )
+                .limit(1)
+                .exists()
             )
             stmt = (
                 select(
@@ -418,48 +479,6 @@ class OutboxWorker:
                 )
                 if self.batch_size == 1
                 else select(StoredEvent)
-            )
-            # Aggregate identity is the non-null (type, textual ID) pair;
-            # StoredEvent has no separate tenant key. Compare the complete
-            # persisted order key without requiring contiguous sequence IDs.
-            prior = aliased(StoredEvent)
-            same_sequence = or_(
-                prior.sequence_number == StoredEvent.sequence_number,
-                and_(
-                    prior.sequence_number.is_(None),
-                    StoredEvent.sequence_number.is_(None),
-                ),
-            )
-            prior_order_key_is_less = or_(
-                and_(
-                    prior.sequence_number.is_not(None),
-                    StoredEvent.sequence_number.is_(None),
-                ),
-                and_(
-                    prior.sequence_number.is_not(None),
-                    StoredEvent.sequence_number.is_not(None),
-                    prior.sequence_number < StoredEvent.sequence_number,
-                ),
-                and_(
-                    same_sequence,
-                    or_(
-                        prior.created_at < StoredEvent.created_at,
-                        and_(
-                            prior.created_at == StoredEvent.created_at,
-                            prior.id < StoredEvent.id,
-                        ),
-                    ),
-                ),
-            )
-            has_pending_predecessor = (
-                select(prior.id)
-                .where(
-                    prior.aggregate_type == StoredEvent.aggregate_type,
-                    prior.aggregate_id == StoredEvent.aggregate_id,
-                    prior.processed_at.is_(None),
-                    prior_order_key_is_less,
-                )
-                .exists()
             )
             retry_age_order = []
             if self.batch_size == 1:
