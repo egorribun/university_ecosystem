@@ -275,14 +275,14 @@ describe("Switch", () => {
     fireEvent.focus(baselineInput)
     fireEvent.mouseEnter(baselineInput.parentElement!)
     const interactiveDigest = digest(baseline.container.innerHTML)
-    const focusRing = baselineInput.parentElement?.firstElementChild
-    expect(focusRing).toHaveClass("ring-brand/[calc(var(--opacity-dim)*100%)]")
-    expect(focusRing).not.toHaveClass("ring-brand/(--opacity-dim)")
+    const focusRing = baselineInput.parentElement?.children.item(1)
+    expect(focusRing).toHaveClass("peer-focus-visible:shadow-focus")
+    expect(focusRing?.className).not.toContain("opacity-dim")
     baseline.unmount()
 
     const checked = renderMotion(<Switch checked aria-label="checked" />)
     const checkedDigest = digest(checked.container.innerHTML)
-    const checkedTrack = checked.container.firstElementChild?.children.item(1)
+    const checkedTrack = checked.container.firstElementChild?.children.item(2)
     // The checked track is a solid brand fill, not a translucent tint.
     expect(checkedTrack).toHaveClass("bg-brand", "border-brand")
     expect(checkedTrack?.className).not.toMatch(/bg-brand\/|border-brand\/|backdrop-blur/)
@@ -292,18 +292,19 @@ describe("Switch", () => {
     const disabledDigest = digest(disabled.container.innerHTML)
     disabled.unmount()
 
+    // Focus styling uses CSS :focus-visible rather than React state, so interactiveDigest matches baselineDigest.
     expect({ baselineDigest, interactiveDigest, checkedDigest, disabledDigest }).toEqual({
       baselineDigest: expectedDigest(
-        "ff2d_a13d_c974_2002_2013_9486_a240_49b6_977e_fdfd_7d90_e9b9_c29e_bf4c_d4e0_6a2a"
+        "af50_4418_13f4_9208_01dc_ed44_1608_3c5f_1676_7bd7_6102_5914_0015_a0f4_a1f4_7bd8"
       ),
       interactiveDigest: expectedDigest(
-        "ba31_ac2a_64ba_5218_f5d6_4d3f_baa9_3a83_0d6a_d78f_28d0_62c3_23b5_2cf9_42e2_cbb4"
+        "af50_4418_13f4_9208_01dc_ed44_1608_3c5f_1676_7bd7_6102_5914_0015_a0f4_a1f4_7bd8"
       ),
       checkedDigest: expectedDigest(
-        "2034_e8ca_305f_5afe_9bdc_795f_3fbf_bb68_fca7_f720_a10c_8a8c_1576_b774_226c_216b"
+        "b994_04f0_9bc8_e69c_9b8e_7a77_8ed3_e3fa_2fa4_ec42_428e_fd57_eab5_95ff_9a55_818f"
       ),
       disabledDigest: expectedDigest(
-        "697d_2462_56e6_7ad0_5dd1_deda_544d_8852_a836_d202_d19e_0815_3149_ad5f_3087_60e7"
+        "146e_7928_ddfc_2831_a98c_4c4c_5ff6_fe16_672d_0d0d_ee3d_ef4d_48ae_1237_cfff_dd6c"
       ),
     })
   })
