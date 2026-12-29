@@ -167,7 +167,6 @@ class TestCleanupTasks:
             mock_settings.mfa_retention_days = 30
             mock_settings.failed_login_retention_days = 14
             mock_settings.access_log_retention_days = 180
-            mock_settings.privacy_cleanup_interval_seconds = 3600
             from app.tasks.cleanups import cleanup_privacy_artifacts_task
 
             await cleanup_privacy_artifacts_task()

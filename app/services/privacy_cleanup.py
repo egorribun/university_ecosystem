@@ -107,10 +107,6 @@ class PrivacyCleanupConfig:
     mfa_retention_days: int = 30
     failed_login_retention_days: int = 30
     audit_log_retention_days: int = 180
-    interval_seconds: int = 86_400
-
-    def normalized_interval(self) -> int:
-        return max(60, int(self.interval_seconds))
 
 
 async def cleanup_privacy_artifacts(

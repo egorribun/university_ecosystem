@@ -80,7 +80,6 @@ async def cleanup_privacy_artifacts_task() -> None:
         mfa_retention_days=settings.mfa_retention_days,
         failed_login_retention_days=settings.failed_login_retention_days,
         audit_log_retention_days=settings.access_log_retention_days,
-        interval_seconds=settings.privacy_cleanup_interval_seconds,
     )
     await cleanup_privacy_artifacts(config=config)
     # Messages and files of a group that nobody can open any more.
