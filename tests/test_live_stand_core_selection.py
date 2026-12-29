@@ -65,8 +65,6 @@ def _ignore_compose_volume_ownership(
 EXPECTED_CORE_SERVICES = (
     "backend",
     "caddy",
-    "flagd",
-    "flagd-healthprobe",
     "frontend",
     "gateway",
     "mailpit",
@@ -93,8 +91,6 @@ EXPECTED_CORE_SERVICES = (
 def core_compose_project() -> dict[str, Any]:
     dependencies = {
         "backend": (
-            "flagd",
-            "flagd-healthprobe",
             "minio-init",
             "migrations",
             "postgres-databases-init",
@@ -102,8 +98,6 @@ def core_compose_project() -> dict[str, Any]:
             "tempo-healthprobe",
         ),
         "caddy": ("backend", "frontend", "gateway", "ws-hub"),
-        "flagd": (),
-        "flagd-healthprobe": (),
         "frontend": (),
         "gateway": ("redis", "revocation-redis"),
         "mailpit": (),

@@ -478,10 +478,6 @@ apply_dependencies() {
   apply_checked "${SCRIPT_DIR}/deps/20-seaweedfs.yaml"
   apply_checked "${SCRIPT_DIR}/deps/30-spicedb.yaml"
   apply_checked "${SCRIPT_DIR}/deps/40-temporal-dev.yaml"
-  # Feature flags: the repository's own manifests (k8s/flagd), digest-pinned and
-  # with their own NetworkPolicy. The overlay drops the ServiceMonitor, whose CRD
-  # (Prometheus Operator) this profile does not install.
-  kc apply -k "${SCRIPT_DIR}/flagd"
   kc -n "$NAMESPACE" rollout status statefulset/minio --timeout=300s
   kc -n "$NAMESPACE" rollout status deployment/spicedb --timeout=300s
   kc -n "$NAMESPACE" rollout status deployment/temporal --timeout=300s

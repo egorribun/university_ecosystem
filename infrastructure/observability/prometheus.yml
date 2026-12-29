@@ -46,12 +46,6 @@ scrape_configs:
     static_configs:
       - targets: ['redis-exporter:9121']
 
-  # OpenFeature flag evaluation service
-  - job_name: 'flagd'
-    static_configs:
-      - targets: ['flagd:8014']
-    metrics_path: /metrics
-
   # Object storage runs on SeaweedFS (ADR-042), which does not serve MinIO's
   # /minio/v2/metrics API. A SeaweedFS metrics scrape is an open follow-up.
 

@@ -78,10 +78,7 @@ test("auth roles contract is part of the shared live-contract preflight", async 
 test("admin API probes report only bounded status diagnostics before UI navigation", async () => {
   const spec = await readFile(specUrl, "utf8")
   assert.match(spec, /import \{ reportLiveHttpStatus \} from "\.\/http-status-diagnostic"/u)
-  for (const [check, response, destination] of [
-    ["admin-users", "adminUsers", "/admin/users"],
-    ["admin-feature-flags", "featureFlags", "/admin/feature-flags"],
-  ]) {
+  for (const [check, response, destination] of [["admin-users", "adminUsers", "/admin/users"]]) {
     const report = `reportLiveHttpStatus(testInfo.project.name, "${check}", ${response}.status())`
     const reportIndex = spec.indexOf(report)
     const assertionIndex = spec.indexOf(`expect(${response}.status()`, reportIndex)
@@ -89,31 +86,6 @@ test("admin API probes report only bounded status diagnostics before UI navigati
     assert.ok(reportIndex >= 0 && assertionIndex > reportIndex && navigationIndex > assertionIndex)
     assert.equal(spec.split(report).length - 1, 1)
   }
-})
-
-test("feature-flag UI diagnostics observe only the existing API response and release the listener", async () => {
-  const spec = await readFile(specUrl, "utf8")
-  const section = spec.slice(
-    spec.indexOf('test("admin can access feature-flag diagnostics"'),
-    spec.indexOf('for (const role of ["student", "teacher"]')
-  )
-  assert.match(
-    section,
-    /response\.request\(\)\.method\(\) === "GET"\s*&&\s*new URL\(response\.url\(\)\)\.pathname === "\/api\/v1\/admin\/feature-flags"/u
-  )
-  assert.match(
-    section,
-    /reportLiveHttpStatus\(testInfo\.project\.name, "admin-feature-flags-ui", response\.status\(\)\)/u
-  )
-  assert.match(
-    section,
-    /\.toBe\(200\)[\s\S]*?page\.on\("response", reportFeatureFlagsResponse\)\s*try \{[\s\S]*?page\.goto\("\/admin\/feature-flags"\)[\s\S]*?\.toBeVisible\(\)\s*\} finally \{\s*page\.off\("response", reportFeatureFlagsResponse\)/u
-  )
-  assert.equal([...section.matchAll(/page\.request\.get\(/gu)].length, 1)
-  assert.doesNotMatch(
-    section,
-    /waitForResponse|response\.(?:body|json|text|headers)\(|console\.|process\.stdout/u
-  )
 })
 
 test("real wrong-password acceptance checks localized generic feedback without echo", async () => {

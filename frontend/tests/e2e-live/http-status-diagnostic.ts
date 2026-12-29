@@ -18,11 +18,7 @@ export type LiveRateLimitRetryDecision =
 export type LiveHttpStatusCheck =
   | "student-users-denied"
   | "teacher-users-denied"
-  | "student-feature-flags-denied"
-  | "teacher-feature-flags-denied"
   | "admin-users"
-  | "admin-feature-flags"
-  | "admin-feature-flags-ui"
   | "password-reset-replay"
   | "auth-login"
   | "auth-session-cap"
@@ -56,11 +52,7 @@ const LIVE_HTTP_STATUS_ATTEMPTS = 2
 const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "student-users-denied",
   "teacher-users-denied",
-  "student-feature-flags-denied",
-  "teacher-feature-flags-denied",
   "admin-users",
-  "admin-feature-flags",
-  "admin-feature-flags-ui",
   "password-reset-replay",
   "auth-login",
   "auth-session-cap",
@@ -88,7 +80,7 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "topics-cleanup-csrf",
   "topics-cleanup-retry",
 ])
-// Derived from the closed check set: projects x checks x attempts (2 x 33 x 2 = 132).
+// Derived from the closed check set: projects x checks x attempts (2 x 29 x 2 = 116).
 const MAX_RECORDS =
   LIVE_HTTP_STATUS_PROJECTS * LIVE_HTTP_STATUS_CHECKS.size * LIVE_HTTP_STATUS_ATTEMPTS
 
@@ -307,14 +299,13 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "activity-dashboard.live.spec.ts": [22],
   "activity-summary.live.spec.ts": [143],
   "admin-audit-rbac.live.spec.ts": [3],
-  "admin-feature-flags-rbac.live.spec.ts": [3],
   "admin-notifications-rbac.live.spec.ts": [7],
   "admin-stories-smoke.live.spec.ts": [9],
   "admin-users-rbac.live.spec.ts": [55],
   "auth-login-lockout.live.spec.ts": [40],
   "auth-login-rate-limit.live.spec.ts": [38],
   "auth-logout.live.spec.ts": [10],
-  "auth-roles.live.spec.ts": [33, 210, 228],
+  "auth-roles.live.spec.ts": [33, 210],
   "avatar-object-isolation.live.spec.ts": [120],
   "avatar-persistence.live.spec.ts": [172],
   "chat-attachment-isolation.live.spec.ts": [229],

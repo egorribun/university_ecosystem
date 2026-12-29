@@ -84,8 +84,6 @@ def _inspect_fixture():
     service_network_map = {
         "backend": ("frontend_net", "internal", "public", "revocation_net"),
         "caddy": ("frontend_net", "internal", "public"),
-        "flagd": ("internal",),
-        "flagd-healthprobe": (),
         "frontend": ("frontend_net",),
         "gateway": ("internal", "public", "revocation_net"),
         "mailpit": ("internal", "public"),

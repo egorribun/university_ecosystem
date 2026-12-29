@@ -41,7 +41,8 @@ change earlier: the compatibility check lets an operation disappear only after
 the base branch marks it, so that change reaches `main` first:
 
 - `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
-  `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
+  `/api/v1` prefix. `/api/v1/admin/audit` stays; the
+  `/api/v1/admin/feature-flags` API was removed separately.
 - `GET /api/v1/events/{event_id}/files`. An event's files still come with the
   event itself.
 - `GET /api/v1/notifications/admin/dead-letter`,

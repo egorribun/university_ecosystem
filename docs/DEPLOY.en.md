@@ -420,7 +420,7 @@ For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
 
 Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
-object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
+object storage, SpiceDB, backend, frontend, gateway, ws-hub, workers, and
 Caddy. Temporal and the file processor are not part of it (`-Core` and `-Temporal`
 exclude each other). It stops already-running Temporal and observability containers
 (`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,

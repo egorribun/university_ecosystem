@@ -416,7 +416,7 @@ Desktop используйте явный opt-in режим:
 
 Core-режим использует тот же проверенный Compose-файл, но запускает только
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
-хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
+хранилище SeaweedFS, SpiceDB, backend, frontend, gateway, ws-hub, workers и Caddy.
 Temporal и file-processor в него не входят (`-Core` и `-Temporal` исключают друг
 друга). Он останавливает уже работающие контейнеры Temporal и observability
 (`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy

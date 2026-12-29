@@ -72,7 +72,6 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "fileProcessor.image.digest": "",
     "outboxWorker.image.repository": "",
     "outboxWorker.image.digest": "",
-    "backend.config.flagdHost": "flagd.staging.internal",
     "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
     "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
     "gateway.config.otelEndpoint": "otel-collector.staging.internal:4317",

@@ -45,8 +45,6 @@ _DIAGNOSTIC_SERVICES = frozenset(
     {
         "backend",
         "caddy",
-        "flagd",
-        "flagd-healthprobe",
         "frontend",
         "gateway",
         "mailpit",

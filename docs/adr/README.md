@@ -12,7 +12,7 @@ This directory contains architectural decision records (ADRs) for the University
 6.  [ADR-006: WebSocket Auth Tickets](ADR-006-websocket-auth-tickets.md)
 7.  [ADR-007: Redis Key Naming Convention](ADR-007-redis-key-naming-convention.md)
 8.  [ADR-008: SpiceDB ReBAC](ADR-008-spicedb-rebac.md)
-9.  [ADR-009: OpenFeature Feature Flags](ADR-009-openfeature-feature-flags.md)
+9.  [ADR-009: OpenFeature Feature Flags](ADR-009-openfeature-feature-flags.md) (superseded 2026-12-27)
 10. [ADR-010: Kyverno Admission Control](ADR-010-kyverno-admission-control.md)
 11. [ADR-011: PgBouncer Transaction Pooling](ADR-011-pgbouncer-transaction-pooling.md)
 12. [ADR-012: Centralized Logging](ADR-012-centralized-logging.md)
