@@ -155,7 +155,7 @@ export const ScheduleCard = memo(function ScheduleCard({
     weekDaysRaw.forEach((name, index) => {
       map.set(name.toLowerCase(), index)
     })
-    // English backend names — API returns weekday as "sunday", "monday", etc.
+    // English backend names — API lessons are Monday-Saturday; index 0 stays Sunday for getDay().
     const englishDays = ENGLISH_WEEK_DAYS.map((name) => name.toLowerCase())
     englishDays.forEach((name, index) => {
       map.set(name, index)
