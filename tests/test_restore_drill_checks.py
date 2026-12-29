@@ -771,6 +771,7 @@ def test_parse_bootstrap_rules_fails_closed_when_required_sql_is_missing(
     [
         "",
         "-- comments only\n",
+        "/* REVOKE ALL ON public.tenants FROM ue_app; */\n",
         "REVOKE ALL ON public.tenants FROM unknown_role;",
     ],
 )

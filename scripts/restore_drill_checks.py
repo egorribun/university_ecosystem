@@ -57,7 +57,7 @@ NOT_MEASURED: tuple[str, ...] = (
 _OBJECT_SEQ_RE = re.compile(r"/(\d{10})\.bin$")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MAX_DETAIL_ITEMS = 5
-_LINE_COMMENT_RE = re.compile(r"--[^\n]*")
+_SQL_COMMENT_RE = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
 _NARROW_INCLUDE_RE = re.compile(r"(?m)^\s*\\ir\s+bootstrap-narrow-grants\.sql\s*$")
 _ALTER_ROLE_RE = re.compile(
     r"\bALTER\s+ROLE\s+(?P<role>[a-z_][a-z0-9_]*)\s+WITH\s+(?P<options>[^;]+);",
@@ -203,8 +203,8 @@ class BootstrapRules:
         )
 
 
-def _strip_line_comments(sql: str) -> str:
-    return _LINE_COMMENT_RE.sub("", sql)
+def _strip_sql_comments(sql: str) -> str:
+    return _SQL_COMMENT_RE.sub("", sql)
 
 
 def _parse_role_attributes(options: str) -> RoleAttributes:
@@ -245,7 +245,7 @@ def _split_csv_upper(raw: str) -> set[str]:
 
 def parse_bootstrap_rules(bootstrap_sql: str, narrow_sql: str) -> BootstrapRules:
     """Parse role attributes, memberships and table grant rules from bootstrap SQL."""
-    clean_bootstrap = _strip_line_comments(bootstrap_sql)
+    clean_bootstrap = _strip_sql_comments(bootstrap_sql)
     if not _NARROW_INCLUDE_RE.search(clean_bootstrap):
         raise ValueError("bootstrap SQL must include bootstrap-narrow-grants.sql")
     role_attributes: dict[str, RoleAttributes] = {}
@@ -278,7 +278,7 @@ def parse_bootstrap_rules(bootstrap_sql: str, narrow_sql: str) -> BootstrapRules
         )
     baseline_frozen = {role: frozenset(privs) for role, privs in baseline.items()}
     narrowed: dict[tuple[str, str], frozenset[str]] = {}
-    clean_narrow = _strip_line_comments(narrow_sql)
+    clean_narrow = _strip_sql_comments(narrow_sql)
     for match in _NARROW_STMT_RE.finditer(clean_narrow):
         if match.group("r_rel") is not None:
             relation = match.group("r_rel").lower()
