@@ -1,5 +1,6 @@
 // Verifies Russian and English plural forms and grammatical case against real locale catalogues.
 import type { ReactNode } from "react"
+import type * as CampusTimezoneContextModule from "@/contexts/CampusTimezoneContext"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, renderHook, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
@@ -16,7 +17,7 @@ vi.mock("@/utils/buildingHours", () => ({
 }))
 
 vi.mock("@/contexts/CampusTimezoneContext", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/contexts/CampusTimezoneContext")>()
+  const actual = await importOriginal<typeof CampusTimezoneContextModule>()
   return {
     ...actual,
     useCampusTimezone: () => "UTC",

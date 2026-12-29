@@ -1,4 +1,6 @@
 import type { ComponentProps, ReactNode } from "react"
+import type * as FocusTrapModule from "focus-trap"
+import type * as MobileMenuModule from "../MobileMenu"
 import { act, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -20,7 +22,7 @@ vi.mock("../MobileMenu", async (importOriginal) => {
   }
   const [{ createElement, useEffect }, actual] = await Promise.all([
     import("react"),
-    importOriginal<typeof import("../MobileMenu")>(),
+    importOriginal<typeof MobileMenuModule>(),
   ])
   const RealMobileMenu = actual.default
 
@@ -43,7 +45,7 @@ vi.mock("../MobileMenu", async (importOriginal) => {
 
 // Keep the real focus-trap lifecycle and keyboard handling; jsdom has no layout.
 vi.mock("focus-trap", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("focus-trap")>()
+  const actual = await importOriginal<typeof FocusTrapModule>()
   return {
     ...actual,
     createFocusTrap: (
