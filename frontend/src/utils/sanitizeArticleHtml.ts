@@ -125,9 +125,8 @@ const hasEntityReference = (value: string): boolean => /&(?:#|[a-z])/i.test(valu
 const decodeHtmlText = (value: string): string => {
   if (!hasEntityReference(value)) return value
   const fragment = parseFragment(value.replace(/</g, "&#60;"))
-  return fragment.childNodes
-    .map((node) => (node as DefaultTreeAdapterTypes.TextNode).value)
-    .join("")
+  // With every `<` escaped the fragment is one run of text, so it has one node.
+  return (fragment.childNodes[0] as DefaultTreeAdapterTypes.TextNode).value
 }
 
 /** Decodes HTML5 character references in ordinary text, consistently on SSR and in browsers. */

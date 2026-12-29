@@ -326,13 +326,15 @@ async function replayRecord(
 
   // Wait for another worker's bounded request window before asking a page for credentials.
   // Credential requests happen once the slot is clear, not on every short lease poll.
-  let dispatch: { claim: ReplayAttemptClaim; csrfToken: string } | undefined
-  while (!dispatch) {
+  // A wait asks for another turn by calling itself, so no loop can spin without yielding.
+  const claimDispatch = async (): Promise<
+    { claim: ReplayAttemptClaim; csrfToken: string } | "stop" | undefined
+  > => {
     const ready = await replayAttemptSlotReady(db, store, record, ownership)
     if (ready === "stop") return "stop"
     if (ready === "wait") {
       await new Promise((resolve) => setTimeout(resolve, REPLAY_LEASE_POLL_MS))
-      continue
+      return claimDispatch()
     }
     if (!ready) return
 
@@ -343,10 +345,13 @@ async function replayRecord(
     if (!(await ownership.isHeld())) return "stop"
     const next = await claimReplayAttempt(db, store, record, ownership)
     if (next === "stop") return "stop"
-    if (next === "wait") continue
+    if (next === "wait") return claimDispatch()
     if (!next) return
-    dispatch = { claim: next, csrfToken: credentials.csrfToken }
+    return { claim: next, csrfToken: credentials.csrfToken }
   }
+  const dispatch = await claimDispatch()
+  if (dispatch === "stop") return "stop"
+  if (!dispatch) return
   record = dispatch.claim.record
 
   let attempt = await deliver(target, record, dispatch.csrfToken)
@@ -767,7 +772,7 @@ function sameOriginHref(value: string): string | null {
 }
 
 function replayBody(record: QueuedRecord): string | undefined {
-  if (record.payload === undefined || record.method === "GET" || record.method === "HEAD") {
+  if (record.method === "GET" || record.method === "HEAD") {
     return undefined
   }
   return JSON.stringify(record.payload)

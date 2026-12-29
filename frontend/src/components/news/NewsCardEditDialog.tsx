@@ -48,8 +48,8 @@ const errorClass = "text-error-text text-xs mt-1 font-medium"
 const formValues = (data: NewsEditData): NewsFormValues => ({
   title: data.title,
   content: data.content,
-  title_en: data.title_en || "",
-  content_en: data.content_en || "",
+  title_en: data.title_en,
+  content_en: data.content_en,
   image: null,
 })
 
@@ -324,7 +324,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen ? "discard" : "edit"}-${dialogTrapVersion}`}
+      key={`${discardConfirmationOpen}-${dialogTrapVersion}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       title={
@@ -491,10 +491,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                   </Button>
                   <input
                     {...field}
-                    ref={(element) => {
-                      imageInputRef.current = element
-                      field.ref(element)
-                    }}
+                    ref={imageInputRef}
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden

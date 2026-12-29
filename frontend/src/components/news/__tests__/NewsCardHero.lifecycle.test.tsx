@@ -1,5 +1,5 @@
 import type { ImgHTMLAttributes } from "react"
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({
@@ -78,6 +78,19 @@ describe("NewsCardHero lifecycle", () => {
   it("loads the news and common namespaces", () => {
     render(<NewsCardHero created_at={CREATED} />)
     expect(mocks.namespaces.at(-1)).toEqual(["news", "common"])
+  })
+
+  it("shows the loading shimmer again for a new image until it has loaded", () => {
+    const hero = (image: string) => <NewsCardHero image_url={image} created_at={CREATED} />
+    const { rerender } = render(hero("https://example.test/a.png"))
+    const shimmer = () => screen.getByTestId("card-hero-shimmer")
+    fireEvent.load(screen.getByRole("img"))
+    expect(shimmer()).toHaveClass("opacity-0")
+
+    rerender(hero("https://example.test/b.png"))
+    expect(shimmer()).toHaveClass("animate-pulse")
+    fireEvent.load(screen.getByRole("img"))
+    expect(shimmer()).toHaveClass("opacity-0")
   })
 
   it("follows image and date changes from the parent", () => {

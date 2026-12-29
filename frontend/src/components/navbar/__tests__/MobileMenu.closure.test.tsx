@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createElement, type HTMLAttributes, type ReactNode } from "react"
+import type * as FocusTrapModule from "focus-trap"
 
 const motionState = vi.hoisted(() => ({
   entries: [] as Array<{ tag: string; props: Record<string, unknown> }>,
@@ -118,7 +119,7 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/contexts/AppShellContext", () => ({ useAppShell: () => overlayState }))
 
 vi.mock("focus-trap", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("focus-trap")>()
+  const actual = await importOriginal<typeof FocusTrapModule>()
   return {
     ...actual,
     createFocusTrap: (

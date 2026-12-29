@@ -94,6 +94,17 @@ describe("NewsDetailBody raw inline HTML handling", () => {
     expect(screen.queryByText(/hidden secret/)).not.toBeInTheDocument()
   })
 
+  it("renders every one of many sibling raw elements", () => {
+    const words = Array.from({ length: 120 }, (_, index) => `word${index}`)
+    const { container } = render(
+      <NewsDetailBody
+        content={`# Article\n\n${words.map((word) => `<em>${word}</em>`).join(" ")}`}
+      />
+    )
+
+    expect(Array.from(container.querySelectorAll("em"), (node) => node.textContent)).toEqual(words)
+  })
+
   it("treats a self-closing inline container tag as standalone", () => {
     render(
       <NewsDetailBody

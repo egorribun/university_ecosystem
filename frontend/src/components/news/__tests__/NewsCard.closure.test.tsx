@@ -466,7 +466,9 @@ describe("NewsCard — state orchestration", () => {
     )
     const props = mocks.viewRender.mock.calls.at(-1)?.[0] as {
       editData: Record<string, string>
+      loading: boolean
     }
+    expect(props.loading).toBe(false)
     expect(props.editData).toEqual({
       title: "Русский оригинал",
       content: "Текст на русском языке.",
@@ -529,6 +531,28 @@ describe("NewsCard — state orchestration", () => {
       content: "Different article body",
       image_url: "/different.png",
     })
+  })
+
+  it("asks for the source only for an administrator with no edit session open", async () => {
+    mocks.user = { role: "admin" }
+    render(<NewsCard {...baseProps} />)
+    const askToEdit = async () => {
+      const view = mocks.viewRender.mock.calls.at(-1)?.[0] as { onEditOpen: () => void }
+      await act(async () => {
+        view.onEditOpen()
+      })
+    }
+    fireEvent.click(screen.getByRole("button", { name: "open edit" }))
+    expect(await screen.findByRole("dialog")).toBeInTheDocument()
+
+    await askToEdit()
+    expect(mocks.fetchNewsItem).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      mocks.user = null
+    })
+    await askToEdit()
+    expect(mocks.fetchNewsItem).toHaveBeenCalledOnce()
   })
 
   it("closes an edit session immediately when admin access is lost", async () => {
@@ -679,7 +703,8 @@ describe("NewsCard — state orchestration", () => {
 
   it("does not open the English editor for a not-modified Russian source response", async () => {
     mocks.user = { role: "admin" }
-    mocks.fetchNewsItem.mockResolvedValueOnce({ status: 304, data: undefined })
+    // Axios hands a bodiless answer over as an empty string.
+    mocks.fetchNewsItem.mockResolvedValueOnce({ status: 304, data: "" })
     render(<NewsCard {...baseProps} />)
 
     fireEvent.click(screen.getByRole("button", { name: "open edit" }))

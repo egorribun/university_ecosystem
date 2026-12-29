@@ -97,7 +97,8 @@ export async function ownsSession(scope: string | null, lineage: number): Promis
   const pending = suspension
   if (!pending || pending.scope !== scope || pending.lineage !== lineage) return false
   await new Promise<void>((wake) => pending.waiters.push(wake))
-  return currentSessionScope === scope && sessionLineage === lineage
+  // A lineage belongs to one scope, so it alone tells whether that scope is back.
+  return sessionLineage === lineage
 }
 
 /** A restarted worker has no trusted identity. Ask the requesting, controlled
@@ -247,7 +248,7 @@ export function initApiCaching() {
         !scope ||
         new URL(request.url).pathname === "/api/v1/search" ||
         request.cache === "no-store" ||
-        /\bno-store\b/i.test(request.headers.get("Cache-Control") ?? "")
+        /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {
         // Bypassing storage must not bypass the session response fence.
         const response = await fetch(request)
@@ -255,7 +256,7 @@ export function initApiCaching() {
       }
       const cacheName = `${API_CACHE}:${scope}`
       // Storage never waits: a suspended namespace is neither read nor written.
-      const ownsNow = () => currentSessionScope === scope && sessionLineage === lineage
+      const ownsNow = () => sessionLineage === lineage
       const strategy = new NetworkFirst({
         cacheName,
         networkTimeoutSeconds: 5,

@@ -35,8 +35,8 @@ export const StoryCircle = <T extends ElementType = "div">({
         "transition-opacity duration-base ease-premium",
         "hover:opacity-80",
         "focus-visible:outline-(--primary-main) focus-visible:ring-1 focus-visible:ring-(--primary-main)/[calc(var(--opacity-dim)*100%)]",
-        size === "sm" &&
-          "h-(--size-story-sm) w-(--size-story-sm) min-h-(--size-story-sm) min-w-(--size-story-sm)",
+        // The small size is the base; the larger ones replace it.
+        "h-(--size-story-sm) w-(--size-story-sm) min-h-(--size-story-sm) min-w-(--size-story-sm)",
         size === "md" &&
           "h-(--size-story-md) w-(--size-story-md) min-h-(--size-story-md) min-w-(--size-story-md)",
         size === "lg" &&
