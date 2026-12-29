@@ -171,13 +171,18 @@ describe("rateLimit interceptor — rate-limit window scheduling", () => {
     expect(isRateLimited()).toBe(false)
   })
 
-  it("does not reschedule when a later window target is requested while one is pending", () => {
+  it("does not reschedule when a shorter/earlier window target is requested while one is pending", () => {
     scheduleRateLimitWindow(10_000)
     expect(isRateLimited()).toBe(true)
-    // A shorter/earlier delay should keep blocking — request a later one (<= reset),
-    // covering the early-return branch that avoids extending the active window.
+    // A shorter/earlier delay (<= reset) returns early and keeps the active window.
     scheduleRateLimitWindow(5_000)
     expect(isRateLimited()).toBe(true)
+
+    vi.advanceTimersByTime(5_000)
+    expect(isRateLimited()).toBe(true)
+
+    vi.advanceTimersByTime(5_000)
+    expect(isRateLimited()).toBe(false)
   })
 
   it("replaces an active timer when a later target is requested", async () => {
