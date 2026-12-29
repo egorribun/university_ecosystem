@@ -847,8 +847,8 @@ def finish(ctx: RunContext) -> dict[str, list[str]]:
                 (logs.stdout + logs.stderr).strip()
             )[-1500:]
     outcome = targets.cleanup_resources(ctx.cli, ctx.registry)
-    if not outcome["leftovers"]:
-        ctx.registry.forget_state()
+    if not outcome["leftovers"] and not ctx.registry.forget_state():
+        outcome["leftovers"].append("file state.json: could not be removed")
     return outcome
 
 
@@ -1225,8 +1225,8 @@ def command_cleanup(args: Any, environ: Mapping[str, str], runners: Runners) -> 
     )
     targets.require_local_docker(cli, environ)
     outcome = targets.cleanup_resources(cli, registry)
-    if not outcome["leftovers"]:
-        registry.forget_state()
+    if not outcome["leftovers"] and not registry.forget_state():
+        outcome["leftovers"].append("file state.json: could not be removed")
     _emit(
         vault,
         f"Cleanup of run {args.run_id}: removed {len(outcome['removed'])}, "

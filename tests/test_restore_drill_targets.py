@@ -554,6 +554,28 @@ def test_state_round_trips_and_forgets(tmp_path: Path) -> None:
         targets.ResourceRegistry.load(state, registry.identity.run_id)
 
 
+def test_forget_state_reports_success_and_catches_os_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake, registry = _provisioned(tmp_path)
+    state = tmp_path / f"run-{registry.identity.run_id}" / "state.json"
+    real_unlink = Path.unlink
+
+    def failing_unlink(path: Path, missing_ok: bool = False) -> None:
+        if path == state:
+            raise OSError("permission denied")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+    assert registry.forget_state() is False
+    assert state.is_file()
+
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    assert registry.forget_state() is True
+    assert not state.exists()
+    assert registry.forget_state() is True
+
+
 def test_state_that_does_not_describe_the_run_is_refused(tmp_path: Path) -> None:
     _, registry = _provisioned(tmp_path)
     state = tmp_path / f"run-{registry.identity.run_id}" / "state.json"

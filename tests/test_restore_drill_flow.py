@@ -642,6 +642,64 @@ def test_a_removal_failure_leaves_a_state_file_that_cleanup_can_finish(
     assert not state_file(ctx).exists()
 
 
+def test_finish_records_leftover_when_state_file_cannot_be_removed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+    state = state_file(ctx)
+    real_unlink = Path.unlink
+
+    def failing_unlink(path: Path, missing_ok: bool = False) -> None:
+        if path == state:
+            raise OSError("permission denied")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    report = drill.run_drill(ctx)
+
+    assert report["cleanup"]["leftovers"] == ["file state.json: could not be removed"]
+    assert checks.exit_code(report) == 4
+    assert state.is_file()
+    assert docker.containers == {} and docker.volumes == {}
+
+
+def test_cleanup_command_returns_4_when_state_file_cannot_be_removed(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    ctx, _world, docker, _process = install(monkeypatch, tmp_path)
+    stuck = ctx.identity.resource_name("tgt-db")
+    docker.fail_removal_of = {stuck}
+    report = drill.run_drill(ctx)
+    assert any(stuck in item for item in report["cleanup"]["leftovers"])
+    state = state_file(ctx)
+    assert state.is_file()
+
+    docker.fail_removal_of = set()
+    real_unlink = Path.unlink
+
+    def failing_unlink(path: Path, missing_ok: bool = False) -> None:
+        if path == state:
+            raise OSError("permission denied")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+
+    code = drill.main(
+        ["cleanup", "--run-id", ctx.identity.run_id, "--state-dir", str(tmp_path)],
+        runners=drill.Runners(docker=docker),
+    )
+
+    assert code == 4
+    printed = capsys.readouterr().out
+    assert "left behind 1" in printed
+    assert "LEFT BEHIND: file state.json: could not be removed" in printed
+    assert state.is_file()
+    assert docker.containers == {} and docker.volumes == {}
+
+
 def test_cleanup_refuses_a_run_it_cannot_prove_and_a_run_with_foreign_labels(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
