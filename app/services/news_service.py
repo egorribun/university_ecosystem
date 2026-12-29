@@ -195,7 +195,8 @@ class NewsService:
         if not news:
             return False
 
-        await self.repo.delete(news_id)
+        if not await self.repo.delete(news_id):
+            return False
         async with self.uow:
             await self.uow.commit()
 
