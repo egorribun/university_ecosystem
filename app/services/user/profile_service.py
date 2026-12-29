@@ -11,6 +11,7 @@ import app.models as models
 from app.api.validation import raise_validation_error
 from app.auth import mfa
 from app.auth.relationships import sync_group_participant
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
     EntityAlreadyExists,
@@ -235,7 +236,10 @@ class UserProfileService:
         # Fetch ORM user WITH child relations eager-loaded + row-locked
         # (noload twin-bug — see update_user_profile above).
         db_user = await self.repo.get_orm_for_update_with_relations(user_id)
-        if not db_user:
+        if not db_user or (
+            not db_user.is_active
+            and db_user.hashed_password == ANONYMIZED_USER_CREDENTIAL
+        ):
             raise EntityNotFound("User", user_id)
 
         # Global admin access is the operator-managed SpiceDB grant

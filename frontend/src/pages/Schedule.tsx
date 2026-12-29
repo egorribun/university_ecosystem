@@ -467,7 +467,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     onDeleteLesson: requestDeleteLesson,
     getLessonTypeColor,
     currentLesson: shownCurrentLesson,
-    currentProgress: shownCurrentProgress, //: was missing — glow urgency on desktop
+    currentProgress: shownCurrentProgress,
     todayComplete,
   }
 

@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
-from urllib.parse import urlparse, urlsplit
+from urllib.parse import urlparse, urlsplit, urlunsplit
 
 from botocore.exceptions import BotoCoreError, ClientError, HTTPClientError
 from botocore.exceptions import ConnectionError as BotoConnectionError
@@ -647,6 +647,7 @@ class S3Storage(StorageBackend):
         secret_key: str | None = None,
         endpoint_url: str | None = None,
         base_url: str | None = None,
+        static_origin: str = DEFAULT_STATIC_STORAGE_ORIGIN,
         client: Any = None,
     ) -> None:
         if not bucket:
@@ -667,6 +668,23 @@ class S3Storage(StorageBackend):
                 resolved_base_url = f"https://{bucket}.s3.amazonaws.com"
         self.base_url = resolved_base_url
         self._base_url_parsed = urlparse(self.base_url)
+        self.static_origin = validate_static_storage_origin(static_origin)
+        if self.base_url.lower().startswith(("http://", "https://")):
+            parsed_base = urlsplit(self.base_url)
+            self._canonical_base_url = urlunsplit(
+                (
+                    parsed_base.scheme.lower(),
+                    parsed_base.netloc.lower(),
+                    parsed_base.path,
+                    parsed_base.query,
+                    parsed_base.fragment,
+                )
+            )
+        else:
+            self._canonical_base_url = (
+                f"{self.static_origin}/{self.base_url.lstrip('/')}".rstrip("/")
+            )
+        self._canonical_base_url_parsed = urlparse(self._canonical_base_url)
         # Strong references keep compensating deletes alive if their caller is cancelled.
         self._abandoned_delete_tasks: set[asyncio.Task[None]] = set()
         # The event loop that created the cached aioboto3 session, and the session.
@@ -682,6 +700,39 @@ class S3Storage(StorageBackend):
         if self._validated_key(relative_path) is None:
             raise ValueError("Relative path must not escape bucket prefix")
         return relative_path
+
+    def canonical_file_url(self, relative_path: str) -> str:
+        """Return a canonical HTTP(S) private attachment identity for S3 keys."""
+        key = self._normalize_key(relative_path)
+        if re.fullmatch(r"[A-Za-z0-9._/-]+", key) is None:
+            raise ValueError("Canonical attachment key contains unsafe URL characters")
+        absolute_base = self.base_url.lower().startswith(("http://", "https://"))
+        if (
+            any(char in self.base_url for char in "\\?#%;")
+            or _has_control_chars(self.base_url)
+            or any(char.isspace() for char in self.base_url)
+            or (
+                not absolute_base
+                and (
+                    not self.base_url.startswith("/")
+                    or self.base_url.startswith("//")
+                    or ":" in self.base_url
+                )
+            )
+        ):
+            raise ValueError("S3 base URL cannot identify a private attachment")
+        try:
+            parsed = urlsplit(self._canonical_base_url)
+            validate_static_storage_origin(f"{parsed.scheme}://{parsed.netloc}")
+        except ValueError:
+            raise ValueError(
+                "S3 base URL cannot identify a private attachment"
+            ) from None
+        if "//" in parsed.path or any(
+            segment in {".", ".."} for segment in parsed.path.split("/")
+        ):
+            raise ValueError("S3 base URL cannot identify a private attachment")
+        return f"{self._canonical_base_url}/{key}"
 
     @staticmethod
     def _validated_key(key: str) -> str | None:
@@ -982,22 +1033,25 @@ class S3Storage(StorageBackend):
         if parsed.params or parsed.query or parsed.fragment:
             return None
         if parsed.scheme in {"http", "https"}:
-            if (
-                parsed.scheme != self._base_url_parsed.scheme
-                or parsed.netloc != self._base_url_parsed.netloc
-            ):
-                return None
             path = parsed.path
-            base_path = self._base_url_parsed.path
-            if base_path:
-                if not path.startswith(f"{base_path}/"):
-                    return None
-                key = path[len(base_path) + 1 :]
-            else:
-                if not path.startswith("/"):
-                    return None
-                key = path[1:]
-            return self._validated_key(key)
+            for base_parsed in (self._base_url_parsed, self._canonical_base_url_parsed):
+                if (
+                    not base_parsed.scheme
+                    or parsed.scheme != base_parsed.scheme
+                    or parsed.netloc.lower() != base_parsed.netloc.lower()
+                ):
+                    continue
+                base_path = base_parsed.path
+                if base_path:
+                    if not path.startswith(f"{base_path}/"):
+                        continue
+                    key = path[len(base_path) + 1 :]
+                else:
+                    if not path.startswith("/"):
+                        continue
+                    key = path[1:]
+                return self._validated_key(key)
+            return None
         if parsed.scheme == "s3":
             if parsed.netloc != self.bucket or not parsed.path.startswith("/"):
                 return None
@@ -1124,5 +1178,6 @@ def get_storage_backend(settings: StorageSettings) -> QuarantineStorageBackend:
             secret_key=getattr(settings, "storage_s3_secret_access_key", None) or None,
             endpoint_url=getattr(settings, "storage_s3_endpoint_url", None) or None,
             base_url=getattr(settings, "storage_s3_base_url", None) or None,
+            static_origin=settings.storage_static_origin,
         )
     raise ValueError(f"Unsupported storage backend: {settings.storage_backend}")

@@ -26,7 +26,8 @@ export function initPrecaching() {
           },
         },
       ],
-    })
+    }),
+    { denylist: [/^\/api\//] }
   )
 
   registerRoute(navigationRoute)

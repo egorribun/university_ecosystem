@@ -151,7 +151,7 @@ const Navbar = () => {
                 isActive={isActive}
                 go={go}
                 user={user}
-                isAuth={Boolean(isAuth)}
+                isAuth={isAuth}
                 prefersReducedMotion={prefersReducedMotion}
               />
             </Suspense>

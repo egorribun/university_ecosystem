@@ -57,8 +57,8 @@ Both themes are built from warm neutrals and one blue accent:
 | `--primary-subtle-text` | blue-700 `#1d4ed8`  | cobalt-200 `#a9c4ff`            |
 | `--bg-popover`          | white               | graphite-750 `#322f2c`          |
 
-- `--primary-main` (Tailwind `brand`) is the accent of links, icons, focus
-  rings and selection marks. Solid primary buttons use `--primary-solid`
+- `--primary-main` (Tailwind `brand`) is the accent of links, icons and focus
+  rings. Solid primary buttons and selection marks use `--primary-solid`
   (`bg-brand-solid`, `hover:bg-brand-solid-hover`) under `--text-on-primary`
   (`text-on-brand`); in light both `--primary-main` and `--primary-solid`
   resolve to blue-600 (while `--text-on-primary` is white), and in dark the fill is

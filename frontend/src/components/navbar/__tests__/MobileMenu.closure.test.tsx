@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import { createElement, type HTMLAttributes, type ReactNode } from "react"
@@ -352,8 +352,10 @@ describe("MobileMenu closure paths", () => {
     const { onClose } = renderMenu()
 
     await user.click(screen.getByTestId("mobile-menu-backdrop"))
-    const closeButtons = screen.getAllByRole("button", { name: "navigation:aria.closeMenu" })
-    await user.click(closeButtons[0]!)
+    const closeButton = within(screen.getByRole("dialog")).getByRole("button", {
+      name: "navigation:aria.closeMenu",
+    })
+    await user.click(closeButton)
     fireEvent.touchEnd(screen.getByRole("dialog"))
     window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))
 

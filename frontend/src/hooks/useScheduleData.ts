@@ -403,14 +403,23 @@ export function useScheduleData() {
   const captureScheduleReceipt = useCallback(():
     Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
     if (!scheduleGroupKey || !scheduleKey) return undefined
+    if (isHydrated && localEpoch !== getSessionEpoch()) return undefined
+    const ownsSession = !isHydrated
+      ? () => true
+      : anonymous
+        ? () => localEpoch === getSessionEpoch()
+        : captureSessionEpoch()
     const scope = scheduleQueryScope
     const revision = scope?.revision()
     if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
     if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
     return {
-      isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
+      isCurrent: () =>
+        ownsSession() && Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
       invalidate: async () => {
-        if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+        if (!ownsSession() || !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) {
+          return
+        }
         await Promise.all([
           queryClient.invalidateQueries({ queryKey: scheduleGroupKey }),
           queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
@@ -425,6 +434,7 @@ export function useScheduleData() {
     isHydrated,
     anonymous,
     confirmedOwner,
+    localEpoch,
   ])
 
   const applyScheduleUpdate = useCallback(
@@ -449,6 +459,7 @@ export function useScheduleData() {
 
   const refresh = useCallback(() => {
     if (
+      (isHydrated && localEpoch !== getSessionEpoch()) ||
       !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) ||
       (scheduleQueryScope && !scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
     ) {
@@ -468,6 +479,7 @@ export function useScheduleData() {
     isHydrated,
     anonymous,
     confirmedOwner,
+    localEpoch,
   ])
 
   // True while the schedule on screen is the signed-in student's own group. Any

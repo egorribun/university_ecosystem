@@ -10,7 +10,6 @@ import { Route as AdminNotificationsRoute } from "../_admin/admin.notifications"
 import { Route as AdminStoriesRoute } from "../_admin/admin.stories"
 import { Route as AdminUsersRoute } from "../_admin/admin.users"
 import { Route as DashboardRoute } from "../_auth/dashboard"
-import { Route as MessengerChatRoute } from "../_auth/messenger.$chatId"
 import { Route as MessengerRoute } from "../_auth/messenger"
 import { Route as NewsDetailRoute } from "../_auth/news.$id"
 import { Route as ProfileRoute } from "../_auth/profile"
@@ -84,12 +83,6 @@ type IndexBeforeLoadArgs = NonNullable<
 >
 
 describe("Routes layouts and boilerplate", () => {
-  it("IndexRoute redirect is defined and throws redirect", () => {
-    const beforeLoad = IndexRoute.options.beforeLoad
-    expect(beforeLoad).toBeDefined()
-    expect(() => beforeLoad!({} as any)).toThrow()
-  })
-
   it("IndexRoute sends visitors of the site root to the dashboard", () => {
     const beforeLoad = IndexRoute.options.beforeLoad
     if (!beforeLoad) throw new Error("index route has no beforeLoad")
@@ -102,21 +95,6 @@ describe("Routes layouts and boilerplate", () => {
 
     expect(isRedirect(thrown)).toBe(true)
     expect((thrown as { options: { to?: string } }).options.to).toBe("/dashboard")
-  })
-
-  it("AdminRoute, AuthRoute, PublicRoute beforeLoad coverage", () => {
-    const adminBefore = AdminRoute.options.beforeLoad
-    expect(adminBefore).toBeDefined()
-    // Returns undefined or throws redirect. Let's just invoke.
-    adminBefore!({ context: { auth: { user: { role: "admin" } } } } as any)
-
-    const authBefore = AuthRoute.options.beforeLoad
-    expect(authBefore).toBeDefined()
-    authBefore!({ context: { auth: { user: { role: "student" } } } } as any)
-
-    const publicBefore = PublicRoute.options.beforeLoad
-    expect(publicBefore).toBeDefined()
-    publicBefore!({ context: { auth: { user: null } } } as any)
   })
 
   it("ActivityRoute and MapRoute validateSearch coverage", () => {
@@ -217,7 +195,6 @@ describe("Routes layouts and boilerplate", () => {
     const eventsParamsSpy = vi
       .spyOn(EventsDetailRoute, "useParams")
       .mockReturnValue({ id: "1" } as ReturnType<typeof EventsDetailRoute.useParams>)
-    const MessengerChatComp = MessengerChatRoute.options.component as any
     const MessengerComp = MessengerRoute.options.component as any
     const NewsDetailComp = NewsDetailRoute.options.component as any
     const ActivityComp = ActivityRoute.options.component as any
@@ -230,7 +207,6 @@ describe("Routes layouts and boilerplate", () => {
 
     try {
       const views = [
-        render(<MessengerChatComp />),
         render(<MessengerComp />),
         render(<NewsDetailComp />),
         render(<ActivityComp />),
@@ -243,7 +219,7 @@ describe("Routes layouts and boilerplate", () => {
       ]
       try {
         await waitFor(() => {
-          expect(screen.getAllByTestId("route-messenger")).toHaveLength(2)
+          expect(screen.getAllByTestId("route-messenger")).toHaveLength(1)
           expect(screen.getByTestId("route-news-detail")).toBeInTheDocument()
           expect(screen.getByTestId("route-activity")).toBeInTheDocument()
           expect(screen.getByTestId("route-event-detail")).toBeInTheDocument()

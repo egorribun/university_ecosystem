@@ -210,7 +210,13 @@ beforeEach(async () => {
   })
 
   mocks.chatApi.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
-  mocks.chatApi.getChat.mockResolvedValue(null)
+  // Real GET /chats/{id} returns a Chat object; null is reserved by
+  // chatQueryOptions for HTTP 403/404 denials.
+  mocks.chatApi.getChat.mockImplementation(async (chatId: string) => ({
+    id: chatId,
+    participants: [{ id: "current-user-id" }, { id: "peer-a" }],
+    unread_count: 0,
+  }))
   mocks.chatApi.getCurrentChat.mockResolvedValue({
     participants: [{ id: "current-user-id" }, { id: "peer-a" }],
   })

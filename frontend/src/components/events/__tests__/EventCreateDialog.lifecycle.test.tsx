@@ -333,4 +333,26 @@ describe("EventCreateDialog lifecycle and helpers", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(onClose).toHaveBeenCalledTimes(1)
   })
+
+  it("drops a late image check when close is requested while the parent keeps the dialog open", async () => {
+    const buffer = deferred<ArrayBuffer>()
+    const file = new File([PNG_BYTES], "late-after-close.png", { type: "image/png" })
+    vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => buffer.promise } as Blob)
+    const onClose = vi.fn()
+    renderDialog({ onClose })
+
+    fireEvent.change(fileInputIn(document.body), { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      buffer.resolve(PNG_BYTES.buffer.slice(0))
+      await buffer.promise
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.queryByAltText("Event image preview")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clear" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Upload image" })).toBeInTheDocument()
+  })
 })

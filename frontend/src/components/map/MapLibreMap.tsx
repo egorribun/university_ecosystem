@@ -8,15 +8,7 @@
  * Reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
  */
 
-import {
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useCallback,
-  type ReactNode,
-} from "react"
+import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Map, Layer, useMap } from "react-map-gl/maplibre"
 import type { MapRef, LayerProps } from "react-map-gl/maplibre"
@@ -38,6 +30,7 @@ import { WeatherParticles } from "./WeatherParticles"
 import { EventMarker } from "./EventMarker"
 import type { WeatherCondition } from "@/utils/weatherCodes"
 import type { MapEvent } from "@/hooks/useMapEvents"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { isLowPowerDevice } from "@/utils/deviceCapabilities"
 import { motion } from "@/theme/tokens"
 import {
@@ -204,7 +197,7 @@ function MapImageryOverlay({ children }: { children: ReactNode }) {
     return element
   })
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const canvas = map?.getCanvas()
     if (!canvas) return
     canvas.after(host)

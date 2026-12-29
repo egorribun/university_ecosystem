@@ -578,7 +578,7 @@ async def save_attachment(
     relative_path = f"{sanitized_subdir}/{name}" if sanitized_subdir else name
     canonical_url = (
         backend.canonical_file_url(relative_path)
-        if canonical_static_url and isinstance(backend, StaticFSStorage)
+        if canonical_static_url and isinstance(backend, (StaticFSStorage, S3Storage))
         else None
     )
     await _prepare_local_storage(backend, sanitized_subdir)

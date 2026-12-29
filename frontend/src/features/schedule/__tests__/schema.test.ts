@@ -23,4 +23,12 @@ describe("scheduleSearchSchema", () => {
     expect(v.parse(scheduleSearchSchema, { w: "-10" })).toEqual({ w: -10 })
     expect(v.parse(scheduleSearchSchema, { w: "100" })).toEqual({ w: 100 })
   })
+
+  it("falls back to undefined for out-of-range integer offsets while accepting valid ones", () => {
+    for (const invalidValue of [999999999, -999999999, "999999999", "-999999999"]) {
+      expect(v.parse(scheduleSearchSchema, { w: invalidValue })).toEqual({ w: undefined })
+    }
+    expect(v.parse(scheduleSearchSchema, { w: 2 })).toEqual({ w: 2 })
+    expect(v.parse(scheduleSearchSchema, { w: "-3" })).toEqual({ w: -3 })
+  })
 })

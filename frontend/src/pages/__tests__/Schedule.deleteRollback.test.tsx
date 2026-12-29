@@ -322,10 +322,12 @@ describe("Schedule delete rollback", () => {
       return Promise.resolve({ data: [] })
     })
 
+    const ownLessonsKey = ownLessonsQueryOptions(TEACHER_ID, "en").queryKey
     const { client } = renderSchedule({ [GROUP_1.id]: [lesson1], [GROUP_2.id]: [group2Lesson] }, [
       GROUP_1,
       GROUP_2,
     ])
+    client.setQueryData(ownLessonsKey, [lesson1])
     expect(within(timetable()).getByText("Linear Algebra")).toBeInTheDocument()
 
     confirmDelete("lesson-1")
@@ -348,6 +350,7 @@ describe("Schedule delete rollback", () => {
       client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
         ?.isInvalidated
     ).toBe(true)
+    expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
   })
 
   it("invalidates original group and own lessons when delete succeeds after switch", async () => {

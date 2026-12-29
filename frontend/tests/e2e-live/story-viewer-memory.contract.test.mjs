@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import { URL } from "node:url"
+import { isDeepStrictEqual } from "node:util"
 import { runInNewContext } from "node:vm"
 import test from "node:test"
 import { JSDOM } from "jsdom"
@@ -102,9 +103,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
     "const { snapshot: warmSnapshot, readings: baselineReadings } = await settleStableBaseline("
   )
   const orderMeasuredLoop = spec.indexOf("for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1)")
-  const orderPerCycleEquality = spec.indexOf(
-    "expect(snapshot.domCounters).toEqual(warmSnapshot.domCounters)"
-  )
+  const orderPerCycleEquality = spec.indexOf(".toEqual(warmSnapshot.domCounters)")
   assert.ok(orderWarmUpLoop > 0, "the warm-up cycle loop exists")
   assert.ok(
     orderReadinessWait > orderWarmUpLoop,
@@ -159,9 +158,7 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   assert.match(spec, /Runtime\.releaseObject[\s\S]*?Runtime\.releaseObjectGroup/u)
   const measuredCycleLoop = spec.indexOf("for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1)")
   const diagnosticCall = spec.indexOf("emitStoryMemoryDiagnosticRecord(", orderMeasuredLoop)
-  const strictCounterAssertion = spec.indexOf(
-    "expect(snapshot.domCounters).toEqual(warmSnapshot.domCounters)"
-  )
+  const strictCounterAssertion = spec.indexOf(".toEqual(warmSnapshot.domCounters)")
   assert.match(spec, /if \(cycle === 0\) \{[\s\S]*?emitStoryMemoryDiagnosticRecord\(/u)
   assert.ok(measuredCycleLoop >= 0 && measuredCycleLoop < strictCounterAssertion)
   assert.ok(diagnosticCall >= 0 && diagnosticCall < strictCounterAssertion)
@@ -298,7 +295,10 @@ test("live Stories acceptance proves heap plateau and hidden-tab pause after vie
   assert.match(spec, /page\.keyboard\.press\(["']Escape["']\)/u)
   assert.match(spec, /await expect\(dialog\)\.toHaveCount\(0\)/u)
   assert.match(spec, /await expect\(trigger\)\.toBeFocused\(\)/u)
-  assert.match(spec, /expect\(snapshot\.domCounters\)\.toEqual\(warmSnapshot\.domCounters\)/u)
+  assert.match(
+    spec,
+    /\.poll\(async \(\) => \{\s*actualDOM = \(await settleViewerCleanup\(page, cdp\)\)\.domCounters\s*return actualDOM\s*\}\)\s*\.toEqual\(warmSnapshot\.domCounters\)/u
+  )
   assert.match(spec, /for \(let cycle = 0; cycle < MEASURED_CYCLES; cycle \+= 1\)/u)
   assert.doesNotMatch(spec, /randomUUID|freshPassword|request\.(?:post|put|patch|delete)|\.fill\(/u)
 
@@ -379,55 +379,52 @@ function storyMemoryEmitter(spec, lines) {
 test("the full DOM assertion retains its original error and records only a mismatch", async () => {
   const spec = await readFile(specUrl, "utf8")
   const loop = spec.indexOf("for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1)")
-  const assertion = spec.indexOf(
-    "expect(snapshot.domCounters).toEqual(warmSnapshot.domCounters)",
-    loop
-  )
-  const start = spec.lastIndexOf("          try {", assertion)
+  const assertion = spec.indexOf(".toEqual(warmSnapshot.domCounters)", loop)
+  const start = spec.lastIndexOf("          let actualDOM =", assertion)
   const end = spec.indexOf(
     "\n          if (RETAINED_HEAP_SNAPSHOT_CYCLES.includes(cycle))",
     assertion
   )
   assert.ok(loop >= 0 && start > loop && end > assertion)
-  const assertionBlock = spec.slice(start, end)
+  const assertionBlock = `(async () => {${spec.slice(start, end)}})()`
   const warm = { documents: 2, nodes: 788, jsEventListeners: 458 }
   const failure = new Error("original assertion failure")
 
-  for (const [actual, shouldFail] of [
-    [{ ...warm }, false],
-    [{ ...warm, nodes: 789 }, true],
-    [{ ...warm, extra: "PRIVATE_MARKER" }, true],
+  for (const [readings, shouldFail] of [
+    [[{ ...warm }], false],
+    [[{ ...warm, jsEventListeners: 470 }, { ...warm }], false],
+    [[{ ...warm, nodes: 789 }], true],
+    [[{ ...warm, extra: "PRIVATE_MARKER" }], true],
   ]) {
+    const actual = readings.at(-1)
     const trace = {
       baseline: warm,
       dialogOpen: null,
       hiddenResumed: null,
       afterCloseSettled: actual,
     }
-    const expectedCalls = []
+    const pending = [...readings]
     const context = {
+      page: null,
+      cdp: null,
+      settleViewerCleanup: async () => ({ domCounters: pending.shift() }),
       cycle: 17,
       cycle0Trace: trace,
       warmSnapshot: { domCounters: warm },
-      snapshot: { domCounters: actual },
-      expect(value) {
-        expectedCalls.push(value)
-        return {
-          toEqual(expected) {
-            try {
-              assert.deepEqual(value, expected)
-            } catch {
-              throw failure
+      snapshot: { domCounters: readings[0] },
+      expect: {
+        poll: (read) => ({
+          async toEqual(expected) {
+            while (pending.length > 0) {
+              if (isDeepStrictEqual(await read(), expected)) return
             }
+            throw failure
           },
-        }
+        }),
       },
     }
     if (shouldFail) {
-      assert.throws(
-        () => runInNewContext(assertionBlock, context),
-        (error) => error === failure
-      )
+      await assert.rejects(runInNewContext(assertionBlock, context), (error) => error === failure)
       assert.deepEqual(JSON.parse(JSON.stringify(trace.mismatch)), {
         cycle: 17,
         warmDOM: warm,
@@ -441,24 +438,25 @@ test("the full DOM assertion retains its original error and records only a misma
         assert.ok(!lines[0].includes("PRIVATE_MARKER"))
       }
     } else {
-      runInNewContext(assertionBlock, context)
+      await runInNewContext(assertionBlock, context)
       assert.equal("mismatch" in trace, false)
     }
-    assert.deepEqual(expectedCalls, [actual])
+    assert.deepEqual(pending, [])
   }
-  assert.throws(
-    () =>
-      runInNewContext(assertionBlock, {
-        cycle: 2,
-        cycle0Trace: undefined,
-        warmSnapshot: { domCounters: warm },
-        snapshot: { domCounters: { ...warm, nodes: 789 } },
-        expect: () => ({
-          toEqual() {
+  await assert.rejects(
+    runInNewContext(assertionBlock, {
+      cycle: 2,
+      cycle0Trace: undefined,
+      warmSnapshot: { domCounters: warm },
+      snapshot: { domCounters: { ...warm, nodes: 789 } },
+      expect: {
+        poll: () => ({
+          async toEqual() {
             throw failure
           },
         }),
-      }),
+      },
+    }),
     (error) => error === failure
   )
 })

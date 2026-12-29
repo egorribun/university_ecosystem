@@ -341,7 +341,11 @@ async def test_sec_006_be_svc_002_admin_email_change_clears_verification_and_ema
 async def test_be_svc_002_admin_update_user_maps_integrity_errors() -> None:
     user_id = uuid4()
     db_user = SimpleNamespace(
-        id=user_id, email="old@example.com", role=UserRole.STUDENT, group_id=None
+        id=user_id,
+        email="old@example.com",
+        role=UserRole.STUDENT,
+        group_id=None,
+        is_active=True,
     )
     repo = MagicMock()
     repo.db = AsyncMock()

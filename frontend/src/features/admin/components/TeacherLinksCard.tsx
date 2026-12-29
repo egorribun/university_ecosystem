@@ -11,6 +11,7 @@ import { logError } from "@/app/logger"
 import { Alert, SectionCard } from "@/components/settings"
 import { Button } from "@/components/ui/Button"
 import { useAuth } from "@/contexts/AuthContext"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 /**
  * Lessons name their teacher in free text. An administrator maps a name to an
@@ -57,12 +58,17 @@ export function TeacherLinksCard() {
   const link = useMutation({
     mutationFn: async (body: TeacherLinkCreate) =>
       (await api.post<TeacherLinkOut>("/schedule/teacher-links", body)).data,
-    onSuccess: () => {
+    onMutate: () => captureSessionEpoch(),
+    onSuccess: (_data, _variables, ownsSession) => {
+      if (!ownsSession()) return
       // The pressed button leaves with its row; the heading keeps the place.
       headingRef.current?.focus()
       return queryClient.invalidateQueries({ queryKey: ["schedule"] })
     },
-    onError: (error) => logError("Failed to link a teacher name", error),
+    onError: (error, _variables, ownsSession) => {
+      if (!ownsSession?.()) return
+      logError("Failed to link a teacher name", error)
+    },
   })
 
   if (names.isError) return <Alert severity="error">{t("teacherLinks.loadError")}</Alert>

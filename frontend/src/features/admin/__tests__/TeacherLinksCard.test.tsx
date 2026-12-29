@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
 import { AuthContext } from "@/contexts/AuthContext"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import enAdmin from "@/i18n/locales/en/admin.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
@@ -377,5 +378,56 @@ describe("TeacherLinksCard", () => {
     await renderCard(null).translated()
 
     expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it("does not focus the heading or invalidate schedule queries when linking succeeds after session epoch invalidation", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client } = renderCard()
+    client.setQueryData(["schedule", "lessons"], [])
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const heading = screen.getByRole("heading")
+    const focusSpy = vi.spyOn(heading, "focus")
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      linkRequest.resolve({ data: { linked: 2 } })
+      await linkRequest.promise
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(focusSpy).not.toHaveBeenCalled()
+    expect(heading).not.toHaveFocus()
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(false)
+  })
+
+  it("does not log an error when linking fails after session epoch invalidation", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client } = renderCard()
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      linkRequest.reject(new Error("late failure"))
+      await linkRequest.promise.catch(() => undefined)
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(logError).not.toHaveBeenCalled()
   })
 })
