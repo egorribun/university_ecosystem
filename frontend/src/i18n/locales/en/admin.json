@@ -23,7 +23,6 @@
       "role": "Role",
       "group": "Group",
       "actions": "Actions",
-      "deleteUser": "Delete user",
       "deleteUserFor": "Delete user {{name}}",
       "groupFor": "Group for {{name}}",
       "groupUnavailable": "Current group (unavailable)"
