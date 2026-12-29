@@ -821,7 +821,6 @@ api.interceptors.request.use(async (config) => {
   if (
     !isSsrRuntime &&
     !candidate.__csrfRecoveryAttempted &&
-    ["post", "put", "patch", "delete"].some((method) => method === config.method) &&
     config.data instanceof FormData &&
     hasDefaultRequestTransforms(config)
   ) {

@@ -489,7 +489,8 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
   return useQuery<MyEventsPage, Error, MyEventsPage | undefined, MyEventsPageKey>({
     ...rest,
     queryKey,
-    enabled: typeof window !== "undefined" && owner !== null && enabled,
+    // The server renders with the store's initial state, so it never has an owner.
+    enabled: owner !== null && enabled,
     queryFn: async ({ signal }) => {
       if (!ownsSession()) throw new DOMException("Session changed", "AbortError")
       const query = {

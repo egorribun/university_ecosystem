@@ -82,25 +82,22 @@ export async function resetDatabaseForTesting(): Promise<void> {
   // Keep the reset operation total even when initialization has not started or
   // the previous attempt rejected.
   const db = await dbPromise?.catch(() => undefined)
-  if (!db) {
-    dbPromise = null
-    return
-  }
 
   // Await initialization before cleanup, then clear the cache regardless of
   // whether the underlying remove/close operation succeeds so a later test
   // can create a fresh database instead of reusing a half-cleaned instance.
-  const dbObj = db as unknown as Record<string, unknown>
+  // Without an opened database only the last, empty step is left to run.
+  const dbObj = (db ?? {}) as unknown as Record<string, unknown>
   const cleanup = [
     ...(["remove", "close"] as const).map((method) => dbObj[method]),
     async () => undefined,
   ].find((candidate): candidate is () => Promise<void> => typeof candidate === "function")!
   try {
     await cleanup.call(db)
-    dbPromise = null
   } catch (_e) {
-    dbPromise = null
+    // A failed cleanup must not keep the half-closed instance cached.
   }
+  dbPromise = null
 }
 
 export type { ScheduleDoc, MessageDoc }

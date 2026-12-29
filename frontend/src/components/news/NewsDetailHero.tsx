@@ -1,4 +1,4 @@
-import { useCallback, useId, useMemo, useState, useEffect } from "react"
+import { useId, useMemo, useState, useEffect } from "react"
 import SmartImage from "@/components/media/SmartImage"
 import { cn } from "@/utils/cn"
 import { useTranslation } from "react-i18next"
@@ -73,12 +73,12 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
     setHeroRatio(null)
   }, [imageUrl])
 
-  const handleHeroLoad = useCallback<React.ReactEventHandler<HTMLImageElement>>((event) => {
+  const handleHeroLoad: React.ReactEventHandler<HTMLImageElement> = (event) => {
     const img = event.currentTarget
     const w = img.naturalWidth || 0
     const h = img.naturalHeight || 0
     if (w && h) setHeroRatio(w / h)
-  }, [])
+  }
 
   const heroFrame = useMemo(() => getNewsHeroFrame(heroRatio), [heroRatio])
 

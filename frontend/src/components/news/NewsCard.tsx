@@ -197,11 +197,11 @@ const NewsCardComponent: FC<NewsCardProps> = ({
       }
     }
   }, [editData, editSession, id, isAdmin, language, t])
-  const closeEdit = useCallback(() => setEditSession(null), [])
+  const closeEdit = () => setEditSession(null)
   const activeEditSession = isAdmin ? editSession : null
 
-  const openDeletePrompt = useCallback(() => setConfirmDeleteOpen(true), [])
-  const closeDeletePrompt = useCallback(() => setConfirmDeleteOpen(false), [])
+  const openDeletePrompt = () => setConfirmDeleteOpen(true)
+  const closeDeletePrompt = () => setConfirmDeleteOpen(false)
   const closeError = useCallback(() => setError(""), [])
 
   const handleEditSuccess = useCallback(() => {

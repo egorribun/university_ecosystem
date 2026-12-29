@@ -8,7 +8,7 @@ import { cn } from "@/utils/cn"
 import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface NewsCardHeroProps {
@@ -64,7 +64,7 @@ const NewsCardHero = ({
       el.style.viewTransitionName = ""
     }
   }, [id])
-  const onLoad = useCallback(() => setReady(true), [])
+  const onLoad = () => setReady(true)
 
   const isoDate = useMemo(() => {
     const parsed = new Date(String(created_at))

@@ -44,7 +44,7 @@ const CALENDAR_WEEKDAY_OFFSETS = new Map<string, number>([
 // The checked values are already shaped HH:MM and year-month-day: these reject
 // hours and minutes beyond the clock and a year that is not four digits.
 const VALID_EXPORT_TIME = /(?:[01]\d|2[0-3]):[0-5]\d/
-const VALID_EXPORT_DATE_KEY = /^\d{4}-\d{2}-\d{2}/
+const VALID_EXPORT_DATE_KEY = /^\d{4}-/
 
 interface Candidate {
   lesson: Lesson
