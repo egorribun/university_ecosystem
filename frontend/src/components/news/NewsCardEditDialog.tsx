@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormResolver, type NewsFormValues } from "@/features/news/schema"
-import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
@@ -173,12 +173,23 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   // Handle image preview
   useEffect(() => {
-    if (imageFile instanceof File) {
-      const url = URL.createObjectURL(imageFile)
-      setImagePreview(url)
-      return () => URL.revokeObjectURL(url)
+    if (!(imageFile instanceof File)) return
+    let cancelled = false
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled) return
+      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
+    })
+    return () => {
+      cancelled = true
     }
   }, [imageFile])
+
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    },
+    [imagePreview]
+  )
 
   const discardAndClose = () => {
     cancelUpload()
@@ -397,7 +408,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <Button
               form={`news-edit-form-${id}`}
               type="submit"
-              disabled={!isValid || isSubmitting || imageLoading || blocksSaving(conflict.state)}
+              disabled={!isValid || blocksSaving(conflict.state)}
               loading={isSubmitting || imageLoading}
               className="w-full sm:w-auto"
             >

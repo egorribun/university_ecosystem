@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { StoryItem } from "@/types/Story"
 
 const { mockGet } = vi.hoisted(() => ({ mockGet: vi.fn() }))
@@ -11,6 +11,7 @@ vi.mock("@/api/client", () => ({
   default: { get: mockGet },
 }))
 
+import { etagCache } from "@/api/interceptors/etagCache"
 import {
   createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
@@ -63,6 +64,13 @@ const runQuery = async (queryClient: QueryClient, signal?: AbortSignal) => {
 
 beforeEach(() => {
   mockGet.mockReset()
+  etagCache.delete("dashboard:stories:en")
+  etagCache.delete("dashboard:stories:ru")
+})
+
+afterEach(() => {
+  etagCache.delete("dashboard:stories:en")
+  etagCache.delete("dashboard:stories:ru")
 })
 
 describe("useDashboardStories query closure", () => {
@@ -159,15 +167,21 @@ describe("useDashboardStories query closure", () => {
     expect(projectDashboardStories(null)).toBeUndefined()
   })
 
-  it("returns the cached snapshot for 304 and an empty list without a snapshot", async () => {
+  it("returns the cached snapshot and keeps its ETag for 304, and rejects and clears the ETag without a snapshot", async () => {
     const queryClient = new QueryClient()
     queryClient.setQueryData(ruDashboardStoriesKey, [story])
+    etagCache.set("dashboard:stories:ru", '"cached-ru"')
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
     await expect(runQuery(queryClient)).resolves.toEqual([dashboardStory])
+    expect(etagCache.get("dashboard:stories:ru")).toBe('"cached-ru"')
 
     const emptyClient = new QueryClient()
+    etagCache.set("dashboard:stories:ru", '"stale-ru"')
     mockGet.mockResolvedValueOnce({ status: 304, data: undefined })
-    await expect(runQuery(emptyClient)).resolves.toEqual([])
+    await expect(runQuery(emptyClient)).rejects.toThrow(
+      "Received 304 Not Modified without cached dashboard stories"
+    )
+    expect(etagCache.get("dashboard:stories:ru")).toBeUndefined()
   })
 
   it("falls back to cached data on a non-abort error and rethrows otherwise", async () => {

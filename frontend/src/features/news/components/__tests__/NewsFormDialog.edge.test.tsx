@@ -211,10 +211,12 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(fileInput).not.toBeNull()
 
     await user.upload(fileInput!, new File([PNG_BYTES], "first.png", { type: "image/png" }))
-    expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
-    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
-      "src",
-      "blob:cover-1"
+    await waitFor(() => expect(createObjectURLSpy).toHaveBeenCalledTimes(1))
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+        "src",
+        "blob:cover-1"
+      )
     )
     expect(screen.getByRole("button", { name: enCommon.buttons.changePhoto })).toBeInTheDocument()
     expect(revokeObjectURLSpy).not.toHaveBeenCalled()
@@ -230,9 +232,11 @@ describe("NewsFormDialog edge behaviors", () => {
 
     // Selecting a replacement cover revokes the previous object URL.
     await user.upload(fileInput!, new File([PNG_BYTES], "second.png", { type: "image/png" }))
-    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
-      "src",
-      "blob:cover-2"
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+        "src",
+        "blob:cover-2"
+      )
     )
     expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-1")
 
@@ -269,9 +273,11 @@ describe("NewsFormDialog edge behaviors", () => {
     const reopenedFileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(reopenedFileInput).not.toBeNull()
     await user.upload(reopenedFileInput!, new File([PNG_BYTES], "third.png", { type: "image/png" }))
-    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
-      "src",
-      "blob:cover-3"
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
+        "src",
+        "blob:cover-3"
+      )
     )
     unmount()
     expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-3")
@@ -338,7 +344,7 @@ describe("NewsFormDialog edge behaviors", () => {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
     await user.upload(fileInput!, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
-    expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(createObjectURLSpy).toHaveBeenCalledTimes(1))
 
     await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
 
@@ -417,7 +423,7 @@ describe("NewsFormDialog edge behaviors", () => {
     await waitFor(() =>
       expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()
     )
-    expect(screen.getByRole("img", { name: enNews.alt.newCover })).toBeInTheDocument()
+    expect(await screen.findByRole("img", { name: enNews.alt.newCover })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: enCommon.buttons.changePhoto })).toBeInTheDocument()
 
     rerenderWithProps({ open: false })

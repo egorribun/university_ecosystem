@@ -218,9 +218,11 @@ async function fillDraftAndStartUpload(
   await user.type(titleInput(i18n), "Draft title")
   await user.type(contentInput(i18n), "Draft content")
   await user.upload(getFileInput(), new File([PNG_BYTES], "cover.png", { type: "image/png" }))
-  expect(screen.getByRole("img", { name: i18n.t("news:alt.newCover") })).toHaveAttribute(
-    "src",
-    "blob:news-preview"
+  await waitFor(() =>
+    expect(screen.getByRole("img", { name: i18n.t("news:alt.newCover") })).toHaveAttribute(
+      "src",
+      "blob:news-preview"
+    )
   )
   await waitFor(() => expect(publishButton(i18n)).toBeEnabled())
   await user.click(publishButton(i18n))

@@ -166,5 +166,7 @@ export const useDashboardEvents = () => {
 export const invalidateDashboardEvents = (queryClient: QueryClient) =>
   queryClient.invalidateQueries({ queryKey: dashboardEventsQueryKey })
 
-export const prefetchDashboardEvents = (queryClient: QueryClient) =>
-  queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient))
+export const prefetchDashboardEvents = (
+  queryClient: QueryClient,
+  language: ResolvedLang = resolveLoaderLang()
+) => queryClient.prefetchQuery(createDashboardEventsQueryOptions(queryClient, language))

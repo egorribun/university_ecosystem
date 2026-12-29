@@ -34,9 +34,10 @@ export function ActivityComparativeCard({
 }: ActivityComparativeCardProps) {
   const { t, i18n } = useTranslation("activity")
 
-  const isPositive = delta > 0
-  const isNegative = delta < 0
-  const isNeutral = delta === 0
+  const roundedDelta = Number((Number.isFinite(delta) ? delta : 0).toFixed(1)) || 0
+  const isPositive = roundedDelta > 0
+  const isNegative = roundedDelta < 0
+  const isNeutral = roundedDelta === 0
 
   return (
     <div className="activity-comparative-card min-w-0 border border-border-subtle">
@@ -73,7 +74,7 @@ export function ActivityComparativeCard({
         >
           {isNeutral
             ? t("comparative.unchanged")
-            : `${isPositive ? "+" : ""}${formatDecimal(delta, 1, i18n)}%`}
+            : `${isPositive ? "+" : ""}${formatDecimal(roundedDelta, 1, i18n)}%`}
         </span>
       </div>
     </div>

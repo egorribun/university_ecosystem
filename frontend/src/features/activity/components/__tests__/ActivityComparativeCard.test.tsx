@@ -85,4 +85,32 @@ describe("ActivityComparativeCard", () => {
     // Number.isFinite(NaN) is false → guarded to 0 → count → "0".
     expect(screen.getByText("0")).toBeInTheDocument()
   })
+
+  it.each([-0.04, 0.04, Number.NaN])(
+    "renders delta %s as neutral unchanged without signed zero styling",
+    async (delta) => {
+      const { container } = await renderWithRouter({
+        ui: () => (
+          <ActivityComparativeCard
+            label="Attendance"
+            current={80}
+            previous={80}
+            delta={delta}
+            format="percent"
+            colorVar="var(--x)"
+          />
+        ),
+        authProvider: false,
+      })
+
+      const unchanged = screen.getByText("Unchanged")
+      expect(unchanged).toBeVisible()
+      expect(unchanged).toHaveClass("text-text-tertiary")
+      expect(unchanged).not.toHaveClass("text-success-text")
+      expect(unchanged).not.toHaveClass("text-error-text")
+      expect(screen.queryByText(/^[+-]?0\.0%$/u)).not.toBeInTheDocument()
+      expect(container.querySelector(".text-success-text")).not.toBeInTheDocument()
+      expect(container.querySelector(".text-error-text")).not.toBeInTheDocument()
+    }
+  )
 })
