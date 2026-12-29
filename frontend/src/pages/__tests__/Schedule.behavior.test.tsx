@@ -92,6 +92,7 @@ const {
       getDayLabel: (value) => value,
       getLessonTypeColor: () => "#3366ff",
       applyScheduleUpdate: vi.fn(),
+      captureScheduleReceipt: vi.fn(),
       currentLesson: null,
       nextLesson: null,
       nowTick: new Date("2024-03-25T08:00:00.000Z"),
@@ -900,6 +901,7 @@ describe("Schedule page behavior", () => {
     "respects reduced motion %s when scrolling to the current lesson",
     async (reduced) => {
       mediaState.reduced = reduced
+      scheduleState.hasToday = true
       scheduleState.currentLesson = scheduleState.schedule[0]!
 
       await renderSchedule()
@@ -910,6 +912,18 @@ describe("Schedule page behavior", () => {
       })
     }
   )
+
+  it("does not scroll to today's current lesson when another week is shown", async () => {
+    scheduleState.hasToday = false
+    scheduleState.currentLesson = scheduleState.schedule[0]!
+
+    await renderSchedule()
+
+    expect(scrollToElement).toHaveBeenCalledWith(null, {
+      behavior: "smooth",
+      block: "center",
+    })
+  })
 
   it("optimistically deletes a lesson online and refreshes after success", async () => {
     await renderSchedule()

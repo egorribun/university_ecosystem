@@ -279,7 +279,11 @@ export function EditLessonDialog({
         buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson)
       )
       showSnackbar(t("schedule:snackbar.updated"))
-      refresh()
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else {
+        refresh()
+      }
       if (isDialogSessionCurrent(sessionId)) closeDialog()
     } catch (err) {
       logError("Failed to update lesson", err)

@@ -60,6 +60,16 @@ function toWeekdayIndex(date: Date): number {
   return (date.getDay() + 6) % 7
 }
 
+function restoreDeletedLesson(
+  prev: Lesson[],
+  removed: { lesson: Lesson; index: number }
+): Lesson[] {
+  if (prev.some((lesson) => lesson.id === removed.lesson.id)) return prev
+  const next = [...prev]
+  next.splice(Math.min(removed.index, next.length), 0, removed.lesson)
+  return next
+}
+
 function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   const { t } = useTranslation(["schedule", "common"])
   const isOnline = useOnlineStatus()
@@ -374,23 +384,40 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     const id = pendingDeleteId!
     setPendingDeleteId(null)
 
-    const backup = [...rawSchedule]
-    applyScheduleUpdate((prev) => prev.filter((l) => l.id !== id))
-    if (!isOnline) {
-      showSnackbar(t("schedule:snackbar.deleteError"), "error")
-      applyScheduleUpdate(() => backup)
-      return
-    } else {
-      try {
-        await api.delete(`/schedule/${id}`)
-        showSnackbar(t("schedule:snackbar.deleted"))
-        refresh()
-      } catch {
-        showSnackbar(t("schedule:snackbar.deleteError"), "error")
-        applyScheduleUpdate(() => backup)
+    let removed: { lesson: Lesson; index: number } | undefined
+    const receipt = applyScheduleUpdate((prev) => {
+      const index = prev.findIndex((lesson) => lesson.id === id)
+      if (index < 0) return prev
+      removed = { lesson: prev[index]!, index }
+      return prev.filter((lesson) => lesson.id !== id)
+    })
+    const rollback = () => {
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else if (removed) {
+        const target = removed
+        applyScheduleUpdate((prev) => restoreDeletedLesson(prev, target))
       }
     }
-  }, [pendingDeleteId, rawSchedule, applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
+
+    if (!isOnline) {
+      showSnackbar(t("schedule:snackbar.deleteError"), "error")
+      rollback()
+      return
+    }
+    try {
+      await api.delete(`/schedule/${id}`)
+      showSnackbar(t("schedule:snackbar.deleted"))
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else {
+        refresh()
+      }
+    } catch {
+      showSnackbar(t("schedule:snackbar.deleteError"), "error")
+      rollback()
+    }
+  }, [pendingDeleteId, applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
 
   // A failed request with nothing to show must not read as a week without
   // classes: the error banner replaces the lesson views and the "no more
@@ -401,8 +428,18 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   /* ── "All lessons filtered" detection ──── */
   const allFilteredOut = displaySchedule.length === 0 && schedule.length > 0
 
+  const shownCurrentLesson = hasToday ? currentLesson : null
+  const shownCurrentProgress = hasToday ? scheduleData.currentProgress : 0
+
+  const currentScrollTargetId =
+    !isLoading && shownCurrentLesson ? `lesson-card-${shownCurrentLesson.id}` : null
+  const [scrollTargetId, setScrollTargetId] = useState<string | null>(currentScrollTargetId)
+  if (currentScrollTargetId !== null && currentScrollTargetId !== scrollTargetId) {
+    setScrollTargetId(currentScrollTargetId)
+  }
+
   /* ── Scroll to current lesson on initial load ── */
-  useScrollToElement(!isLoading && currentLesson ? `lesson-card-${currentLesson.id}` : null, {
+  useScrollToElement(scrollTargetId, {
     behavior: prefersReduced ? "instant" : "smooth",
     block: "center",
   })
@@ -420,8 +457,8 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     isOnline,
     onDeleteLesson: requestDeleteLesson,
     getLessonTypeColor,
-    currentLesson,
-    currentProgress: scheduleData.currentProgress, //: was missing — glow urgency on desktop
+    currentLesson: shownCurrentLesson,
+    currentProgress: shownCurrentProgress, //: was missing — glow urgency on desktop
     todayComplete,
   }
 
