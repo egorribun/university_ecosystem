@@ -31,11 +31,16 @@ vi.mock("workbox-strategies", () => ({
     }
   },
 }))
-vi.mock("workbox-expiration", () => ({ ExpirationPlugin: class {} }))
+vi.mock("workbox-expiration", () => ({
+  ExpirationPlugin: class {},
+  CacheExpiration: class {
+    delete = async () => undefined
+  },
+}))
 vi.mock("../precaching", () => ({ initPrecaching: vi.fn() }))
 vi.mock("../media", () => ({ initMediaCaching: vi.fn(), handleMediaRequest: vi.fn() }))
 vi.mock("../push", () => ({ initPushHandlers: vi.fn() }))
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 vi.mock("../offline", () => ({
   initOfflineQueue: vi.fn(async () => {}),
   processOfflineQueues: vi.fn(async () => {}),
@@ -43,8 +48,6 @@ vi.mock("../offline", () => ({
   readPendingNavigations: vi.fn(),
   storePendingReport: vi.fn(),
   readPendingReports: vi.fn(),
-  processPendingNavigations: vi.fn(),
-  processPendingReports: vi.fn(),
   sanitizeReportPayload: vi.fn(),
 }))
 
@@ -103,12 +106,15 @@ describe(": the custom worker registers its real API cache route", () => {
     }
   )
 
-  it.each(["/api/v1/users/me", "/api/v1/auth/csrf-cookie", "/api/v1/csrf", "/api/v1/public/news"])(
-    "does not intercept sensitive or public GET path %s",
-    (path) => {
-      expect(workbox.routes[0]!.match(requestContext(path))).toBe(false)
-    }
-  )
+  it.each([
+    "/api/v1/users/me",
+    "/api/v1/auth/csrf-cookie",
+    "/api/v1/auth/session",
+    "/api/v1/csrf",
+    "/api/v1/public/news",
+  ])("does not intercept sensitive or public GET path %s", (path) => {
+    expect(workbox.routes[0]!.match(requestContext(path))).toBe(false)
+  })
 
   it("does not intercept API mutations", () => {
     expect(workbox.routes[0]!.match(requestContext("/api/v1/news/1/like", "POST"))).toBe(false)

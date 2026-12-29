@@ -27,6 +27,13 @@ defined in [`app/core/versioning.py`](../app/core/versioning.py).
 - Infrastructure endpoints must keep stable paths unless every in-repository
   and deployed consumer is migrated together.
 
+## Marked for removal (2026-12-29)
+
+`GET /api/v1/auth/mfa/totp` is still served and behaves as before. The OpenAPI
+document marks it `deprecated` because the next change removes it: the website
+reads `totp_enrollments` of the profile instead. The routes that enrol, cancel
+and disable an authenticator stay.
+
 ## Removed in 1.1 (2026-12-28)
 
 These operations are gone. The OpenAPI document marked them `deprecated` one
@@ -104,7 +111,7 @@ The owner decided to remove the unused notification dead-letter queue backed by
 `notification_queue_jobs`. `GET /api/v1/notifications/admin/dead-letter`,
 `POST /api/v1/notifications/admin/dead-letter/retry`, and
 `POST /api/v1/notifications/admin/dead-letter/purge` no longer exist. The general
-dead-letter queue (`/admin/dlq`, `dead_letter_jobs`) stays. Revision
+dead-letter queue (`/api/v1/admin/dlq`, `dead_letter_jobs`) stays. Revision
 `202612270002` erases the rows of `notification_queue_jobs`; a later release
 drops the empty table. This exception is specific to these three routes.
 

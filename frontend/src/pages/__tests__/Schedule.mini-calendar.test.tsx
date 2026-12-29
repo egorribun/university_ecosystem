@@ -113,6 +113,7 @@ const { authState, scheduleState, mediaState } = vi.hoisted(() => {
       getDayLabel: (value) => value,
       getLessonTypeColor: () => "#3366ff",
       applyScheduleUpdate: vi.fn(),
+      captureScheduleReceipt: vi.fn(),
       currentLesson: null,
       nextLesson: null,
       nowTick: new Date("2026-06-15T12:00:00Z"),
@@ -154,10 +155,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 
 vi.mock("@/hooks/useOnlineStatus", () => ({
   useOnlineStatus: () => mediaState.online,
-}))
-
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
 }))
 
 vi.mock("@/hooks/useScheduleURLSync", () => ({

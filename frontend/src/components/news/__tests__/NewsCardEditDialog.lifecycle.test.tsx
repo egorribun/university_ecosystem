@@ -79,6 +79,8 @@ vi.mock("@/app/logger", () => ({
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
 import { deferred } from "@/tests/helpers/testHarness"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const INITIAL_DATA: NewsEditData = {
   title: "Campus Library Hours",
   content: "The campus library stays open late during finals.",
@@ -158,7 +160,7 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
     fireEvent.change(fileInput!, {
-      target: { files: [new File(["png"], "picked.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "picked.png", { type: "image/png" })] },
     })
 
     await waitFor(() =>

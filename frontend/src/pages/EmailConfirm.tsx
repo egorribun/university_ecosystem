@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next"
 import { Mail, MailCheck, MailX } from "lucide-react"
 
 import api from "@/api/client"
+import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
 import { PageLayout } from "@/components/layout/PageLayout"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { PageHeader } from "@/components/ui/PageHeader"
@@ -84,12 +85,13 @@ export default function EmailConfirm() {
       await refreshUser(isCurrent).catch(() => {})
     } catch (error) {
       const apiError = extractApiError(error)
-      // A 401 is answered before the token is looked at: keep it for the trip
-      // through sign-in that follows.
-      if (apiError.status === 401 && submittedRef.current === token) holdToken(token)
+      const signedOutByServer = isAlreadySignedOutResponse(error)
+      // A missing session is answered before the token is looked at: keep it for
+      // the trip through sign-in that follows.
+      if (signedOutByServer && submittedRef.current === token) holdToken(token)
       if (!isCurrent() || submittedRef.current !== token) return
       // The server holds no session: end it here too, which leads to sign-in.
-      if (apiError.status === 401) return endExpiredSession()
+      if (signedOutByServer) return endExpiredSession()
       setState(
         apiError.status === 400
           ? { status: "rejected", message: apiError.message }

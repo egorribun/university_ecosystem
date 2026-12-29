@@ -21,12 +21,10 @@ func TestInternalHTTPMTLSConfiguration(t *testing.T) {
 	}
 	cfg.BackendSpiffeID = "spiffe://university.ecosystem/ns/default/sa/backend"
 	assert.NoError(t, ValidateInternalHTTPMTLS(cfg))
-	assert.False(t, cfg.SpiffeEnabled, "HTTP mTLS must not enable SPIFFE on the gRPC listener")
 }
 
 func TestLoadInternalHTTPMTLSEnvironment(t *testing.T) {
 	t.Setenv("FP_INTERNAL_HTTP_MTLS_ENABLED", "true")
-	t.Setenv("FP_SPIFFE_ENABLED", "false")
 	t.Setenv("FP_JWKS_URL", "https://backend:8000/.well-known/jwks.json")
 	t.Setenv("FP_BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/backend")
 	t.Setenv("FP_ENVIRONMENT", "development")
@@ -36,7 +34,6 @@ func TestLoadInternalHTTPMTLSEnvironment(t *testing.T) {
 		t.Fatal("configuration is missing")
 	}
 	assert.True(t, cfg.InternalHTTPMTLSEnabled)
-	assert.False(t, cfg.SpiffeEnabled)
 	assert.Equal(t, "spiffe://university.ecosystem/ns/default/sa/backend", cfg.BackendSpiffeID)
 	t.Setenv("FP_BACKEND_SPIFFE_ID", "")
 	_, err = Load()

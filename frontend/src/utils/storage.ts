@@ -88,18 +88,6 @@ export class StorageItem<T> {
       logWarning(`[Storage] Failed to remove key "${this.key}":`, { error })
     }
   }
-
-  /**
-   * Check if the key exists in localStorage.
-   */
-  exists(): boolean {
-    if (!IS_BROWSER) return false
-    try {
-      return window.localStorage.getItem(this.key) !== null
-    } catch {
-      return false
-    }
-  }
 }
 
 // Pre-defined storage keys for non-React contexts

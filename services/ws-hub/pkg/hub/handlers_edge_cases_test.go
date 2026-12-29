@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
@@ -96,13 +95,17 @@ func TestNewConnectionID_IsUniqueAndNotUserDerived(t *testing.T) {
 	assert.NotEqual(t, "user-1", first)
 }
 
-func TestTryForceRefreshJWKS_RespectsCooldown(t *testing.T) {
+// A rotation notice can still arrive after the shutdown has cleared the address.
+func TestTryForceRefreshJWKS_WithoutAddressKeepsTheCooldown(t *testing.T) {
 	previous := _lastJWKSForceRefreshUnix.Load()
 	t.Cleanup(func() { _lastJWKSForceRefreshUnix.Store(previous) })
-	_lastJWKSForceRefreshUnix.Store(time.Now().Unix())
+	_lastJWKSForceRefreshUnix.Store(0)
+
 	h := setupTestHub()
-	h.jwksURL = "http://127.0.0.1:1/jwks"
-	assert.NotPanics(t, func() { h.tryForceRefreshJWKS(context.Background()) })
+	t.Cleanup(h.Stop)
+	h.tryForceRefreshJWKS(context.Background())
+
+	assert.Zero(t, _lastJWKSForceRefreshUnix.Load())
 }
 
 func TestHandleUpgrade_NilConfigAndLoggerSafetyAndAuthMetrics(t *testing.T) {

@@ -734,9 +734,9 @@ async def test_be_svc_007_confirm_email_change_flushes_before_redis_revocation_a
 
     publish_mock = AsyncMock()
     with (
-        patch("app.auth.mfa.publish_mfa_session_revocations", publish_mock),
         patch(
-            "app.services.auth_service.publish_mfa_session_revocations", publish_mock
+            "app.services.auth.email_change.publish_mfa_session_revocations",
+            publish_mock,
         ),
         pytest.raises(HTTPException) as exc,
     ):

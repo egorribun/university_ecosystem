@@ -101,7 +101,6 @@ def _serialize_without_sql(session, values):
     "path",
     [
         "get_by_id",
-        "get_by_id_with_messages",
         "find_existing_dm",
         "get_last_message",
         "get_last_messages",
@@ -117,9 +116,6 @@ async def test_read_dto_consumers_are_profile_state_independent(
     repository = ChatRepository(db_session)
     if path == "get_by_id":
         values = [await repository.get_by_id(ids.chat)]
-    elif path == "get_by_id_with_messages":
-        values = [await repository.get_by_id(ids.chat, True, user_id=ids.owner)]
-        assert len(values[0].messages) == 1
     elif path == "find_existing_dm":
         values = [await repository.find_existing_dm(ids.owner, ids.peer)]
     elif path == "get_last_message":

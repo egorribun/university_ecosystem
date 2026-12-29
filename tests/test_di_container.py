@@ -20,29 +20,6 @@ from app.workers.outbox import OutboxWorker
 
 
 @pytest.mark.asyncio
-async def test_di_resolves_cache() -> None:
-    """BaseCache (REQUEST-scoped) resolves without errors inside a request scope."""
-    container = create_dishka_container()
-    try:
-        async with container() as request_container:
-            cache = await request_container.get(BaseCache)
-            assert cache is not None
-    finally:
-        await container.close()
-
-
-@pytest.mark.asyncio
-async def test_di_resolves_outbox_worker() -> None:
-    """OutboxWorker (APP-scoped) resolves without errors."""
-    container = create_dishka_container()
-    try:
-        worker = await container.get(OutboxWorker)
-        assert worker is not None
-    finally:
-        await container.close()
-
-
-@pytest.mark.asyncio
 async def test_di_app_singletons_are_same_instance() -> None:
     """APP-scoped providers return the same instance on repeated get() calls."""
     container = create_dishka_container()

@@ -1,7 +1,10 @@
 {{- if .Values.keda.enabled -}}
 
-{{- if .Values.keda.outboxWorker.enabled -}}
+{{- if and .Values.outboxWorker.enabled .Values.keda.outboxWorker.enabled -}}
 {{- $outboxHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.outboxWorker.enabled -}}
+{{- if not (or .Values.keda.outboxWorker.postgresql.enabled $outboxHibernated) }}
+{{- fail "keda.outboxWorker has no trigger: set keda.outboxWorker.postgresql.enabled=true or keda.outboxWorker.enabled=false" }}
+{{- end }}
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
 metadata:
@@ -47,9 +50,7 @@ spec:
 
 {{- if and .Values.fileProcessor.enabled .Values.keda.fileProcessor.enabled }}
 {{- $fileProcessorHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.fileProcessor.enabled }}
-{{- $fpMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.fileProcessor.natsJetstream.monitoringEndpoint }}
-{{- $fpUseHttps := hasPrefix "https://" $fpMonitoringRaw }}
-{{- $fpMonitoringEndpoint := $fpMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
+{{- if $fileProcessorHibernated }}
 ---
 apiVersion: keda.sh/v1alpha1
 kind: ScaledObject
@@ -64,23 +65,11 @@ spec:
     apiVersion: apps/v1
     kind: Deployment
     name: {{ include "university-ecosystem.fullname" . }}-file-processor
-  minReplicaCount: {{ ternary 0 .Values.keda.fileProcessor.minReplicas $fileProcessorHibernated }}
+  minReplicaCount: 0
   maxReplicaCount: {{ .Values.keda.fileProcessor.maxReplicas }}
   cooldownPeriod: {{ .Values.keda.fileProcessor.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.fileProcessor.pollingInterval }}
   triggers:
-    {{- if .Values.keda.fileProcessor.natsJetstream.enabled }}
-    - type: nats-jetstream
-      metadata:
-        natsServerMonitoringEndpoint: {{ $fpMonitoringEndpoint | quote }}
-        useHttps: {{ ternary "true" "false" $fpUseHttps | quote }}
-        account: "$G"
-        stream: {{ .Values.keda.fileProcessor.natsJetstream.stream | quote }}
-        consumer: {{ .Values.keda.fileProcessor.natsJetstream.consumer | quote }}
-        lagThreshold: {{ .Values.keda.fileProcessor.natsJetstream.lagThreshold | quote }}
-        activationLagThreshold: "0"
-    {{- end }}
-    {{- if $fileProcessorHibernated }}
     - type: cron
       metadata:
         timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
@@ -93,11 +82,16 @@ spec:
         start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         desiredReplicas: {{ .Values.hibernation.workloads.fileProcessor.minReplicasDay | quote }}
-    {{- end }}
+{{- end }}
 {{- end }}
 
 {{- if .Values.keda.backend.enabled }}
 {{- $backendHibernated := and .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+{{- /* KEDA refuses a ScaledObject without a trigger, and this one also takes the
+       replica count and the HPA away from the backend Deployment. */}}
+{{- if not (or .Values.keda.backend.natsJetstream.enabled $backendHibernated) }}
+{{- fail "keda.backend has no trigger: set keda.backend.natsJetstream.enabled=true or keda.backend.enabled=false" }}
+{{- end }}
 {{- $backendMonitoringRaw := default (printf "%s-nats:8222" .Release.Name) .Values.keda.backend.natsJetstream.monitoringEndpoint }}
 {{- $backendUseHttps := hasPrefix "https://" $backendMonitoringRaw }}
 {{- $backendMonitoringEndpoint := $backendMonitoringRaw | trimPrefix "https://" | trimPrefix "http://" }}
@@ -120,19 +114,6 @@ spec:
   cooldownPeriod: {{ .Values.keda.backend.cooldownPeriod }}
   pollingInterval: {{ .Values.keda.backend.pollingInterval }}
   triggers:
-    {{- if .Values.keda.backend.redisQueue.enabled }}
-    - type: redis
-      metadata:
-        address: {{ default (printf "%s-redis-master:6379" .Release.Name) .Values.keda.backend.redisQueue.address | quote }}
-        listName: {{ .Values.keda.backend.redisQueue.listName | quote }}
-        listLength: {{ .Values.keda.backend.redisQueue.listLength | quote }}
-        databaseIndex: {{ .Values.keda.backend.redisQueue.databaseIndex | quote }}
-        enableTLS: "false"
-      {{- if .Values.keda.redisAuth.enabled }}
-      authenticationRef:
-        name: {{ include "university-ecosystem.fullname" . }}-trigger-auth-redis
-      {{- end }}
-    {{- end }}
     {{- if .Values.keda.backend.natsJetstream.enabled }}
     - type: nats-jetstream
       metadata:
@@ -157,6 +138,55 @@ spec:
         start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
         end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
         desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
+    {{- end }}
+{{- end }}
+
+{{- if and (not .Values.keda.backend.enabled) .Values.hibernation.enabled .Values.hibernation.workloads.backend.enabled }}
+{{- if and .Values.backend.autoscaling.enabled (not (or .Values.backend.autoscaling.targetCPUUtilizationPercentage .Values.backend.autoscaling.targetMemoryUtilizationPercentage)) }}
+{{- fail "backend.autoscaling needs a CPU or a memory target" }}
+{{- end }}
+---
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ include "university-ecosystem.fullname" . }}-backend-hibernation
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "university-ecosystem.labels" . | nindent 4 }}
+    app.kubernetes.io/component: backend
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "university-ecosystem.fullname" . }}-backend
+  minReplicaCount: 0
+  maxReplicaCount: {{ ternary .Values.backend.autoscaling.maxReplicas .Values.hibernation.workloads.backend.maxReplicasDay .Values.backend.autoscaling.enabled }}
+  triggers:
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        desiredReplicas: {{ .Values.hibernation.schedules.offPeak.desiredReplicas | quote }}
+    - type: cron
+      metadata:
+        timezone: {{ .Values.hibernation.schedules.offPeak.timezone | quote }}
+        start: {{ .Values.hibernation.schedules.offPeak.end | quote }}
+        end: {{ .Values.hibernation.schedules.offPeak.start | quote }}
+        desiredReplicas: {{ .Values.hibernation.workloads.backend.minReplicasDay | quote }}
+    {{- if .Values.backend.autoscaling.enabled }}
+    {{- if .Values.backend.autoscaling.targetCPUUtilizationPercentage }}
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.backend.autoscaling.targetCPUUtilizationPercentage | quote }}
+    {{- end }}
+    {{- if .Values.backend.autoscaling.targetMemoryUtilizationPercentage }}
+    - type: memory
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.backend.autoscaling.targetMemoryUtilizationPercentage | quote }}
+    {{- end }}
     {{- end }}
 {{- end }}
 

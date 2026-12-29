@@ -67,13 +67,14 @@ def _request() -> MagicMock:
 
 def _service(*, db: object | None = None) -> AuthService:
     auth_repo = MagicMock()
-    auth_repo.db = db if db is not None else MagicMock()
+    auth_repo.db = db if db is not None else MagicMock(execute=AsyncMock())
     auth_repo.mark_password_reset_token_used = AsyncMock()
     auth_repo.invalidate_all_user_password_reset_tokens = AsyncMock()
     uow = MagicMock()
     uow.__aenter__.return_value = uow
     uow.__aexit__.return_value = None
     uow.commit = AsyncMock()
+    uow.rollback = AsyncMock()
     user_repo = MagicMock()
     user_repo.update = AsyncMock()
     return AuthService(
@@ -361,10 +362,10 @@ async def test_reset_success_pins_locks_arguments_and_revocation_scope(
     )
 
 
-async def test_reset_without_epoch_attribute_starts_from_zero_and_ignores_non_int_revoke(
+async def test_reset_without_epoch_attribute_starts_from_zero(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A user lacking ``mfa_epoch`` rotates to 1; a non-integer revoke count is 0."""
+    """A user lacking ``mfa_epoch`` rotates to 1."""
 
     user_id = uuid.uuid4()
     service = _service()
@@ -373,7 +374,9 @@ async def test_reset_without_epoch_attribute_starts_from_zero_and_ignores_non_in
         side_effect=[record, record]
     )
     service.user_repo.get = AsyncMock(return_value=_user(user_id))
-    service.session_repo.revoke_all_for_user = MagicMock(return_value=None)
+    monkeypatch.setattr(
+        auth_module, "revoke_sessions_matching", AsyncMock(return_value=0)
+    )
     request = _request()
 
     await service.perform_password_reset("opaque-token", _NEW_PASSWORD, request)
@@ -701,12 +704,19 @@ async def test_initiate_reset_seals_utc_expiry_queues_email_and_logs_initiation(
 @pytest.mark.parametrize(
     ("environment", "ticks", "expected_sleep"),
     [
-        ("testing", [10.0, 10.5], 2.0),
+        ("testing", [10.0, 10.2], 0.3),
+        ("testing", [10.0, 10.5], None),
         ("TESTING", [10.0, 10.2], 0.3),
         ("production", [10.0, 10.2], 0.3),
         ("production", [10.0, 10.5], None),
     ],
-    ids=["testing-budget", "uppercase-env-uses-default", "prod-budget", "exact-zero"],
+    ids=[
+        "testing-budget",
+        "testing-exact-zero",
+        "uppercase-env",
+        "prod-budget",
+        "exact-zero",
+    ],
 )
 async def test_initiate_reset_normalizes_timing_budget_in_finally(
     monkeypatch: pytest.MonkeyPatch,

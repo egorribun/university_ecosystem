@@ -9,7 +9,6 @@ from __future__ import annotations
 from io import BytesIO
 from typing import Any
 
-from defusedxml.ElementTree import fromstring as parse_svg_string
 from PIL import Image, ImageOps, UnidentifiedImageError
 from PIL.Image import Resampling
 
@@ -238,16 +237,6 @@ def _resolve_resample_filter() -> Resampling:
     return lanczos
 
 
-def sanitize_svg(data: bytes) -> bytes:
-    """Validate and sanitize SVG data to prevent XXE and other XML-based attacks."""
-    try:
-        # defusedxml will raise an error if it finds any suspicious XML
-        parse_svg_string(data)
-        return data
-    except Exception as exc:  # RZ-22-01-JUSTIFIED: convert-to-domain ValueError for invalid or malicious SVG data
-        raise ValueError("Invalid or malicious SVG data") from exc
-
-
 def _optimize_image_pillow(
     data: bytes,
     *,
@@ -292,9 +281,9 @@ def optimize_image(
     The helper ensures the image fits within the configured bounding box,
     strips EXIF metadata, and converts to WebP format.
     """
-    # Handle SVG separately (no raster processing needed)
+    # Reject SVG before any pyvips or Pillow call so librsvg cannot rasterize it
     if content_type == "image/svg+xml" or data.lstrip().startswith(b"<svg"):
-        return sanitize_svg(data), "image/svg+xml"
+        raise ValueError("SVG images are not supported")
 
     # Resolve dimensions with sensible defaults
     max_w = int(max_width or 1920)

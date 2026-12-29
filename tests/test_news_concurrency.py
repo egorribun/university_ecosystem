@@ -1,61 +1,76 @@
-import asyncio
 import uuid
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.exc import IntegrityError
 
 from app.repositories.news_repository import NewsRepository
 
 
+class _ExecuteResult:
+    def __init__(self, rowcount: int) -> None:
+        self.rowcount = rowcount
+
+
 @pytest.mark.asyncio
 async def test_toggle_like_concurrency():
-    """
-    Test that concurrent toggle_like calls do not cause IntegrityErrors
-    or corrupted states.
-    """
-    # We need a real-ish or highly controlled mock DB session
-    # that implements with_for_update or simulates its effects.
-
+    """Verify toggle_like enforces ON CONFLICT DO NOTHING and toggles sequentially."""
     mock_db = AsyncMock()
-    from unittest.mock import MagicMock
-
     mock_db.add = MagicMock()
     repo = NewsRepository(mock_db)
     news_id = uuid.uuid4()
     user_id = uuid.uuid4()
 
-    # Simulate a sequence:
-    # 1. 10 tasks all try to toggle.
-    # 2. They should all see the same locked state if serialized.
-
-    lock = asyncio.Lock()
-    execution_order = []
+    rows: set[tuple[uuid.UUID, uuid.UUID]] = set()
+    insert_rowcounts: list[int] = []
+    delete_rowcounts: list[int] = []
 
     async def mock_execute(stmt):
-        # Check if it's the SELECT FOR UPDATE
-        # This is a bit complex to mock perfectly, but we can simulate the result.
-        async with lock:
-            execution_order.append("locked")
-            # Simulate a small delay to induce race if lock was missing
-            await asyncio.sleep(0.01)
-            from unittest.mock import MagicMock
+        compiled = stmt.compile(dialect=postgresql.dialect())
+        sql = " ".join(str(compiled).split()).lower()
+        params = compiled.params
+        key = (
+            next(v for k, v in params.items() if k.startswith("user_id")),
+            next(v for k, v in params.items() if k.startswith("news_id")),
+        )
 
-            mock_res = MagicMock()
-            # Return None (no like yet) for all calls initially
-            mock_res.scalar_one_or_none.return_value = None
-            return mock_res
+        if getattr(stmt, "is_insert", False):
+            has_on_conflict = "on conflict (user_id, news_id) do nothing" in sql
+            if key in rows:
+                if not has_on_conflict:
+                    raise IntegrityError(
+                        sql, params, Exception("duplicate key violation")
+                    )
+                insert_rowcounts.append(0)
+                return _ExecuteResult(rowcount=0)
+            if not has_on_conflict:
+                raise AssertionError(
+                    "toggle_like insert must use ON CONFLICT (user_id, news_id) DO NOTHING"
+                )
+            rows.add(key)
+            insert_rowcounts.append(1)
+            return _ExecuteResult(rowcount=1)
+
+        if getattr(stmt, "is_delete", False):
+            if key in rows:
+                rows.remove(key)
+                delete_rowcounts.append(1)
+                return _ExecuteResult(rowcount=1)
+            delete_rowcounts.append(0)
+            return _ExecuteResult(rowcount=0)
+
+        raise AssertionError(f"Unexpected statement in toggle_like: {sql}")
 
     mock_db.execute.side_effect = mock_execute
 
-    # Run 10 concurrent requests
-    await asyncio.gather(*(repo.toggle_like(news_id, user_id) for _ in range(10)))
+    # Confirm deterministic single-creation then conflict-driven removal.
+    assert await repo.toggle_like(news_id, user_id) is True
+    assert insert_rowcounts == [1]
+    assert delete_rowcounts == []
+    assert rows == {(user_id, news_id)}
 
-    # Verify that mock_db.execute was called 10 times
-    assert mock_db.execute.call_count == 10
-
-    # Verify that db.add was called for results that return True
-    # in a real DB, with_for_update would ensure they don't ALL see None.
-    # Our mock simulates the serialization if they wait on the lock.
-    # However, the repo code itself handles the lock via DB transaction.
-    # To truly test this, we'd need an integration test with a real DB.
-    # For now, this verifies the call pattern.
+    assert await repo.toggle_like(news_id, user_id) is False
+    assert insert_rowcounts == [1, 0]
+    assert delete_rowcounts == [1]
+    assert rows == set()

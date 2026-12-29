@@ -832,11 +832,12 @@ function Assert-TemporalBootstrapRunningPeers {
             if ($null -eq $mount) { throw 'A running container mount entry is invalid.' }
             switch -CaseSensitive ([string]$mount.Type) {
                 'bind' {
-                    $bindSource = ConvertFrom-TemporalRuntimeBindPath -Path ([string]$mount.Source)
-                    $source = [string]$bindSource
+                    $rawSource = [string]$mount.Source
                     # Docker Desktop's daemon socket is a VM-local socket, not
                     # a Windows host bind. The daemon itself is trusted.
-                    if ($windows -and $bindSource -ceq '/var/run/docker.sock') { continue }
+                    if ($windows -and $rawSource -ceq '/var/run/docker.sock') { continue }
+                    $bindSource = ConvertFrom-TemporalRuntimeBindPath -Path $rawSource
+                    $source = [string]$bindSource
                     $source = Resolve-TemporalBootstrapExistingPath -Path $bindSource
                     $prefix = $source.TrimEnd([char[]]@('/', '\')) + [System.IO.Path]::DirectorySeparatorChar
                     if ([string]::Equals($source, $profile, $comparison) -or $profile.StartsWith($prefix, $comparison) -or

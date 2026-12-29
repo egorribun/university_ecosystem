@@ -115,6 +115,8 @@ func proxyStatus(t *testing.T, cfg proxyConfig) int {
 	t.Helper()
 	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+cfg.listenAddr+"/api/v1/news", nil)
 	require.NoError(t, err)
+	// A spare connection that never carries a request would hold up the shutdown.
+	request.Close = true
 	response, err := http.DefaultClient.Do(request)
 	require.NoError(t, err)
 	if response == nil {

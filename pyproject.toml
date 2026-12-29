@@ -31,7 +31,6 @@ dependencies = [
   "brotli-asgi>=1.6.0,<2",                             # SEC-09: cap ASGI middleware major upgrades
   "clamd>=1.0.2,<2",                                   # SEC-09: cap scanner client major upgrades
   "cryptography>=50.0.0,<51",                          # SEC-09: cap crypto API changes; >=50 fixes CVE-2026-69247
-  "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   "email-validator>=2.3.0,<3",  # upper bound prevents silent major-version breakage
   "fastapi>=0.142.2,<0.143",                          # tight minor bound; update consciously
   "grpcio>=1.81.0,<1.85",  # 1.82.0 was yanked
@@ -63,7 +62,6 @@ dependencies = [
   "pydantic-settings>=2.13.1,<3",
   "pyjwt>=2.15.1,<3",                                  # SEC-09: CVE-2026-101918 fix; cap JWT API major upgrades
   "pyotp>=2.9,<3",                                    # TD-06 (audit 2026-03-15): upper bound; Dependabot will open a PR for v3
-  "pyroscope-io>=1.0.4,<2 ; sys_platform != 'win32'", # SEC-09: cap profiler API major upgrades
   "python-dotenv>=1.2.2,<2",                           # SEC-09: cap environment loader major upgrades
   "python-magic>=0.4.27,<1",                           # SEC-09: cap libmagic wrapper major upgrades
   "python-multipart>=0.0.26,<1",                       # SEC-09: cap multipart parser major upgrades
@@ -213,7 +211,6 @@ module = [
   "starlette.*",
   "anyio",
   "nh3",
-  "defusedxml.*",
   "dishka.*",
   "opentelemetry.*",
   "uvicorn",
@@ -232,7 +229,6 @@ module = [
   "pydantic_settings.*",
   "authzed.*",
   "grpcutil.*",
-  "pyroscope",
   "magic",
   "rust_ext",
   "zxcvbn",
@@ -405,6 +401,9 @@ dev = [
   "diff-cover>=9.2.0",
   # Runtime dependency hygiene gate ([tool.deptry], CI quality job).
   "deptry==0.25.1",
+  # XML parser of the JUnit report checks in scripts/ and .github/scripts/;
+  # app/ does not parse XML, so the production image does not carry it.
+  "defusedxml>=0.7.1,<1",                              # SEC-09: cap XML parser major upgrades
   # The deterministic OSV adapter imports pip-audit's frozen dependency
   # parser and service contracts in its backend regression tests. Keep the
   # exact security pin in the shared dev group so every pytest shard has the
@@ -501,7 +500,6 @@ skips = [
 known_first_party = ["app"]
 
 [tool.deptry.package_module_name_map]
-pyroscope-io = "pyroscope"
 
 [tool.deptry.per_rule_ignores]
 # Required at runtime without an `import` in app/:
@@ -513,7 +511,9 @@ pyroscope-io = "pyroscope"
 # image by docs/runbooks/s3-seaweedfs-cutover.md; it must remain in --no-dev installs.
 # uvloop - event loop of the server workers: app.server.spiffe_worker.BackendWorker
 # keeps uvicorn's loop="auto", which imports uvloop whenever it is installed.
-DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "python-dotenv", "python-multipart", "uvloop"]
+# psycopg - scripts/backup_db.py, imported by the backup-agent service of
+# docker-compose.prod.yml, which runs in the backend image (--no-dev install).
+DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "psycopg", "python-dotenv", "python-multipart", "uvloop"]
 # Framework internals imported alongside the frameworks that pin them.
 DEP003 = ["pydantic_core"]
 
@@ -730,7 +730,6 @@ also_copy = [
     "frontend/tests/e2e/a11y-messenger.spec.ts",
     "frontend/tests/e2e/a11y-public.spec.ts",
     "frontend/tests/e2e/schedule-view.spec.ts",
-    "frontend/tests/e2e/visual-regression.spec.ts",
     "frontend/tests/e2e/events-history-scroll-restoration.spec.ts",
     # Source-reading contracts scan every authored frontend source and e2e file
     # (POST-form markers, the axe-core asset users, SSR entrypoint reads, CSP

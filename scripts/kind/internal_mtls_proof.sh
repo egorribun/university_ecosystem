@@ -255,6 +255,8 @@ redis:
   metrics:
     passwordFileInitImage: {repository: "${LOCAL_REGISTRY_ADDRESS}/university-backend",
       digest: "${BACKEND_IMAGE_DIGEST:-}", pullPolicy: Always}
+notificationsWorker:
+  enabled: false
 ${backend_fields}
 EOF
 }
@@ -536,25 +538,6 @@ spec:
 EOF
   kubectl apply -f "${WORK_DIR}/temporal-dev.yaml" || return 1
   kubectl -n "$NAMESPACE" rollout status deployment/ue-aud373-temporal-dev --timeout=120s
-}
-
-wait_for_file_process_stream() {
-  local attempt pods pod logs
-  for ((attempt = 1; attempt <= 120; attempt++)); do
-    pods="$(kubectl -n "$NAMESPACE" get pods \
-      -l "app.kubernetes.io/instance=${RELEASE},app.kubernetes.io/component=backend" \
-      --output=name)" || return 1
-    while IFS= read -r pod; do
-      [[ -n "$pod" ]] || continue
-      logs="$(kubectl -n "$NAMESPACE" logs "$pod" --all-containers=true --tail=500 2>/dev/null || true)"
-      if grep -Fq 'Connected to NATS JetStream (6 file-backed streams provisioned)' <<<"$logs"; then
-        return 0
-      fi
-    done <<<"$pods"
-    sleep 1
-  done
-  log "backend did not confirm NATS files.process stream provisioning"
-  return 1
 }
 
 # Rollout status returns as soon as the Pods are Ready. kube-proxy programs their
@@ -1008,11 +991,10 @@ EOF
     --set-file "backend.config.jwtPrivateKeyPEM=${WORK_DIR}/jwt-private.pem" \
     --set-file "gateway.config.jwtSecret=${WORK_DIR}/secret-files/gateway-jwt"
   kubectl -n "$NAMESPACE" rollout status "deployment/${BACKEND_SVC}" --timeout=600s
-  wait_for_file_process_stream || return 1
   openssl rsa -in "${WORK_DIR}/jwt-private.pem" -pubout \
     -out "${WORK_DIR}/jwt-public.pem" >/dev/null 2>&1 || return 1
-  # The backend owns the FILES_PROCESS stream. Enable the real worker only after
-  # backend startup has confirmed provisioning, so its subscriber cannot race it.
+  # Enable the real worker only after the backend is ready: it serves the public
+  # keys (JWKS) the processor reads when it starts.
   helm upgrade --install "$RELEASE" "${ROOT_DIR}/charts/university-ecosystem" \
     --namespace "$NAMESPACE" \
     --values "${WORK_DIR}/values.yaml" \

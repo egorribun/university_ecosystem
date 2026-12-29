@@ -11,8 +11,9 @@ import { resolveLoaderLang } from "@/utils/loaderLang"
 import NewsDetail from "@/pages/NewsDetail"
 
 function NewsDetailRoute() {
+  const { id } = Route.useParams()
   return (
-    <FeatureErrorBoundary featureName="news-detail">
+    <FeatureErrorBoundary key={id} featureName="news-detail">
       <Suspense fallback={null}>
         <NewsDetail />
       </Suspense>

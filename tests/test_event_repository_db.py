@@ -183,13 +183,12 @@ async def test_event_file_urls_and_delete(event_repo_db, db_session, user_factor
     assert len(files) == 1
     assert files[0].id == event_file.id
     assert files[0].event_id == event.id
+    assert files[0].file_url == "http://example.com/file.pdf"
 
-    urls = await event_repo_db.get_event_file_urls(event.id)
-    assert "http://example.com/file.pdf" in urls
-
-    await event_repo_db.delete_event_files(event.id)
+    deleted_urls = await event_repo_db.delete_event_files(event.id)
+    assert deleted_urls == ["http://example.com/file.pdf"]
     await db_session.flush()
-    assert await event_repo_db.get_event_file_urls(event.id) == []
+    assert await event_repo_db.get_event_files(event.id) == []
 
 
 @pytest.mark.asyncio

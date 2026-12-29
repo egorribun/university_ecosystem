@@ -227,8 +227,9 @@ def test_slack_notification_retains_trusted_main_and_failure_admission() -> None
         "&& contains(needs.*.result, 'failure') }}"
     )
     assert job["steps"].index(verify) < job["steps"].index(detect)
-    assert '"$EVENT_SHA" != "$trusted_sha"' in verify["run"]
-    assert '"$WORKFLOW_SHA" != "$trusted_sha"' in verify["run"]
+    assert '"$EVENT_SHA" != "$WORKFLOW_SHA"' in verify["run"]
+    assert "compare/$EVENT_SHA...$trusted_sha" in verify["run"]
+    assert '"$relation" != "identical" && "$relation" != "ahead"' in verify["run"]
     assert "exit 1" in verify["run"]
     assert "continue-on-error" not in verify
 

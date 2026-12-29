@@ -122,10 +122,10 @@ describe("Checkbox survivor contract", () => {
       "border-(--border-control)",
       "bg-surface",
       "hover:border-brand",
-      "peer-focus-visible:ring-4",
-      "peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
+      "peer-focus-visible:shadow-focus",
       "custom-checkbox"
     )
+    expect(visual).not.toHaveClass("peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]")
     expect(visual?.className).not.toMatch(/glass|backdrop-blur|shadow-glow|rounded-(?:full|md|lg)/)
     // The 44px label overlaps the row through a negative margin, so the box
     // itself lines up with the field edge instead of sitting 12px inside it.
@@ -498,7 +498,7 @@ describe("DataTablePagination survivor contract", () => {
       "40",
       "50",
     ])
-    fireEvent.mouseDown(screen.getByRole("option", { name: "30" }))
+    fireEvent.click(screen.getByRole("option", { name: "30" }))
     expect(table.setPageSize).toHaveBeenCalledWith(30)
   })
 

@@ -364,6 +364,51 @@ def test_resolve_client_ip_reads_rfc7239_node_ports_behind_trusted_gateway(
 
 
 @pytest.mark.parametrize(
+    ("header_name", "first_value", "second_value"),
+    [
+        (b"forwarded", b"for=1.2.3.4", b"for=203.0.113.5"),
+        (b"x-forwarded-for", b"1.2.3.4", b"203.0.113.5"),
+    ],
+)
+def test_resolve_client_ip_joins_repeated_proxy_headers(
+    monkeypatch: pytest.MonkeyPatch,
+    header_name: bytes,
+    first_value: bytes,
+    second_value: bytes,
+) -> None:
+    monkeypatch.setattr(settings, "trusted_proxies_list", ["127.0.0.1"])
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers=Headers(
+            raw=[
+                (header_name, first_value),
+                (header_name, second_value),
+            ]
+        ),
+    )
+    assert resolve_client_ip(request) == "203.0.113.5"
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [
+        {"X-Forwarded-For": "203.0.113.5"},
+        {"Forwarded": "for=203.0.113.5"},
+    ],
+)
+def test_resolve_client_ip_accepts_plain_header_mapping(
+    monkeypatch: pytest.MonkeyPatch,
+    headers: dict[str, str],
+) -> None:
+    monkeypatch.setattr(settings, "trusted_proxies_list", ["127.0.0.1"])
+    request = SimpleNamespace(
+        client=SimpleNamespace(host="127.0.0.1"),
+        headers=headers,
+    )
+    assert resolve_client_ip(request) == "203.0.113.5"
+
+
+@pytest.mark.parametrize(
     ("raw", "expected"),
     [
         ("203.0.113.9", "203.0.113.9"),

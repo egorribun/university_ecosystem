@@ -323,13 +323,6 @@ async def test_loaded_messages_carry_senders_attachments_and_quotes(
     assert [item.filename for item in last.attachments] == ["a.pdf"]
 
     db_session.expunge_all()
-    loaded = await repo.get_by_id(chat_id, load_messages=True)
-    assert loaded is not None
-    by_id = {message.id: message for message in loaded.messages}
-    assert by_id[reply_id].sender is not None
-    assert [item.filename for item in by_id[reply_id].attachments] == ["a.pdf"]
-
-    db_session.expunge_all()
     one = await repo.get_message_by_id(reply_id)
     assert one is not None
     assert one.replied_to is not None

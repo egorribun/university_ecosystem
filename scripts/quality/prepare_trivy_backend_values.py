@@ -121,6 +121,8 @@ def _profile_values(name: str, image_repository: str, digest: str) -> dict[str, 
             "backend": {"image": image},
             "outboxWorker": {"image": dict(image)},
             "redis": {"metrics": {"passwordFileInitImage": dict(image)}},
+            # Off by default in the chart; the scan keeps covering its templates.
+            "fileProcessor": {"enabled": True},
         }
     if name == "redis-compat":
         return {

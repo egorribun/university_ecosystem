@@ -85,57 +85,10 @@ async def test_initiate_email_change_skips_dto_refresh_and_second_attach():
         patch.object(auth_module, "attach_pending_email", new=attach),
         patch.object(auth_module.send_auth_email, "kick", new=AsyncMock()),
     ):
-        result = await service.initiate_email_change(
-            user, payload, MagicMock(), BackgroundTasks()
-        )
+        result = await service.initiate_email_change(user, payload, MagicMock())
 
     assert result is user
     service.uow.session.refresh.assert_not_awaited()
-    attach.assert_awaited_once_with(service.auth_repo.db, user)
-
-
-async def test_confirm_email_change_skips_second_attach_for_same_db_user():
-    service = _service()
-    user = MagicMock()
-    user.id = uuid4()
-    user.mfa_epoch = 0
-    user.mfa_default_method = None
-    record = SimpleNamespace(
-        id=7,
-        user_id=user.id,
-        used=False,
-        new_email="new@example.com",
-        expires_at=datetime.now(UTC) + timedelta(minutes=10),
-    )
-    service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    service.user_repo.check_email_exists = AsyncMock(return_value=False)
-    service.user_repo._get_orm = AsyncMock(return_value=user)
-    execute_result = MagicMock()
-    execute_result.scalars.return_value = []
-    service.auth_repo.db.execute = AsyncMock(return_value=execute_result)
-    service.auth_repo.db.flush = AsyncMock()
-    service.auth_repo.mark_email_change_token_used = AsyncMock()
-    service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
-    attach = AsyncMock(return_value=user)
-
-    with (
-        patch("app.services.auth_service.resolve_locale", return_value="en"),
-        patch.object(
-            auth_module,
-            "ensure_mfa_relationships_loaded",
-            new=AsyncMock(return_value=user),
-        ),
-        patch.object(auth_module, "attach_pending_email", new=attach),
-        patch.object(
-            auth_module,
-            "refresh_user_mfa_preferences",
-            new=AsyncMock(return_value=None),
-        ),
-        patch("app.core.csrf.signal_csrf_rotation"),
-    ):
-        result = await service.confirm_email_change(user, "token", MagicMock())
-
-    assert result is user
     attach.assert_awaited_once_with(service.auth_repo.db, user)
 
 

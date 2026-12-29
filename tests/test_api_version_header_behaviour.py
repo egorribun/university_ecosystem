@@ -4,12 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from app.core.versioning import API_V1_PREFIX, API_VERSION, assert_semver
-
-
-def test_api_version_constants() -> None:
-    assert API_VERSION == "1.1.1"
-    assert API_V1_PREFIX == "/api/v1"
+from app.core.versioning import assert_semver
 
 
 def test_assert_semver_accepts_valid_versions() -> None:

@@ -20,15 +20,12 @@ export interface IndicatorRect {
 //   - activeKey change
 //   - window resize
 //   - any item resizing (ResizeObserver per-item)
-const escapeSelectorIdent = (value: string): string =>
-  typeof CSS !== "undefined" && typeof CSS.escape === "function"
-    ? CSS.escape(value)
-    : value.replace(/([^\w-])/g, "\\$1")
+const TAB_KEY_ATTR = "data-tab-key"
+const TAB_KEY_SELECTOR = "[data-tab-key]"
 
 export function useSlidingIndicator(
   containerRef: RefObject<HTMLElement | null>,
-  activeKey: string | null,
-  attributeName = "data-tab-key"
+  activeKey: string | null
 ): IndicatorRect | null {
   const [rect, setRect] = useState<IndicatorRect | null>(null)
 
@@ -39,11 +36,9 @@ export function useSlidingIndicator(
       return
     }
 
-    const attrSelector = `[${escapeSelectorIdent(attributeName)}]`
-
     const update = () => {
-      const target = Array.from(container.querySelectorAll<HTMLElement>(attrSelector)).find(
-        (el) => el.getAttribute(attributeName) === activeKey
+      const target = Array.from(container.querySelectorAll<HTMLElement>(TAB_KEY_SELECTOR)).find(
+        (el) => el.getAttribute(TAB_KEY_ATTR) === activeKey
       )
       if (!target) {
         setRect(null)
@@ -66,7 +61,7 @@ export function useSlidingIndicator(
 
     // Observe each item for size changes (i18n switch, content reflow)
     const observer = new ResizeObserver(update)
-    const items = container.querySelectorAll<HTMLElement>(attrSelector)
+    const items = container.querySelectorAll<HTMLElement>(TAB_KEY_SELECTOR)
     items.forEach((item) => observer.observe(item))
     observer.observe(container)
 
@@ -75,7 +70,7 @@ export function useSlidingIndicator(
       observer.disconnect()
       window.removeEventListener("resize", update)
     }
-  }, [containerRef, activeKey, attributeName])
+  }, [containerRef, activeKey])
 
   return rect
 }

@@ -112,6 +112,7 @@ class TestJWTKidRotation:
         token = self._mint_token(
             kid=self._UNKNOWN_KID,
             secret="unknown-kid-test-key-at-least-32-bytes",  # pragma: allowlist secret
+            extra_claims={"iss": settings.jwt_issuer},
         )
         with patch("app.auth.security.settings", **self._settings_patch()):
             payload = decode_token(token)
@@ -119,14 +120,22 @@ class TestJWTKidRotation:
 
     def test_missing_kid_rejected(self) -> None:
         """Token without a kid header is rejected (enforcement)."""
-        token = self._mint_token(include_kid=False, secret=self._ACTIVE_SECRET)
+        token = self._mint_token(
+            include_kid=False,
+            secret=self._ACTIVE_SECRET,
+            extra_claims={"iss": settings.jwt_issuer},
+        )
         with patch("app.auth.security.settings", **self._settings_patch()):
             payload = decode_token(token)
         assert payload is None
 
     def test_empty_registry_rejects_all(self) -> None:
         """If the key registry is empty, all tokens are rejected."""
-        token = self._mint_token(kid=self._ACTIVE_KID, secret=self._ACTIVE_SECRET)
+        token = self._mint_token(
+            kid=self._ACTIVE_KID,
+            secret=self._ACTIVE_SECRET,
+            extra_claims={"iss": settings.jwt_issuer},
+        )
         patch_settings = self._settings_patch()
         patch_settings["jwt_signing_key_registry"] = {}
         with patch("app.auth.security.settings", **patch_settings):
@@ -137,6 +146,7 @@ class TestJWTKidRotation:
         token = self._mint_token(
             kid=self._ACTIVE_KID,
             secret="wrong-test-key-that-is-at-least-32-bytes",  # pragma: allowlist secret
+            extra_claims={"iss": settings.jwt_issuer},
         )
         with patch("app.auth.security.settings", **self._settings_patch()):
             assert decode_token(token) is None

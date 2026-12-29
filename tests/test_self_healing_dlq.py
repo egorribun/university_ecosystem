@@ -6,18 +6,15 @@ from __future__ import annotations
 
 import asyncio
 import json
-from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any, ClassVar
-from unittest.mock import AsyncMock, MagicMock
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app.api.deps import get_current_admin_user_from_dishka, get_current_user
 from app.core.database import get_db, get_read_db
-from app.core.event_dlq import DeadLetterQueue as InMemoryDLQ
-from app.core.events import DomainEvent
 from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
 from app.main import app
 from app.models.dead_letter import DeadLetterJob, JobStatus
@@ -25,116 +22,8 @@ from app.workers.dead_letter_queue import (
     DeadLetterQueue as DBDeadLetterQueue,
 )
 
-
-@dataclass
-class DummyDomainEvent(DomainEvent):
-    """Dummy domain event for DLQ testing."""
-
-    EVENT_TYPE: ClassVar[str] = "test.dummy_event"
-    data: str = "test_payload"
-
-
 # ---------------------------------------------------------------------------
-# In-Memory Domain Event DLQ Tests
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_in_memory_dlq_auto_replay_success() -> None:
-    """Test automated replay of in-memory failed domain events."""
-    dlq = InMemoryDLQ(max_size=100)
-    mock_bus = AsyncMock()
-
-    event1 = DummyDomainEvent(data="event_1")
-    event2 = DummyDomainEvent(data="event_2")
-
-    await dlq.add(event1, ValueError("Error 1"))
-    await dlq.add(event2, RuntimeError("Error 2"))
-    assert dlq.size == 2
-
-    success, failed = await dlq.auto_replay(bus=mock_bus, batch_size=10)
-    assert success == 2
-    assert failed == 0
-    assert dlq.size == 0
-    assert mock_bus.publish.call_count == 2
-
-
-@pytest.mark.asyncio
-async def test_in_memory_dlq_thundering_herd_prevention() -> None:
-    """Test that concurrent auto_replay calls do not execute in parallel."""
-    dlq = InMemoryDLQ()
-
-    slow_bus = AsyncMock()
-
-    async def slow_publish(event: DomainEvent, *, durable: bool = False) -> None:
-        await asyncio.sleep(0.1)
-
-    slow_bus.publish.side_effect = slow_publish
-
-    await dlq.add(DummyDomainEvent(data="test"), ValueError("err"))
-
-    # Launch two concurrent auto_replay tasks
-    task1 = asyncio.create_task(dlq.auto_replay(bus=slow_bus))
-    await asyncio.sleep(0.01)  # Ensure task1 acquires lock
-
-    # Task 2 should return early (0, 0) due to thundering herd lock
-    res2 = await dlq.auto_replay(bus=slow_bus)
-    res1 = await task1
-
-    assert res2 == (0, 0)
-    assert res1 == (1, 0)
-
-
-@pytest.mark.asyncio
-async def test_in_memory_dlq_exponential_backoff_and_max_retries() -> None:
-    """Test retry count increment, exponential backoff, and max retries drop."""
-    dlq = InMemoryDLQ()
-    failing_bus = AsyncMock()
-    failing_bus.publish.side_effect = RuntimeError("Handler still failing")
-
-    event = DummyDomainEvent(data="persistent_failure")
-    await dlq.add(event, RuntimeError("initial failure"))
-
-    # First auto_replay attempt with max_retries=2
-    success, failed = await dlq.auto_replay(
-        bus=failing_bus,
-        max_retries=2,
-        base_backoff=0.01,
-        max_backoff=0.05,
-    )
-    assert success == 0
-    assert failed == 1
-    assert dlq.size == 1  # Kept for retry #2
-
-    events = list(dlq._queue)
-    assert events[0].retry_count == 1
-
-    # Second auto_replay attempt -> reaches max_retries=2, dropped
-    success, failed = await dlq.auto_replay(
-        bus=failing_bus,
-        max_retries=2,
-        base_backoff=0.01,
-        max_backoff=0.05,
-    )
-    assert success == 0
-    assert failed == 1
-    assert dlq.size == 0  # Dropped from queue after max retries
-
-
-@pytest.mark.asyncio
-async def test_in_memory_dlq_replay_status_metrics() -> None:
-    """Test get_replay_status metrics output."""
-    dlq = InMemoryDLQ(max_size=500)
-    status = await dlq.get_replay_status()
-
-    assert status["size"] == 0
-    assert status["max_size"] == 500
-    assert status["is_replaying"] is False
-    assert status["auto_replay_enabled"] is False
-
-
-# ---------------------------------------------------------------------------
-# 3. DB-Backed DeadLetterJob Worker Tests
+# 1. DB-Backed DeadLetterJob Worker Tests
 # ---------------------------------------------------------------------------
 
 
@@ -219,11 +108,8 @@ async def test_db_dlq_auto_replay_jobs_failure_and_backoff() -> None:
 
 
 # ---------------------------------------------------------------------------
-# 4. Admin API Endpoint Tests
+# 2. Admin API Endpoint Tests
 # ---------------------------------------------------------------------------
-
-
-from unittest.mock import patch
 
 
 def test_admin_dlq_status_and_replay_api_routes() -> None:
@@ -276,7 +162,7 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
             assert res_status.status_code == 200
             data_status = res_status.json()
 
-            assert "in_memory_queue_depth" in data_status
+            assert "in_memory_queue_depth" not in data_status
             assert "db_pending" in data_status
             assert "circuit_breaker_state" in data_status
             assert "is_replaying" in data_status
@@ -291,7 +177,7 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
 
             assert data_replay["success"] is True
             assert data_replay["target"] == "all"
-            assert "in_memory_replayed" in data_replay
+            assert "in_memory_replayed" not in data_replay
             assert "db_replayed" in data_replay
     finally:
         for dep in overridden_keys:
@@ -299,37 +185,6 @@ def test_admin_dlq_status_and_replay_api_routes() -> None:
                 app.dependency_overrides[dep] = previous_overrides[dep]
             else:
                 app.dependency_overrides.pop(dep, None)
-
-
-@pytest.mark.asyncio
-async def test_cancelled_in_memory_dlq_probe_reopens_breaker() -> None:
-    breaker = RedisCircuitBreaker(failure_threshold=1, recovery_timeout=30.0)
-    breaker.record_failure()
-    breaker._last_failure_time = -1_000_000.0
-    assert breaker.state is CircuitState.HALF_OPEN
-
-    bus = AsyncMock()
-    entered = asyncio.Event()
-
-    async def block_publish(_event: DomainEvent, *, durable: bool = False) -> None:
-        entered.set()
-        await asyncio.Event().wait()
-
-    bus.publish.side_effect = block_publish
-    dlq = InMemoryDLQ(event_bus=bus, circuit_breaker=breaker)
-    await dlq.add(DummyDomainEvent(data="cancelled"), RuntimeError("initial"))
-
-    replay = asyncio.create_task(
-        dlq.auto_replay(rate_limit_delay=0, base_backoff=0, max_backoff=0)
-    )
-    await asyncio.wait_for(entered.wait(), timeout=2)
-    replay.cancel()
-
-    with pytest.raises(asyncio.CancelledError):
-        await replay
-
-    assert breaker.state is CircuitState.OPEN
-    assert dlq.is_replaying is False
 
 
 @pytest.mark.asyncio

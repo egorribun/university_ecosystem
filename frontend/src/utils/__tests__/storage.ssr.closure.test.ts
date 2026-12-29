@@ -18,7 +18,6 @@ describe("storage utilities in SSR", () => {
     expect(item.get()).toBe("fallback")
     expect(item.set("value")).toBe(false)
     expect(() => item.remove()).not.toThrow()
-    expect(item.exists()).toBe(false)
 
     vi.stubGlobal("window", originalWindow)
     vi.resetModules()

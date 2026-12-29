@@ -56,25 +56,56 @@ def test_all_static_compose_images_are_digest_pinned() -> None:
 
 def test_all_external_dockerfile_stages_are_digest_pinned() -> None:
     references: list[tuple[Path, str]] = []
-    paths = [
-        *ROOT.glob("Dockerfile*"),
-        *(ROOT / ".containers").rglob("Dockerfile*"),
-        *(ROOT / "services").rglob("Dockerfile*"),
-    ]
+    paths = {
+        path
+        for name in ("Dockerfile*", "*.Dockerfile")
+        for path in (
+            *ROOT.glob(name),
+            *(ROOT / "containers").rglob(name),
+            *(ROOT / "infrastructure").rglob(name),
+            *(ROOT / "services").rglob(name),
+        )
+        if path.suffix != ".dockerignore"
+    }
     for path in sorted(paths):
         stage_aliases: set[str] = set()
         for line in path.read_text(encoding="utf-8").splitlines():
-            match = re.match(r"^\s*FROM\s+(\S+)(?:\s+AS\s+(\S+))?", line, re.IGNORECASE)
+            match = re.match(
+                r"^\s*FROM\s+(?:--platform=\S+\s+)?(\S+)(?:\s+AS\s+(\S+))?",
+                line,
+                re.IGNORECASE,
+            )
             if match is None:
                 continue
             reference, alias = match.groups()
-            if reference not in stage_aliases and "$" not in reference:
+            # "scratch" is the reserved empty base, not an image that can be pinned.
+            if reference not in {*stage_aliases, "scratch"} and "$" not in reference:
                 references.append((path, reference))
             if alias:
                 stage_aliases.add(alias)
 
-    assert references, "No external Dockerfile stages were discovered"
+    # Every image the project builds is read, not only the files under services.
+    scanned = {path.relative_to(ROOT).as_posix() for path, _reference in references}
+    assert {
+        "backend.Dockerfile",
+        "frontend.Dockerfile",
+        "containers/quality/Dockerfile.performance-rust",
+        "infrastructure/observability/alloy/Dockerfile.docker-log-proxy",
+        "services/caddy/Dockerfile",
+    } <= scanned
     _assert_digest_pinned(references)
+
+
+def test_testcontainer_spicedb_is_the_image_that_compose_runs() -> None:
+    pattern = re.compile(r"authzed/spicedb:[^\s\"']+")
+    compose = set(
+        pattern.findall((ROOT / "docker-compose.yml").read_text(encoding="utf-8"))
+    )
+    fixtures = set(
+        pattern.findall((ROOT / "tests" / "conftest.py").read_text(encoding="utf-8"))
+    )
+    assert len(compose) == 1
+    assert fixtures == compose
 
 
 def test_static_kubernetes_images_are_digest_pinned() -> None:

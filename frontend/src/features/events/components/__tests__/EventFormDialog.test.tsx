@@ -46,6 +46,8 @@ vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 
 import { EventFormDialog } from "@/features/events/components/EventFormDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const draft: CreateEventPayload = {
   title: "Runtime event",
   starts_at: "2026-08-14T10:00:00Z",
@@ -99,7 +101,7 @@ describe("EventFormDialog", () => {
       callOrder.push("refresh")
     })
 
-    const file = new File(["img"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="en" />)
 
     await act(async () => mocks.props?.onCreated(draft, { imageFile: file, createdEventId: null }))
@@ -122,7 +124,7 @@ describe("EventFormDialog", () => {
       .mockRejectedValueOnce(uploadError)
       .mockResolvedValueOnce("https://cdn.example.com/retried.png")
 
-    const file = new File(["img"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     render(<EventFormDialog open onClose={onClose} onSuccess={onSuccess} language="ru" />)
 
     const firstAttempt = mocks.props?.onCreated(draft, { imageFile: file, createdEventId: null })
@@ -152,7 +154,7 @@ describe("EventFormDialog", () => {
   it("rejects whitespace-only upload URLs and patch failures with EventImageAttachError", async () => {
     const onClose = vi.fn()
     const onSuccess = vi.fn()
-    const file = new File(["img"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     mocks.createEvent.mockResolvedValueOnce({ id: "uuid-empty-url" })
     mocks.uploadEventImage.mockResolvedValueOnce("   ")
 

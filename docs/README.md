@@ -57,6 +57,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [event image retention under tenant RLS](runbooks/event-image-retention.md)
   - [Alpine APK mirror](runbooks/alpine-apk-mirror.md)
   - [kind deployment behind Envoy Gateway (v1.1, prepared)](runbooks/kind-envoy-deployment.md)
+  - [audit chain verification](runbooks/audit-chain.md)
 - [Observability configuration and reference examples](observability/README.md)
 - [Dependency cooldown emergency procedure](DEPENDENCY_COOLDOWN_EMERGENCY.md)
 - [Manual MFA verification checklist](manual-mfa-checklist.md)
@@ -101,8 +102,8 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 - Audit material:
   - [audit index and retention policy](audits/INDEX.md)
   - [full platform audit, October 2026](audits/AUDIT-2026-10.md)
-  - dated reviews under `audits/` and plans and specs under [superpowers/](superpowers/) are history that
-    the audit documents cite; they are not current plans
+  - dated reviews under `audits/` are history that the audit documents cite; they are not
+    current plans
 - [Machine-enforced quality contract](../quality/quality-contract.json)
 
 Legacy audit and plan archives were reconciled and removed from the working tree, without rewriting Git

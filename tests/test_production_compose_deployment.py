@@ -70,7 +70,8 @@ def _model(
         tmp_path,
         "prod-deployment-contract",
         *files,
-        profiles=("prod",),
+        # The temporal profile keeps the on-request services under contract.
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
     return model, overrides

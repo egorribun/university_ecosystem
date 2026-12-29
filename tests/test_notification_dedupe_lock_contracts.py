@@ -1,4 +1,4 @@
-"""Dedupe-lock, outbox deferral and CDC configuration contracts."""
+"""Dedupe-lock and already-notified contracts."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-import app.workers.cdc_outbox as cdc
 from app.models.notifications import Notification
 from app.services.chat import notification_service
 from app.services.notifications import dedupe, schedule_changes, system_release
@@ -124,44 +123,6 @@ async def test_chat_messages_lock_their_generic_message_key() -> None:
         await service.notify_new_message(message, [sender, recipient], sender)
 
     lock.assert_awaited_once_with(session, f"chat-message:{message.id}")
-
-
-# ---------------------------------------------------------------------------
-# CDC configuration
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("kwargs", "message"),
-    [
-        (
-            {"slot_name": "Bad-Slot"},
-            "slot_name must be a lowercase PostgreSQL identifier",
-        ),
-        (
-            {"publication_name": "Bad Pub"},
-            "publication_name must be a lowercase PostgreSQL identifier",
-        ),
-    ],
-)
-def test_cdc_rejects_non_identifier_names_exactly(kwargs, message: str) -> None:
-    with pytest.raises(ValueError) as error:
-        cdc.CdcOutboxWorker(nats_broker=AsyncMock(), **kwargs)
-
-    assert str(error.value) == message
-
-
-@pytest.mark.asyncio
-async def test_cdc_logs_the_publication_it_provisions() -> None:
-    worker = cdc.CdcOutboxWorker(nats_broker=AsyncMock(), publication_name="ue_pub")
-    conn = MagicMock()
-    conn.fetchval = AsyncMock(side_effect=[None, 1])
-    conn.execute = AsyncMock()
-
-    with patch.object(cdc, "logger") as logger:
-        await worker.provision_replication_resources(conn)
-
-    logger.info.assert_any_call("Provisioned replication publication '%s'", "ue_pub")
 
 
 @pytest.mark.asyncio

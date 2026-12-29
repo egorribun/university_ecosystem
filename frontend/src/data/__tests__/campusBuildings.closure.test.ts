@@ -48,14 +48,14 @@ describe("campus building data helpers", () => {
     // Keep the deterministic test vector readable while avoiding a false
     // high-entropy secret finding on one long hexadecimal literal.
     const expectedDigest = [
-      "0aa818e0",
-      "41c539ea",
-      "e2020bfa",
-      "21fe30fc",
-      "2a861abd",
-      "8bb56c69",
-      "049ef25d",
-      "cd2d2da9",
+      "d9e51d69",
+      "747c28b7",
+      "a4811e55",
+      "122545a8",
+      "b9abb973",
+      "de564bd0",
+      "4aaaf15c",
+      "eeba1253",
     ].join("")
 
     expect(digest).toBe(expectedDigest)
@@ -125,7 +125,7 @@ describe("campus building data helpers", () => {
     expect(getCampusBuildings("en-US")).toHaveLength(BUILDING_IDS.length)
     expect(getCampusBuildings("unknown-locale")).toHaveLength(BUILDING_IDS.length)
     expect(getCampusBuildings()).toHaveLength(BUILDING_IDS.length)
-    expect(buildings.every((building) => building.floors.length === building.floorCount)).toBe(true)
+    expect(buildings.every((building) => building.floorCount >= building.floors.length)).toBe(true)
     expect(
       buildings.some((building) => building.floors.some((floor) => floor.rooms.length > 0))
     ).toBe(true)
@@ -138,5 +138,14 @@ describe("campus building data helpers", () => {
     expect(extractFloorFromRoomId("ГУК-X05")).toBeNull()
     expect(extractFloorFromRoomId("ГУК-")).toBeNull()
     expect(MAP_CATEGORIES).toEqual(["study", "food", "sports", "services", "housing", "events"])
+  })
+
+  it("reports the documented floor counts for dormitories О2 and О6", () => {
+    const buildings = getCampusBuildings("en")
+    const dormO2 = buildings.find((building) => building.letter === "О2")
+    const dormO6 = buildings.find((building) => building.letter === "О6")
+
+    expect(dormO2?.floorCount).toBe(16)
+    expect(dormO6?.floorCount).toBe(18)
   })
 })

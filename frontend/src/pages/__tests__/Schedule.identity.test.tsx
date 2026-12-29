@@ -193,7 +193,7 @@ describe("Schedule account ownership", () => {
     const app = await mountSchedule(teacher)
     try {
       fireEvent.click(screen.getByRole("combobox"))
-      fireEvent.mouseDown(await screen.findByRole("option", { name: "Group B" }), { button: 0 })
+      fireEvent.click(await screen.findByRole("option", { name: "Group B" }))
       expect(await screen.findByText("Group B lesson")).toBeInTheDocument()
       const before = app.requests.filter((path) => path === "/schedule/group-b").length
       const finishProfile = app.deferProfile()

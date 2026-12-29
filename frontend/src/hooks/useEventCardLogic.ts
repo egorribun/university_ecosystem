@@ -174,7 +174,7 @@ export function useEventCardLogic({
 
   const eventEnded = useMemo(() => {
     const end = parseDate(ends_at)
-    return !isNaN(end.getTime()) && end < new Date(clock)
+    return !isNaN(end.getTime()) && end.getTime() <= clock
   }, [ends_at, clock])
 
   const cardImageUrl = useMemo(() => previewUrl || image_url || undefined, [image_url, previewUrl])

@@ -144,6 +144,44 @@ def test_rate_limit_env_case_variants_are_dropped_but_other_env_is_kept(
     assert env["CUSTOM_FEATURE_FLAG"]["value"] == "retained"
 
 
+def test_backend_env_drops_case_variants_of_reserved_keys_and_quotes_scalars() -> None:
+    public_key = "B" + "a" * 86
+    reserved_variants = {
+        "database_url": "postgresql://untrusted",
+        "Jwt_Issuer": "https://untrusted.example",
+        "smtp_host": "untrusted.smtp.internal",
+        "vapid_public_key": "untrusted-vapid",
+        "mvp_tenant_id": "00000000-0000-0000-0000-000000000000",
+        "database_url_file": "/run/secrets/untrusted-db",
+        "mfa_trusted_device_hmac_keys": "untrusted-keys",
+    }
+    overrides = [
+        "--set-string",
+        "smtp.host=mail.example.internal",
+        "--set",
+        "smtp.egressCIDRs[0]=192.0.2.25/32",
+        "--set-string",
+        f"webPush.publicKey={public_key}",
+        "--set",
+        "backend.env.CUSTOM_INT=42",
+        "--set",
+        "backend.env.CUSTOM_BOOL=true",
+    ]
+    for name, value in reserved_variants.items():
+        overrides.extend(("--set-string", f"backend.env.{name}={value}"))
+
+    resources = _render_development(*overrides)
+    _, container = _backend(resources)
+    env = {item["name"]: item for item in container["env"]}
+
+    for name in reserved_variants:
+        assert name not in env
+    assert env["SMTP_HOST"]["value"] == "mail.example.internal"
+    assert env["VAPID_PUBLIC_KEY"]["value"] == public_key
+    assert env["CUSTOM_INT"]["value"] == "42"
+    assert env["CUSTOM_BOOL"]["value"] == "true"
+
+
 @pytest.mark.parametrize(
     "existing_key",
     [
@@ -325,4 +363,64 @@ def test_outbox_env_cannot_override_shared_rate_limit_store_contract() -> None:
     )
     assert "RATE_LIMIT_STORAGE_URI" not in env
     assert not any(name in env for name in names[3:])
+    assert env["CUSTOM_FEATURE_FLAG"]["value"] == "retained"
+
+
+def test_outbox_worker_env_accepts_numeric_and_boolean_values_in_development() -> None:
+    resources = _render_development(
+        "--set",
+        "outboxWorker.env.CUSTOM_NUMBER=42",
+        "--set",
+        "outboxWorker.env.CUSTOM_FLAG=true",
+    )
+    _, container = _shared_settings_workload(resources, "outbox-worker")
+    env = {item["name"]: item for item in container["env"]}
+
+    assert env["CUSTOM_NUMBER"]["value"] == "42"
+    assert env["CUSTOM_FLAG"]["value"] == "true"
+
+
+def test_outbox_worker_env_blocks_lowercase_and_omitted_reserved_keys() -> None:
+    lowercase_keys = (
+        "database_url",
+        "secret_key",
+        "smtp_host",
+        "app_process_role",
+        "revocation_redis_access_enabled",
+        "mfa_email_otp_active_hmac_key_id",
+        "mfa_email_otp_hmac_keys_file",
+        "mfa_email_otp_active_hmac_key_id_file",
+        "mfa_email_delivery_active_kek_id_file",
+        "mfa_trusted_device_hmac_keys_file",
+        "mfa_trusted_device_active_hmac_key_id_file",
+    )
+    uppercase_keys = (
+        "APP_PROCESS_ROLE",
+        "REVOCATION_REDIS_ACCESS_ENABLED",
+        "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID",
+        "MFA_EMAIL_OTP_HMAC_KEYS_FILE",
+        "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE",
+        "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE",
+        "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE",
+        "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE",
+    )
+    overrides: list[str] = [
+        "--set-string",
+        "smtp.host=mail.example.com",
+        "--set-json",
+        'smtp.egressCIDRs=["192.0.2.0/24"]',
+    ]
+    for name in (*lowercase_keys, *uppercase_keys):
+        overrides.extend(("--set-string", f"outboxWorker.env.{name}=untrusted"))
+    overrides.extend(("--set-string", "outboxWorker.env.CUSTOM_FEATURE_FLAG=retained"))
+
+    resources = _render_development(*overrides)
+    _, container = _shared_settings_workload(resources, "outbox-worker")
+    env = {item["name"]: item for item in container["env"]}
+
+    assert not any(name in env for name in lowercase_keys)
+    assert all(item.get("value") != "untrusted" for item in container["env"])
+    assert env["APP_PROCESS_ROLE"]["value"] == "outbox-worker"
+    assert env["REVOCATION_REDIS_ACCESS_ENABLED"]["value"] == "false"
+    assert env["SMTP_HOST"]["value"] == "mail.example.com"
     assert env["CUSTOM_FEATURE_FLAG"]["value"] == "retained"

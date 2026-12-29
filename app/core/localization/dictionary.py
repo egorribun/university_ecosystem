@@ -638,10 +638,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Некорректный срок действия кэша профиля",
         "en": "The profile cache expiry is invalid",
     },
-    "errors.users.confirmation_required": {
-        "ru": "Требуется подтверждение действия",
-        "en": "Confirmation is required",
-    },
     "errors.users.invalid_invite_code": {
         "ru": "Недействительный код приглашения",
         "en": "Invalid invite code",
@@ -673,6 +669,10 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.events.registration_closed": {
         "ru": "Регистрация на событие закрыта",
         "en": "Event registration is closed",
+    },
+    "errors.events.unregister_closed": {
+        "ru": "Отменить регистрацию на завершившееся событие нельзя",
+        "en": "Cannot cancel registration after the event has ended",
     },
     "errors.events.my_pagination_required": {
         "ru": "Слишком много событий для этого запроса; используйте постраничный список.",

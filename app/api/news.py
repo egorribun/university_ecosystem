@@ -403,7 +403,7 @@ async def get_news_interact(
                 raise_http_error(422, "errors.pagination.invalid_cursor", locale)
     news = await service.get_news_item(id)
     if not news:
-        raise_not_found("news", locale, resource_id=id)
+        raise_not_found("news", locale)
 
     # Cursor paging reads one row past the page to learn whether another page exists.
     fetch_limit = limit if cursor is None else limit + 1

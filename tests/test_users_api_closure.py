@@ -257,7 +257,6 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     expected = object()
     auth = MagicMock()
     auth.initiate_email_change = AsyncMock(return_value=user)
-    auth.confirm_email_change = AsyncMock(return_value=user)
     own_out = AsyncMock(return_value=expected)
     with (
         patch.object(api, "_own_profile_out", own_out),
@@ -268,7 +267,6 @@ async def test_email_password_compliance_and_media_adapters() -> None:
         result = await call_injected(
             api.change_email,
             schemas.UserEmailChangeIn(email="new@example.com", password="pw"),
-            bg=MagicMock(),
             request=request,
             user=user,
             provides={"AuthService": auth, "AsyncDatabaseSession": db},

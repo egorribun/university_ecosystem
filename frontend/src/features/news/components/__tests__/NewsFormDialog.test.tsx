@@ -33,6 +33,15 @@ import { server } from "@/tests/mocks/server"
 import { NewsFormDialog } from "../NewsFormDialog"
 import { LanguageProvider } from "@/contexts/LanguageContext"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
+const fakeHeicAsJpeg = () =>
+  new File(
+    [new Uint8Array([0x00, 0x00, 0x00, 0x18, 0x66, 0x74, 0x79, 0x70, 0x68, 0x65, 0x69, 0x63])],
+    "photo.jpg",
+    { type: "image/jpeg" }
+  )
+
 // We must wrap the component in a QueryClientProvider because NewsFormDialog uses useQueryClient
 const renderWithProviders = (ui: React.ReactElement) => {
   const queryClient = new QueryClient({
@@ -200,7 +209,7 @@ describe("NewsFormDialog", () => {
 
     renderWithProviders(<NewsFormDialog {...defaultProps} />)
     const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
-    const image = new File(["png-bytes"], "cover.png", { type: "image/png" })
+    const image = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     await user.upload(imageInput, image)
 
     expect(objectUrl).toHaveBeenCalledWith(image)
@@ -254,6 +263,23 @@ describe("NewsFormDialog", () => {
     )
     expect(screen.getByLabelText(/^Title(?! \()/i)).toHaveValue("")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it.each([
+    ["an empty file", emptyJpeg, "The selected file is empty."],
+    [
+      "a HEIC file renamed to .jpg",
+      fakeHeicAsJpeg,
+      /Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i,
+    ],
+  ])("shows an image validation alert for %s", async (_name, createFile, message) => {
+    const user = userEvent.setup({ applyAccept: false })
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    const imageInput = document.querySelector('input[type="file"]') as HTMLInputElement
+
+    await user.upload(imageInput, createFile())
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
   })
 
   it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {
@@ -377,6 +403,53 @@ describe("NewsFormDialog", () => {
     renderWithProviders(<NewsFormDialog open={true} onClose={onClose} />)
     await user.click(screen.getByRole("button", { name: /Cancel/i }))
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it("ignores a second submit while the resolver waits for the image header check", async () => {
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+    vi.spyOn(image, "slice").mockReturnValue({
+      arrayBuffer: () => pendingBuffer,
+    } as Blob)
+
+    server.use(
+      http.post("*/news", async ({ request }) => {
+        const body = (await request.json()) as { title: string; content: string }
+        return HttpResponse.json({
+          id: "123e4567-e89b-12d3-a456-426614174000",
+          title: body.title,
+          content: body.content,
+          created_at: new Date().toISOString(),
+          image_url_optimized: "https://cdn.example.com/slow.png",
+          likes_count: 0,
+          comments_count: 0,
+          is_liked: false,
+        })
+      })
+    )
+    apiMocks.uploadNewsImage.mockResolvedValueOnce("https://cdn.example.com/slow.png")
+
+    renderWithProviders(<NewsFormDialog {...defaultProps} />)
+    fireEvent.change(screen.getByLabelText(/^Title(?! \()/i), {
+      target: { value: "Deferred header" },
+    })
+    fireEvent.change(screen.getByLabelText(/^News text(?! \()/i), {
+      target: { value: "Waiting for magic bytes." },
+    })
+    const imageInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    fireEvent.change(imageInput, { target: { files: [image] } })
+
+    const form = document.getElementById("news-form") as HTMLFormElement
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+
+    resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+    await waitFor(() => expect(defaultProps.onClose).toHaveBeenCalledTimes(1))
+    expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
   })
 
   it("renders required and optional English validation messages", async () => {

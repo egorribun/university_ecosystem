@@ -118,6 +118,7 @@ describe("API client — leaving a client-wide pause", () => {
     "/auth/refresh",
     "/auth/token",
     "/auth/register",
+    "/password/forgot",
     "/password/reset",
   ])("lets %s skip the queue while another request holds the only slot", async (url) => {
     const { default: api } = await import("@/api/client")

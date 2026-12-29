@@ -176,7 +176,6 @@ async def notify_about_schedule_change(
         },
         type=_SCHEDULE_CHANGE_TYPE,
         url="/schedule",
-        tag=default["tag"],
         dedupe_key=dedupe_key,
         payload_data=default["data"],
         user_ids=user_ids,

@@ -22,9 +22,6 @@
     --lt-lab-bg: color-mix(in srgb, var(--color-amber-500) 5%, var(--sched-card-bg));
     --lt-project-bg: color-mix(in srgb, var(--color-violet-500) 5%, var(--sched-card-bg));
 
-    /* Badge colors — solid fills (: standardized to 600-series for uniform contrast) */
-    --lt-lecture-badge: var(--color-blue-600);
-
     /* ── Current day accent ─────────────────────────────── */
     --sched-current-border: var(--color-sky-400);
 
@@ -76,8 +73,6 @@
     --lt-practice-bg: color-mix(in srgb, var(--lt-sage) 5%, var(--sched-card-bg));
     --lt-lab-bg: color-mix(in srgb, var(--color-amber-400) 4%, var(--sched-card-bg));
     --lt-project-bg: color-mix(in srgb, var(--color-violet-400) 6%, var(--sched-card-bg));
-
-    --lt-lecture-badge: var(--color-blue-400);
 
     --sched-current-border: var(--color-sky-300);
 

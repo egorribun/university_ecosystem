@@ -20,7 +20,6 @@ import (
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -138,7 +137,7 @@ func TestRun_ClosesGRPCConnectionWhenRouterSetupFails(t *testing.T) {
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
 		return nil, errors.New("tracing disabled in test")
 	}
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return &grpc.ClientConn{}, nil, nil
 	}
 	wantErr := errors.New("synthetic router setup failure")
@@ -177,7 +176,7 @@ func TestRun_WaitsForRouterCleanupEvenWhenCleanupFails(t *testing.T) {
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
 		return nil, errors.New("tracing disabled in test")
 	}
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return &grpc.ClientConn{}, nil, nil
 	}
 	closeGRPCConnFunc = func(*grpc.ClientConn) error { return nil }

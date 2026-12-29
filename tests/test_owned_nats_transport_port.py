@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import json
+import re
 import secrets
+import shlex
 from dataclasses import replace
 from pathlib import Path
 
@@ -712,6 +714,33 @@ def test_policy_template_projects_only_public_worker_fields() -> None:
     assert "{{println (json .)}}" not in template
 
 
+def _dockerfile_copy_sources(dockerfile: str) -> list[list[str]]:
+    active = [
+        line
+        for line in dockerfile.splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    folded = re.sub(r"\\\s*\n\s*", " ", "\n".join(active))
+    instructions: list[list[str]] = []
+    for raw in folded.splitlines():
+        parts = raw.strip().split(None, 1)
+        if len(parts) < 2 or parts[0].upper() not in {"COPY", "ADD"}:
+            continue
+        rest = parts[1].strip()
+        while rest.startswith("--"):
+            flag_split = rest.split(None, 1)
+            rest = flag_split[1].strip() if len(flag_split) == 2 else ""
+        if rest.startswith("["):
+            parsed = json.loads(rest)
+            assert isinstance(parsed, list)
+            tokens = [str(item) for item in parsed]
+        else:
+            tokens = shlex.split(rest)
+        if len(tokens) >= 2:
+            instructions.append(tokens[:-1])
+    return instructions
+
+
 def test_policy_static_defaults_remain_bound_to_effective_worker_sources() -> None:
     repo = Path(__file__).parents[1]
     notifications = (repo / "app/core/config/notifications.py").read_text(
@@ -738,7 +767,19 @@ def test_policy_static_defaults_remain_bound_to_effective_worker_sources() -> No
     assert "command: python -m app.workers.outbox" in full
     assert "outbox-worker:\n    environment: *live-delivery" in live
     assert "COPY --chown=app:app app ./app" in dockerfile
-    assert "COPY --chown=app:app .env" not in dockerfile
+    copy_sources = _dockerfile_copy_sources(dockerfile)
+    assert copy_sources
+    for sources in copy_sources:
+        for source in sources:
+            basename = source.rstrip("/").rsplit("/", 1)[-1]
+            assert not basename.startswith(".env"), f"Dockerfile copies {source!r}"
+    dockerignore_lines = [
+        line.strip()
+        for line in (repo / ".dockerignore").read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    assert ".env" in dockerignore_lines
+    assert ".env.*" in dockerignore_lines
     settings_sources = (repo / "app/core/settings_sources.py").read_text(
         encoding="utf-8"
     )

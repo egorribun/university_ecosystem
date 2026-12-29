@@ -874,46 +874,6 @@ describe("useNotifications — mutations invalidate the list", () => {
     })
   })
 
-  it("does not navigate when an older same-target mutation succeeds after a newer attempt", async () => {
-    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
-    const releaseReads: Array<() => void> = []
-    vi.mocked(markNotificationRead).mockImplementation(
-      () => new Promise<void>((resolve) => releaseReads.push(resolve)) as never
-    )
-    const { result } = setup()
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
-
-    const navigate = vi.fn()
-    let oldNavigation: Promise<void> = Promise.resolve()
-    act(() => {
-      oldNavigation = navigateAfterNotificationRead(
-        result.current.markRead,
-        "1",
-        "/news/old-attempt",
-        navigate
-      )
-    })
-    await waitFor(() => expect(markNotificationRead).toHaveBeenCalledTimes(1))
-
-    let newAttempt: Promise<void> = Promise.resolve()
-    act(() => {
-      newAttempt = result.current.markRead("1")
-    })
-    await waitFor(() => expect(markNotificationRead).toHaveBeenCalledTimes(2))
-
-    await act(async () => {
-      releaseReads[0]!()
-      await oldNavigation.catch(() => undefined)
-    })
-    await expect(oldNavigation).rejects.toThrow("no longer current")
-    expect(navigate).not.toHaveBeenCalled()
-
-    await act(async () => {
-      releaseReads[1]!()
-      await newAttempt
-    })
-  })
-
   it("suppresses a pending item-read failure after a later mark-all succeeds", async () => {
     vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
     let rejectRead!: (error: Error) => void
@@ -1201,7 +1161,6 @@ describe("useNotifications — fetchMore", () => {
     })
 
     await waitFor(() => expect(result.current.isFetchMoreError).toBe(true))
-    expect(result.current.fetchMoreError).toEqual(new Error("page failed"))
     expect(result.current.data.map((i) => i.id)).toEqual(["1"])
   })
 

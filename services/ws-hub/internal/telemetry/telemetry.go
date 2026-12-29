@@ -5,7 +5,6 @@ import (
 
 	"github.com/university-ecosystem/ws-hub/pkg/config"
 
-	"github.com/getsentry/sentry-go"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc"
@@ -23,19 +22,6 @@ var (
 	newOTLPTraceExporterFunc = otlptracegrpc.New
 	newTelemetryResourceFunc = resource.New
 )
-
-// InitSentry initializes Raven/Sentry for error tracking.
-func InitSentry(cfg *config.Config) error {
-	if cfg.SentryDSN == "" {
-		return nil
-	}
-	return sentry.Init(sentry.ClientOptions{
-		Dsn:              cfg.SentryDSN,
-		Environment:      cfg.Environment,
-		Release:          "ws-hub@1.0.0",
-		TracesSampleRate: 1.0,
-	})
-}
 
 // InitTracer set up OpenTelemetry gRPC exporter and TracerProvider.
 func InitTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {

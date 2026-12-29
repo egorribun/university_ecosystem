@@ -16,7 +16,6 @@ describe("ProfileEditor translations and field descriptions", () => {
           fullName="Ada Lovelace"
           setFullName={vi.fn()}
           email="ada@example.test"
-          setEmail={vi.fn()}
           telegram="@ada"
           setTelegram={vi.fn()}
           about=""

@@ -28,7 +28,7 @@ describe("DetailRow mutation contracts", () => {
         <DetailRow label="Department" value="Computer Science" />
       </dl>
     )
-    const row = container.querySelector(".profile-detail-row")!
+    const row = container.querySelector("dl > div")!
     expect(row).toHaveClass("flex", "min-w-0", "flex-col")
     expect(row).not.toHaveClass("sm:col-span-2")
     expect(row.querySelector("dt")).toHaveTextContent("Department")
@@ -39,6 +39,6 @@ describe("DetailRow mutation contracts", () => {
         <DetailRow label="About" value="Long text" wide />
       </dl>
     )
-    expect(container.querySelector(".profile-detail-row")).toHaveClass("sm:col-span-2")
+    expect(container.querySelector("dl > div")).toHaveClass("sm:col-span-2")
   })
 })

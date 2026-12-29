@@ -44,6 +44,7 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.schemas import schemas
+from app.services.auth.email_change import confirm_email_change_locked
 from app.services.auth_service import (
     AuthService,
     _hash_token,
@@ -290,7 +291,7 @@ async def test_email_change_request_refusals(
 
     with pytest.raises(HTTPException) as raised:
         await service.initiate_email_change(
-            user, _email_change(email, password), _request("en"), BackgroundTasks()
+            user, _email_change(email, password), _request("en")
         )
 
     assert raised.value.status_code == 400
@@ -310,7 +311,6 @@ async def test_email_change_request_uses_the_language_of_the_request(
             user,
             _email_change("new@example.com", _REPLACEMENT),
             _request("ru"),
-            BackgroundTasks(),
         )
 
     _refused(raised, "errors.users.invalid_password", "ru")
@@ -322,7 +322,7 @@ async def test_owner_may_change_the_letter_case_of_the_own_address(
     user = await _account(db_session, email="Mixed@example.com")
 
     await _service(db_session).initiate_email_change(
-        user, _email_change("mixed@example.com"), _request(), BackgroundTasks()
+        user, _email_change("mixed@example.com"), _request()
     )
 
     assert [row.new_email for row in await _pending_rows(db_session, user.id)] == [
@@ -343,7 +343,6 @@ async def test_email_change_request_of_a_removed_account_is_not_found(
             principal,
             _email_change("new@example.com"),
             _request(),
-            BackgroundTasks(),
         )
 
     assert raised.value.details == {"entity": "User", "identifier": principal.id}
@@ -376,7 +375,6 @@ async def test_email_change_request_mails_a_one_time_link_to_the_new_address(
         principal,
         _email_change(" New@Example.com "),
         request,
-        BackgroundTasks(),
     )
 
     after = datetime.now(UTC)
@@ -426,7 +424,6 @@ async def test_email_change_request_updates_the_signed_in_instance(
         principal,
         _email_change("new@example.com"),
         _request(),
-        BackgroundTasks(),
     )
 
     assert principal.pending_email == "new@example.com"
@@ -440,7 +437,7 @@ async def test_email_change_request_refreshes_an_account_given_as_a_row(
     service.user_repo.get = AsyncMock(return_value=user)
 
     result = await service.initiate_email_change(
-        user, _email_change("new@example.com"), _request(), BackgroundTasks()
+        user, _email_change("new@example.com"), _request()
     )
 
     assert result is user
@@ -545,7 +542,7 @@ async def test_email_change_confirmation_refuses_an_unusable_token(
     address = user.email
 
     with pytest.raises(HTTPException) as raised:
-        await service.confirm_email_change(user, token, _request("en"))
+        await confirm_email_change_locked(service, user, token, _request("en"))
 
     assert raised.value.status_code == 400
     _refused(raised, "errors.users.email_confirmation_invalid", "ru")
@@ -566,7 +563,7 @@ async def test_email_change_confirmation_uses_the_language_of_the_request(
     service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
 
     with pytest.raises(HTTPException) as raised:
-        await service.confirm_email_change(user, "link", _request("ru"))
+        await confirm_email_change_locked(service, user, "link", _request("ru"))
 
     _refused(raised, "errors.users.email_confirmation_invalid", "ru")
 
@@ -584,7 +581,7 @@ async def test_email_change_to_an_address_taken_meanwhile_burns_every_link(
     principal.preferred_locale = "ru"
 
     with pytest.raises(HTTPException) as raised:
-        await service.confirm_email_change(principal, token, _request("en"))
+        await confirm_email_change_locked(service, principal, token, _request("en"))
 
     assert raised.value.status_code == 400
     _refused(raised, "errors.users.email_confirmation_conflict", "ru")
@@ -602,17 +599,11 @@ async def test_email_change_of_a_removed_account_is_not_found(db_session) -> Non
     token, _ = await _change_token(db_session, user.id, "new@example.com")
     user_id = user.id
     service = _service(db_session)
-    lookup = service.user_repo.check_email_exists
-
-    async def removed_meanwhile(*args: Any, **kwargs: Any) -> bool:
-        taken = await lookup(*args, **kwargs)
-        await db_session.execute(delete(User).where(User.id == user_id))
-        return taken
-
-    service.user_repo.check_email_exists = removed_meanwhile
+    # The route locks the account first, so it can only be gone before that.
+    await db_session.execute(delete(User).where(User.id == user_id))
 
     with pytest.raises(EntityNotFound) as raised:
-        await service.confirm_email_change(user, token, _request())
+        await confirm_email_change_locked(service, user, token, _request())
 
     assert raised.value.details == {"entity": "User", "identifier": user_id}
 
@@ -687,7 +678,7 @@ async def test_confirmed_email_change_drops_everything_bound_to_the_old_address(
     request = _request()
     before = datetime.now(UTC)
 
-    changed = await service.confirm_email_change(principal, token, request)
+    changed = await confirm_email_change_locked(service, principal, token, request)
 
     assert changed.id == user_id
     assert changed.email == "new@example.com"
@@ -828,8 +819,8 @@ async def test_reset_mail_prefers_the_language_of_the_account(
 @pytest.mark.parametrize(
     ("environment", "spent", "nap"),
     [
-        ("testing", 0.5, [2.0]),
-        ("testing", 2.5, []),
+        ("testing", 0.125, [0.375]),
+        ("testing", 0.75, []),
         ("production", 0.125, [0.375]),
         ("production", 0.75, []),
     ],

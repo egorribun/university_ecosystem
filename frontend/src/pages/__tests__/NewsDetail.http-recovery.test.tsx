@@ -19,6 +19,7 @@ const fixture = vi.hoisted(() => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: fixture.newsId }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
 }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: fixture.user }) }))
 vi.mock("@/contexts/LanguageContext", () => ({
@@ -212,6 +213,54 @@ describe("NewsDetail real HTTP recovery", () => {
       await act(async () => release())
       expect(screen.getByRole("heading", { name: "Another page" })).toBeVisible()
       expect(screen.queryByText("Recovered article")).not.toBeInTheDocument()
+    } finally {
+      view.unmount()
+      view.client.clear()
+    }
+  })
+
+  it("offers retry after a network error and recovers when clicked", async () => {
+    fixture.language = "en"
+    let recover = false
+    let requests = 0
+    server.use(
+      http.get(`*/news/${fixture.newsId}`, () => {
+        requests++
+        return recover ? HttpResponse.json(article) : HttpResponse.error()
+      })
+    )
+    const view = mount()
+    try {
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      expect(requests).toBe(2)
+      recover = true
+      fireEvent.click(retry)
+      expect(await screen.findByRole("heading", { name: "Recovered article" })).toBeVisible()
+      expect(requests).toBe(3)
+    } finally {
+      view.unmount()
+      view.client.clear()
+    }
+  })
+
+  it("offers retry after HTTP 429 and recovers when clicked", async () => {
+    fixture.language = "en"
+    let recover = false
+    let requests = 0
+    server.use(
+      http.get(`*/news/${fixture.newsId}`, () => {
+        requests++
+        return recover ? HttpResponse.json(article) : new HttpResponse(null, { status: 429 })
+      })
+    )
+    const view = mount()
+    try {
+      const retry = await screen.findByRole("button", { name: "Try again" })
+      expect(requests).toBe(2)
+      recover = true
+      fireEvent.click(retry)
+      expect(await screen.findByRole("heading", { name: "Recovered article" })).toBeVisible()
+      expect(requests).toBe(3)
     } finally {
       view.unmount()
       view.client.clear()

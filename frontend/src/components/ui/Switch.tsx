@@ -12,11 +12,10 @@ interface SwitchProps extends React.InputHTMLAttributes<HTMLInputElement> {
 }
 
 function SwitchImpl(
-  { className, checked, onCheckedChange, disabled, onFocus, onBlur, ...props }: SwitchProps,
+  { className, checked, onCheckedChange, disabled, ...props }: SwitchProps,
   ref: React.ForwardedRef<HTMLInputElement>
 ) {
   const [hover, setHover] = React.useState(false)
-  const [focus, setFocus] = React.useState(false)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     onCheckedChange?.(e.target.checked)
@@ -35,20 +34,29 @@ function SwitchImpl(
       onMouseEnter={() => !disabled && setHover(true)}
       onMouseLeave={() => setHover(false)}
     >
+      <input
+        type="checkbox"
+        role="switch"
+        ref={ref}
+        checked={checked}
+        disabled={disabled}
+        onChange={handleChange}
+        className="peer absolute inset-0 h-full w-full cursor-pointer opacity-0"
+        {...props}
+      />
+
       {/* Focus ring */}
       <span
         className={cn(
           "pointer-events-none absolute inset-x-0 top-2 h-7 rounded-full transition-premium",
-          focus && !disabled
-            ? "scale-100 opacity-100 ring-4 ring-brand/[calc(var(--opacity-dim)*100%)]"
-            : "scale-90 opacity-0"
+          !disabled && "peer-focus-visible:shadow-focus"
         )}
       />
 
       {/* Track */}
       <m.span
         className={cn(
-          "absolute inset-x-0 top-2 h-7 rounded-full border border-(--border-control) bg-surface transition-colors duration-base",
+          "pointer-events-none absolute inset-x-0 top-2 h-7 rounded-full border border-(--border-control) bg-surface transition-colors duration-base",
           checked && "border-brand bg-brand"
         )}
         animate={{
@@ -79,31 +87,12 @@ function SwitchImpl(
           damping: 30,
         })}
         className={cn(
-          "relative z-deep ml-0.5 block h-5.5 w-5.5 rounded-full bg-surface shadow-surface",
+          "pointer-events-none relative z-deep ml-0.5 block h-5.5 w-5.5 rounded-full bg-surface shadow-surface",
           "border border-(--border-control)"
         )}
         style={{
           transformOrigin: checked ? "left center" : "right center",
         }}
-      />
-
-      <input
-        type="checkbox"
-        role="switch"
-        ref={ref}
-        checked={checked}
-        disabled={disabled}
-        onChange={handleChange}
-        onFocus={(e) => {
-          setFocus(true)
-          onFocus?.(e)
-        }}
-        onBlur={(e) => {
-          setFocus(false)
-          onBlur?.(e)
-        }}
-        className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
-        {...props}
       />
     </span>
   )

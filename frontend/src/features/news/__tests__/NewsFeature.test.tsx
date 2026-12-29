@@ -85,10 +85,21 @@ vi.mock("@/api/client", () => ({
 }))
 
 vi.mock("@/components/news/NewsCard", () => ({
-  default: ({ title, content }: { title: string; content: string }) => (
+  default: ({
+    title,
+    content,
+    onChange,
+  }: {
+    title: string
+    content: string
+    onChange?: () => void
+  }) => (
     <article>
       <h3>{title}</h3>
       <p>{content}</p>
+      <button type="button" onClick={onChange}>
+        refresh-{title}
+      </button>
     </article>
   ),
 }))
@@ -282,10 +293,27 @@ describe("NewsFeature", () => {
     fireEvent.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
 
     expect(mockResetEtagCache).toHaveBeenCalledOnce()
-    expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({
-      queryKey: updatedKey,
-      exact: true,
-    })
+    expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({ queryKey: ["news"] })
+  })
+
+  it("invalidates every news query when a card requests a refresh", () => {
+    const client = new QueryClient()
+    const listKey = ["news", "list", { language: "en", limit: 12 }] as const
+    const dashboardKey = ["news", "list", { language: "en", limit: 5 }] as const
+    const articleKey = ["news", "article-chemistry", "en"] as const
+    client.setQueryData(listKey, { pages: [] })
+    client.setQueryData(dashboardKey, { pages: [] })
+    client.setQueryData(articleKey, ARTICLES[0])
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+
+    renderNewsFeature(client)
+    fireEvent.click(screen.getByRole("button", { name: "refresh-Chemistry Lecture" }))
+
+    expect(mockResetEtagCache).toHaveBeenCalledOnce()
+    expect(invalidateSpy).toHaveBeenCalledExactlyOnceWith({ queryKey: ["news"] })
+    expect(client.getQueryState(listKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(dashboardKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(articleKey)?.isInvalidated).toBe(true)
   })
 
   it("treats whitespace-only search as unfiltered and avoids loading extra pages", () => {

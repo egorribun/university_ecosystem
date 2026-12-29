@@ -57,7 +57,7 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     DEPLOYMENT_URL FRONTEND_HOST API_HOST
     TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME FLAGD_HOST
     OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST
-    REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST
+    REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM
   )
   for name in "${release_required[@]}"; do
     if [[ -z "${!name:-}" ]]; then
@@ -140,6 +140,42 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     [[ -n "$cidr" ]] || continue
     release_args+=(--set-string "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[$minio_out_idx]=$cidr")
     minio_out_idx=$((minio_out_idx + 1))
+  done
+  # Outgoing mail and Web Push. Unset optional inputs keep the values file and the
+  # chart defaults; the SMTP password and the VAPID private key stay in the
+  # application Secret. --set-literal: a sender name may hold commas or braces.
+  release_args+=(--set-literal "smtp.host=$SMTP_HOST" --set-literal "smtp.from=$MAIL_FROM")
+  if [[ -n "${SMTP_PORT:-}" ]]; then
+    if [[ ! "$SMTP_PORT" =~ ^[0-9]{1,5}$ ]]; then
+      echo "SMTP_PORT must be a TCP port number." >&2
+      exit 1
+    fi
+    release_args+=(--set "smtp.port=$SMTP_PORT")
+  fi
+  case "${SMTP_SECURITY:-}" in
+    "") ;;
+    starttls | ssl) release_args+=(--set-string "smtp.security=$SMTP_SECURITY") ;;
+    *)
+      echo "SMTP_SECURITY must be starttls or ssl." >&2
+      exit 1
+      ;;
+  esac
+  if [[ -n "${SMTP_USER:-}" ]]; then
+    release_args+=(--set-literal "smtp.user=$SMTP_USER")
+  fi
+  if [[ -n "${VAPID_PUBLIC_KEY:-}" ]]; then
+    release_args+=(--set-literal "webPush.publicKey=$VAPID_PUBLIC_KEY")
+  fi
+  if [[ -n "${VAPID_SUBJECT:-}" ]]; then
+    release_args+=(--set-literal "webPush.subject=$VAPID_SUBJECT")
+  fi
+  IFS=',' read -r -a smtp_egress_cidrs <<< "${SMTP_EGRESS_CIDRS:-}"
+  smtp_out_idx=0
+  for index in "${!smtp_egress_cidrs[@]}"; do
+    cidr="${smtp_egress_cidrs[$index]//[[:space:]]/}"
+    [[ -n "$cidr" ]] || continue
+    release_args+=(--set-string "smtp.egressCIDRs[$smtp_out_idx]=$cidr")
+    smtp_out_idx=$((smtp_out_idx + 1))
   done
 fi
 common_args=(

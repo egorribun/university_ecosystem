@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import type { ReactNode } from "react"
 import { fireEvent, render, screen } from "@testing-library/react"
 import { beforeEach, expect, it, vi } from "vitest"
@@ -93,11 +94,14 @@ it("updates story expiry text across language changes and clock boundaries", asy
   const bodyDirection = document.body.getAttribute("dir")
   const instance = createI18nInstance("en")
   const cookieSetter = vi.spyOn(document, "cookie", "set").mockImplementation(() => {})
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const tree = () => (
-    <LanguageProvider>
-      <LanguageControls />
-      <StoriesAdmin />
-    </LanguageProvider>
+    <QueryClientProvider client={queryClient}>
+      <LanguageProvider>
+        <LanguageControls />
+        <StoriesAdmin />
+      </LanguageProvider>
+    </QueryClientProvider>
   )
   let view: ReturnType<typeof render> | undefined
 

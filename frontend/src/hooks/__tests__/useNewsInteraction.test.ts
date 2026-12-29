@@ -339,7 +339,7 @@ describe("useNewsInteraction — query", () => {
     const { wrapper } = makeWrapper()
     setupServer({ initial: baseInteractions })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
     expect(result.current.interactions).toEqual(baseInteractions)
   })
 
@@ -638,7 +638,7 @@ describe("useNewsInteraction — toggleLike", () => {
     const { wrapper } = makeWrapper()
     setupServer({ initial: baseInteractions, like: "401" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
     const { settlement } = await startMutation(() => result.current.toggleLikeAsync())
     expect(await settlement).toMatchObject({
       status: "rejected",
@@ -657,7 +657,7 @@ describe("useNewsInteraction — toggleLike", () => {
       const { qc, wrapper } = makeWrapper()
       setupServer({ initial: baseInteractions, like: "ok" })
       const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
-      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
       setOnline(true)
       act(() => void result.current.toggleLikeAsync().catch(() => undefined))
       await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
@@ -694,7 +694,7 @@ describe("useNewsInteraction — toggleLike", () => {
       const { qc, wrapper } = makeWrapper()
       setupServer({ initial: baseInteractions, like: "offline" })
       const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
-      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
       setOnline(false)
       const open = vi.spyOn(indexedDB, "open")
       act(() => void result.current.toggleLikeAsync().catch(() => undefined))
@@ -852,17 +852,17 @@ describe("useNewsInteraction — addComment", () => {
 
     try {
       await waitFor(() => expect(result.current.current.interactions).toEqual(initial))
-      expect(result.current.other.isLoading).toBe(true)
+      expect(result.current.other.commentsStatus).toBe("loading")
       const { settlement: commentResult } = await startMutation(() =>
         result.current.current.addComment("hello")
       )
 
       await waitForMutationAttempt(qc, request)
       expect(result.current.current.isCommenting).toBe(true)
-      expect(result.current.other.isLoading).toBe(true)
+      expect(result.current.other.commentsStatus).toBe("loading")
 
       otherResponse.resolve(baseInteractions)
-      await waitFor(() => expect(result.current.other.isLoading).toBe(false))
+      await waitFor(() => expect(result.current.other.commentsStatus).toBe("ready"))
       expect(result.current.other.interactions).toEqual(baseInteractions)
 
       await act(async () => {
@@ -916,7 +916,7 @@ describe("useNewsInteraction — addComment", () => {
     const { result, unmount } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
 
     try {
-      expect(result.current.isLoading).toBe(true)
+      expect(result.current.commentsStatus).toBe("loading")
       expect(result.current.interactions).toBeUndefined()
       const { settlement: commentResult } = await startMutation(() =>
         result.current.addComment("before load")
@@ -926,7 +926,7 @@ describe("useNewsInteraction — addComment", () => {
       expect(await commentResult).toEqual({ status: "fulfilled", value: saved })
 
       queryGate.resolve()
-      await waitFor(() => expect(result.current.isLoading).toBe(false))
+      await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
       expect(result.current.interactions).toEqual({
         ...baseInteractions,
         comments: [saved],
@@ -1114,7 +1114,7 @@ describe("useNewsInteraction — unavailable IndexedDB", () => {
     const { qc, wrapper } = makeWrapper()
     setupServer({ initial: baseInteractions, like: "offline" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
     setOnline(false)
     act(() => void result.current.toggleLikeAsync().catch(() => undefined))
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
@@ -1170,6 +1170,6 @@ describe("useNewsInteraction — mutations before the query cache resolves", () 
     expect(qc.getQueryData(["news", NEWS_ID, "interactions"])).toBeUndefined()
 
     release()
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
   })
 })

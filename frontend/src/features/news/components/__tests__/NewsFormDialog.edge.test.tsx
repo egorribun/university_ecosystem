@@ -27,6 +27,8 @@ vi.mock("@/api/news", () => ({
 
 import { NewsFormDialog } from "../NewsFormDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 function makeAxiosResponseError(data: unknown, status = 400): AxiosError {
   const config: InternalAxiosRequestConfig = {
     headers: new AxiosHeaders(),
@@ -208,7 +210,7 @@ describe("NewsFormDialog edge behaviors", () => {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
 
-    await user.upload(fileInput!, new File(["first"], "first.png", { type: "image/png" }))
+    await user.upload(fileInput!, new File([PNG_BYTES], "first.png", { type: "image/png" }))
     expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
     expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
       "src",
@@ -227,7 +229,7 @@ describe("NewsFormDialog edge behaviors", () => {
     expect(revokeObjectURLSpy).not.toHaveBeenCalled()
 
     // Selecting a replacement cover revokes the previous object URL.
-    await user.upload(fileInput!, new File(["second"], "second.png", { type: "image/png" }))
+    await user.upload(fileInput!, new File([PNG_BYTES], "second.png", { type: "image/png" }))
     expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
       "src",
       "blob:cover-2"
@@ -266,7 +268,7 @@ describe("NewsFormDialog edge behaviors", () => {
     // Unmounting revokes the active preview URL.
     const reopenedFileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(reopenedFileInput).not.toBeNull()
-    await user.upload(reopenedFileInput!, new File(["third"], "third.png", { type: "image/png" }))
+    await user.upload(reopenedFileInput!, new File([PNG_BYTES], "third.png", { type: "image/png" }))
     expect(screen.getByRole("img", { name: enNews.alt.newCover })).toHaveAttribute(
       "src",
       "blob:cover-3"
@@ -335,7 +337,7 @@ describe("NewsFormDialog edge behaviors", () => {
     await user.type(screen.getByLabelText(/^News text(?! \()/i), "Story body")
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
-    await user.upload(fileInput!, new File(["png"], "cover.png", { type: "image/png" }))
+    await user.upload(fileInput!, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
     expect(createObjectURLSpy).toHaveBeenCalledTimes(1)
 
     await user.click(screen.getByRole("button", { name: enNews.actions.publish }))
@@ -410,7 +412,7 @@ describe("NewsFormDialog edge behaviors", () => {
     await user.type(screen.getByLabelText(enNews.form.content_en), "Draft content EN")
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     expect(fileInput).not.toBeNull()
-    await user.upload(fileInput!, new File(["png"], "cover.png", { type: "image/png" }))
+    await user.upload(fileInput!, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
 
     await waitFor(() =>
       expect(screen.getByRole("button", { name: enNews.actions.publish })).toBeEnabled()

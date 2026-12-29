@@ -1,8 +1,16 @@
 import { expectImagePickerKeyboard } from "@/tests/helpers/imagePickerKeyboard"
-import { createEvent, fireEvent, render, screen, within } from "@testing-library/react"
+import {
+  act,
+  createEvent,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { useState, type ComponentProps } from "react"
+import { useRef, useState, type ComponentProps } from "react"
 
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
@@ -40,6 +48,8 @@ vi.mock("@/components/media/SmartImage", () => ({
 
 import { EventEditDialog } from "@/components/events/EventEditDialog"
 import type { EventEditDraft } from "@/types/Event"
+
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
 const draft: EventEditDraft = {
   id: "evt-1",
@@ -238,9 +248,9 @@ describe("EventEditDialog", () => {
     render(<EventEditDialog {...props} />)
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    const file = new File(["image"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     await user.upload(fileInput, file)
-    expect(props.setNewImage).toHaveBeenCalledWith(file)
+    await waitFor(() => expect(props.setNewImage).toHaveBeenCalledWith(file))
     // The input is cleared, so choosing the same file again is reported again.
     expect(fileInput.value).toBe("")
 
@@ -536,5 +546,239 @@ describe("EventEditDialog", () => {
     expect(within(ruNotice).getByText("events:form.type")).toBeInTheDocument()
     expect(within(ruNotice).getByText("events:form.description")).toBeInTheDocument()
     expect(within(ruNotice).getByText("events:form.location")).toBeInTheDocument()
+  })
+
+  it("awaits a pending header check before saving, refuses invalid files, and ignores closes", async () => {
+    const makeDeferredFile = (name: string) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], name, { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+      return { file, resolveBuffer }
+    }
+
+    const onSave = vi.fn()
+    const StatefulWrapper = ({ open }: { open: boolean }) => {
+      const [currentDraft, setCurrentDraft] = useState(draft)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      return (
+        <EventEditDialog
+          {...createProps({ open, onSave })}
+          draft={currentDraft}
+          openedDraft={draft}
+          setDraft={setCurrentDraft}
+          newImage={newImage}
+          setNewImage={setNewImage}
+        />
+      )
+    }
+
+    const view = render(<StatefulWrapper open />)
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const form = saveButton().closest("form")!
+
+    const valid = makeDeferredFile("valid.png")
+    fireEvent.change(input, { target: { files: [valid.file] } })
+    fireEvent.submit(form)
+    fireEvent.submit(form)
+    expect(onSave).not.toHaveBeenCalled()
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1))
+    expect(onSave).toHaveBeenCalledWith(expect.any(AbortSignal))
+
+    onSave.mockClear()
+    const refused = makeDeferredFile("fake.png")
+    fireEvent.change(input, { target: { files: [refused.file] } })
+    fireEvent.submit(form)
+    await act(async () => {
+      refused.resolveBuffer(new Uint8Array([0x00, 0x00, 0x00, 0x18]).buffer)
+    })
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.submit(form)
+    expect(onSave).toHaveBeenCalledTimes(1)
+
+    onSave.mockClear()
+    const closed = makeDeferredFile("closed.png")
+    fireEvent.change(input, { target: { files: [closed.file] } })
+    fireEvent.submit(form)
+    view.rerender(<StatefulWrapper open={false} />)
+    await act(async () => {
+      closed.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["events:form.location_en", { ...draft, location: "", location_en: "Main Building" }],
+    ["events:form.title_en", { ...draft, title: "", title_en: "Workshop" }],
+  ] as const)(
+    "disables editing during a pending image check and skips saving if %s is cleared",
+    async (fieldLabel, initialDraft) => {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pending = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const file = new File([PNG_BYTES], "pending.png", { type: "image/png" })
+      vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+      const onSave = vi.fn()
+      const StatefulWrapper = () => {
+        const [currentDraft, setCurrentDraft] = useState<EventEditDraft>(initialDraft)
+        const [newImage, setNewImage] = useState<File | null>(null)
+        return (
+          <EventEditDialog
+            {...createProps({ onSave })}
+            draft={currentDraft}
+            openedDraft={initialDraft}
+            setDraft={setCurrentDraft}
+            newImage={newImage}
+            setNewImage={setNewImage}
+          />
+        )
+      }
+
+      render(<StatefulWrapper />)
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      const form = saveButton().closest("form")!
+      const field = screen.getByLabelText(fieldLabel)
+      const cancelButton = screen.getByRole("button", { name: "common:buttons.cancel" })
+
+      fireEvent.change(input, { target: { files: [file] } })
+      fireEvent.submit(form)
+
+      expect(field).toBeDisabled()
+      expect(cancelButton).toBeDisabled()
+
+      fireEvent.change(field, { target: { value: "" } })
+      await act(async () => {
+        resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await pending
+      })
+
+      await waitFor(() => expect(field).toBeEnabled())
+      expect(cancelButton).toBeEnabled()
+      expect(onSave).not.toHaveBeenCalled()
+    }
+  )
+
+  it("does not save when a pending image check finishes while discard confirmation is open", async () => {
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const file = new File([PNG_BYTES], "discard-pending.png", { type: "image/png" })
+    vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+    const onSave = vi.fn()
+    const StatefulWrapper = () => {
+      const [currentDraft, setCurrentDraft] = useState(draft)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      return (
+        <EventEditDialog
+          {...createProps({ onSave })}
+          draft={currentDraft}
+          openedDraft={draft}
+          setDraft={setCurrentDraft}
+          newImage={newImage}
+          setNewImage={setNewImage}
+        />
+      )
+    }
+
+    render(<StatefulWrapper />)
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const form = saveButton().closest("form")!
+
+    fireEvent.change(screen.getByLabelText("events:form.speaker"), {
+      target: { value: "Dr. Pending" },
+    })
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+
+    fireEvent.submit(form)
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pending
+      for (let i = 0; i < 10; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.getByRole("alertdialog")).toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("releases the pending image check latch when the parent clears newImage during the check", async () => {
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const file = new File([PNG_BYTES], "cleared-during-check.png", { type: "image/png" })
+    vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+    const onSave = vi.fn()
+    const StatefulWrapper = () => {
+      const [currentDraft, setCurrentDraft] = useState(draft)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      const clearedDuringCheckRef = useRef(false)
+      const handleSelectImage = (nextImage: File | null) => {
+        if (!clearedDuringCheckRef.current) {
+          setNewImage(nextImage)
+        }
+      }
+      return (
+        <>
+          <button
+            type="button"
+            onClick={() => {
+              clearedDuringCheckRef.current = true
+              setNewImage(null)
+            }}
+          >
+            Clear image externally
+          </button>
+          <EventEditDialog
+            {...createProps({ onSave })}
+            draft={currentDraft}
+            openedDraft={draft}
+            setDraft={setCurrentDraft}
+            newImage={newImage}
+            setNewImage={handleSelectImage}
+          />
+        </>
+      )
+    }
+
+    render(<StatefulWrapper />)
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+    const form = saveButton().closest("form")!
+    const speakerField = screen.getByLabelText("events:form.speaker")
+    const cancelButton = screen.getByRole("button", { name: "common:buttons.cancel" })
+
+    fireEvent.change(input, { target: { files: [file] } })
+    fireEvent.submit(form)
+
+    expect(speakerField).toBeDisabled()
+    expect(cancelButton).toBeDisabled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear image externally", hidden: true }))
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pending
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    await waitFor(() => expect(cancelButton).toBeEnabled())
+    expect(speakerField).toBeEnabled()
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.submit(form)
+    expect(onSave).toHaveBeenCalledTimes(1)
   })
 })

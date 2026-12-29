@@ -294,7 +294,11 @@ describe("ChatWindow scroll behavior and unread divider positioning", () => {
       }
 
       rerender(<ChatWindow messages={history} isLoading={false} firstUnreadMessageId="m-1" />)
-      expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([AT_END, jumpTo(1, "start")])
+      expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([
+        AT_END,
+        AT_END,
+        jumpTo(1, "start"),
+      ])
     }
   )
 

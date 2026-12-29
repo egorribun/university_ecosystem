@@ -1,4 +1,4 @@
-// Behavioral tests for useNextLesson reactivity across schedule and group selection updates.
+// Behavioral tests for deriveNextLessonInfo reactivity across schedule and group selection updates.
 import { renderHook } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -14,9 +14,10 @@ vi.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => mockUseScheduleData(),
 }))
 
-import { useNextLesson } from "../useNextLesson"
+import { useScheduleData } from "@/hooks/useScheduleData"
+import { deriveNextLessonInfo } from "../useNextLesson"
 
-describe("useNextLesson — behavioral contracts", () => {
+describe("deriveNextLessonInfo — behavioral contracts", () => {
   beforeEach(() => {
     mockUseScheduleData.mockReset()
   })
@@ -29,7 +30,10 @@ describe("useNextLesson — behavioral contracts", () => {
       isOwnGroupSelected: false,
     })
 
-    const { result, rerender } = renderHook(() => useNextLesson())
+    const { result, rerender } = renderHook(() => {
+      const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
+      return deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected)
+    })
     expect(result.current).toBeNull()
 
     mockUseScheduleData.mockReturnValue({
@@ -65,7 +69,10 @@ describe("useNextLesson — behavioral contracts", () => {
       isOwnGroupSelected: true,
     })
 
-    const { result, rerender } = renderHook(() => useNextLesson())
+    const { result, rerender } = renderHook(() => {
+      const { nextLesson, timeLeftShort, isOwnGroupSelected } = useScheduleData()
+      return deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected)
+    })
     expect(result.current).toEqual({
       building: "ГУК",
       floor: 3,

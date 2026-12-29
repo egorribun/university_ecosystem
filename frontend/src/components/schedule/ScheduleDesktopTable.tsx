@@ -245,7 +245,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                 {/* Day cells */}
                 {visibleCells.map(({ lesson, originalIdx }, colI) => {
                   const isTodayCol = hasToday && originalIdx === todayIdx
-                  const isCurrent = lesson != null && currentLesson?.id === lesson.id
+                  const isCurrent = hasToday && lesson != null && currentLesson?.id === lesson.id
 
                   if (!lesson) {
                     return (

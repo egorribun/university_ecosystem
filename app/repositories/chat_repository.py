@@ -305,30 +305,15 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         now = await self._send_receipt_now()
         return max(0, int((_receipt_utc(expires_at) - now).total_seconds()))
 
-    async def get_by_id(
-        self,
-        chat_id: uuid.UUID,
-        load_messages: bool = False,
-        *,
-        user_id: uuid.UUID | None = None,
-    ) -> ChatDTO | None:
+    async def get_by_id(self, chat_id: uuid.UUID) -> ChatDTO | None:
         """
         Fetch a chat by its ID.
         """
         load_options = [selectinload(Chat.participants)]
-        if load_messages:
-            await self._set_message_rls_user(user_id)
-            load_options.append(
-                selectinload(Chat.messages).options(
-                    selectinload(Message.sender),
-                    selectinload(Message.attachments),
-                )
-            )
         row = await self.db.get(
             Chat,
             chat_id,
             options=load_options,
-            populate_existing=load_messages,
         )
         return self._to_dto(row) if row else None
 
@@ -1599,17 +1584,6 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         )
         result = await self.db.execute(stmt)
         return [(row[0], row[1]) for row in result.all()]
-
-    async def get_chat_type(self, chat_id: uuid.UUID) -> str | None:
-        """Single-column chat_type lookup for the WS read handler.
-
-        The dispatcher does not load the chat (only check_participant), so this
-        cheap PK lookup lets mark_messages_read branch DM vs group without the
-        heavier get_by_id selectinload.
-        """
-        return (
-            await self.db.execute(select(Chat.chat_type).where(Chat.id == chat_id))
-        ).scalar_one_or_none()
 
     async def get_message_by_id(
         self,

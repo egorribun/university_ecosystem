@@ -22,7 +22,6 @@ interface EventCardHeroProps {
   imageUrl?: string
   title?: string
   startsAt: string
-  endsAt?: string
   /** "live" | "soon" | "none" — computed by parent */
   timeStatus?: "live" | "soon" | "none"
   /** Set by parent on pointerdown for forward view-transition morphing */
@@ -56,7 +55,6 @@ const EventCardHero = ({
   imageUrl,
   title,
   startsAt,
-  endsAt: _endsAt,
   timeStatus,
   transitioning,
   priority,

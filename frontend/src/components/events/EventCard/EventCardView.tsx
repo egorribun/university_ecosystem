@@ -185,7 +185,6 @@ export const EventCardView: FC<EventCardViewProps> = ({
             imageUrl={imageUrl}
             title={title}
             startsAt={startsAt}
-            endsAt={endsAt}
             timeStatus={timeStatus}
             transitioning={transitioning}
             priority={priority}

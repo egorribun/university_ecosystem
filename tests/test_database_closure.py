@@ -401,20 +401,12 @@ def test_init_database_initializes_replica_read_factory_and_masks_urls(monkeypat
         class_=database_module.AsyncSession,
     )
     tenant_listeners.assert_called_once_with()
-    assert database_module.get_read_engine() is replica
+    assert database_module._read_replica_engine is replica
     logger.info.assert_called_once_with(
         "Database initialised: %s (replica: %s)",
         "db.example/university",
         "replica.example/university",
     )
-
-
-def test_get_read_engine_falls_back_to_primary(monkeypatch):
-    primary = object()
-    monkeypatch.setattr(database_module, "_read_replica_engine", None)
-    monkeypatch.setattr(database_module, "_engine", primary)
-
-    assert database_module.get_read_engine() is primary
 
 
 @pytest.mark.asyncio

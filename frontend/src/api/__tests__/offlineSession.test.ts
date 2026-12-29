@@ -58,6 +58,14 @@ describe("discardOfflineSession", () => {
     expect(done).toBe(true)
   })
 
+  it("leaves no timeout pending once the queue has answered", async () => {
+    vi.useFakeTimers()
+    offline.discardSessionRecords.mockResolvedValueOnce(undefined)
+
+    await expect(discardOfflineSession("session-A")).resolves.toBeUndefined()
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
   it("never blocks sign-out on an unavailable queue, and leaves no timer behind", async () => {
     vi.useFakeTimers()
     offline.discardSessionRecords.mockRejectedValueOnce(new Error("IndexedDB unavailable"))

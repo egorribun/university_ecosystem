@@ -1879,6 +1879,7 @@
               "format": "uuid",
               "type": "string"
             },
+            "maxItems": 100,
             "minItems": 1,
             "title": "Participant Ids",
             "type": "array"
@@ -6391,6 +6392,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 100000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -6600,7 +6602,7 @@
             "links": {
               "GetCurrentUser": {
                 "description": "Get current user profile after login",
-                "operationId": "get_me_api_v1_users_me_get"
+                "operationId": "me_api_v1_users_me_get"
               }
             }
           },
@@ -6903,6 +6905,7 @@
     },
     "/api/v1/auth/mfa/totp": {
       "get": {
+        "deprecated": true,
         "description": "List Totp Enrollments",
         "operationId": "list_totp_enrollments_api_v1_auth_mfa_totp_get",
         "responses": {
@@ -12433,6 +12436,79 @@
         ]
       }
     },
+    "/api/v1/stories/all": {
+      "get": {
+        "description": "List All Stories",
+        "operationId": "list_all_stories_api_v1_stories_all_get",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 100000,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/StoryOut"
+                  },
+                  "title": "Response List All Stories Api V1 Stories All Get",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Not authenticated, or the session is invalid or expired"
+          },
+          "403": {
+            "description": "The authenticated user lacks the global admin permission"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "security": [
+          {
+            "OAuth2PasswordBearer": []
+          }
+        ],
+        "summary": "List All Stories",
+        "tags": [
+          "stories"
+        ]
+      }
+    },
     "/api/v1/stories/upload_cover": {
       "post": {
         "description": "Upload Story Cover",
@@ -13223,8 +13299,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Liveness Probe",
@@ -13252,8 +13328,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Readiness Probe",

@@ -8,6 +8,7 @@ import math
 import os
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 import nats
@@ -34,6 +35,9 @@ R_co = TypeVar("R_co", covariant=True)
 
 _SEVEN_DAYS_SECONDS = 7 * 24 * 3600  # 604,800 seconds
 _AUTH_EMAIL_TASK = "app.tasks.email.send_auth_email"
+_SCHEDULED_MSG_ID: ContextVar[str | None] = ContextVar(
+    "nats_scheduled_msg_id", default=None
+)
 
 
 class Task(Protocol[P, R_co]):
@@ -218,12 +222,6 @@ class NatsTaskBroker:
         self._tasks: dict[str, Callable[..., Any]] = {}
         self._stream_name = "TASK_QUEUE"
         self._subject_prefix = "tasks"
-        # File-processor consumes `files.process` as a separate stream.
-        # Backend (this broker) is the single source of truth for stream
-        # creation per architecture (production parity); file-processor
-        # only subscribes and waits via compose depends_on.
-        self._files_process_stream_name = "FILES_PROCESS"
-        self._files_process_subject = "files.process"
         self._chat_events_stream_name = "CHAT_EVENTS"
         self._chat_events_subject = "chat.*"
         self._notifications_events_stream_name = "NOTIFICATIONS_EVENTS"
@@ -305,13 +303,7 @@ class NatsTaskBroker:
                             storage=StorageType.FILE,
                             retention=RetentionPolicy.LIMITS,
                             max_age=_SEVEN_DAYS_SECONDS,
-                        ),
-                        StreamConfig(
-                            name=self._files_process_stream_name,
-                            subjects=[self._files_process_subject],
-                            storage=StorageType.FILE,
-                            retention=RetentionPolicy.LIMITS,
-                            max_age=_SEVEN_DAYS_SECONDS,
+                            duplicate_window=3600,
                         ),
                         StreamConfig(
                             name=self._chat_events_stream_name,
@@ -362,7 +354,7 @@ class NatsTaskBroker:
                     # Publish the initialized context only after every stream is ready.
                     self._js = js
                     _logger.info(
-                        "Connected to NATS JetStream (6 file-backed streams provisioned)"
+                        "Connected to NATS JetStream (5 file-backed streams provisioned)"
                     )
             except asyncio.CancelledError:
                 await self._cleanup_after_connect_failure()
@@ -571,7 +563,7 @@ class NatsTaskBroker:
         with tracer.start_as_current_span(
             f"nats.enqueue:{task_name}", kind=SpanKind.PRODUCER
         ) as span:
-            task_id = str(uuid.uuid4())
+            task_id = _SCHEDULED_MSG_ID.get() or str(uuid.uuid4())
 
             # Inject trace context into headers/metadata
             headers: dict[str, str] = {}

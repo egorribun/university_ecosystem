@@ -9,9 +9,11 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import HTTPException
+from pydantic import ValidationError
 
+from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
-from app.schemas.chat import PresenceStatus
+from app.schemas.chat import GroupChatCreate, PresenceStatus
 from app.services.chat.creation_service import ChatCreationService
 
 
@@ -549,3 +551,11 @@ async def test_a_new_chat_is_answered_as_it_was_stored():
         created.updated_at,
     )
     assert [person.id for person in result.participants] == [user.id, participant_id]
+
+
+def test_the_group_request_refuses_more_names_than_a_group_holds():
+    names = [uuid.uuid4() for _ in range(settings.chat_group_max_members + 1)]
+
+    GroupChatCreate(name="Team", participant_ids=names[1:])
+    with pytest.raises(ValidationError, match="participant_ids"):
+        GroupChatCreate(name="Team", participant_ids=names)

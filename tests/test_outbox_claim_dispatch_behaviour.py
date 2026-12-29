@@ -1844,3 +1844,47 @@ async def test_stored_error_of_a_database_failure_keeps_frames_without_values(
     assert all(line.startswith('  File "') for line in frames)
     assert frames[-1].endswith("in failing_dispatch")
     assert "reader@example.test" not in stored_error
+
+
+_PUSH_BUTTON = {"action": "open-schedule", "title": "Open schedule"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("added_keys", "expected"),
+    [
+        # Stored by the previous release: no buttons.
+        ({}, None),
+        # A key this worker does not know is left out, which is also what the
+        # previous release does with the buttons.
+        ({"actions": [_PUSH_BUTTON], "added_later": True}, [_PUSH_BUTTON]),
+    ],
+)
+async def test_stored_push_request_crosses_a_rolling_update(
+    monkeypatch: pytest.MonkeyPatch,
+    added_keys: dict[str, object],
+    expected: list[dict[str, str]] | None,
+) -> None:
+    bus = _FakeBus()
+    monkeypatch.setattr(outbox, "event_bus", bus)
+    stored = StoredEvent(
+        id=uuid.uuid4(),
+        event_type=events_module.NotificationsRequested.EVENT_TYPE,
+        aggregate_type="NotificationBatch",
+        aggregate_id=str(uuid.uuid4()),
+        payload={
+            "_schema_version": 1,
+            "notification_ids": [str(uuid.uuid4())],
+            "channel": "push",
+            **added_keys,
+        },
+        metadata_={},
+    )
+
+    await outbox.OutboxWorker()._dispatch_event(stored)
+
+    [(event, durable)] = bus.published
+    assert durable
+    assert isinstance(event, events_module.NotificationsRequested)
+    assert event.actions == expected
+    assert not hasattr(event, "added_later")

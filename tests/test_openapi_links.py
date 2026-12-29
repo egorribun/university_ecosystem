@@ -35,9 +35,7 @@ def test_openapi_schema_contains_links() -> None:
         login_post = paths.get("/api/v1/auth/login", {}).get("post", {})
         login_links = login_post.get("responses", {}).get("200", {}).get("links", {})
         assert "GetCurrentUser" in login_links
-        assert (
-            login_links["GetCurrentUser"]["operationId"] == "get_me_api_v1_users_me_get"
-        )
+        assert login_links["GetCurrentUser"]["operationId"] == "me_api_v1_users_me_get"
 
         # 2. Create event links to get_event
         create_event = paths.get("/api/v1/events", {}).get("post", {})
@@ -78,3 +76,56 @@ def test_schemathesis_parses_openapi_with_links() -> None:
 
     create_event_op = schema["/api/v1/events"]["POST"]
     assert "GetEventById" in create_event_op.definition.raw["responses"]["200"]["links"]
+
+
+_HTTP_METHODS = frozenset(
+    {"get", "put", "post", "delete", "options", "head", "patch", "trace"}
+)
+
+
+def test_all_openapi_response_link_operation_ids_exist() -> None:
+    """Every response link operationId must match a declared OpenAPI operation."""
+    schema = app.openapi()
+    paths = schema.get("paths", {})
+
+    declared_operation_ids: set[str] = set()
+    for path_item in paths.values():
+        if not isinstance(path_item, dict):
+            continue
+        for method, operation in path_item.items():
+            if method.lower() not in _HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            operation_id = operation.get("operationId")
+            if isinstance(operation_id, str):
+                declared_operation_ids.add(operation_id)
+
+    missing_links: list[str] = []
+    for path, path_item in paths.items():
+        if not isinstance(path_item, dict):
+            continue
+        for method, operation in path_item.items():
+            if method.lower() not in _HTTP_METHODS or not isinstance(operation, dict):
+                continue
+            responses = operation.get("responses", {})
+            if not isinstance(responses, dict):
+                continue
+            for status_code, response in responses.items():
+                if not isinstance(response, dict):
+                    continue
+                links = response.get("links", {})
+                if not isinstance(links, dict):
+                    continue
+                for link_name, link in links.items():
+                    if not isinstance(link, dict):
+                        continue
+                    target_op_id = link.get("operationId")
+                    if (
+                        target_op_id is not None
+                        and target_op_id not in declared_operation_ids
+                    ):
+                        missing_links.append(
+                            f"{method.upper()} {path} {status_code} "
+                            f"{link_name} -> {target_op_id}"
+                        )
+
+    assert missing_links == []

@@ -8,7 +8,7 @@ import { cn } from "@/utils/cn"
 import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { memo, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface NewsCardHeroProps {
@@ -64,23 +64,22 @@ const NewsCardHero = ({
       el.style.viewTransitionName = ""
     }
   }, [id])
-  const onLoad = useCallback(() => setReady(true), [])
+  const onLoad = () => setReady(true)
 
   const isoDate = useMemo(() => {
-    if (!created_at) return ""
-    const parsed = new Date(created_at)
+    const parsed = new Date(String(created_at))
     return Number.isNaN(parsed.getTime()) ? "" : parsed.toISOString()
   }, [created_at])
   const dateLocale = i18n.language === "ru" ? "ru-RU" : "en-US"
+  // Both formats are empty for an unusable date; the badge is then not rendered.
   const label = useMemo(
-    () => (created_at ? formatCampusDateTime(created_at, dateLocale, timeZone) : ""),
+    () => formatCampusDateTime(created_at, dateLocale, timeZone),
     [created_at, dateLocale, timeZone]
   )
-  const relativeLabel = useMemo(
-    () => (isClient && created_at ? formatRelativeTime(created_at, dateLocale) : ""),
-    [isClient, created_at, dateLocale]
+  const timeLabel = useMemo(
+    () => (isClient && created_at ? formatRelativeTime(created_at, dateLocale) : label),
+    [isClient, created_at, dateLocale, label]
   )
-  const timeLabel = isClient ? relativeLabel : label
 
   return (
     <div

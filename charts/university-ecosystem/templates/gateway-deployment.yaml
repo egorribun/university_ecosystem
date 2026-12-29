@@ -102,6 +102,8 @@ spec:
               value: {{ printf "%s://%s:%v" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
             - name: FILE_PROCESSOR_ADDR
               value: "{{ include "university-ecosystem.componentName" (dict "root" . "component" "file-processor") }}:50051"
+            - name: FILE_PROCESSING_ENABLED
+              value: {{ .Values.fileProcessor.enabled | quote }}
             - name: REDIS_URL_FILE
               value: {{ printf "/run/secrets/%s/%s" $connectionsSecretName (required "connections.redisGatewayURLKey must be set" .Values.connections.redisGatewayURLKey) | quote }}
             - name: REVOCATION_REDIS_URL_FILE
@@ -123,8 +125,8 @@ spec:
               value: {{ .Values.internalGrpcMTLS.gatewayIdentityURI | quote }}
             {{- end }}
             {{- if .Values.internalHttpMTLS.enabled }}
-            # backend hops use SPIFFE mTLS. INTERNAL_HTTP_MTLS_ENABLED is separate
-            # from SPIFFE_ENABLED so the file-processor gRPC transport keeps its certificate contract.
+            # backend hops use SPIFFE mTLS. INTERNAL_HTTP_MTLS_ENABLED covers these HTTP
+            # hops only; the file-processor gRPC transport uses the certificates above.
             - name: INTERNAL_HTTP_MTLS_ENABLED
               value: "true"
             - name: BACKEND_SPIFFE_ID

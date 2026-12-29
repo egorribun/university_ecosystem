@@ -528,15 +528,22 @@ def test_valkey_redis_down_resilience(setup_chaos_env):
     time.sleep(2)
 
     try:
-        # 3. Request health or rate-limited endpoints.
-        # The API must fail closed gracefully (503 or 429) rather than 500.
+        # 3. Hit a rate-limited endpoint repeatedly. With Valkey down, the
+        # gateway falls back to its conservative in-memory limit (3 req / 60s),
+        # so the burst must not time out or return 5xx and must trigger 429 or 503.
+        statuses: list[int] = []
         with httpx.Client(base_url=GATEWAY_URL) as client:
-            try:
+            for _ in range(10):
                 res = client.get("/api/v1/auth/csrf-cookie", timeout=3.0)
-                assert res.status_code in (200, 429, 503)
-            except httpx.TimeoutException:
-                # Gateway timeouts are also acceptable degradation signatures
-                pass
+                assert res.status_code in (200, 429, 503), (
+                    f"Unexpected status during Valkey outage: "
+                    f"{res.status_code}: {res.text}"
+                )
+                statuses.append(res.status_code)
+        assert any(code in (429, 503) for code in statuses), (
+            f"Expected fallback rate limiting (429 or 503) during Valkey outage, "
+            f"got {statuses}"
+        )
     finally:
         # 4. Recover Valkey
         print("[Chaos] Starting Valkey (Redis)...")
@@ -586,11 +593,25 @@ def test_nats_down_outbox_queue_resilience(setup_chaos_env):
     time.sleep(2)
 
     try:
-        # 2. Verify that FastAPI healthz shows NATS is degraded but HTTP API still works
+        # 2. Verify FastAPI /healthz stays healthy while NATS is stopped.
+        # /healthz does not probe NATS; it confirms the HTTP API and its
+        # probed dependencies remain available during a broker outage.
         with httpx.Client(base_url=BASE_URL) as client:
             res = client.get("/healthz", timeout=3.0)
-            # The backend has degraded health state but continues answering
-            assert res.status_code in (200, 503)
+            assert res.status_code == 200, (
+                f"Expected /healthz to stay 200 while NATS is stopped, "
+                f"got {res.status_code}: {res.text}"
+            )
+            payload = res.json()
+            assert payload.get("status") == "ok", (
+                f"Unexpected /healthz payload: {payload}"
+            )
+            assert payload.get("db") == "ok", (
+                f"Unexpected DB health in payload: {payload}"
+            )
+            assert "nats" not in payload, (
+                f"Unexpected NATS field in /healthz payload: {payload}"
+            )
     finally:
         # 3. Start NATS container
         print("[Chaos] Starting NATS...")

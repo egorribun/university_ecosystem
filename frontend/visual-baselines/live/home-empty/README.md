@@ -6,4 +6,4 @@ It contains only the 12 approved PNGs and curated provenance. Private capture si
 
 Provenance identifies the source with its full GitHub commit URL. Manifest and PNG checksums use `sha256:<lowercase hex>` digests; compare the hexadecimal suffix with the SHA-256 of the original bytes.
 
-This is a manual comparison baseline. The existing mocked Playwright snapshot tests (`frontend/tests/e2e/visual.spec.ts` and `visual-regression.spec.ts`) do not consume it, and this package does not claim an automated visual regression check.
+This is a manual comparison baseline. The existing mocked Playwright snapshot test (`frontend/tests/e2e/visual.spec.ts`) does not consume it, and this package does not claim an automated visual regression check.

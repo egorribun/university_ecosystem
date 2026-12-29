@@ -1,0 +1,7 @@
+# Apply only where the chart runs with temporal.server.enabled=true.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: university-ecosystem
+resources:
+  - university-temporal-server.yaml
+  - university-temporal-admin.yaml

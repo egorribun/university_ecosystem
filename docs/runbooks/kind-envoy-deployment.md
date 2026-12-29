@@ -107,7 +107,7 @@ skips steps that are done. If it stops, `status` shows what is not Ready.
 | `verify` | under 2 seconds |
 | Memory of the kind node | 3.4 GiB steady, about 4.1 GiB at the highest sample; CPU 111% while Calico started, about 20% afterwards |
 | Disk | 1.32 GB kind node image plus about 2.2 GB of images in the node |
-| Restarts after `up` | file-processor and outbox-worker twice each: they start before NATS is Ready and recover on their own |
+| Restarts after `up` | outbox-worker twice: it starts before NATS is Ready and recovers on its own |
 
 The volume claims request about 30 GiB, which kind's provisioner does not enforce.
 
@@ -176,8 +176,9 @@ Fixed in the profile:
   match; each `/storage` prefix has one rule per method.
 - Windows: curl reports a timeout, not "connection refused", for a closed loopback
   port, so the port check uses `/dev/tcp`.
-- Envoy logs the WebSocket probe as `GET /ws` (the path after the rewrite), and
-  flushes its access log late, so `verify` waits for the line. `/` answers 307 to
+- Envoy omits the request path from its access log (logging `"GET HTTP/1.1"`
+  with the route name rather than `GET /ws`) and flushes its access log late, so
+  `verify` waits for that line. `/` answers 307 to
   `/dashboard`, so `verify` checks `/login`.
 
 Confirmed by the run: the Envoy pod labels used by the NetworkPolicies, route

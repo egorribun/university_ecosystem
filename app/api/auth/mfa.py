@@ -335,7 +335,10 @@ async def confirm_totp_enrollment(
     return MfaTotpEnrollmentOut.model_validate(updated)
 
 
-@router.get("/mfa/totp", response_model=list[MfaTotpEnrollmentOut])
+# The website reads ``totp_enrollments`` of the profile. The next change removes
+# this operation; the OpenAPI compatibility check accepts that only when the base
+# branch marks it.
+@router.get("/mfa/totp", response_model=list[MfaTotpEnrollmentOut], deprecated=True)
 @inject
 async def list_totp_enrollments(
     db: FromDishka[AsyncDatabaseSession],

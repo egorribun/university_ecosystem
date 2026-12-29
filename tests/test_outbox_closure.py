@@ -68,29 +68,6 @@ async def _prepare_outbox_main(monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_outbox_main_uses_reactive_worker_when_legacy_cdc_flag_is_set(
-    monkeypatch,
-):
-    await _prepare_outbox_main(monkeypatch)
-    run_forever = AsyncMock()
-    stop = AsyncMock()
-    monkeypatch.setattr(outbox.OutboxWorker, "run_forever", run_forever)
-    monkeypatch.setattr(outbox.OutboxWorker, "stop", stop)
-
-    with (
-        patch.dict("os.environ", {"ENABLE_CDC_OUTBOX": "true"}),
-        patch("app.workers.cdc_outbox.CdcOutboxWorker") as constructor,
-        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
-        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
-    ):
-        await outbox.main()
-
-    constructor.assert_not_called()
-    run_forever.assert_awaited_once()
-    stop.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_outbox_main_connects_and_closes_nats(monkeypatch):
     await _prepare_outbox_main(monkeypatch)
     worker = MagicMock()

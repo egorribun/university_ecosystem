@@ -7,6 +7,7 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({
     t: (key: string, options?: string | Record<string, unknown>) => {
       if (key === "common:noResults") return "No results."
+      if (key === "common:pagination.rowsPerPage") return "Rows per page"
       if (key === "common:pagination.pageOf" && typeof options === "object") {
         return `Page ${String(options.current)} of ${String(options.total)}`
       }
@@ -140,9 +141,11 @@ describe("DataTable closure branches", () => {
     )
   })
 
-  it("renders the no-results row for empty data", () => {
+  it("renders the no-results row without pagination controls for empty data", () => {
     render(<DataTable columns={columns} data={[]} />)
     expect(screen.getByText("No results.")).toBeInTheDocument()
+    expect(screen.queryByText(/Page \d+ of 0/)).not.toBeInTheDocument()
+    expect(screen.queryByText("Rows per page")).not.toBeInTheDocument()
   })
 
   it("filters rows and exposes faceted row and unique-value models from the real registry", () => {

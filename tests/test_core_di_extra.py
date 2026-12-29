@@ -91,35 +91,6 @@ async def test_content_provider():
 
 
 @pytest.mark.asyncio
-async def test_chat_provider():
-    """Test ChatProvider methods."""
-    provider = ChatProvider()
-    mock_db = AsyncMock()
-    mock_cache = AsyncMock()
-    mock_uow = MagicMock()
-    mock_attachments = AsyncMock()
-    mock_notifications = AsyncMock()
-
-    assert provider.chat_attachment_service() is not None
-    assert provider.chat_ws_notification_service(db=mock_db) is not None
-    assert provider.chat_query_service(uow=mock_uow) is not None
-    assert (
-        provider.chat_message_dispatcher(
-            uow=mock_uow, attachments=mock_attachments, notifications=mock_notifications
-        )
-        is not None
-    )
-    assert (
-        provider.chat_maintenance_service(uow=mock_uow, attachments=mock_attachments)
-        is not None
-    )
-    assert (
-        provider.chat_creation_service(uow=mock_uow, db=mock_db, cache=mock_cache)
-        is not None
-    )
-
-
-@pytest.mark.asyncio
 async def test_infrastructure_provider():
     """Test InfrastructureProvider methods, including generator and conditional logic."""
     from unittest.mock import patch

@@ -303,13 +303,11 @@ export function Tabs({
             child as React.ReactElement<{
               selected?: boolean
               onClick?: () => void
-              index?: number
               tabId?: string
               panelId?: string
             }>,
             {
               selected: value === index,
-              index: index,
               onClick: () => onChange(null, index),
               tabId: `${tabIdPrefix}-${index}`,
               panelId: resolvedPanelId,
@@ -333,7 +331,6 @@ export function Tab({
   selected?: boolean
   onClick?: () => void
   // Supplied by parent Tabs via cloneElement.
-  index?: number
   tabId?: string
   panelId?: string
 }) {

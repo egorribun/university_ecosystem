@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react"
-import type { FocusTrap, Options as FocusTrapOptions } from "focus-trap"
+import type { Options as FocusTrapOptions } from "focus-trap"
 import { createFocusTrap } from "focus-trap"
 
 type InitialFocusTarget = FocusTrapOptions["initialFocus"]
@@ -49,7 +49,6 @@ export default function useFocusTrap<T extends HTMLElement>({
   onEscape,
 }: UseFocusTrapOptions) {
   const containerRef = useRef<T | null>(null)
-  const trapRef = useRef<FocusTrap | null>(null)
   const deactivateRef = useRef(onDeactivate)
   const pauseRef = useRef(onPause)
   const unpauseRef = useRef(onUnpause)
@@ -114,9 +113,7 @@ export default function useFocusTrap<T extends HTMLElement>({
 
     try {
       trap.activate()
-      trapRef.current = trap
     } catch {
-      trapRef.current = null
       return undefined
     }
 
@@ -124,7 +121,6 @@ export default function useFocusTrap<T extends HTMLElement>({
       skipDeactivateRef.current = true
       trap.deactivate()
       skipDeactivateRef.current = false
-      trapRef.current = null
     }
   }, [active, allowOutsideClick, escapeDeactivates, answersEscape, returnFocus])
 

@@ -39,6 +39,9 @@ BASE_ARGS = (
     "applicationSecrets.existingSecret=ci-application-secrets",
     "--set-string",
     "global.imageTag=0123456789abcdef0123456789abcdef01234567",
+    # Off by default; these guards cover the file processor's egress too.
+    "--set",
+    "fileProcessor.enabled=true",
 )
 
 
@@ -338,6 +341,9 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "GITHUB_RUN_ID": "1",
         "GITHUB_RUN_ATTEMPT": "1",
         "MINIO_EGRESS_CIDRS": "",
+        "SMTP_HOST": "smtp.staging.example.org",
+        "MAIL_FROM": "no-reply@university.staging.example.org",
+        "SMTP_EGRESS_CIDRS": TEST_NET_CIDR,
     }
     base.update(overrides)
     return base
@@ -393,3 +399,19 @@ def test_deploy_passes_declared_cidrs_to_the_file_processor_policy() -> None:
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[1]=2001:db8::/32"
         in result.stderr
     )
+
+
+def test_an_empty_temporal_address_is_refused() -> None:
+    """The service would override its default with it and retry a local port."""
+    result = _render("--set-string", "fileProcessor.config.temporalHost=")
+
+    assert result.returncode != 0
+    assert "temporalHost" in result.stderr
+
+
+def test_another_file_processor_port_is_refused() -> None:
+    """The binary, the gateway and the network policies all use 50051."""
+    result = _render("--set", "fileProcessor.service.port=50052")
+
+    assert result.returncode != 0
+    assert "fileProcessor/service/port" in result.stderr

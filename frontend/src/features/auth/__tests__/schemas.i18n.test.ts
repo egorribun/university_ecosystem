@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
+import ts from "typescript"
 import * as v from "valibot"
 import { describe, expect, it } from "vitest"
 
@@ -12,6 +13,8 @@ import {
 import enAuth from "@/i18n/locales/en/auth.json"
 import ruAuth from "@/i18n/locales/ru/auth.json"
 import { dynamicTranslationRegistry } from "@/i18n/registry"
+
+import { unwrapParens, visitActiveNodes } from "../../../../scripts/contract-ast.mjs"
 
 // The forms render a schema message with `t(<expression>)`. The i18n scanner
 // cannot read valibot messages, so it checks such a key only when the
@@ -159,12 +162,83 @@ const producedIssues = (formCase: FormCase) =>
     }))
   )
 
+function areExpressionsEquivalent(left: ts.Node, right: ts.Node): boolean {
+  const a = ts.isExpression(left) ? unwrapParens(left) : left
+  const b = ts.isExpression(right) ? unwrapParens(right) : right
+  if (a.kind !== b.kind) return false
+  if (ts.isIdentifier(a) && ts.isIdentifier(b)) return a.text === b.text
+  if (ts.isStringLiteralLike(a) && ts.isStringLiteralLike(b)) return a.text === b.text
+  if (ts.isPropertyAccessExpression(a) && ts.isPropertyAccessExpression(b)) {
+    return a.name.text === b.name.text && areExpressionsEquivalent(a.expression, b.expression)
+  }
+  if (ts.isBinaryExpression(a) && ts.isBinaryExpression(b)) {
+    return (
+      a.operatorToken.kind === b.operatorToken.kind &&
+      areExpressionsEquivalent(a.left, b.left) &&
+      areExpressionsEquivalent(a.right, b.right)
+    )
+  }
+  if (ts.isCallExpression(a) && ts.isCallExpression(b)) {
+    return (
+      a.arguments.length === b.arguments.length &&
+      areExpressionsEquivalent(a.expression, b.expression) &&
+      a.arguments.every((arg, index) => areExpressionsEquivalent(arg, b.arguments[index]!))
+    )
+  }
+  return false
+}
+
+function parseExpression(expression: string): ts.Expression {
+  const file = ts.createSourceFile(
+    "expression.ts",
+    `(${expression})`,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  )
+  const stmt = file.statements[0]
+  if (!stmt || !ts.isExpressionStatement(stmt)) {
+    throw new Error(`Expected expression syntax: ${expression}`)
+  }
+  return unwrapParens(stmt.expression)
+}
+
+function hasActiveTranslationCall(source: string, fileName: string, expression: string): boolean {
+  const sourceFile = ts.createSourceFile(
+    fileName,
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TSX
+  )
+  const target = parseExpression(expression)
+  let found = false
+
+  visitActiveNodes(sourceFile, (node) => {
+    if (found) return
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "t" &&
+      node.arguments.length >= 1 &&
+      areExpressionsEquivalent(node.arguments[0]!, target)
+    ) {
+      found = true
+    }
+  })
+
+  return found
+}
+
 describe("auth schema messages", () => {
   it.each(formCases)("render through registered, translated keys in the $name form", (formCase) => {
     const source = readFileSync(resolve(process.cwd(), formCase.source), "utf8")
     const expressions = new Map(formCase.expressions)
     for (const expression of expressions.values()) {
-      expect(source).toContain(`t(${expression})`)
+      expect(
+        hasActiveTranslationCall(source, formCase.source, expression),
+        `${formCase.source} must actively render t(${expression})`
+      ).toBe(true)
     }
 
     const issues = producedIssues(formCase)
@@ -180,6 +254,35 @@ describe("auth schema messages", () => {
         expect(typeof resolveAuthKey(catalogue, message), `${message} in ${locale}`).toBe("string")
       }
     }
+  })
+
+  it("distinguishes active JSX t() calls from comments, strings, and unreachable branches", () => {
+    const expression = 'errors.email.message || "auth:messages.invalidFormat"'
+    expect(
+      hasActiveTranslationCall(
+        "export const Demo = ({ errors, t }) => <p>{t(errors.email.message || 'auth:messages.invalidFormat')}</p>",
+        "Demo.tsx",
+        expression
+      )
+    ).toBe(true)
+    expect(hasActiveTranslationCall(`// t(${expression})`, "Demo.tsx", expression)).toBe(false)
+    expect(
+      hasActiveTranslationCall(`const text = 't(${expression})'`, "Demo.tsx", expression)
+    ).toBe(false)
+    expect(
+      hasActiveTranslationCall(
+        `export function Demo() { if (false) { return t(${expression}) } return null }`,
+        "Demo.tsx",
+        expression
+      )
+    ).toBe(false)
+    expect(
+      hasActiveTranslationCall(
+        `export function Demo() { return false ? t(${expression}) : null }`,
+        "Demo.tsx",
+        expression
+      )
+    ).toBe(false)
   })
 
   it("shows the empty login email as a required-field message", () => {

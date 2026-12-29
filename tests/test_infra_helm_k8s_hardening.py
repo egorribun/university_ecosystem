@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+from tests.helpers.comment_stripping import strip_hash_comments
 
 ROOT = Path(__file__).resolve().parents[1]
 CHART_TEMPLATES = ROOT / "charts" / "university-ecosystem" / "templates"
@@ -48,17 +51,43 @@ def test_apply_raw_k8s_hardens_gateway_class_name_and_vault_url() -> None:
     assert "validate_dns_name GATEWAY_CLASS_NAME" in script
 
 
+_HELM_COMMENT_RE = re.compile(r"\{\{-?\s*/\*[\s\S]*?\*/\s*-?\}\}")
+_JWT_ISSUER_WIRING = (
+    "- name: JWT_ISSUER\n"
+    "              value: "
+    '{{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}'
+)
+
+
 def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
-    wiring = (
-        "- name: JWT_ISSUER\n"
-        "              value: "
-        '{{ required "global.jwtIssuer must be set" .Values.global.jwtIssuer | quote }}'
-    )
     for component in ("backend", "frontend"):
         template = _read(
             f"charts/university-ecosystem/templates/{component}-deployment.yaml"
         )
+        active = strip_hash_comments(_HELM_COMMENT_RE.sub("", template))
+        assert _JWT_ISSUER_WIRING in active, component
+
+
+def test_api_gateway_and_ssr_frontend_take_the_jwt_audience_from_one_value() -> None:
+    wiring = (
+        "- name: JWT_AUDIENCE\n"
+        "              value: "
+        '{{ required "gateway.config.jwtAudience must be set" '
+        ".Values.gateway.config.jwtAudience | quote }}"
+    )
+    for component in ("backend", "gateway", "frontend"):
+        template = _read(
+            f"charts/university-ecosystem/templates/{component}-deployment.yaml"
+        )
         assert wiring in template, component
+
+    for file_name in ("docker-compose.yml", "docker-compose.full.yml"):
+        source = _read(file_name).replace("!override", "").replace("!reset", "")
+        services = yaml.safe_load(source)["services"]
+        for service in ("backend", "gateway", "frontend"):
+            assert services[service]["environment"]["JWT_AUDIENCE"] == (
+                "${JWT_AUDIENCE:-university-ecosystem-api}"
+            ), (file_name, service)
 
 
 def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:
@@ -79,7 +108,8 @@ def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:
     assert "app.kubernetes.io/component: frontend" in pdb_tpl
 
     yaml_templates = sorted(CHART_TEMPLATES.glob("*.yaml"))
-    assert len(yaml_templates) == 31
+    # 31 before the in-chart Temporal server and its schema job.
+    assert len(yaml_templates) == 33
 
 
 def test_helm_rbac_maps_camelcase_values_and_assigns_job_service_accounts() -> None:

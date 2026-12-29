@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import { stripJsComments } from "./contract-ast.mjs"
 
 function requireMatch(source, pattern, message) {
   assert.ok(pattern.test(source), message)
@@ -90,56 +91,56 @@ for (const [label, before, after] of [
 }
 
 test("live attachment isolation scenario uses real member and outsider requests with owned cleanup", async () => {
-  const spec = await readFile(
-    new URL("../tests/e2e-live/chat-attachment-isolation.live.spec.ts", import.meta.url),
-    "utf8"
+  const spec = stripJsComments(
+    await readFile(
+      new URL("../tests/e2e-live/chat-attachment-isolation.live.spec.ts", import.meta.url),
+      "utf8"
+    )
   )
 
   requireMatch(
     spec,
-    /test\.use\(\{[^}]*trace:\s*["']off["'][^}]*screenshot:\s*["']off["']/su,
+    /test\.use\(\{\s*trace:\s*"off",\s*screenshot:\s*"off"\s*\}\)/u,
     "live output must not retain chat payloads"
   )
-  requireMatch(
-    spec,
-    /loginAs\(page,\s*["']student["']\)/u,
-    "a normal seeded member must upload the file"
-  )
-  requireMatch(spec, /GROUP_CHAT_ACCOUNTS\.nonMember/u, "the non-member must be a seeded account")
+  requireMatch(spec, /loginAs\(page,\s*"student"\)/u, "a normal seeded member must upload the file")
+  requireMatch(spec, /GROUP_CHAT_ACCOUNTS\.nonMember\b/u, "the non-member must be a seeded account")
   requireMatch(
     spec,
     /browser\.newContext\(/u,
     "the outsider must have a separate authenticated context"
   )
-  requireMatch(spec, /setInputFiles\(/u, "the attachment must use the real browser upload flow")
-  requireMatch(
-    spec,
-    /const outsiderDownload = await outsiderPage\.request\.get\(attachment\.url\)/u,
-    "the outsider must request the real attachment API URL"
+  requireMatch(spec, /\.setInputFiles\(/u, "the attachment must use the real browser upload flow")
+
+  const deniedRead = spec.indexOf(
+    "const outsiderDownload = await outsiderPage.request.get(attachment.url)"
   )
-  requireMatch(
-    spec,
-    /const memberDownload = await page\.request\.get\(attachment\.url\)/u,
-    "a group member must verify the stored object after denial"
+  const authorizedRead = spec.indexOf(
+    "const memberDownload = await page.request.get(attachment.url)"
   )
+  assert.notEqual(deniedRead, -1, "the outsider must request the real attachment API URL")
+  assert.notEqual(authorizedRead, -1, "a group member must verify the stored object after denial")
+
   requireMatch(
     spec,
     /expect\(\[403,\s*404\]\)\.toContain\(outsiderDownload\.status\(\)\)/u,
-    "the outsider request must be denied"
+    "the outsider request must be denied with 403 or 404"
   )
   requireMatch(
     spec,
-    /outsiderBody\.includes\(markerBytes\)/u,
+    /expect\(outsiderBody\.includes\(markerBytes\)\)\.toBe\(false\)/u,
     "no marker bytes may reach the outsider"
   )
   requireMatch(
     spec,
-    /memberBody\.equals\(markerBytes\)\)\.toBe\(true\)/u,
+    /expect\(memberDownload\.status\(\)\)\.toBe\(200\)/u,
+    "the authorized member download must return 200"
+  )
+  requireMatch(
+    spec,
+    /expect\(memberBody\.equals\(markerBytes\)\)\.toBe\(true\)/u,
     "the authorized member must retrieve the exact uploaded bytes"
   )
-
-  const deniedRead = spec.indexOf("const outsiderDownload =")
-  const authorizedRead = spec.indexOf("const memberDownload =")
   assert.ok(
     deniedRead >= 0 && authorizedRead > deniedRead,
     "outsider denial must precede authorized retrieval"
@@ -147,46 +148,52 @@ test("live attachment isolation scenario uses real member and outsider requests 
 
   requireMatch(
     spec,
-    /finally\s*\{[\s\S]*cleanupOwnedGroup/u,
+    /finally\s*\{[\s\S]*?cleanupOwnedGroup\b/u,
     "created resources must be cleaned in finally"
   )
-  requireMatch(spec, /function cleanupOwnedGroup/u, "cleanup must be scoped to the created group")
   requireMatch(
     spec,
-    /function expectExactOwnedGroup[\s\S]*created_by[\s\S]*participants/u,
+    /function\s+expectExactOwnedGroup\b[\s\S]*?\.created_by\b[\s\S]*?\.participants\b/u,
     "cleanup must validate the creator and exact participant set"
   )
+
   const adminPreflight = spec.indexOf('loginAs(cleanupPage, "admin")')
   const firstResourceCreate = spec.indexOf("createOwnedGroup(page")
-  assert.ok(adminPreflight >= 0 && firstResourceCreate > adminPreflight)
+  assert.ok(
+    adminPreflight >= 0 && firstResourceCreate > adminPreflight,
+    "admin cleanup preflight must precede group creation"
+  )
+
   requireNoMatch(
     spec,
-    /routeWebSocket|WebSocket\s*=\s*new\s+Mock|delete_file\(/u,
+    /\brouteWebSocket\b|\bWebSocket\s*=\s*new\s+Mock\b|\.delete_file\(/u,
     "the scenario must use real transport and supported cleanup"
   )
 
-  const cleanupStart = spec.indexOf("async function cleanupOwnedGroup")
-  const cleanupEnd = spec.indexOf("\n}\n\n// Chat payloads", cleanupStart) + 2
-  assert.ok(
-    cleanupStart >= 0 && cleanupEnd > cleanupStart,
-    "cleanup helper must be a bounded function"
-  )
-  const cleanup = spec.slice(cleanupStart, cleanupEnd)
-  requireMatch(cleanup, /ownerSnapshotResponse/u, "cleanup must first verify the owned chat")
+  const cleanupStart = spec.indexOf("async function cleanupOwnedGroup(")
+  assert.notEqual(cleanupStart, -1, "cleanup helper must be a bounded function")
+  const cleanupEnd = spec.indexOf("\n}\n", cleanupStart)
+  assert.notEqual(cleanupEnd, -1, "cleanup helper must have a closing brace")
+  const cleanup = spec.slice(cleanupStart, cleanupEnd + 2)
   requireMatch(
     cleanup,
-    /expectExactOwnedGroup\(ownerSnapshot/u,
+    /\bconst\s+ownerSnapshotResponse\b/u,
+    "cleanup must first verify the owned chat"
+  )
+  requireMatch(
+    cleanup,
+    /\bexpectExactOwnedGroup\(ownerSnapshot\b/u,
     "cleanup must refuse a chat with unexpected ownership or members"
   )
   requireMatch(
     cleanup,
-    /cleanupPage\.evaluate/u,
+    /\bcleanupPage\.evaluate\(/u,
     "cleanup must use the authenticated application API"
   )
-  requireMatch(cleanup, /chatId/u, "cleanup must delete only the verified chat id")
+  requireMatch(cleanup, /\bchatId\b/u, "cleanup must delete only the verified chat id")
   requireNoMatch(
     cleanup,
-    /request\.get\(attachment\.url\)/u,
+    /\.request\.get\(attachment\.url\)/u,
     "the cleanup admin must not fetch the private attachment"
   )
 })

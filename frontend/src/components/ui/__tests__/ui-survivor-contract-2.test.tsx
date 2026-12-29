@@ -215,7 +215,7 @@ describe("Switch survivor contracts", () => {
     const { container, rerender } = render(<Switch checked={false} aria-label="Toggle" />)
     const input = screen.getByRole("switch", { name: "Toggle" })
     const root = input.parentElement as HTMLElement
-    const [, track, thumb] = Array.from(root.children) as HTMLElement[]
+    const [, , track, thumb] = Array.from(root.children) as HTMLElement[]
     expect(JSON.parse(track?.dataset.transition ?? "null")).toEqual({ duration: 0.2 })
     expect(JSON.parse(thumb?.dataset.transition ?? "null")).toEqual({
       type: "spring",

@@ -308,11 +308,11 @@ func TestInitTracer_Failure(t *testing.T) {
 		OtelEndpoint: "http://localhost:4317",
 		GrpcUseTLS:   false,
 	}
+	// OTLP gRPC exporter construction is lazy and does not dial or reject this endpoint here.
 	tp, err := initTracer(context.Background(), cfg)
-	if err == nil {
-		assert.NotNil(t, tp)
-		require.NoError(t, tp.Shutdown(context.Background()))
-	}
+	require.NoError(t, err)
+	require.NotNil(t, tp)
+	require.NoError(t, tp.Shutdown(context.Background()))
 }
 
 func TestRunServer_Error(t *testing.T) {

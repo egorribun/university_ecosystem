@@ -8,7 +8,6 @@ const shortcuts = [
   { key: "J", action: "keyboard.next" },
   { key: "K", action: "keyboard.prev" },
   { key: "Enter", action: "keyboard.open" },
-  { key: "R", action: "keyboard.register" },
   { key: "Esc", action: "keyboard.deselect" },
   { key: "?", action: "keyboard.toggleHelp" },
 ] as const

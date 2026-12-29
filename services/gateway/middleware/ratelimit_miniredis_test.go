@@ -129,27 +129,21 @@ func TestRateLimiter_StartFallbackCleanup_Cancel(t *testing.T) {
 func TestRateLimiter_AuthenticatedMiddleware_RequiresVerifiedContext(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
-	t.Run("health stays exempt even for an authenticated identity", func(t *testing.T) {
+	t.Run("health stays exempt at the front-door middleware", func(t *testing.T) {
 		rl := &RateLimiter{
-			fallbackCounters: map[string]*fallbackEntry{
-				"user:alice": {count: 1, windowStart: time.Now().Unix()},
-			},
-			fallbackLimit:  1,
-			fallbackWindow: 60,
+			fallbackCounters: make(map[string]*fallbackEntry),
+			fallbackLimit:    1,
+			fallbackWindow:   60,
 		}
 		t.Cleanup(func() { assert.NoError(t, rl.Close()) })
 		router := gin.New()
-		router.Use(func(c *gin.Context) {
-			c.Set("user_id", "alice")
-			c.Set("claims", &Claims{UserID: "alice"})
-		})
-		router.Use(rl.AuthenticatedMiddleware(t.Context()))
+		router.Use(rl.Middleware(t.Context()))
 		router.GET("/health/ready", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/ready", nil))
-		assert.Equal(t, http.StatusOK, response.Code, "health probes must bypass even a saturated identity bucket")
-		assert.Equal(t, int64(1), rl.fallbackCounters["user:alice"].count, "the health probe must not consume the identity bucket")
+		assert.Equal(t, http.StatusOK, response.Code, "health probes must bypass front-door rate limiting")
+		assert.Empty(t, rl.fallbackCounters, "the health probe must not record a fallback bucket entry")
 	})
 
 	tests := []struct {

@@ -84,7 +84,7 @@ func TestSupersededReplayRefusalKeepsCurrentOwnerThroughBlockedRevocation(t *tes
 	t.Cleanup(releaseBarrier)
 	evictDone := make(chan error, 1)
 	go func() {
-		evictDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	waitRoomMembershipSignal(t, barrierStarted, "revocation did not close room write admission")
 	releaseBarrier()

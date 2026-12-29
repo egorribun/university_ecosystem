@@ -49,7 +49,6 @@ const baseProps = {
   imageUrl: "https://picsum.photos/seed/ue-hero/800/450",
   title: "Annual Conference",
   startsAt: "2026-01-15T10:00:00.000Z",
-  endsAt: "2026-01-15T12:00:00.000Z",
 }
 
 describe("EventCardHero", () => {

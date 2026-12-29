@@ -91,7 +91,11 @@ it("hydrates without recovery and submits the first valid email exactly once", a
     expect(input).toHaveValue(submittedEmail)
     await user.click(submit)
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
-    expect(post).toHaveBeenCalledWith("/password/forgot", { email: submittedEmail })
+    expect(post).toHaveBeenCalledWith(
+      "/password/forgot",
+      { email: submittedEmail },
+      { skipRateLimitQueue: true }
+    )
     expect(recoverableErrors).toEqual([])
   } finally {
     try {

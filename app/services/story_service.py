@@ -89,6 +89,16 @@ class StoryService:
         )  # Reasonable limit for active stories
         return [self.serialize_story(item, locale) for item in rows]
 
+    async def list_all_stories(
+        self,
+        locale: str | None = None,
+        *,
+        offset: int = 0,
+        limit: int = 100,
+    ) -> list[schemas.StoryOut]:
+        rows = await self.repo.get_all_for_admin(offset=offset, limit=limit)
+        return [self.serialize_story(item, locale) for item in rows]
+
     async def create_story(
         self, data: schemas.StoryCreate, created_by: uuid.UUID
     ) -> StoryDTO:

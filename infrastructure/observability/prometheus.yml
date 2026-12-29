@@ -71,12 +71,6 @@ scrape_configs:
       - targets: ['loki:3100']
     metrics_path: /metrics
 
-  # Pyroscope
-  - job_name: 'pyroscope'
-    static_configs:
-      - targets: ['pyroscope:4040']
-    metrics_path: /metrics
-
   # Gateway (Go reverse-proxy) — exposes L1 cache + auth metrics
   - job_name: 'gateway'
     static_configs:

@@ -1,12 +1,16 @@
 package hub
 
 import (
+	"bufio"
 	"context"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1300,4 +1304,327 @@ func TestCloseClientTransportsInParallelBoundsWorkerCount(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("bounded close workers did not finish")
 	}
+}
+
+type replyMockNatsServer struct {
+	listener net.Listener
+	addr     string
+	mu       sync.Mutex
+	conns    []net.Conn
+}
+
+func newReplyMockNatsServer(t *testing.T) *replyMockNatsServer {
+	t.Helper()
+	var lc net.ListenConfig
+	l, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	s := &replyMockNatsServer{
+		listener: l,
+		addr:     l.Addr().String(),
+	}
+	t.Cleanup(func() {
+		if closeErr := l.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			t.Logf("reply mock NATS listener close failed: %v", closeErr)
+		}
+		s.mu.Lock()
+		for _, c := range s.conns {
+			if closeErr := c.Close(); closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+				t.Logf("reply mock NATS conn close failed: %v", closeErr)
+			}
+		}
+		s.mu.Unlock()
+	})
+	go s.run()
+	return s
+}
+
+func (s *replyMockNatsServer) Addr() string {
+	return "nats://" + s.addr
+}
+
+func (s *replyMockNatsServer) run() {
+	for {
+		conn, err := s.listener.Accept()
+		if err != nil {
+			return
+		}
+		s.mu.Lock()
+		s.conns = append(s.conns, conn)
+		s.mu.Unlock()
+		go s.handleConn(conn)
+	}
+}
+
+func (s *replyMockNatsServer) handleConn(c net.Conn) {
+	defer func() {
+		if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			return
+		}
+	}()
+	info := `INFO {"server_id":"MOCK","version":"2.0.0","host":"127.0.0.1","port":4222,"auth_required":false,"max_payload":1048576}` + "\r\n"
+	if _, err := c.Write([]byte(info)); err != nil {
+		return
+	}
+	reader := bufio.NewReader(c)
+	subscriptions := make(map[string][]string)
+	for {
+		line, err := reader.ReadString('\n')
+		if err != nil {
+			return
+		}
+		if !s.processLine(c, reader, line, subscriptions) {
+			return
+		}
+	}
+}
+
+func (s *replyMockNatsServer) processLine(c net.Conn, reader *bufio.Reader, line string, subscriptions map[string][]string) bool {
+	if strings.HasPrefix(line, "PING") {
+		_, err := c.Write([]byte("PONG\r\n"))
+		return err == nil
+	}
+	fields := strings.Fields(line)
+	if len(fields) < 3 {
+		return true
+	}
+	switch fields[0] {
+	case "SUB":
+		subject := fields[1]
+		sid := fields[len(fields)-1]
+		subscriptions[subject] = append(subscriptions[subject], sid)
+		return true
+	case "PUB":
+		return s.handlePub(c, reader, fields, subscriptions)
+	default:
+		return true
+	}
+}
+
+func (s *replyMockNatsServer) handlePub(c net.Conn, reader *bufio.Reader, fields []string, subscriptions map[string][]string) bool {
+	size, parseErr := strconv.Atoi(fields[len(fields)-1])
+	if parseErr != nil || size < 0 {
+		return false
+	}
+	payloadWithCRLF := make([]byte, size+2)
+	if _, readErr := io.ReadFull(reader, payloadWithCRLF); readErr != nil {
+		return false
+	}
+	payload := payloadWithCRLF[:size]
+	reply := ""
+	if len(fields) == 4 {
+		reply = fields[2]
+	}
+	for _, sid := range subscriptions[fields[1]] {
+		var header string
+		if reply != "" {
+			header = "MSG " + fields[1] + " " + sid + " " + reply + " " + strconv.Itoa(size) + "\r\n"
+		} else {
+			header = "MSG " + fields[1] + " " + sid + " " + strconv.Itoa(size) + "\r\n"
+		}
+		frame := append([]byte(header), payload...)
+		frame = append(frame, '\r', '\n')
+		if _, writeErr := c.Write(frame); writeErr != nil {
+			return false
+		}
+	}
+	return true
+}
+
+func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *testing.T) {
+	oldAck := jetStreamAckFunc
+	t.Cleanup(func() { jetStreamAckFunc = oldAck })
+	var acks atomic.Int64
+	jetStreamAckFunc = func(*nats.Msg) error {
+		acks.Add(1)
+		return nil
+	}
+
+	t.Run("drained chat message during Stop is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		server := newReplyMockNatsServer(t)
+		nc, err := nats.Connect(server.Addr())
+		require.NoError(t, err)
+		t.Cleanup(nc.Close)
+
+		h := setupTestHub()
+		h.Nats = nc
+		h.enableJetStream = true
+
+		var firstEntered atomic.Bool
+		msg1Entered := make(chan struct{})
+		releaseMsg1 := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(releaseMsg1) }) }
+		t.Cleanup(release)
+
+		oldUnmarshal := hubJSONUnmarshalFunc
+		t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
+		hubJSONUnmarshalFunc = func(data []byte, v any) error {
+			if firstEntered.CompareAndSwap(false, true) {
+				close(msg1Entered)
+				<-releaseMsg1
+			}
+			return json.Unmarshal(data, v)
+		}
+
+		sub, err := nc.Subscribe("chat.room-drain", h.handleChat(context.Background()))
+		require.NoError(t, err)
+		h.subs = append(h.subs, sub)
+		require.NoError(t, nc.Flush())
+
+		msg1 := []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"first"}}`)
+		msg2 := []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"second"}}`)
+		require.NoError(t, nc.PublishMsg(&nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.54.54.1700000000000000000.0",
+			Data:    msg1,
+		}))
+		require.NoError(t, nc.PublishMsg(&nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.55.55.1700000000000000000.0",
+			Data:    msg2,
+		}))
+		require.NoError(t, nc.Flush())
+
+		waitForSignal(t, msg1Entered, "first chat message to enter unmarshal")
+
+		stopDone := make(chan struct{})
+		go func() {
+			h.Stop()
+			close(stopDone)
+		}()
+		require.Eventually(t, func() bool { return h.stopped.Load() }, 2*time.Second, time.Millisecond)
+
+		release()
+		select {
+		case <-stopDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Hub.Stop did not finish after releasing first chat message")
+		}
+
+		for {
+			select {
+			case got, ok := <-h.Broadcast:
+				if !ok {
+					assert.Zero(t, acks.Load())
+					assert.Zero(t, h.lastChatSeq.Load())
+					return
+				}
+				t.Fatalf("unexpected chat broadcast during Stop: %+v", got)
+			default:
+				assert.Zero(t, acks.Load())
+				assert.Zero(t, h.lastChatSeq.Load())
+				return
+			}
+		}
+	})
+
+	t.Run("in-flight notification during Stop is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		server := newReplyMockNatsServer(t)
+		nc, err := nats.Connect(server.Addr())
+		require.NoError(t, err)
+		t.Cleanup(nc.Close)
+
+		h := setupTestHub()
+		h.Nats = nc
+		h.enableJetStream = true
+
+		var entered atomic.Bool
+		notifEntered := make(chan struct{})
+		releaseNotif := make(chan struct{})
+		var releaseOnce sync.Once
+		release := func() { releaseOnce.Do(func() { close(releaseNotif) }) }
+		t.Cleanup(release)
+
+		oldUnmarshal := hubJSONUnmarshalFunc
+		t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
+		hubJSONUnmarshalFunc = func(data []byte, v any) error {
+			if entered.CompareAndSwap(false, true) {
+				close(notifEntered)
+				<-releaseNotif
+			}
+			return json.Unmarshal(data, v)
+		}
+
+		sub, err := nc.Subscribe("notifications.user-1", h.handleNotifications(context.Background()))
+		require.NoError(t, err)
+		h.subs = append(h.subs, sub)
+		require.NoError(t, nc.Flush())
+
+		require.NoError(t, nc.PublishMsg(&nats.Msg{
+			Subject: "notifications.user-1",
+			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.58.58.1700000000000000000.0",
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
+		}))
+		require.NoError(t, nc.Flush())
+
+		waitForSignal(t, notifEntered, "notification to enter unmarshal")
+
+		stopDone := make(chan struct{})
+		go func() {
+			h.Stop()
+			close(stopDone)
+		}()
+		require.Eventually(t, func() bool { return h.stopped.Load() }, 2*time.Second, time.Millisecond)
+
+		release()
+		select {
+		case <-stopDone:
+		case <-time.After(2 * time.Second):
+			t.Fatal("Hub.Stop did not finish after releasing notification")
+		}
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+	})
+
+	t.Run("direct callbacks after Stop are not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		h := setupTestHub()
+		h.enableJetStream = true
+		h.Stop()
+
+		chatMsg := &nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.56.56.1700000000000000000.0",
+			Data:    []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"late"}}`),
+		}
+		notifMsg := &nats.Msg{
+			Subject: "notifications.user-1",
+			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
+			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
+		}
+
+		h.handleChat(context.Background())(chatMsg)
+		h.handleNotifications(context.Background())(notifMsg)
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+		assert.Zero(t, h.lastChatSeq.Load())
+	})
+
+	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
+		acks.Store(0)
+		h := setupTestHub()
+		h.enableJetStream = true
+		h.Stop()
+
+		chatMsg := &nats.Msg{
+			Subject: "chat.room-drain",
+			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.59.59.1700000000000000000.0",
+		}
+		wsMsg := &Message{
+			Type:                  "new_message",
+			Room:                  "room-drain",
+			Payload:               []byte(`{"type":"new_message","chat_id":"room-drain","content":"stopped"}`),
+			MessageReplayMetadata: &MessageReplayMetadata{Seq: 59, Stream: "CHAT_EVENTS"},
+		}
+
+		h.enqueueChatDelivery(context.Background(), chatMsg, wsMsg, "msg-stopped", true)
+
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, acks.Load())
+		assert.Zero(t, h.lastChatSeq.Load())
+	})
 }

@@ -54,7 +54,7 @@ The exits are:
 - log records of the root handlers and of the handlers that uvicorn and gunicorn install for `uvicorn`, `uvicorn.error`, `uvicorn.access` and `gunicorn.error`, also when installed after `configure_logging()`;
 - OpenTelemetry log records, and exported spans (status description, event and span attributes) through `app/core/otel_span_privacy.py`, which takes the whole status of a PostgreSQL or SQLite span as a database message;
 - Sentry events and transactions;
-- the error text stored in outbox rows, both dead letter tables and the in-memory event dead letter queue.
+- the error text stored in outbox rows and both dead letter tables.
 
 A log call that passes only the text of an error shows its class, so a `database_error` field with those fields is added to every line of a structlog or standard logger that is written while a database error is being handled, and to the attributes of the record that the OpenTelemetry log export sends. A caller's own `database_error` stays. Sentry events of log calls without `exc_info` do not carry the field. The pool invalidation, pool checkout and outbox failure lines carry the field outside such a handler too. The lines with a fixed schema (request failure, deferred outbox event and handshake diagnostics) never carry it. Spans carry it as `db.error`, and as their status description, only when OpenTelemetry export is configured and only on the statement span of an instrumented SQLAlchemy engine and on the `connect` span of a failed connect.
 

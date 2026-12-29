@@ -69,6 +69,7 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
   // incompat Gotcha) to project's `useMediaQuery` DEFAULT export.
   // Behaviour preserved: hook returns boolean (was `boolean | null`).
   const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
+  const titleId = useId()
   const descId = useId()
   const panelRef = useRef<HTMLDivElement>(null)
   const closeAndRestoreFocus = useCallback(() => {
@@ -142,13 +143,15 @@ export function MapWeatherPanel({ data, open, onClose, dismissBoundaryRef }: Map
           ref={panelRef}
           className="map-weather-panel border border-border-subtle"
           role="dialog"
-          aria-label={t("weather.hourlyForecast")}
+          aria-labelledby={titleId}
           aria-describedby={descId}
           {...motionProps}
         >
           {/* Header row — keeps close button clear of stat cards */}
           <div className="mb-3 flex items-center justify-between gap-2">
-            <h2 className="text-xs font-semibold text-text-primary">{t("weather.detailsTitle")}</h2>
+            <h2 id={titleId} className="text-xs font-semibold text-text-primary">
+              {t("weather.detailsTitle")}
+            </h2>
             <button
               type="button"
               onClick={closeAndRestoreFocus}

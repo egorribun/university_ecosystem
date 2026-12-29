@@ -56,6 +56,7 @@ import {
   type Reactor,
 } from "@/api/chat"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
+import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 
 // QueryKeys — shared with the controller and MessengerContext.tsx, which
 // already carries the `enabled` gate.
@@ -87,12 +88,6 @@ export type MessagesQueryKey = ReturnType<typeof messagesQueryKey>
 // factory refactor is a pure code-shape change (no behavioural drift).
 const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
-
-/**
- * Exponential backoff for flaky mobile connections (mirrors
- * Schedule.ts + users.ts + sessions.ts).
- */
-const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
 
 export const CHAT_LIST_PAGE_SIZE = 20
 
@@ -169,8 +164,8 @@ export const chatsQueryOptions = (queryClient?: QueryClient) => ({
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
 })
 
 /**
@@ -226,8 +221,8 @@ export const chatQueryOptions = (
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
 })
 
 /**
@@ -256,8 +251,8 @@ export const reactorsQueryOptions = (chatId: string, messageId: string, emoji: s
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
 })
 
 /**
@@ -287,6 +282,6 @@ export const messagesQueryOptions = (chatId: string | null) => ({
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
 })

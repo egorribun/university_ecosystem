@@ -135,11 +135,11 @@ export function assertStagedNpmCommand(operation, args) {
   assert.deepEqual(args, stagedNpmCommand(operation))
 }
 
-export function assertImmutableCheckout(state) {
+export function assertImmutableCheckout(state, runnerNode = "v24.21.0") {
   assert.match(state.expectedSha ?? "", /^[0-9a-f]{40}$/)
   assert.equal(state.head, state.expectedSha)
   assert.equal(state.status, "")
-  assert.equal(state.node, "v24.21.0")
+  assert.equal(state.node, runnerNode)
   assert.equal(state.repository, "egorribun/university_ecosystem")
   assert.equal(state.hasNodeModules, false)
 }

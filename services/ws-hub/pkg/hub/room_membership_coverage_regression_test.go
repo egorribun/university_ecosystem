@@ -99,7 +99,7 @@ func TestConcurrentRoomEvictionsIgnoreStaleRefreshAndRotateNotificationGeneratio
 
 	go func() {
 		defer close(firstExited)
-		firstDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		firstDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	firstStarted = true
 	waitRoomMembershipSignal(t, refreshStarted[0], "first eviction did not start its authoritative refresh")
@@ -113,7 +113,7 @@ func TestConcurrentRoomEvictionsIgnoreStaleRefreshAndRotateNotificationGeneratio
 
 	go func() {
 		defer close(secondExited)
-		secondDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		secondDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	secondStarted = true
 	waitRoomMembershipSignal(t, refreshStarted[1], "overlapping eviction did not start its refresh")
@@ -211,7 +211,7 @@ func TestConcurrentEvictionHonorsContextWhilePriorRemovalIsPending(t *testing.T)
 
 	go func() {
 		defer close(firstExited)
-		firstDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		firstDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	firstStarted = true
 	waitRoomMembershipSignal(t, refreshStarted, "first eviction did not start refresh")
@@ -226,7 +226,7 @@ func TestConcurrentEvictionHonorsContextWhilePriorRemovalIsPending(t *testing.T)
 	secondStarted = true
 	go func() {
 		defer close(secondExited)
-		secondDone <- h.evictRoomMembership(secondContext, userID, roomID)
+		secondDone <- h.evictRoomMembershipAt(secondContext, userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	waitRoomMembershipSignal(t, secondContext.observed, "second eviction did not reach the pending-mutation wait")
 	cancelSecond()
@@ -307,7 +307,7 @@ func TestRoomJoinStopsWhenClientContextIsCanceledBehindRevocation(t *testing.T) 
 
 	go func() {
 		defer close(evictionExited)
-		evictionDone <- h.evictRoomMembership(context.Background(), userID, roomID)
+		evictionDone <- h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	evictionStarted = true
 	waitRoomMembershipSignal(t, refreshStarted, "revocation did not reach its authoritative refresh")

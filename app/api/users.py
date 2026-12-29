@@ -278,12 +278,11 @@ async def change_email(
     payload: schemas.UserEmailChangeIn,
     request: Request,
     db: FromDishka[AsyncDatabaseSession],
-    bg: BackgroundTasks,
     auth_service: FromDishka[AuthService],
     _: None = Depends(require_fresh_mfa),
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
 ) -> schemas.UserOut:
-    user_dto = await auth_service.initiate_email_change(user, payload, request, bg)
+    user_dto = await auth_service.initiate_email_change(user, payload, request)
     return await _own_profile_out(db, user, user_dto)
 
 

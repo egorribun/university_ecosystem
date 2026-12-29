@@ -72,7 +72,9 @@ const openNotificationAccordion = () => {
   }
 }
 
-const renderSection = async (overrides: Partial<ReturnType<typeof createProps>> = {}) => {
+const renderSection = async (
+  overrides: Partial<ReturnType<typeof createProps> & { dndToggleDisabled?: boolean }> = {}
+) => {
   const props = { ...createProps(), ...overrides }
   const result = await renderWithRouter({
     ui: () => <NotificationsSection {...props} />,
@@ -119,6 +121,17 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
     expect(screen.getByRole("switch", { name: "Turn on quiet hours" })).toBeEnabled()
     expect(screen.getByLabelText("From")).toBeEnabled()
     expect(screen.getByLabelText("To")).toBeEnabled()
+  })
+
+  it("keeps the quiet-hours switch enabled when dndToggleDisabled is false during saving", async () => {
+    const { props } = await renderSection({ dndSaving: true, dndToggleDisabled: false })
+    const toggle = screen.getByRole("switch", { name: "Turn on quiet hours" })
+    expect(screen.getByLabelText("From")).toBeDisabled()
+    expect(screen.getByLabelText("To")).toBeDisabled()
+    expect(toggle).toBeEnabled()
+
+    fireEvent.click(toggle)
+    expect(props.onDndToggle).toHaveBeenCalledWith(expect.anything(), false)
   })
 
   it("renders initialization, unsupported, and denied permission states", async () => {

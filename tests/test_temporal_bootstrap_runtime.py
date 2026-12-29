@@ -609,6 +609,30 @@ class RuntimeGuard(unittest.TestCase):
                 ]
                 self.check(value, False)
 
+    def test_windows_peer_docker_sock_bind_mount_is_exempt(self):
+        peer = "c" * 64
+        if os.name == "nt":
+            value = copy.deepcopy(self.good)
+            value["peerMounts"][peer] = [
+                {
+                    "Type": "bind",
+                    "Source": "/var/run/docker.sock",
+                    "Destination": "/var/run/docker.sock",
+                    "RW": False,
+                }
+            ]
+            self.check(value, True)
+        value = copy.deepcopy(self.good)
+        value["peerMounts"][peer] = [
+            {
+                "Type": "bind",
+                "Source": "/var/run/docker.sock/extra",
+                "Destination": "/var/run/docker.sock/extra",
+                "RW": False,
+            }
+        ]
+        self.check(value, False)
+
     def test_hardlinked_profile_is_rejected_and_unlinked_profile_passes(self):
         alias = self.root / "safe-data/profile-hardlink"
         os.link(self.state / ".temporal-bootstrap/profile.toml", alias)

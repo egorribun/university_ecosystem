@@ -20,7 +20,6 @@ import { useSchedulePage } from "@/contexts/SchedulePageContext"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 
 interface EditLessonDialogProps {
-  schedule: Lesson[]
   lessonTypeOptions: { value: string; label: string }[]
   toBackendLessonType: (val?: string | null) => string
   applyScheduleUpdate: (
@@ -279,7 +278,11 @@ export function EditLessonDialog({
         buildLessonUpdatePayload(lesson, backendLessonType, selectedLesson)
       )
       showSnackbar(t("schedule:snackbar.updated"))
-      refresh()
+      if (receipt && !receipt.isCurrent()) {
+        void receipt.invalidate()
+      } else {
+        refresh()
+      }
       if (isDialogSessionCurrent(sessionId)) closeDialog()
     } catch (err) {
       logError("Failed to update lesson", err)
@@ -354,7 +357,6 @@ export function EditLessonDialog({
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="sm"
-        fullWidth
         ariaLabelledBy={dialogTitleId}
         ariaDescribedBy={dialogDescriptionId}
       >

@@ -46,8 +46,6 @@ export function Dialog({
   /** For a form that may stay open after Escape, to ask about unsaved text. */
   keepTrapOnEscape?: boolean
   maxWidth?: string
-  /** Kept for MUI-style callers: the dialog always fills up to `maxWidth`. */
-  fullWidth?: boolean
   children: React.ReactNode
   ariaLabelledBy?: string
   ariaDescribedBy?: string
@@ -96,9 +94,7 @@ export function Dialog({
         aria-modal="true"
         aria-labelledby={ariaLabelledBy}
         aria-describedby={ariaDescribedBy}
-        // Every dialog fills the width up to its `maxWidth` cap. `fullWidth`
-        // used to drop the cap, so `maxWidth="xs" fullWidth` dialogs spanned
-        // the page. A tall dialog scrolls inside the viewport.
+        // Every dialog fills the width up to its `maxWidth` cap. A tall dialog scrolls inside the viewport.
         className={cn(
           "relative z-surface max-h-[calc(100dvh-2rem)] w-full overflow-y-auto rounded-xl border border-border-subtle bg-surface",
           maxWidthClasses

@@ -169,40 +169,6 @@ export function Avatar({
   )
 }
 
-export function Skeleton({
-  variant,
-  width,
-  height,
-  className,
-  style,
-}: {
-  variant?: "circular" | "rectangular" | "rounded" | "text"
-  width?: string | number
-  height?: string | number
-  className?: string
-  style?: React.CSSProperties
-}) {
-  return (
-    <div
-      aria-busy="true"
-      className={cn(
-        "animate-pulse motion-reduce:animate-none bg-surface-hover",
-        variant === "circular"
-          ? "rounded-full"
-          : variant === "rounded"
-            ? "rounded-xl"
-            : "rounded-none",
-        className
-      )}
-      style={{
-        width: typeof width === "number" ? `${width * 0.0625}rem` : width,
-        height: typeof height === "number" ? `${height * 0.0625}rem` : height,
-        ...style,
-      }}
-    />
-  )
-}
-
 export function CircularProgress({ size = 24, color }: { size?: number; color?: string }) {
   return (
     <Loader2

@@ -1,5 +1,5 @@
 import { type FormEvent } from "react"
-import { render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios"
@@ -205,5 +205,40 @@ describe("ReleaseAnnouncementCard edge behavior", () => {
     await user.type(versionInput, "1.8.1")
     await user.click(submitButton)
     expect(await screen.findByRole("alert")).toHaveTextContent(enAdmin.notifications.release.error)
+  })
+
+  it("ignores a duplicate synchronous form submit before React flushes pending state", async () => {
+    let resolveResponse!: () => void
+    const responsePending = new Promise<void>((resolve) => {
+      resolveResponse = resolve
+    })
+    server.use(
+      http.post(RELEASES_ENDPOINT, async () => {
+        await responsePending
+        return HttpResponse.json({ version: "1.9.0", created: 6, already_announced: false })
+      })
+    )
+
+    const { user } = renderCard()
+    await user.type(screen.getByLabelText(enAdmin.notifications.release.versionLabel), "1.9.0")
+
+    const form = screen.getByRole("form", { name: enAdmin.notifications.release.title })
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+
+    try {
+      await waitFor(() => {
+        expect(announcePlatformRelease).toHaveBeenCalled()
+      })
+      expect(announcePlatformRelease).toHaveBeenCalledTimes(1)
+    } finally {
+      resolveResponse()
+    }
+
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Version 1.9.0 announced to 6 users."
+    )
   })
 })

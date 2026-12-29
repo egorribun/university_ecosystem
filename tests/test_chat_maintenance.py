@@ -127,7 +127,9 @@ async def test_clear_history_rolls_back_if_page_cannot_continue():
     uow.chats.get_messages.return_value = (page, True, None)
     uow.chats.delete_messages.return_value = 1
 
-    with pytest.raises(RuntimeError, match="omitted its next cursor"):
+    with pytest.raises(
+        RuntimeError, match=r"^chat maintenance page omitted its next cursor$"
+    ):
         await service.clear_history(chat.id, admin, "en")
 
     uow.chats.delete_messages.assert_awaited_once()

@@ -58,6 +58,9 @@ _OUTBOX_BATCH_RETRY_PENDING: ContextVar[bool] = ContextVar(
 # the per-event ``FOR UPDATE SKIP LOCKED`` claim in ``_process_claimed_event``.
 _IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
 
+# Below the ten seconds Compose waits before it kills a stopping container.
+_SHUTDOWN_DRAIN_SECONDS = 8.0
+
 _CRITICAL_CHAT_EVENTS = (
     ChatParticipantRemoved.EVENT_TYPE,
     ChatParticipantCacheInvalidation.EVENT_TYPE,
@@ -161,7 +164,7 @@ class OutboxWorker:
     Worker that picks up unprocessed StoredEvents and publishes them
     to the local event bus.
 
-    Uses Reactive CDC (LISTEN/NOTIFY) to minimize latency and DB load. (Audit 3.2)
+    Uses LISTEN/NOTIFY to minimize latency and DB load. (Audit 3.2)
     """
 
     CHANNEL = "outbox_events"
@@ -186,6 +189,7 @@ class OutboxWorker:
         self.heartbeat_interval = heartbeat_interval
         self.backlog_count_interval = backlog_count_interval
         self._is_running = False
+        self._stop_requested = False
         self._wakeup_event = asyncio.Event()
         self._prefer_membership_retry_next = False
         self._ordinary_cursor: tuple[datetime, uuid.UUID] | None = None
@@ -195,6 +199,7 @@ class OutboxWorker:
 
     async def run_forever(self) -> None:
         self._is_running = True
+        self._stop_requested = False
         logger.info("OutboxWorker started (Reactive Mode)")
 
         push_worker = OutboxWorker(
@@ -207,10 +212,13 @@ class OutboxWorker:
         auxiliary_tasks = [asyncio.create_task(self._listen_loop())]
         if self.heartbeat_path is not None:
             auxiliary_tasks.append(asyncio.create_task(self._heartbeat_loop()))
-        auxiliary_tasks.append(asyncio.create_task(self._push_loop(push_worker)))
+        push_task = asyncio.create_task(self._push_loop(push_worker))
+        auxiliary_tasks.append(push_task)
 
         try:
             await self._drain()
+            if self._stop_requested:
+                await push_task
         finally:
             # Always cancel auxiliary tasks so the raw asyncpg LISTEN connection
             # is closed and the standalone heartbeat stops during shutdown.
@@ -225,6 +233,8 @@ class OutboxWorker:
 
     async def _push_loop(self, worker: OutboxWorker) -> None:
         """Drain the push events beside the loop that drains everything else."""
+        if worker._stop_requested:
+            return
         worker._is_running = True
         await worker._drain()
 
@@ -325,6 +335,7 @@ class OutboxWorker:
 
     async def stop(self) -> None:
         self._is_running = False
+        self._stop_requested = True
         self._wakeup_event.set()
         if self._push_worker is not None:
             await self._push_worker.stop()
@@ -715,6 +726,8 @@ class OutboxWorker:
             remaining_in_flight = {ev.id for ev in claimed_events}
             try:
                 for claimed in claimed_events:
+                    if self._stop_requested:
+                        break
                     deferred_count += await self._process_claimed_event(claimed)
                     remaining_in_flight.discard(claimed.id)
                     _IN_FLIGHT_EVENT_IDS.discard(claimed.id)
@@ -945,6 +958,9 @@ async def main() -> None:
 
             await stop_event.wait()
             await worker.stop()
+            # Let the event in hand commit: a cancelled dispatch is replayed
+            # later and repeats its side effect.
+            await asyncio.wait([worker_task], timeout=_SHUTDOWN_DRAIN_SECONDS)
             worker_task.cancel()
     finally:
         await nats_broker.close()

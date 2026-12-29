@@ -173,42 +173,15 @@ async def test_email_change_token_lifecycle(repo, db_session, user_factory):
     assert valid is not None
 
     # A second create invalidates the first (only one active at a time).
-    dto2 = await repo.create_email_change_token(
+    await repo.create_email_change_token(
         user.id, "newer@example.com", _h("ec-2"), now + timedelta(hours=1)
     )
     assert await repo.get_valid_email_change_token(_h("ec-1")) is None
     assert await repo.get_valid_email_change_token(_h("ec-2")) is not None
 
-    await repo.mark_email_change_token_used(dto2.id)
+    await mfa.invalidate_email_change_tokens(db_session, user_id=user.id)
     await db_session.flush()
     assert await repo.get_valid_email_change_token(_h("ec-2")) is None
-
-
-@pytest.mark.asyncio
-async def test_invalidate_other_email_change_tokens(repo, db_session, user_factory):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    keep = models.EmailChangeToken(
-        user_id=user.id,
-        new_email="keep@example.com",
-        token_hash=_h("ec-keep"),
-        expires_at=now + timedelta(hours=1),
-        used=False,
-    )
-    drop = models.EmailChangeToken(
-        user_id=user.id,
-        new_email="drop@example.com",
-        token_hash=_h("ec-drop"),
-        expires_at=now + timedelta(hours=1),
-        used=False,
-    )
-    db_session.add_all([keep, drop])
-    await db_session.flush()
-
-    await repo.invalidate_other_email_change_tokens(user.id, exclude_token_id=keep.id)
-    await db_session.flush()
-    assert await repo.get_valid_email_change_token(_h("ec-keep")) is not None
-    assert await repo.get_valid_email_change_token(_h("ec-drop")) is None
 
 
 # --- MFA capabilities --------------------------------------------------------
@@ -462,24 +435,6 @@ async def test_email_change_request_locks_and_retires_only_that_accounts_tokens(
     model = models.EmailChangeToken
     unused = await db_session.scalars(select(model.id).where(model.used.is_(False)))
     assert set(unused) == {issued.id, *(_uid(n) for n in (6, 7, 8, 9))}
-
-
-async def test_keeping_one_email_change_token_leaves_other_accounts_alone(
-    repo, db_session, user_factory
-):
-    user, other = await user_factory(), await user_factory()
-    await _store(
-        db_session,
-        _change_token(1, user.id),
-        _change_token(2, user.id),
-        _change_token(3, other.id),
-    )
-
-    await repo.invalidate_other_email_change_tokens(user.id, exclude_token_id=_uid(1))
-
-    model = models.EmailChangeToken
-    unused = await db_session.scalars(select(model.id).where(model.used.is_(False)))
-    assert set(unused) == {_uid(1), _uid(3)}
 
 
 @pytest.mark.parametrize(

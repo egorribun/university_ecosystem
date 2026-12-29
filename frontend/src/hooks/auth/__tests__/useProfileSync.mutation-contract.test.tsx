@@ -349,12 +349,10 @@ describe("useProfileSync mutation contracts", () => {
   it("builds only meaningful pending-MFA broadcasts", () => {
     const pending = { ticket: "pending-ticket", methods: ["totp"] } as never
 
-    expect(buildPendingMfaBroadcast(null, pending, false)).toBeNull()
+    expect(buildPendingMfaBroadcast(pending, null, false)).toBeNull()
     expect(buildPendingMfaBroadcast(null, null)).toBeNull()
-    expect(buildPendingMfaBroadcast(null, pending)).toEqual({
-      type: "mfa-pending",
-      payload: pending,
-    })
+    expect(buildPendingMfaBroadcast(null, pending)).toBeNull()
+    expect(buildPendingMfaBroadcast(pending, pending)).toBeNull()
     expect(buildPendingMfaBroadcast(pending, null)).toEqual({
       type: "mfa-cleared",
     })
@@ -1805,7 +1803,8 @@ describe("useProfileSync mutation contracts", () => {
     })
 
     const posted = channels.flatMap((channel) => channel.postMessage.mock.calls)
-    expect(posted).toEqual([[{ type: "mfa-pending", payload: pending }], [{ type: "mfa-cleared" }]])
+    // The challenge stays in this tab; only its end is announced.
+    expect(posted).toEqual([[{ type: "mfa-cleared" }]])
     // Every one-shot publisher owns its channel and must release it after the
     // message is queued. The subscription channel is intentionally retained
     // until unmount, so exclude it from this assertion.
@@ -2114,6 +2113,8 @@ describe("useProfileSync mutation contracts", () => {
         ticket: "channel-error",
         methods: [],
       } as never)
+      // Only the end of a challenge is announced to other tabs.
+      result.current.updatePendingMfa(null)
     })
 
     expect(warningSpy).toHaveBeenCalledWith(
@@ -2202,10 +2203,9 @@ describe("useProfileSync mutation contracts", () => {
     expect(channelNames).toEqual(["ecosystem.profile.sync"])
     const inbound = channels[0]!
 
-    const pending = { ticket: "remote-ticket", methods: ["totp"] } as never
+    const pending = { ticket: "own-ticket", methods: ["totp"] } as never
     await act(async () => {
-      inbound.emit({ type: "mfa-pending", payload: pending })
-      await Promise.resolve()
+      result.current.updatePendingMfa(pending, { broadcast: false })
     })
     expect(result.current.pendingMfa).toEqual(pending)
 

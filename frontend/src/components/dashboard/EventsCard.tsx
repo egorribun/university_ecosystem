@@ -20,7 +20,7 @@ import { prefetchEventsListQuery, EVENTS_PAGE_SIZE } from "@/api/hooks/events"
 import { useLanguage } from "@/contexts/LanguageContext"
 import { useQueryClient } from "@tanstack/react-query"
 import { toDate } from "@/utils/date"
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
+import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { formatCampusDate, getCampusDateKey, shiftCampusDateKey } from "@/utils/campusTimezone"
 import { DateBullet } from "./DateBullet"
 import {
@@ -82,7 +82,7 @@ const EventsCardContent = memo(function EventsCardContent({
   const dateDescriptionId = useId()
   const { language } = useLanguage()
   const queryClient = useQueryClient()
-  const timeZone = useCampusTimezone()
+  const timeZone = useCampusDisplayTimezone()
   const clock = useMinuteClock()
   const campusToday = getCampusDateKey(new Date(clock), timeZone)
   // Migrated from framer-motion's `useReducedMotion()` (jsdom-
@@ -100,9 +100,11 @@ const EventsCardContent = memo(function EventsCardContent({
     !isOnline &&
     events.length === 0 &&
     (dashboardEventsQuery.isPending || dashboardEventsQuery.isError)
-  const loadingEvents = !offline && dashboardEventsQuery.isPending && events.length === 0
   // A failed fetch must not read as "no events today" (same contract as ScheduleCard).
   const eventsQueryFailed = !offline && dashboardEventsQuery.isError
+  const awaitingTimezone = !offline && !eventsQueryFailed && events.length > 0 && !campusToday
+  const loadingEvents =
+    (!offline && dashboardEventsQuery.isPending && events.length === 0) || awaitingTimezone
 
   const prefetchEventsList = () => {
     void prefetchDashboardEvents(queryClient)
@@ -250,7 +252,7 @@ const EventsCardContent = memo(function EventsCardContent({
                       duration: 0.2,
                       delay: idx * 0.04,
                     })}
-                    className="dash-list-item px-0 py-0"
+                    className="px-0 py-0"
                   >
                     <button
                       type="button"
@@ -260,13 +262,13 @@ const EventsCardContent = memo(function EventsCardContent({
                       )}
                       onClick={() => navigate({ to: "/events/$id", params: { id: String(e.id) } })}
                       aria-describedby={`${eventDescriptionId} ${eventMetaId}`}
-                      style={{ "--stagger-i": idx } as React.CSSProperties}
                     >
                       <DateBullet
                         date={e.starts_at!}
                         locale={language}
                         size="compact"
                         descriptionId={eventDescriptionId}
+                        labelKey="ariaDateStarts"
                       />
                       <span className="flex min-w-0 flex-1 flex-col gap-1 text-left">
                         <span className="text-base font-semibold leading-tight text-text-primary line-clamp-2">

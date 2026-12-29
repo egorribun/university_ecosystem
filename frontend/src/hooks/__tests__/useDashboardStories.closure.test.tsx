@@ -197,8 +197,6 @@ describe("useDashboardStories query closure", () => {
     const prefetch = vi.spyOn(queryClient, "prefetchQuery").mockResolvedValue(undefined)
     await prefetchDashboardStories(queryClient)
     expect(prefetch).toHaveBeenCalledOnce()
-    await prefetchDashboardStories(queryClient, "en")
-    expect(prefetch).toHaveBeenCalledTimes(2)
   })
 
   it("exposes the same query through the React hook", async () => {

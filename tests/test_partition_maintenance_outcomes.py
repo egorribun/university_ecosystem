@@ -21,6 +21,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.dialects.postgresql import asyncpg as pg_asyncpg
 from sqlalchemy.exc import OperationalError, ProgrammingError
 
 from app.services import partition_manager as manager
@@ -35,8 +36,8 @@ _DEFAULT_DDL = re.compile(
     r"CREATE TABLE IF NOT EXISTS (\S+) PARTITION OF (\S+) DEFAULT"
 )
 _TABLES = (
-    "notifications",
     "notification_deliveries",
+    "notifications",
     "data_access_logs",
     "failed_login_attempts",
 )
@@ -75,6 +76,21 @@ class _Rows:
         return row
 
 
+class _PgError(Exception):
+    def __init__(
+        self,
+        message: str,
+        *,
+        sqlstate: str | None = None,
+        pgcode: str | None = None,
+    ) -> None:
+        super().__init__(message)
+        if sqlstate is not None:
+            self.sqlstate = sqlstate
+        if pgcode is not None:
+            self.pgcode = pgcode
+
+
 class _Database:
     """One connection to a server that holds partitioned tables."""
 
@@ -82,16 +98,22 @@ class _Database:
         self.dialect = postgresql.dialect()
         self.leaves: dict[str, _Leaf] = {}
         self.granted: set[str] = set()
+        self.detached: set[str] = set()
         self.locks: set[str] = set()
         self.locks_at_change: dict[str, set[str]] = {}
         self.timeout_ms = 0
+        self.lock_timeout_ms = 0
         self.timeouts_seen: list[int] = []
+        self.lock_timeouts_seen: list[int] = []
         self.isolation: object = "read committed"
         self.can_create = True
         self.roles = {"ue_app"}
         self.busy: set[str] = set()
+        self.lock_error_attr = "sqlstate"
         self.failures: dict[str, Exception] = {}
         self.moved_after_lock: set[str] = set()
+        self.drops: list[str] = []
+        self.operations: list[tuple[str, str, dict[str, object]]] = []
         self._next_oid = 100
         self._committed = self._snapshot()
 
@@ -103,10 +125,12 @@ class _Database:
         self._committed = self._snapshot()
 
     def _snapshot(self):
-        return copy.copy(self.leaves), set(self.granted)
+        return copy.copy(self.leaves), set(self.granted), set(self.detached)
 
     def _restore(self, snapshot) -> None:
-        self.leaves, self.granted = copy.copy(snapshot[0]), set(snapshot[1])
+        self.leaves = copy.copy(snapshot[0])
+        self.granted = set(snapshot[1])
+        self.detached = set(snapshot[2])
 
     def _fail(self, key: str) -> None:
         if key in self.failures:
@@ -133,17 +157,27 @@ class _Database:
 
     @asynccontextmanager
     async def begin_nested(self):
-        savepoint, timeout = self._snapshot(), self.timeout_ms
+        savepoint = self._snapshot()
+        timeout, lock_timeout = self.timeout_ms, self.lock_timeout_ms
         try:
             yield
         except BaseException:
             self._restore(savepoint)
             self.timeout_ms = timeout
+            self.lock_timeout_ms = lock_timeout
             raise
 
     async def execute(self, statement, parameters=None):
         values = statement.compile().construct_params(parameters or {})
         query = " ".join(str(statement).split()).lower()
+        if query.startswith("delete "):
+            self.lock_timeouts_seen.append(self.lock_timeout_ms)
+            self._fail("delete")
+            compiled = statement.compile(dialect=pg_asyncpg.dialect())
+            self.operations.append(
+                ("delete", str(compiled).lower(), dict(compiled.params))
+            )
+            return _Rows([])
         if not query.startswith("select"):
             raise ProgrammingError(query, values, Exception("syntax error"))
         if "has_schema_privilege" in query:
@@ -151,10 +185,17 @@ class _Database:
         if "pg_roles" in query:
             return _Rows([values["role_name"] in self.roles])
         if "set_config" in query:
-            self.timeout_ms = int(values["timeout"].removesuffix("ms"))
+            parsed_ms = int(values["timeout"].removesuffix("ms"))
+            if "'lock_timeout'" in query:
+                self.lock_timeout_ms = parsed_ms
+            else:
+                self.timeout_ms = parsed_ms
             return _Rows([values["timeout"]])
         if "pg_settings" in query:
-            return _Rows([str(self.timeout_ms)])
+            current = (
+                self.lock_timeout_ms if "'lock_timeout'" in query else self.timeout_ms
+            )
+            return _Rows([str(current)])
         if "transaction_isolation" in query:
             return _Rows([self.isolation])
         if "pg_try_advisory_xact_lock" in query:
@@ -236,12 +277,44 @@ class _Database:
             relation, mode = statement.removeprefix("LOCK TABLE ONLY ").split(" IN ")
             assert mode == "ACCESS EXCLUSIVE MODE NOWAIT"
             if _bare(relation) in self.busy:
-                raise OperationalError(statement, None, Exception("lock not available"))
+                raise OperationalError(
+                    statement,
+                    None,
+                    _PgError("lock not available", **{self.lock_error_attr: "55P03"}),
+                )
             self.locks.add(f"table:{relation}")
+        elif statement.startswith("ALTER TABLE ") and " DETACH PARTITION " in statement:
+            parent, child = (
+                part.strip()
+                for part in statement.removeprefix("ALTER TABLE ").split(
+                    " DETACH PARTITION ", 1
+                )
+            )
+            assert f"table:{parent}" in self.locks
+            assert f"table:{child}" in self.locks
+            child_name = _bare(child)
+            parent_name = _bare(parent)
+            self.lock_timeouts_seen.append(self.lock_timeout_ms)
+            self._fail(f"detach:{child_name}")
+            self.locks_at_change[f"detach:{child_name}"] = set(self.locks)
+            self.detached.add(child_name)
+            self.operations.append(("detach", child_name, {"parent": parent_name}))
         elif statement.startswith("DROP TABLE "):
             name = _bare(statement.removeprefix("DROP TABLE "))
+            self.lock_timeouts_seen.append(self.lock_timeout_ms)
             self._fail(f"drop:{name}")
+            if (
+                self.leaves[name].parent == "notifications"
+                and name not in self.detached
+            ):
+                raise OperationalError(
+                    statement,
+                    None,
+                    Exception("cannot drop table because other objects depend on it"),
+                )
             self.locks_at_change[f"drop:{name}"] = set(self.locks)
+            self.drops.append(name)
+            self.operations.append(("drop", name, {}))
             del self.leaves[name]
         else:
             raise ProgrammingError(statement, None, Exception("syntax error"))
@@ -902,6 +975,206 @@ async def test_the_same_month_written_differently_is_not_created_again(
     assert await manager.ensure_partitions_exist(strict=True) is True
 
     assert "notifications_y2026m11" not in server.leaves
+
+
+async def test_deliveries_partition_and_cross_month_rows_are_removed_before_notifications(
+    server, rust, monkeypatch
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.add(
+        "notification_deliveries",
+        "notification_deliveries_y2020m01",
+        _bound(2020, 1),
+    )
+    _configure(monkeypatch, retention=30)
+    _freeze(monkeypatch, datetime(2026, 11, 15, tzinfo=UTC))
+
+    assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert server.drops.index("notification_deliveries_y2020m01") < server.drops.index(
+        "notifications_y2020m01"
+    )
+    drop_index = server.operations.index(("drop", "notifications_y2020m01", {}))
+    prior_deletes = [
+        (query, params)
+        for kind, query, params in server.operations[:drop_index]
+        if kind == "delete" and 'from "public"."notification_deliveries"' in query
+    ]
+    assert len(prior_deletes) == 1
+    delete_index = next(
+        index
+        for index, (kind, query, _params) in enumerate(server.operations[:drop_index])
+        if kind == "delete" and 'from "public"."notification_deliveries"' in query
+    )
+    detach_index = server.operations.index(
+        ("detach", "notifications_y2020m01", {"parent": "notifications"})
+    )
+    assert delete_index < detach_index < drop_index
+    query, params = prior_deletes[0]
+    assert "::timestamp with time zone" in query
+    assert all(
+        isinstance(value, datetime) and value.tzinfo is not None
+        for value in params.values()
+    )
+    assert set(params.values()) == {
+        datetime(2020, 1, 1, tzinfo=UTC),
+        datetime(2020, 2, 1, tzinfo=UTC),
+    }
+
+
+@pytest.mark.parametrize("attr", ["sqlstate", "pgcode"])
+async def test_strict_mode_defers_lock_not_available_without_failing_prune(
+    server, rust, monkeypatch, attr
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.lock_error_attr = attr
+    server.busy.add("notifications_y2020m01")
+    _configure(monkeypatch, retention=30)
+
+    with captured_log_events(manager) as events:
+        assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert "notifications_y2020m01" in server.leaves
+    warnings = _events(events, "warning")
+    assert len(warnings) == 1
+    assert "notifications_y2020m01" in str(warnings[0])
+
+
+@pytest.mark.parametrize(
+    ("table", "partition_key"),
+    [
+        ("notification_deliveries", "attempted_at"),
+        ("data_access_logs", "created_at"),
+        ("failed_login_attempts", "attempted_at"),
+    ],
+)
+async def test_non_notification_tables_drop_without_detaching(
+    server, rust, monkeypatch, table, partition_key
+) -> None:
+    name = f"{table}_y2020m01"
+    server.add(table, name, _bound(2020, 1))
+    monkeypatch.setattr(manager, "PARTITIONED_TABLES", [(table, partition_key)])
+    _configure(monkeypatch, retention=30)
+    _freeze(monkeypatch, datetime(2026, 11, 15, tzinfo=UTC))
+
+    assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert name not in server.leaves
+    assert name not in server.detached
+    assert server.operations == [("drop", name, {})]
+
+
+@pytest.mark.parametrize(("previous", "bounded"), [(0, 250), (1000, 250), (100, 100)])
+async def test_prune_ddl_and_cleanup_bound_and_restore_lock_timeout(
+    server, rust, monkeypatch, previous, bounded
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    monkeypatch.setattr(
+        manager, "PARTITIONED_TABLES", [("notifications", "created_at")]
+    )
+    server.timeout_ms = 500
+    server.lock_timeout_ms = previous
+    _configure(monkeypatch, retention=30)
+    _freeze(monkeypatch, datetime(2026, 11, 15, tzinfo=UTC))
+
+    assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert [op[0] for op in server.operations] == ["delete", "detach", "drop"]
+    assert server.lock_timeouts_seen == [bounded, bounded, bounded]
+    assert server.lock_timeout_ms == previous
+    assert server.timeout_ms == 500
+
+
+@pytest.mark.parametrize(
+    "failure_key",
+    [
+        "delete",
+        "detach:notifications_y2020m01",
+        "drop:notifications_y2020m01",
+    ],
+    ids=["delete", "detach", "drop"],
+)
+async def test_strict_mode_defers_lock_timeout_during_cleanup_detach_and_drop(
+    server, rust, monkeypatch, failure_key
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    monkeypatch.setattr(
+        manager, "PARTITIONED_TABLES", [("notifications", "created_at")]
+    )
+    server.timeout_ms = 500
+    server.lock_timeout_ms = 1000
+    server.failures[failure_key] = OperationalError(
+        failure_key,
+        None,
+        _PgError("canceling statement due to lock timeout", sqlstate="55P03"),
+    )
+    _configure(monkeypatch, retention=30)
+    _freeze(monkeypatch, datetime(2026, 11, 15, tzinfo=UTC))
+
+    with captured_log_events(manager) as events:
+        assert await manager.ensure_partitions_exist(strict=True) is True
+
+    assert "notifications_y2020m01" in server.leaves
+    assert "notifications_y2020m01" not in server.detached
+    assert server.lock_timeouts_seen[-1] == 250
+    assert server.lock_timeout_ms == 1000
+    assert server.timeout_ms == 500
+    warnings = _events(events, "warning")
+    assert warnings == [
+        {
+            "event": "Deferring prune of busy partition %s (%s)",
+            "positional_args": ("notifications_y2020m01", "OperationalError"),
+            "log_level": "warning",
+        }
+    ]
+
+
+async def test_strict_mode_fails_when_a_partition_prune_fails(
+    server, rust, monkeypatch
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = ConnectionError("lost")
+    _configure(monkeypatch, retention=30)
+
+    with pytest.raises(manager.PartitionMaintenanceError) as failure:
+        await manager.ensure_partitions_exist(strict=True)
+
+    assert "prune" in str(failure.value).lower()
+
+
+async def test_strict_mode_reports_both_creation_and_prune_failures(
+    server, rust, monkeypatch
+) -> None:
+    server.failures["create:notifications_y2026m11"] = ConnectionError("lost")
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = OperationalError(
+        "DROP", None, Exception("unavailable")
+    )
+    _configure(monkeypatch, retention=30)
+
+    with pytest.raises(manager.PartitionMaintenanceError) as failure:
+        await manager.ensure_partitions_exist(strict=True)
+
+    message = str(failure.value).lower()
+    assert "creation" in message
+    assert "prune" in message
+
+
+async def test_prune_expired_partition_returns_false_without_failure_collector(
+    server, rust
+) -> None:
+    server.add("notifications", "notifications_y2020m01", _bound(2020, 1))
+    server.failures["drop:notifications_y2020m01"] = ConnectionError("lost")
+    (candidate,) = await manager._list_prunable_partitions(
+        server, "notifications", "created_at"
+    )
+
+    assert (
+        await manager._prune_expired_partition(
+            server, "notifications", "created_at", 30, rust, candidate
+        )
+        is False
+    )
 
 
 # --- the maintenance command ------------------------------------------------

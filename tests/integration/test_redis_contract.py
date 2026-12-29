@@ -400,16 +400,55 @@ async def test_rate_limit_key_format(redis_client):
 
 
 @pytest.mark.asyncio
-async def test_mfa_challenge_key_format(redis_client):
-    """MFA challenge keys must use the ``mfa:{challenge_type}:{user_id}`` pattern."""
-    user_id = str(uuid.uuid4())
-    challenge_type = "totp-auth"
-    key = f"mfa:{challenge_type}:{user_id}"
-    expected = f"mfa:{challenge_type}:{user_id}"
-    assert key == expected, (
-        f"MFA challenge key format must be 'mfa:{{challenge_type}}:{{user_id}}'. "
-        f"Got '{key}', expected '{expected}'."
+async def test_mfa_challenge_key_format(redis_client, monkeypatch):
+    """MFA challenge rate limiting writes ``rate-limit:mfa:{challenge_type}:{user_id}``.
+
+    Contract (contracts/redis-keys.md — MFA / Fingerprint section):
+      - Challenge issuance passes ``mfa:{challenge_type}:{user_id}`` to the
+        shared Redis sliding-window strategy, producing
+        ``rate-limit:mfa:{challenge_type}:{user_id}`` with window TTL.
+    """
+    from fastapi import HTTPException
+
+    from app.auth.mfa import challenge as mfa_challenge
+    from app.core.config import settings
+    from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
+
+    redis_url = os.getenv(
+        "CACHE_REDIS_URL", os.getenv("REDIS_URL", "redis://localhost:6379/0")
     )
+    user_id = uuid.uuid4()
+    challenge_type = "totp-auth"
+    expected_redis_key = f"rate-limit:mfa:{challenge_type}:{user_id}"
+
+    monkeypatch.setattr(settings, "rate_limit_enabled", True)
+    monkeypatch.setattr(settings, "mfa_challenge_max_attempts", 2)
+    monkeypatch.setattr(settings, "mfa_challenge_ttl_seconds", 60)
+    monkeypatch.setattr(
+        mfa_challenge,
+        "get_default_strategy",
+        lambda _namespace: RedisSlidingWindowStrategy(redis_url=redis_url),
+    )
+
+    try:
+        await mfa_challenge._enforce_challenge_rate_limit(
+            user_id=user_id, challenge_type=challenge_type
+        )
+        await mfa_challenge._enforce_challenge_rate_limit(
+            user_id=user_id, challenge_type=challenge_type
+        )
+        with pytest.raises(HTTPException) as exc_info:
+            await mfa_challenge._enforce_challenge_rate_limit(
+                user_id=user_id, challenge_type=challenge_type
+            )
+        assert exc_info.value.status_code == 429
+
+        assert await redis_client.exists(expected_redis_key) == 1
+        assert await redis_client.zcard(expected_redis_key) == 2
+        ttl_ms = await redis_client.pttl(expected_redis_key)
+        assert 0 < ttl_ms <= 60_000
+    finally:
+        await redis_client.delete(expected_redis_key)
 
 
 # ---------------------------------------------------------------------------
@@ -418,48 +457,67 @@ async def test_mfa_challenge_key_format(redis_client):
 
 
 @pytest.mark.asyncio
-async def test_idempotency_key_format(redis_client):
-    """Idempotency keys must follow ``idempotency:{method}:{user_id}:{key_hash}``.
+async def test_idempotency_key_format(redis_client, monkeypatch):
+    """Idempotency keys must follow ``idm:msg:{digest}``.
 
     Cross-service invariant (contracts/redis-keys.md — Idempotency section):
-      - key_hash is SHA-256(idempotency_header_value), hex-encoded, 64 chars
-      - user_id prevents cross-user replay (user A cannot replay user B's request)
-      - TTL must be 86400s (24 hours)
+      - Key uses ``idm:msg:`` prefix with HMAC-BLAKE2b (or 16-byte plain BLAKE2b
+        when ``idempotency_hmac_secret`` is empty) over ``{chat_id}:{user_id}:{key}``
+      - Raw client key, chat_id, and user_id must not appear in the Redis key
+      - Completed cache entries expire within the 86400s (24h) receipt window
     """
     import hashlib
+    import json
 
-    user_id = str(uuid.uuid4())
-    idempotency_header = f"test-idem-{uuid.uuid4()}"
-    key_hash = hashlib.sha256(idempotency_header.encode()).hexdigest()
-    method = "POST:/api/v1/messages"
+    from app.core.config import settings
+    from app.services.chat.command_service import _make_idempotency_key
 
-    redis_key = f"idempotency:{method}:{user_id}:{key_hash}"
-    cached_response = '{"id":"msg-uuid-test"}'
+    chat_id = uuid.uuid4()
+    user_id = uuid.uuid4()
+    other_user_id = uuid.uuid4()
+    client_key = f"test-idem-{uuid.uuid4()}"
+    raw = f"{chat_id}:{user_id}:{client_key}".encode()
+
+    monkeypatch.setattr(settings, "idempotency_hmac_secret", "")
+    plain_key = _make_idempotency_key(chat_id, user_id, client_key)
+    expected_plain_digest = hashlib.blake2b(raw, digest_size=16).hexdigest()
+    assert plain_key == f"idm:msg:{expected_plain_digest}"
+
+    signing_key = f"key-{uuid.uuid4().hex}"
+    monkeypatch.setattr(settings, "idempotency_hmac_secret", signing_key)
+    redis_key = _make_idempotency_key(chat_id, user_id, client_key)
+    expected_hmac_digest = hmac.new(
+        signing_key.encode(), raw, hashlib.blake2b
+    ).hexdigest()
+    assert redis_key == f"idm:msg:{expected_hmac_digest}"
+    assert redis_key != _make_idempotency_key(chat_id, other_user_id, client_key)
+    assert client_key not in redis_key
+    assert str(chat_id) not in redis_key
+    assert str(user_id) not in redis_key
+
+    cached_response = json.dumps(
+        {
+            "status": "completed",
+            "receipt_version": 1,
+            "message_id": str(uuid.uuid4()),
+            "expires_at": (datetime.now(UTC) + timedelta(seconds=86400)).isoformat(),
+        }
+    )
 
     try:
         await redis_client.set(redis_key, cached_response, ex=86400)
 
-        # Verify the key exists and has the correct value.
         val = await redis_client.get(redis_key)
         assert val is not None, f"Idempotency key '{redis_key}' must exist after set()"
         if isinstance(val, bytes):
             val = val.decode()
-        assert val == cached_response, (
-            f"Idempotency cached value mismatch: got '{val}', expected '{cached_response}'"
-        )
+        assert val == cached_response
 
-        # Verify the TTL is within the expected 24h window.
         ttl = await redis_client.ttl(redis_key)
         assert 86390 <= ttl <= 86400, (
             f"Idempotency key TTL must be ~86400s (24h). Got TTL={ttl}. "
             f"See contracts/redis-keys.md — Idempotency section."
         )
-
-        # Verify key_hash is a valid SHA-256 hex string (64 chars).
-        assert len(key_hash) == 64 and all(c in "0123456789abcdef" for c in key_hash), (
-            f"key_hash must be SHA-256 hex (64 chars). Got: {key_hash!r}"
-        )
-
     finally:
         await redis_client.delete(redis_key)
 

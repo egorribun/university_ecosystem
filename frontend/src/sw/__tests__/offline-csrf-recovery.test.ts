@@ -17,7 +17,7 @@ import {
 import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_KEY, REPLAY_LEASE_STORE } from "../replayLease"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 
 const SESSION = "session-a"
 const INITIAL_CSRF = "csrf-before"

@@ -86,9 +86,6 @@ from app.schemas.stories import (
     StoryUpdate,
 )
 from app.schemas.users import (
-    DataDeletionOut,
-    DataDeletionRequest,
-    DataExportOut,
     TokenWithProfile,
     UserAdminUpdate,
     UserBase,
@@ -109,9 +106,6 @@ __all__ = [
     "AuditLogListOut",
     "AuditLogOut",
     "BaseModel",
-    "DataDeletionOut",
-    "DataDeletionRequest",
-    "DataExportOut",
     "EmailChangeTokenCreate",
     "EventAttendanceCreate",
     "EventAttendanceOut",

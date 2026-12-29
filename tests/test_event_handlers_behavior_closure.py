@@ -154,9 +154,8 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         ) as service_class,
     ):
         service_class.return_value.notify_new_message = AsyncMock()
-        await event_handlers.handle_message_sent(
-            MessageSent(message_id=message_id, chat_id=chat_id)
-        )
+        sent = MessageSent(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_sent(sent)
 
     repo_class.assert_called_once_with(db)
     service_class.assert_called_once_with(db)
@@ -172,6 +171,7 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         chat_type="group",
         chat_name="Study",
         propagate_nats_failure=True,
+        event_id=sent.event_id,
     )
     db.commit.assert_awaited_once()
 
@@ -199,9 +199,8 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
         "app.api.ws.connection_manager.manager.broadcast_to_chat",
         new_callable=AsyncMock,
     ) as broadcast:
-        await event_handlers.handle_message_edited(
-            MessageEdited(message_id=message_id, chat_id=chat_id)
-        )
+        edited = MessageEdited(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_edited(edited)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -213,6 +212,7 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
             "edited_at": edited_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=edited.event_id,
     )
 
     deleted_message = SimpleNamespace(
@@ -231,9 +231,8 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
         "app.api.ws.connection_manager.manager.broadcast_to_chat",
         new_callable=AsyncMock,
     ) as broadcast:
-        await event_handlers.handle_message_deleted(
-            MessageDeleted(message_id=message_id, chat_id=chat_id)
-        )
+        deleted = MessageDeleted(message_id=message_id, chat_id=chat_id)
+        await event_handlers.handle_message_deleted(deleted)
 
     broadcast.assert_awaited_once_with(
         chat_id,
@@ -244,6 +243,7 @@ async def test_message_mutation_handlers_broadcast_committed_rows(monkeypatch):
             "deleted_at": deleted_at.isoformat(),
         },
         propagate_nats_failure=True,
+        event_id=deleted.event_id,
     )
 
 
@@ -532,6 +532,7 @@ async def test_notification_redelivery_commits_partial_results_before_retry():
         notification_ids=event.notification_ids,
         channel="push",
         payload_data=None,
+        actions=None,
     )
     db.commit.assert_awaited_once()
 
@@ -542,6 +543,7 @@ async def test_notification_outbox_event_replays_original_payload_metadata():
         notification_ids=[str(uuid4())],
         channel="push",
         payload_data={"category": "system", "version": "9.0.0"},
+        actions=[{"action": "open-schedule", "title": "Open schedule"}],
     )
 
     db = MagicMock()
@@ -563,6 +565,7 @@ async def test_notification_outbox_event_replays_original_payload_metadata():
         notification_ids=event.notification_ids,
         channel="push",
         payload_data={"category": "system", "version": "9.0.0"},
+        actions=[{"action": "open-schedule", "title": "Open schedule"}],
     )
     db.commit.assert_awaited_once()
 
@@ -930,8 +933,14 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
         ws_manager, "_get_chat_participants", AsyncMock(return_value=[])
     )
 
-    async def publish_core(_subject, _payload, *, strict=False):
+    nats_failure_raised = False
+
+    async def publish_core(
+        _subject, _payload, headers=None, msg_id=None, *, strict=False
+    ):
+        nonlocal nats_failure_raised
         if strict:
+            nats_failure_raised = True
             raise ConnectionError("NATS unavailable")
 
     broker_publish = AsyncMock(side_effect=publish_core)
@@ -964,7 +973,11 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
     create.assert_not_awaited()
     handler_db.commit.assert_not_awaited()
     broker_publish.assert_awaited_once()
-    assert broker_publish.await_args.kwargs["strict"] is True
+    assert nats_failure_raised is True
+    assert broker_publish.await_args.kwargs == {
+        "msg_id": str(stored_event.id),
+        "strict": True,
+    }
 
 
 @pytest.mark.asyncio

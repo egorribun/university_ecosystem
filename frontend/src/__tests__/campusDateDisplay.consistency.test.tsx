@@ -43,6 +43,7 @@ vi.mock("react-i18next", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: "news-1" }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
   Link: ({
     children,
     to: _to,
@@ -297,9 +298,12 @@ describe("absolute dates across the dashboard, news and admin surfaces", () => {
     expect(audit.getByText("2 дек.")).toBeInTheDocument()
     expect(audit.getByText("01:46:00")).toBeInTheDocument()
 
-    // The dashboard bullet keeps its existing "authoritative zone only" placeholder.
+    // The dashboard bullet follows the browser fallback like the other surfaces.
     const dashboard = region("dashboard news")
-    expect(within(dashboard).getByText("—")).toBeInTheDocument()
-    expect(within(dashboard).queryByText(/декабря/u)).not.toBeInTheDocument()
+    expect(within(dashboard).getByText("02")).toBeInTheDocument()
+    expect(within(dashboard).getByText("дек.")).toBeInTheDocument()
+    expect(within(dashboard).getByRole("tooltip", { hidden: true })).toHaveTextContent(
+      "ariaDatePublished:02 декабря 2026 г. в 01:46"
+    )
   })
 })

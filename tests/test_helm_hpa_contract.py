@@ -267,6 +267,53 @@ def test_keda_and_disabled_wshub_suppress_conflicting_hpas() -> None:
     assert _find_deployment(disabled_wshub_resources, "ws-hub") is None
 
 
+def test_hibernated_backend_without_queue_scaler_suppresses_native_hpa() -> None:
+    expected = _merged_autoscaling("backend")
+    resources = _render_contract(
+        "--set",
+        "backend.autoscaling.enabled=true",
+        "--set",
+        "keda.enabled=true",
+        "--set",
+        "keda.backend.enabled=false",
+        "--set",
+        "hibernation.enabled=true",
+        release_name="hpa-keda-backend-hibernation",
+    )
+    assert _find_hpa(resources, "backend") is None
+    scaled_object = _find_scaled_object(resources, "-backend-hibernation")
+    assert scaled_object is not None
+    spec = scaled_object["spec"]
+    assert spec["maxReplicaCount"] == expected["maxReplicas"]
+    triggers = spec["triggers"]
+    assert len(triggers) == 4
+    assert sum(1 for trigger in triggers if trigger["type"] == "cron") == 2
+    resource_triggers = {
+        trigger["type"]: trigger
+        for trigger in triggers
+        if trigger["type"] in {"cpu", "memory"}
+    }
+    assert resource_triggers == {
+        "cpu": {
+            "type": "cpu",
+            "metricType": "Utilization",
+            "metadata": {
+                "value": str(expected["targetCPUUtilizationPercentage"]),
+            },
+        },
+        "memory": {
+            "type": "memory",
+            "metricType": "Utilization",
+            "metadata": {
+                "value": str(expected["targetMemoryUtilizationPercentage"]),
+            },
+        },
+    }
+    backend_deployment = _find_deployment(resources, "backend")
+    assert backend_deployment is not None
+    assert "replicas" not in backend_deployment["spec"]
+
+
 def test_removing_hpa_template_guards_breaks_exclusivity_or_null_handling(
     tmp_path: Path,
 ) -> None:
@@ -277,7 +324,9 @@ def test_removing_hpa_template_guards_breaks_exclusivity_or_null_handling(
             "backend",
             "hpa.yaml",
             "{{- if and .Values.backend.autoscaling.enabled "
-            "(not (and .Values.keda.enabled .Values.keda.backend.enabled)) -}}",
+            "(not (and .Values.keda.enabled (or .Values.keda.backend.enabled "
+            "(and .Values.hibernation.enabled "
+            ".Values.hibernation.workloads.backend.enabled)))) -}}",
             "{{- if .Values.backend.autoscaling.enabled -}}",
             "-backend",
             (

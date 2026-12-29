@@ -44,17 +44,77 @@ def _version_tuple(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.removeprefix("v").split("."))
 
 
+_REPLACE_ENTRY_RE = re.compile(
+    r"([A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)\s+=>\s+"
+    r"([A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*)\s+"
+    r"(v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)"
+)
+
+
+def _parse_go_mod_replacements(go_mod: str) -> dict[str, str]:
+    """Parse one strict replace block without allowing alternate directives."""
+    assert len(re.findall(r"(?m)^\s*replace\b", go_mod)) == 1, (
+        "the Caddy build module must declare exactly one replace block"
+    )
+    block = re.search(r"^replace \(\r?\n(.*?)^\)\s*$", go_mod, re.M | re.S)
+    assert block is not None, "the Caddy build module must replace in one block"
+    replacements: dict[str, str] = {}
+    for raw_line in block.group(1).splitlines():
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("//"):
+            continue
+        code = re.sub(r"\s+//.*$", "", stripped)
+        match = _REPLACE_ENTRY_RE.fullmatch(code)
+        assert match is not None, f"unexpected replace directive line: {raw_line!r}"
+        module, _target, version = match.groups()
+        assert module not in replacements, f"duplicate replace for {module}"
+        replacements[module] = version
+    return replacements
+
+
 def _go_mod_replacements() -> dict[str, str]:
     """Return the locked replacement targets from the committed build module."""
     go_mod = (_CADDY_BUILD / "go.mod").read_text(encoding="utf-8")
-    block = re.search(r"^replace \(\n(.*?)^\)", go_mod, re.M | re.S)
-    assert block is not None, "the Caddy build module must replace in one block"
-    return {
-        module: version
-        for module, version in re.findall(
-            r"^\s*(\S+) => \S+ (v\S+)\s*$", block.group(1), re.M
-        )
-    }
+    return _parse_go_mod_replacements(go_mod)
+
+
+@pytest.mark.parametrize(
+    "go_mod",
+    [
+        "module example.com/test\nreplace golang.org/x/net => golang.org/x/net v0.64.0\n",
+        (
+            "module example.com/test\n"
+            "replace (\n"
+            "\tgolang.org/x/net => golang.org/x/net v0.64.0\n"
+            ")\n"
+            "replace golang.org/x/text => golang.org/x/text v0.42.0\n"
+        ),
+        (
+            "module example.com/test\n"
+            "replace (\n"
+            "\tgolang.org/x/net => golang.org/x/net v0.64.0\n"
+            ")\n"
+            "replace (\n"
+            "\tgolang.org/x/text => golang.org/x/text v0.42.0\n"
+            ")\n"
+        ),
+        (
+            "module example.com/test\n"
+            "replace (\n"
+            '\tgolang.org/x/net => "golang.org/x/net" v0.64.0\n'
+            ")\n"
+        ),
+        (
+            "module example.com/test\n"
+            "replace (\n"
+            "\tgolang.org/x/net v0.59.0 => golang.org/x/net v0.64.0\n"
+            ")\n"
+        ),
+    ],
+)
+def test_go_mod_replacements_rejects_ambiguous_replace_syntax(go_mod: str) -> None:
+    with pytest.raises(AssertionError):
+        _parse_go_mod_replacements(go_mod)
 
 
 @pytest.mark.parametrize(

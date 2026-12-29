@@ -1590,7 +1590,6 @@ install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
 provision_database_roles() {{ :; }}
-wait_for_file_process_stream() {{ :; }}
 wait_for_gateway_route() {{ :; }}
 openssl() {{ :; }}
 register_workloads() {{ :; }}
@@ -1837,7 +1836,6 @@ install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
 provision_database_roles() {{ printf 'ROLES\\n' >> "$TRACE"; }}
-wait_for_file_process_stream() {{ printf 'STREAM_READY\\n' >> "$TRACE"; }}
 wait_for_gateway_route() {{ printf 'ROUTE_WAIT\\n' >> "$TRACE"; }}
 openssl() {{ :; }}
 register_workloads() {{ printf 'REGISTRATION\\n' >> "$TRACE"; }}
@@ -1882,7 +1880,6 @@ cat "$WORK_DIR/fixture-migration.yaml"
             "MIGRATION_WAIT",
             "REGISTRATION",
             "HELM",
-            "STREAM_READY",
             "HELM",
             "ROUTE_WAIT",
         ]
@@ -1977,7 +1974,6 @@ install_grpc_mtls_secrets() {{ :; }}
 install_revocation_store() {{ :; }}
 install_temporal_dev_server() {{ :; }}
 provision_database_roles() {{ :; }}
-wait_for_file_process_stream() {{ :; }}
 wait_for_gateway_route() {{ :; }}
 openssl() {{ :; }}
 register_workloads() {{ :; }}
@@ -2461,7 +2457,6 @@ def test_file_processor_startup_and_gateway_health_keep_real_dependencies_ordere
         "install_temporal_dev_server || return 1",
         'helm upgrade --install "$RELEASE"',
         'kubectl -n "$NAMESPACE" rollout status "deployment/${BACKEND_SVC}"',
-        "wait_for_file_process_stream || return 1",
         "--set fileProcessor.enabled=true",
         '"deployment/${FILE_PROCESSOR_SVC}" --timeout=600s',
         '"deployment/${GATEWAY_SVC}" --timeout=600s',
@@ -2482,7 +2477,6 @@ def test_file_processor_startup_and_gateway_health_keep_real_dependencies_ordere
             "jwtOptions, replayGuard, closeRevocation, err := initRevocationAndReplay"
         ),
         main.index("startTemporalWorkerFunc(ctx, cfg, logger)"),
-        main.index("startNatsSubscriberFunc(ctx, cfg, c, logger, replayGuard)"),
         main.index("setupGRPCServerFunc(ctx, cfg"),
     ]
     assert startup_order == sorted(startup_order)
@@ -2491,11 +2485,6 @@ def test_file_processor_startup_and_gateway_health_keep_real_dependencies_ordere
     )
     assert "client.Ping(pingCtx).Err()" in auth
     assert "if pingErr := client.Ping(pingCtx).Err(); pingErr != nil" in auth
-    subscriber = main.split("func reconcileFileProcessConsumer", 1)[1].split("\n}", 1)[
-        0
-    ]
-    assert "js.StreamNameBySubject(subject)" in subscriber
-    assert "fileProcessSubject" in main
 
     handlers = (ROOT / "services/gateway/internal/handlers/handlers.go").read_text(
         encoding="utf-8"

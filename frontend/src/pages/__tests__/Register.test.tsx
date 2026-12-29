@@ -146,17 +146,10 @@ describe("Register page", () => {
     expect(region).toHaveAttribute("data-auth-screen", "register")
     expect(region.querySelectorAll("form")).toHaveLength(1)
     expect(region.querySelectorAll("img")).toHaveLength(1)
-    expect(screen.queryByText(tAuth("register.hero.badge"))).not.toBeInTheDocument()
     expect(
       screen.getByRole("heading", { level: 1, name: tAuth("register.title") })
     ).toBeInTheDocument()
     expect(screen.getByText(tAuth("register.hero.description"))).toBeInTheDocument()
-    for (const perk of ["community", "secure", "experience"]) {
-      expect(screen.queryByText(tAuth(`register.hero.perks.${perk}.title`))).not.toBeInTheDocument()
-      expect(
-        screen.queryByText(tAuth(`register.hero.perks.${perk}.description`))
-      ).not.toBeInTheDocument()
-    }
   })
 
   it("keeps the compact field rhythm and one 48px control height", async () => {

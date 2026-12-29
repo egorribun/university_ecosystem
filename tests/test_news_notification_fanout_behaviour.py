@@ -12,7 +12,13 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Notification, StoredEvent, User, UserProfile, UserRole
-from app.services.notifications import news_events
+from app.services.notifications import delivery, news_events
+
+
+@pytest.fixture(autouse=True)
+def _push_keys_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A push request is queued only when Web Push keys exist."""
+    monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
 
 
 class _ScalarResult:

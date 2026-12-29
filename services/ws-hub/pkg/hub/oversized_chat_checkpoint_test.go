@@ -302,3 +302,109 @@ func TestDeliverValidOfflineMessage_OversizedFrameSendsReplayCheckpoint(t *testi
 		t.Fatal("oversized replay message did not emit a replay checkpoint")
 	}
 }
+
+func newBoundaryLiveChatMessage(t *testing.T, room, allowedUserID string, targetLen int) (*nats.Msg, *Message, []byte) {
+	t.Helper()
+	build := func(contentLen int) *Message {
+		payload, err := json.Marshal(map[string]string{
+			"type":    "new_message",
+			"chat_id": room,
+			"content": strings.Repeat("a", contentLen),
+		})
+		require.NoError(t, err)
+		return &Message{
+			Type:                  "new_message",
+			Room:                  room,
+			Payload:               payload,
+			audienceUserIDs:       map[string]struct{}{allowedUserID: {}},
+			audiencePresent:       true,
+			MessageReplayMetadata: &MessageReplayMetadata{Seq: 42, Stream: "CHAT_EVENTS"},
+		}
+	}
+	baseRaw, err := json.Marshal(build(0))
+	require.NoError(t, err)
+	padding := targetLen - len(baseRaw)
+	require.GreaterOrEqual(t, padding, 0)
+	wsMsg := build(padding)
+	raw, err := json.Marshal(wsMsg)
+	require.NoError(t, err)
+	require.Len(t, raw, targetLen)
+	natsMsg := &nats.Msg{
+		Subject: "chat." + room,
+		Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.42.1700000000000000000.0",
+	}
+	return natsMsg, wsMsg, raw
+}
+
+func TestBroadcastMessage_PostPersonalizationOversizedFrameSendsCheckpoint(t *testing.T) {
+	oldAck, oldTerm := jetStreamAckFunc, jetStreamTermFunc
+	t.Cleanup(func() { jetStreamAckFunc, jetStreamTermFunc = oldAck, oldTerm })
+	var acks, terms int
+	jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
+	jetStreamTermFunc = func(*nats.Msg) error { terms++; return nil }
+
+	h := setupTestHub()
+	enableSecureReplayForTest(h)
+	t.Cleanup(h.Stop)
+
+	const room = "room-boundary-live"
+	allowedUserID := audienceFixtureID(6)
+	allowed := newOversizedChatTestClient(t, h, "boundary-allowed-client", allowedUserID, room)
+	natsMsg, wsMsg, _ := newBoundaryLiveChatMessage(t, room, allowedUserID, maxBroadcastBytes-10)
+
+	h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+
+	assert.Equal(t, 1, acks)
+	assert.Equal(t, 0, terms)
+	require.Len(t, h.Broadcast, 1)
+	queued := <-h.Broadcast
+
+	h.broadcastMessage(t.Context(), queued)
+
+	assertClientConnectedInRoom(t, h, room, allowed)
+	select {
+	case raw := <-allowed.Send:
+		assert.LessOrEqual(t, len(raw), maxBroadcastBytes)
+		var frame map[string]any
+		require.NoError(t, json.Unmarshal(raw, &frame))
+		assert.Equal(t, room, frame["room"])
+		assert.Equal(t, float64(42), frame["seq"])
+		token, ok := frame["resume_token"].(string)
+		require.True(t, ok)
+		require.NotEmpty(t, token)
+		verifiedSeq, verifyErr := h.verifyResumeToken(token, allowedUserID, room)
+		require.NoError(t, verifyErr)
+		assert.Equal(t, uint64(42), verifiedSeq)
+		payloadBytes, marshalErr := json.Marshal(frame["payload"])
+		require.NoError(t, marshalErr)
+		assert.JSONEq(t, `{"type":"replay_checkpoint","chat_id":"room-boundary-live","refresh_required":true}`, string(payloadBytes))
+	default:
+		t.Fatal("allowed recipient did not receive the post-personalization replay checkpoint frame")
+	}
+}
+
+func TestPersonalizeRoomBroadcast_CheckpointMarshalFailureTriggersReplayFatal(t *testing.T) {
+	oldMarshal := hubJSONMarshalFunc
+	t.Cleanup(func() { hubJSONMarshalFunc = oldMarshal })
+
+	h := setupTestHub()
+	enableSecureReplayForTest(h)
+	t.Cleanup(h.Stop)
+
+	const room = "room-boundary-marshal-fail"
+	userID := audienceFixtureID(7)
+	client := newOversizedChatTestClient(t, h, "boundary-marshal-client", userID, room)
+	_, wsMsg, raw := newBoundaryLiveChatMessage(t, room, userID, maxBroadcastBytes-10)
+
+	var marshalCalls int
+	hubJSONMarshalFunc = func(any) ([]byte, error) {
+		marshalCalls++
+		return nil, errors.New("synthetic checkpoint marshal failure")
+	}
+
+	result := client.enqueueRoomBroadcast(wsMsg, raw)
+
+	assert.Equal(t, roomEnqueueReplayFatal, result)
+	assert.Positive(t, marshalCalls)
+	assert.Empty(t, client.Send)
+}

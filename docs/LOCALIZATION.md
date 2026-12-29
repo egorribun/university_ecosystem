@@ -7,10 +7,11 @@ content from the main application locales to keep copy consistent.
 
 - Meta descriptions reference the `navigation.brandDescription` string in both
   Russian and English.
-- Offline fallback text matches the messaging used for staying in sync with the
-  schedule, news, and campus map inside the app.
-- Manifest names, descriptions, and shortcut captions mirror the wording of the
-  primary navigation sections (Schedule, News, Campus map). Edit
+- Offline fallback description states that queued actions sync automatically
+  when back online, and its hints cover previously viewed schedule and news.
+- Manifest names and descriptions cover previously viewed schedule and campus
+  news; manifest shortcuts mirror the primary navigation sections (Schedule,
+  News, Campus map). Edit
   `frontend/public/manifest.source.json` to update these strings so the
   generator can rebuild `manifest*.webmanifest` consistently.
 
@@ -41,7 +42,7 @@ languages:
 - `label` — short name for the widget, reused in aria-labels.
 - `tooltip` — compact summary shown on hover/focus (`Weather · Clear sky · +21°`).
 - `conditions.*` — human-friendly descriptions for each weather code.
-- `aria.status` and `aria.statusNoTemp` — announcements for screen readers.
+- `aria.status` — announcement for screen readers.
 
 Ensure any changes land in both locale files so the tooltip and aria-labels do
 not fall back to raw translation keys.
@@ -58,10 +59,6 @@ paired with structured building metadata in `frontend/src/data/campusBuildings.t
 - `buildings.*`, `rooms.*`, `categories.*`, `poi.*`, `sidebar.*`, `controls.*`,
   and `a11y.*` localize building details, room names, points of interest, and
   keyboard/screen-reader hints.
-- The older `map.fallback.*` keys in `system.json` (`title`, `description.*`,
-  `instructions`, `offlineNotice`, `listLabel`, `retry`, `tags.*`) are legacy
-  and currently unreferenced in `frontend/src/`; `system.json` does not define
-  a `map.fallback.points.*` subtree.
 
 Update both `en` and `ru` copies of `map.json` whenever campus map labels or
 fallback copy change so loading, error, and accessibility states stay consistent

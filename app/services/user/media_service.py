@@ -101,14 +101,8 @@ class UserMediaService:
         owner_id: UUID,
         *,
         avatar_url: str | None,
-        cover_url: None = None,
     ) -> None:
-        """Clean the old avatar object after anonymization has committed.
-
-        ``cover_url`` is always ``None``: the protected compliance_service.py
-        still passes it, and only the owner changes that file, so the parameter
-        goes together with it.
-        """
+        """Clean the old avatar object after anonymization has committed."""
         await self._cleanup_after_commit(
             avatar_url, owner_id=owner_id, media_kind="avatar"
         )

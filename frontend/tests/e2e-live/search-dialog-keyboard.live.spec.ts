@@ -20,7 +20,13 @@ test("SearchDialog traps Tab and restores the original focus", async ({ page }) 
   })
   await loginAs(page, "student")
   await page.goto("/dashboard")
-  await page.evaluate(() => localStorage.removeItem("ue:recent-searches"))
+  await page.evaluate(() => {
+    for (const key of Object.keys(localStorage)) {
+      if (key === "ue:recent-searches" || key.startsWith("ue:recent-searches:")) {
+        localStorage.removeItem(key)
+      }
+    }
+  })
 
   const originalFocus = page.locator("#navbar-logo-link")
   await expect(originalFocus).toBeVisible()

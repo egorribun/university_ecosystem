@@ -1,4 +1,4 @@
-import { render, renderHook, act, waitFor, screen } from "@testing-library/react"
+import { render, renderHook, act, waitFor, screen, fireEvent } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 import { AxiosError, AxiosHeaders } from "axios"
 
@@ -1275,4 +1275,87 @@ describe("useMfaFlow challenge lifecycle", () => {
       expect(result.current.mfaError).toBeNull()
     }
   )
+})
+
+// ---------------------------------------------------------------------------
+// MfaChallengeView — a typed code is sent by itself once
+// ---------------------------------------------------------------------------
+
+describe("MfaChallengeView automatic code submission", () => {
+  function LoginMfaScreen() {
+    return <MfaChallengeView activeEmail="student@example.invalid" mfa={useMfaFlow()} />
+  }
+
+  const methods = {
+    totp: { method: "totp", challenge_token: "ct-totp" },
+    email_otp: {
+      method: "email_otp",
+      challenge_token: "ct-email",
+      challenge_expires_at: "2026-08-25T16:00:00Z",
+      resend_available_at: "2020-01-01T00:00:00Z",
+    },
+  }
+
+  const boxes = () => screen.getAllByRole("textbox")
+  const enterCode = (code: string) =>
+    fireEvent.paste(boxes()[0]!, { clipboardData: { getData: () => code } })
+
+  /** The first request stays open until it is settled; a repeat never ends. */
+  const openSignIn = (method: keyof typeof methods) => {
+    mocks.pendingMfa = pendingLoginWithMethods([
+      methods[method] as PendingMfaState["methods"][number],
+    ])
+    let accept!: (value: boolean) => void
+    let refuse!: (reason: Error) => void
+    mocks.submitMfaChallenge
+      .mockReturnValueOnce(
+        new Promise<boolean>((resolve, reject) => {
+          accept = resolve
+          refuse = reject
+        })
+      )
+      .mockReturnValue(new Promise<boolean>(() => undefined))
+    render(<LoginMfaScreen />)
+    enterCode("123456")
+    expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
+    return { accept, refuse }
+  }
+
+  it.each(["totp", "email_otp"] as const)(
+    "does not repeat a locked %s code and keeps the lockout announced",
+    async (method) => {
+      const attempt = openSignIn(method)
+
+      await act(async () => attempt.refuse(new ChallengeLockedError("Locked out")))
+
+      expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
+      expect(screen.getByRole("alert")).toHaveTextContent("Locked out")
+
+      // A corrected code is still sent by itself.
+      fireEvent.change(boxes()[5]!, { target: { value: "7" } })
+      expect(mocks.submitMfaChallenge).toHaveBeenCalledTimes(2)
+      expect(mocks.submitMfaChallenge).toHaveBeenLastCalledWith(
+        expect.objectContaining({ method, code: "123457" })
+      )
+    }
+  )
+
+  it("does not repeat a code that signed nobody in without an error", async () => {
+    const attempt = openSignIn("totp")
+
+    await act(async () => attempt.accept(false))
+
+    expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
+    expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toBeEnabled()
+  })
+
+  it("sends the same code again when it is typed anew after a refusal", async () => {
+    const attempt = openSignIn("totp")
+
+    await act(async () => attempt.refuse(new Error("Wrong code")))
+    expect(boxes()[0]).toHaveValue("")
+    enterCode("123456")
+
+    expect(mocks.submitMfaChallenge).toHaveBeenCalledTimes(2)
+  })
 })

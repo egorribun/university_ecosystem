@@ -178,66 +178,6 @@ test.describe("i18n language switching", () => {
     })
   }
 
-  // ── 1. Language toggle changes visible text ────────────────────────────
-  //
-  // This test uses the public /login page so no backend login is required.
-  // It sets the locale via localStorage before navigation and verifies that
-  // visible labels match the expected language.
-  test("switching locale updates visible text", async ({ page }) => {
-    // Start in Russian.
-    await setLanguage(page, "ru")
-    await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
-
-    // /login in Russian should show Russian labels.
-    const ruLabel = page.locator("body").filter({ hasText: /Войти|Вход|Авторизация|Email/i })
-    // We don't assert hard because the login form may use English labels even
-    // in the RU locale. Instead we record what we see.
-    const ruVisible = await ruLabel.isVisible({ timeout: 3000 })
-
-    // Switch to English by reloading with the en locale.
-    await page.evaluate((key) => window.localStorage.setItem(key, "en"), LANGUAGE_STORAGE_KEY)
-    await page.reload({ waitUntil: "domcontentloaded" })
-    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
-
-    // After switching to English, at least one English-specific UI label
-    // should be visible.
-    const enLabel = page.locator("body").filter({ hasText: /Sign in|Login|Password|Email/i })
-    if (await enLabel.isVisible({ timeout: 3000 })) {
-      await expect(enLabel.first()).toBeVisible()
-    } else {
-      test.info().annotations.push({
-        type: "info",
-        description: ruVisible
-          ? "RU locale visible but EN switch had no effect — may need full reload or navigation"
-          : "Language switching UI labels not detected — i18n may not affect /login",
-      })
-    }
-  })
-
-  // ── 2. RTL layout for Arabic ──────────────────────────────────────────
-  //
-  // When the locale is set to Arabic (`ar`), the `<html>` element should
-  // carry `dir="rtl"`. Tested on the public /login page.
-  test("Arabic locale sets dir=rtl on the html element", async ({ page }) => {
-    await setLanguage(page, "ar")
-    await page.goto("/login", { waitUntil: "domcontentloaded" })
-    await page.waitForFunction(() => window.__APP_HYDRATED === true, null, { timeout: 15_000 })
-
-    const htmlDir = await page.locator("html").getAttribute("dir")
-    if (htmlDir === "rtl") {
-      expect(htmlDir).toBe("rtl")
-    } else {
-      // Arabic locale may not be supported on this build — check for the
-      // dir attribute existing at all (some apps use `lang` only).
-      const htmlLang = await page.locator("html").getAttribute("lang")
-      test.info().annotations.push({
-        type: "info",
-        description: `Arabic RTL not applied — html.lang="${htmlLang}", html.dir="${htmlDir ?? "not set"}". Arabic locale may not be implemented.`,
-      })
-    }
-  })
-
   // ── 3. Persistent language preference ─────────────────────────────────
   //
   // The selected locale must survive a full page reload.

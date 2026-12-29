@@ -16,7 +16,7 @@ const emittedCleanup = new Set()
 
 // A cleanup result is scoped to the account authenticated for that request.
 // It never establishes the original recipient, provider acceptance, or arrival.
-export function reportPushCleanupObservation(
+function reportPushCleanupObservation(
   context,
   removed,
   emit = (line) => process.stdout.write(line)

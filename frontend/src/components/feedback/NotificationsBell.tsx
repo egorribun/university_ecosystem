@@ -406,7 +406,10 @@ export default function NotificationsBell() {
                           onClick={() => {
                             void retryMutationFailure(failure)
                               .then(() => {
-                                if (failure.operation === "clear") setIsOpen(false)
+                                if (failure.operation === "clear") {
+                                  setIsOpen(false)
+                                  focusNotificationTrigger(buttonRef.current)
+                                }
                               })
                               .catch(() => undefined)
                           }}

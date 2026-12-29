@@ -71,9 +71,6 @@ async def test_properties_rls_and_get_by_id_variants() -> None:
     db.get.return_value = row
     db.in_transaction.return_value = True
     assert await repo.get_by_id(CHAT_ID) == "chat-dto"
-    assert (
-        await repo.get_by_id(CHAT_ID, load_messages=True, user_id=USER_ID) == "chat-dto"
-    )
     db.get.return_value = None
     assert await repo.get_by_id(CHAT_ID) is None
 
@@ -95,20 +92,6 @@ async def test_public_message_rls_setter_starts_postgres_transaction() -> None:
     statement, parameters = db.execute.await_args.args
     assert "set_config('app.current_user_id'" in str(statement)
     assert parameters == {"uid": str(USER_ID)}
-
-
-async def test_get_by_id_refreshes_identity_map_for_authorized_message_load() -> None:
-    repo, db = _repo()
-    row = SimpleNamespace(id=CHAT_ID)
-    repo._to_dto = MagicMock(return_value="chat-dto")  # type: ignore[method-assign]
-    db.get.return_value = row
-
-    assert (
-        await repo.get_by_id(CHAT_ID, load_messages=True, user_id=USER_ID) == "chat-dto"
-    )
-
-    db.get.assert_awaited_once()
-    assert db.get.await_args.kwargs["populate_existing"] is True
 
 
 async def test_get_chats_for_user_covers_cursor_pagination_and_empty_result() -> None:
@@ -633,9 +616,6 @@ async def test_participants_receipts_type_and_message() -> None:
     assert await repo.get_participants(CHAT_ID) == [USER_ID, OTHER_ID]
     db.execute.return_value = _result(rows=[(USER_ID, NOW)])
     assert await repo.get_read_receipts(CHAT_ID) == [(USER_ID, NOW)]
-
-    db.execute.return_value = _result(scalar_one_or_none="group")
-    assert await repo.get_chat_type(CHAT_ID) == "group"
 
     db.execute.return_value = _result(scalar_one_or_none=None)
     assert await repo.get_message_by_id(CHAT_ID) is None

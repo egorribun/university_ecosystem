@@ -4543,3 +4543,33 @@ belonged to them. The newest layer of `tests/test_verify_secrets_baseline.py`
 puts them back for older layers. The inventory is 232 baseline identities, 524
 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
 scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-29
+
+### Dead `infra/` ownership entry removed
+
+On 2026-12-29 the owner approved removing the `infra/` entry of
+`quality/ownership-mapping.json`. The folder was removed earlier: it held only
+`infra/oss-fuzz`, which left with the unused native sanitizer
+([ADR-044](ADR-044-retire-unused-native-sanitizer.md)), so the entry matched no
+file. `infrastructure/`, `k8s/` and `charts/` keep their own entries. No check
+gets weaker: no threshold, tier 0 rule, required context or disposition changes.
+The newest layer of `tests/test_verify_secrets_baseline.py` restores the exact
+predecessor bytes of this record.
+
+### Own-account export and deletion removed: three companion rebinds
+
+The owner removed the self-service data export and account deletion. Deleting
+their service methods and response models changes
+`app/services/user/compliance_service.py` and `app/schemas/users.py`,
+companions of reviewed Semgrep rows, and dropping the confirmation error text
+changes `frontend/scripts/i18n-scanner.test.mjs`, the companion of the scanner's
+technical-literal row. The same change of the service drops its last reads of the
+removed profile cover, so the constant `cover_url` that ADR-064 kept until then
+leaves the profile model and the media service. The three companion digests and the identities of their
+three policy records are rebound one to one under the 2026-12-22 approval for
+v1.1; reason, category, approval date and expiry are unchanged. The newest layer
+in `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes
+of the bound files and of both ledgers. The inventory remains 238 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.

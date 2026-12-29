@@ -36,7 +36,12 @@ class _UserFactory(Protocol):
 async def test_assign_grade_defaults_audit_and_outbox_notification(
     db_session: AsyncSession,
     user_factory: _UserFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # A push request is queued only when Web Push keys exist.
+    monkeypatch.setattr(
+        "app.services.notifications.delivery._is_push_configured", lambda: True
+    )
     student = await user_factory(is_active=True)
     service = GradeService(db_session)
 

@@ -78,7 +78,7 @@ async def test_broadcast_to_chat_can_propagate_nats_failure_for_outbox_retry() -
             propagate_nats_failure=True,
         )
 
-    assert broker.publish_core.await_args.kwargs == {"strict": True}
+    assert broker.publish_core.await_args.kwargs == {"msg_id": None, "strict": True}
 
 
 @pytest.mark.asyncio
@@ -239,6 +239,30 @@ async def test_a_borrowed_session_reaches_the_roster_lookup() -> None:
         )
 
     manager._get_chat_participants.assert_awaited_once_with(chat_id, borrowed)
+
+
+@pytest.mark.asyncio
+async def test_the_stored_event_id_becomes_the_message_id() -> None:
+    member, chat_id = uuid.uuid4(), uuid.uuid4()
+    manager = _manager_with_roster(member)
+    broker = SimpleNamespace(publish_core=AsyncMock())
+
+    with patch("app.core.nats_broker.broker", broker):
+        await manager.broadcast_to_chat(
+            chat_id, {"type": "chat.message"}, event_id="stored-event-1"
+        )
+
+    broker.publish_core.assert_awaited_once_with(
+        f"chat.{chat_id}",
+        {
+            "type": "chat.message",
+            "room": str(chat_id),
+            "audience": [str(member)],
+            "payload": {"type": "chat.message"},
+        },
+        msg_id="stored-event-1",
+        strict=False,
+    )
 
 
 @pytest.mark.asyncio

@@ -275,7 +275,7 @@ describe("Dashboard placeholder loading states", () => {
       http.get("*/stories", () => pendingResponse())
     )
 
-    queryClient.setQueryData(["dashboard", "schedule", "student", "group-1"], [mondayLesson])
+    queryClient.setQueryData(["dashboard", "schedule", "student", "group-1", "en"], [mondayLesson])
     queryClient.setQueryData(createDashboardStoriesQueryKey("en"), [cachedStory])
 
     const view = renderWithProviders(queryClient, <Dashboard />)

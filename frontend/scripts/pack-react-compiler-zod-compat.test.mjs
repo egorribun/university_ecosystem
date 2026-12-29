@@ -14,6 +14,8 @@ import {
   facadePackCommand,
   inspectFacadeArchive,
   readFacadeSources,
+  RUNNER_BOOTSTRAP_NPM,
+  RUNNER_NODE,
   validateFacadePackSummary,
   validateFacadeSources,
 } from "./pack-react-compiler-zod-compat.mjs"
@@ -130,7 +132,7 @@ function provenance() {
   return {
     sourceSha: SOURCE,
     sourceTree: TREE,
-    node: "v24.21.0",
+    node: "v24.24.0",
     npm: "11.17.0",
     platform: "linux",
     arch: "x64",
@@ -440,7 +442,7 @@ test("foundation evidence contains canonical bounded bytes and source provenance
     artifactPath: "frontend/vendor/react-compiler-zod-compat-1.0.0.tgz",
     archive: { bytes: bytes.length, sha256: hash(bytes), base64: bytes.toString("base64") },
     sourceFiles: sourceFiles(files),
-    node: "v24.21.0",
+    node: "v24.24.0",
     npm: "11.17.0",
     platform: "linux",
     arch: "x64",
@@ -474,6 +476,7 @@ test("foundation evidence refuses unverified cleanup, source or runtime provenan
     (value) => (value.sourceSha = "not a commit"),
     (value) => (value.sourceTree = "3".repeat(39)),
     (value) => (value.node = "v22.0.0"),
+    (value) => (value.node = "v24.21.0"),
     (value) => (value.npm = "11.19.0"),
     (value) => (value.platform = "darwin"),
     (value) => (value.arch = "arm64"),
@@ -487,6 +490,11 @@ test("foundation evidence refuses unverified cleanup, source or runtime provenan
       name: "AssertionError",
     })
   }
+})
+
+test("runner toolchain pins match the expected Node and bootstrap npm versions", () => {
+  assert.equal(RUNNER_NODE, "v24.24.0")
+  assert.equal(RUNNER_BOOTSTRAP_NPM, "11.21.3")
 })
 
 test("foundation entrypoint fails closed without output and import remains inert", () => {

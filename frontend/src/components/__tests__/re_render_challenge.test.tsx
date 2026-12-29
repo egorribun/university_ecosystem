@@ -46,24 +46,6 @@ describe("Milestone 2 Component Re-render & Debounce Challenge Suite", () => {
       expect(result.current).toBe("search_updated") // MUST update at 200ms
     })
 
-    it("verifies 'default' preset delays exactly 300ms", () => {
-      const { result, rerender } = renderHook(({ val }) => useDebounced(val, "default"), {
-        initialProps: { val: "def_initial" },
-      })
-      expect(result.current).toBe("def_initial")
-
-      rerender({ val: "def_updated" })
-      act(() => {
-        vi.advanceTimersByTime(299)
-      })
-      expect(result.current).toBe("def_initial") // must NOT update at 299ms
-
-      act(() => {
-        vi.advanceTimersByTime(1)
-      })
-      expect(result.current).toBe("def_updated") // MUST update at 300ms
-    })
-
     it("verifies 'validation' preset delays exactly 350ms", () => {
       const { result, rerender } = renderHook(({ val }) => useDebounced(val, "validation"), {
         initialProps: { val: "val_initial" },

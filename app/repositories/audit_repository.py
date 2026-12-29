@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import uuid
-from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete
 
 from app.models.logs import DataAccessLog
 from app.repositories.base import BaseRepository
@@ -30,36 +28,3 @@ class AuditRepository(
         stmt = delete(DataAccessLog).where(DataAccessLog.created_at < cutoff)
         result = await self.db.execute(stmt)
         return int(getattr(result, "rowcount", None) or 0)
-
-    async def list_logs(
-        self,
-        *,
-        actor_id: uuid.UUID | None = None,
-        subject_id: uuid.UUID | None = None,
-        resource_type: str | None = None,
-        limit: int = 100,
-        offset: int = 0,
-    ) -> Sequence[DataAccessLogDTO]:
-        """List logs with filters."""
-        # Cap limit to prevent unbounded result sets
-        limit = min(limit, 1000)
-        stmt = select(DataAccessLog)
-        if actor_id:
-            stmt = stmt.where(DataAccessLog.actor_user_id == actor_id)
-        if subject_id:
-            stmt = stmt.where(DataAccessLog.subject_user_id == subject_id)
-        if resource_type:
-            stmt = stmt.where(DataAccessLog.resource_type == resource_type)
-
-        stmt = (
-            stmt.order_by(DataAccessLog.created_at.desc()).offset(offset).limit(limit)
-        )
-        result = await self.db.execute(stmt)
-        return [self._to_dto(row) for row in result.scalars().all()]
-
-    async def batch_create(self, entries: list[dict[str, Any]]) -> None:
-        """Batch create audit logs."""
-        logs = [DataAccessLog(**e) for e in entries]
-        self.db.add_all(logs)
-        # Flush so rows are visible within the current transaction
-        await self.db.flush()

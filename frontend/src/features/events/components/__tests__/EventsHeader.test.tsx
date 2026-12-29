@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { useState } from "react"
 import { describe, expect, it, vi, beforeEach } from "vitest"
@@ -494,5 +494,62 @@ describe("EventsHeader", () => {
     fireEvent.keyDown(toolbar, { key: "ArrowRight" })
     expect(outsideButton).toHaveFocus()
     outsideButton.remove()
+  })
+
+  it("hides search and clear controls on the My tab and ignores location in the filter indicator", () => {
+    render(
+      <EventsHeader
+        {...defaultProps}
+        tab="my"
+        searchQuery="robotics"
+        locationFilter="Hall A"
+        dateRange=""
+      />
+    )
+
+    expect(screen.queryByRole("textbox", { name: "Search events" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Clear search" })).not.toBeInTheDocument()
+
+    const filterButton = screen.getByRole("button", { name: "Open filters panel" })
+    expect(filterButton).toBeVisible()
+    expect(filterButton).not.toHaveClass("text-brand")
+    expect(filterButton.querySelector("span")).toBeNull()
+  })
+
+  it("shows only date range controls on the My tab while preserving search and location values for other tabs", () => {
+    const props = {
+      ...defaultProps,
+      searchQuery: "robotics",
+      locationFilter: "Hall A",
+      dateRange: "" as const,
+    }
+    const { rerender } = render(<EventsHeader {...props} tab="my" />)
+
+    fireEvent.click(screen.getByRole("button", { name: "Open filters panel" }))
+    const myDialog = screen.getByRole("dialog")
+    for (const label of ["Today", "This week", "This month", "All dates"]) {
+      expect(within(myDialog).getByRole("button", { name: label })).toBeInTheDocument()
+    }
+    expect(within(myDialog).queryByLabelText("Location")).not.toBeInTheDocument()
+    fireEvent.click(within(myDialog).getByRole("button", { name: "Done" }))
+
+    for (const otherTab of ["active", "archive"] as const) {
+      rerender(<EventsHeader {...props} tab={otherTab} />)
+      expect(screen.getByRole("textbox", { name: "Search events" })).toHaveValue("robotics")
+      fireEvent.click(screen.getByRole("button", { name: "Open filters panel" }))
+      expect(within(screen.getByRole("dialog")).getByLabelText("Location")).toHaveValue("Hall A")
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Done" }))
+    }
+  })
+
+  it("shows Add event and active date filter dot on the My tab for admins", () => {
+    render(<EventsHeader {...defaultProps} tab="my" isAdmin={true} dateRange="today" />)
+
+    expect(screen.queryByRole("textbox", { name: "Search events" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Add event" })).toBeInTheDocument()
+
+    const filterButton = screen.getByRole("button", { name: "Open filters panel" })
+    expect(filterButton).toHaveClass("text-brand")
+    expect(filterButton.querySelector("span")).not.toBeNull()
   })
 })

@@ -5,10 +5,9 @@ User repository for user data access operations.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
-from typing import Any, TypedDict
+from typing import Any
 
-from sqlalchemy import and_, delete, exists, func, or_, select, update
+from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.orm import contains_eager, selectinload
 
 import app.models as models
@@ -23,30 +22,6 @@ from app.models.user_loaders import (
 from app.repositories.base import BaseRepository
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
-
-
-class _MfaEnrollmentExport(TypedDict):
-    id: uuid.UUID
-    label: str | None
-    is_active: bool
-    confirmed_at: datetime | None
-    revoked_at: datetime | None
-    created_at: datetime
-
-
-def _without_actor_traces(log: models.DataAccessLog) -> models.DataAccessLog:
-    """Copy an event without what identifies the person who caused it.
-
-    A detached copy, so that nothing is written back to the audit row.
-    """
-    return models.DataAccessLog(
-        id=log.id,
-        created_at=log.created_at,
-        subject_user_id=log.subject_user_id,
-        resource_type=log.resource_type,
-        resource_id=log.resource_id,
-        action=log.action,
-    )
 
 
 class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str, Any]]):
@@ -214,12 +189,10 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 )
             )
             .options(
-                # contains_eager tells SQLAlchemy
-                # that User.profile is already loaded via the explicit JOIN above.
-                # USER_LIST_LOAD_OPTIONS is intentionally excluded — it contains
-                # joinedload(User.profile) which conflicts with contains_eager on
-                # the same ORM path (raises InvalidRequestError). The JOIN already
-                # replaces the joinedload with zero extra round-trips.
+                # contains_eager tells SQLAlchemy that User.profile is already
+                # loaded via the explicit JOIN above. Using joinedload(User.profile)
+                # here would conflict with contains_eager on the same ORM path
+                # (raises InvalidRequestError), and the JOIN avoids extra round-trips.
                 contains_eager(User.profile),
             )
         )
@@ -256,134 +229,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         # by the JOIN (a user with multiple profile associations would appear twice).
         objs = result.unique().scalars().all()
         return [self._to_dto(obj) for obj in objs]
-
-    async def get_user_sessions(
-        self,
-        user_id: uuid.UUID | str,
-        limit: int = 50,
-        before_dt: datetime | None = None,
-        after_id: uuid.UUID | None = None,
-    ) -> list[models.ActiveSession]:
-        """Get a page of active user sessions in stable descending order."""
-        if isinstance(user_id, str):
-            try:
-                user_id = uuid.UUID(user_id)
-            except ValueError:
-                return []
-
-        condition = models.ActiveSession.user_id == user_id
-        if before_dt is not None and after_id is not None:
-            condition = and_(
-                condition,
-                or_(
-                    models.ActiveSession.created_at < before_dt,
-                    and_(
-                        models.ActiveSession.created_at == before_dt,
-                        models.ActiveSession.id < after_id,
-                    ),
-                ),
-            )
-        elif before_dt is not None:
-            condition = and_(condition, models.ActiveSession.created_at < before_dt)
-
-        stmt = (
-            select(models.ActiveSession)
-            .where(condition)
-            .where(
-                models.ActiveSession.revoked_at.is_(None)
-            )  # Exclude revoked sessions
-            .order_by(
-                models.ActiveSession.created_at.desc(), models.ActiveSession.id.desc()
-            )
-            .limit(limit)
-        )
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
-
-    async def get_user_mfa_export_summary(
-        self, user_id: uuid.UUID
-    ) -> tuple[int, list[_MfaEnrollmentExport]]:
-        """Return the MFA fields allowed in a user's data export.
-
-        MFA enrollment and challenge secrets stay out of the public UserDTO;
-        export only exposes a challenge count and enrollment metadata.
-        """
-        count_result = await self.db.execute(
-            select(func.count()).where(models.MfaChallenge.user_id == user_id)
-        )
-        challenge_count = count_result.scalar_one()
-        result = await self.db.execute(
-            select(
-                models.MfaTotpEnrollment.id,
-                models.MfaTotpEnrollment.label,
-                models.MfaTotpEnrollment.is_active,
-                models.MfaTotpEnrollment.confirmed_at,
-                models.MfaTotpEnrollment.revoked_at,
-                models.MfaTotpEnrollment.created_at,
-            )
-            .where(models.MfaTotpEnrollment.user_id == user_id)
-            .order_by(
-                models.MfaTotpEnrollment.created_at,
-                models.MfaTotpEnrollment.id,
-            )
-        )
-        enrollments: list[_MfaEnrollmentExport] = [
-            {
-                "id": row.id,
-                "label": row.label,
-                "is_active": row.is_active,
-                "confirmed_at": row.confirmed_at,
-                "revoked_at": row.revoked_at,
-                "created_at": row.created_at,
-            }
-            for row in result
-        ]
-        return challenge_count, enrollments
-
-    # Hard-cap at 100. The old default of 1000 could
-    # return multi-MB payloads bypassing the router-level MAX_PAGE_SIZE=200.
-    _NOTIFICATIONS_MAX_LIMIT: int = 100
-
-    async def get_user_notifications(
-        self,
-        user_id: uuid.UUID | str,
-        limit: int = _NOTIFICATIONS_MAX_LIMIT,
-        before_dt: datetime | None = None,
-        after_id: uuid.UUID | None = None,
-    ) -> list[models.Notification]:
-        """Get a bounded page of user notifications in stable descending order."""
-        if isinstance(user_id, str):
-            try:
-                user_id = uuid.UUID(user_id)
-            except ValueError:
-                return []
-
-        condition = models.Notification.user_id == user_id
-        if before_dt is not None and after_id is not None:
-            condition = and_(
-                condition,
-                or_(
-                    models.Notification.created_at < before_dt,
-                    and_(
-                        models.Notification.created_at == before_dt,
-                        models.Notification.id < after_id,
-                    ),
-                ),
-            )
-        elif before_dt is not None:
-            condition = and_(condition, models.Notification.created_at < before_dt)
-
-        capped = min(limit, self._NOTIFICATIONS_MAX_LIMIT)
-        stmt = (
-            select(models.Notification)
-            .where(condition)
-            .order_by(
-                models.Notification.created_at.desc(), models.Notification.id.desc()
-            )
-            .limit(capped)
-        )
-        result = await self.db.execute(stmt)
-        return list(result.scalars().all())
 
     async def check_email_exists(
         self, email: str, exclude_user_id: uuid.UUID | str | None = None
@@ -752,60 +597,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
 
         await delete_groups_left_by_erased_account(self.db, user_id)
-
-    # Hard-cap at 200. The old default of 2000 was an
-    # OOM risk — a single GDPR export call could return multi-MB payloads.
-    _ACCESS_LOGS_MAX_LIMIT: int = 200
-
-    async def get_user_access_logs(
-        self,
-        user_id: uuid.UUID | str,
-        limit: int = _ACCESS_LOGS_MAX_LIMIT,
-        before_dt: datetime | None = None,
-        after_id: uuid.UUID | None = None,
-    ) -> list[models.DataAccessLog]:
-        """Get access logs where user is actor or subject.
-
-        This feeds the person's own data export. Where somebody else acted, the
-        actor id, address, browser string and context describe that other
-        person, so the returned event leaves them out.
-        """
-        if isinstance(user_id, str):
-            try:
-                user_id = uuid.UUID(user_id)
-            except ValueError:
-                return []
-
-        condition = or_(
-            models.DataAccessLog.actor_user_id == user_id,
-            models.DataAccessLog.subject_user_id == user_id,
-        )
-
-        if before_dt and after_id:
-            condition = condition & or_(
-                models.DataAccessLog.created_at < before_dt,
-                and_(
-                    models.DataAccessLog.created_at == before_dt,
-                    models.DataAccessLog.id < after_id,
-                ),
-            )
-        elif before_dt:
-            condition = condition & (models.DataAccessLog.created_at < before_dt)
-
-        capped = min(limit, self._ACCESS_LOGS_MAX_LIMIT)
-        stmt = (
-            select(models.DataAccessLog)
-            .where(condition)
-            .order_by(
-                models.DataAccessLog.created_at.desc(), models.DataAccessLog.id.desc()
-            )
-            .limit(capped)
-        )
-        result = await self.db.execute(stmt)
-        return [
-            log if log.actor_user_id == user_id else _without_actor_traces(log)
-            for log in result.scalars().all()
-        ]
 
     async def get_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
         """Fetch multiple User ORM entities by IDs in a single query."""

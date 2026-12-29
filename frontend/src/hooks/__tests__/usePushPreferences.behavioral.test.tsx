@@ -8,7 +8,13 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react"
-import { Activity, createElement, useLayoutEffect, type PropsWithChildren } from "react"
+import {
+  Activity,
+  createElement,
+  useLayoutEffect,
+  type ChangeEvent,
+  type PropsWithChildren,
+} from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -153,7 +159,9 @@ const mockEnsurePushSubscription = vi.fn<
     requestPermission?: boolean
   }) => Promise<PushSubscription | null>
 >(async () => null)
-const mockSetPushConsent = vi.fn<(value: boolean) => void>(() => undefined)
+const mockSetPushConsent = vi.fn<(value: boolean, options?: { explicit?: boolean }) => void>(
+  () => undefined
+)
 const mockGetPersistedTopics = vi.fn<(opts?: { userId?: string | null }) => string[] | undefined>(
   () => undefined
 )
@@ -171,7 +179,8 @@ vi.mock("@/push/subscribe", () => ({
     registration?: ServiceWorkerRegistration
     requestPermission?: boolean
   }) => mockEnsurePushSubscription(opts),
-  setPushConsent: (value: boolean) => mockSetPushConsent(value),
+  setPushConsent: (value: boolean, options?: { explicit?: boolean }) =>
+    mockSetPushConsent(value, options),
   getPersistedTopics: (opts?: { userId?: string | null }) => mockGetPersistedTopics(opts),
   getOwnedPushSubscription: (userId: string | null) => mockGetOwnedPushSubscription(userId),
   setPersistedTopics: (topics: string[] | null, opts?: { userId?: string | null }) =>
@@ -1033,6 +1042,111 @@ describe("usePushPreferences behavioral contracts", () => {
     })
 
     expect(result.current.pushInitializing).toBe(false)
+    client.clear()
+  })
+
+  it("clears a leftover pending topic list from a failed enable after a live topic toggle", async () => {
+    const client = createQueryClient()
+    const sub = createMockSubscription("https://push.example.invalid/live-toggle")
+    installNotification("granted")
+    mockGetOwnedPushSubscription.mockResolvedValue(null)
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, [...ALL_TOPICS]))
+    mockResolveServiceWorkerRegistration.mockResolvedValue(createMockRegistration(async () => sub))
+
+    const { result } = renderHook(() => usePushPreferences(), {
+      wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.pushInitializing).toBe(false)
+      expect(result.current.topicsReady).toBe(true)
+    })
+
+    await act(async () => {
+      await result.current.handleTopicToggle("news.published")(
+        {} as ChangeEvent<HTMLInputElement>,
+        false
+      )
+    })
+
+    mockUpdatePushTopics.mockRejectedValueOnce(new Error("topics failed"))
+    mockEnsurePushSubscription.mockResolvedValueOnce(sub)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    await waitFor(() => {
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.topicsReady).toBe(true)
+    })
+
+    mockUpdatePushTopics.mockClear()
+    mockUpdatePushTopics.mockResolvedValue(undefined)
+    await act(async () => {
+      await result.current.handleTopicToggle("events.published")(
+        {} as ChangeEvent<HTMLInputElement>,
+        false
+      )
+    })
+    await waitFor(() => {
+      expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+      expect(result.current.pushBusy).toBe(false)
+    })
+
+    mockUpdatePushTopics.mockClear()
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+    expect(result.current.notificationsEnabled).toBe(false)
+
+    mockEnsurePushSubscription.mockResolvedValueOnce(sub)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+    client.clear()
+  })
+
+  it("keeps pending topic choices made while push is off when the translation function changes", async () => {
+    const client = createQueryClient()
+    const sub = createMockSubscription("https://push.example.invalid/after-lang")
+    installNotification("granted")
+    mockGetOwnedPushSubscription.mockResolvedValue(null)
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, [...ALL_TOPICS]))
+    mockResolveServiceWorkerRegistration.mockResolvedValue(createMockRegistration())
+
+    const { result, rerender } = renderHook(() => usePushPreferences(), {
+      wrapper: createWrapper(client),
+    })
+    await waitFor(() => {
+      expect(result.current.pushInitializing).toBe(false)
+      expect(result.current.topicsReady).toBe(true)
+    })
+
+    await act(async () => {
+      await result.current.handleTopicToggle("news.published")(
+        {} as ChangeEvent<HTMLInputElement>,
+        false
+      )
+    })
+
+    activeTranslation = {
+      ...defaultTranslation,
+      t: (key: string) => `localized:${key}`,
+    }
+    rerender()
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    mockEnsurePushSubscription.mockResolvedValueOnce(sub)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      sub.endpoint,
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
     client.clear()
   })
 })

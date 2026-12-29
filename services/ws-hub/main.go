@@ -92,10 +92,6 @@ func run() error {
 		return err
 	}
 
-	if err := telemetry.InitSentry(cfg); err != nil {
-		logger.ErrorContext(context.Background(), "Sentry initialization failed", "err", err)
-	}
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -451,6 +447,9 @@ func (c *redisPingCache) ping(ctx context.Context, rdb *redis.Client, ttl time.D
 	pingCtx, cancel := context.WithTimeout(ctx, redisHealthPingTimeout)
 	err := healthRedisPingFunc(pingCtx, rdb)
 	cancel()
+	if err != nil && ctx.Err() != nil {
+		return "unhealthy"
+	}
 
 	c.mu.Lock()
 	recovered := c.err != nil && err == nil

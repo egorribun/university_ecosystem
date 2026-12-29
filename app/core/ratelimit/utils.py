@@ -5,6 +5,8 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
+from starlette.datastructures import Headers
+
 from app.core.config import settings
 
 if TYPE_CHECKING:
@@ -170,7 +172,11 @@ def resolve_client_ip(request: Request) -> str:
         return normalized_client
 
     # Immediate socket peer is a trusted proxy. Check X-Forwarded-For
-    xfwd = request.headers.get("X-Forwarded-For")
+    raw_headers: object = request.headers
+    if isinstance(raw_headers, Headers):
+        xfwd = ", ".join(raw_headers.getlist("X-Forwarded-For"))
+    else:
+        xfwd = request.headers.get("X-Forwarded-For") or ""
     if xfwd:
         cleaned_ips: list[
             tuple[str, ipaddress.IPv4Address | ipaddress.IPv6Address]
@@ -189,7 +195,10 @@ def resolve_client_ip(request: Request) -> str:
             return cleaned_ips[0][0]
 
     # Check RFC 7239 Forwarded header
-    fwd = request.headers.get("Forwarded")
+    if isinstance(raw_headers, Headers):
+        fwd = ", ".join(raw_headers.getlist("Forwarded"))
+    else:
+        fwd = request.headers.get("Forwarded") or ""
     if fwd:
         extracted_ips = _extract_ips_from_forwarded(fwd)
         fwd_cleaned: list[

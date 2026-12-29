@@ -467,3 +467,24 @@ def test_parent_chart_metrics_ingress_considers_all_selecting_policies() -> None
         [item for item in resources if item.get("kind") != "NetworkPolicy"],
         target_labels,
     )
+
+
+def test_redis_probes_timeout_never_exceeds_period(tmp_path: Path) -> None:
+    for source, resources in (
+        ("standalone", _render_resources(tmp_path)),
+        ("parent", _render_staging(release_name=RELEASE)),
+    ):
+        statefulset = next(
+            resource
+            for resource in resources
+            if resource.get("kind") == "StatefulSet"
+            and resource["metadata"]["name"] == f"{RELEASE}-redis-master"
+        )
+        for container in statefulset["spec"]["template"]["spec"]["containers"]:
+            for probe_name in ("livenessProbe", "readinessProbe", "startupProbe"):
+                probe = container.get(probe_name)
+                if probe is None:
+                    continue
+                assert probe["timeoutSeconds"] <= probe["periodSeconds"], (
+                    f"{source} {container['name']} {probe_name}"
+                )

@@ -27,7 +27,7 @@ corresponding plaintext variable.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Validated at startup |
-| `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. | Required by `docker-compose.yml` |
+| `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. The Helm chart takes the same login from the `notifications-database-url` key of the connection Secret. | Required by `docker-compose.yml` |
 | `MIGRATION_DATABASE_URL` | Compose stacks only: `ue_migrator` login for the `migrations` service (`alembic upgrade head`). It owns the schema and is the only superuser login outside bootstrap. The application does not read this name. | Required by `docker-compose.yml` |
 | `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker`, `ue_migrator`, `ue_spicedb`, and `ue_temporal` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
 | `UE_BACKUP_DB_PASSWORD_SOURCE_FILE` | Production Compose only, required: the secret file with the password of the read-only `ue_backup` login. `postgres-roles-init` applies it on every start. The application does not read this name. | Required by `docker-compose.prod.yml` |
@@ -47,7 +47,7 @@ corresponding plaintext variable.
 
 **Database login roles.** `infrastructure/postgres-roles/bootstrap-app-roles.sql` and `infrastructure/postgres-roles/bootstrap-service-roles.sql` provision the Compose roles inside `postgres-roles-init` on every start, before migrations. The narrower grants of the audit, event-store, tenant and migration-ledger tables (`bootstrap-narrow-grants.sql`) are applied there and again after `alembic upgrade head` by partition maintenance, in the Compose `migrations` service and in the Helm migration Job, so the tables a first migration creates are narrowed without a second start. The file narrows whichever of `ue_app` and `ue_worker` exist (a hand-provisioned database without the notifications worker starts) and fails, naming the grants, when a runtime login would keep one or runs the migrations itself. `ue_app` (backend, outbox worker) and `ue_worker` (notifications worker) are `NOSUPERUSER NOBYPASSRLS` with DML grants only. `ue_migrator` owns the application schema and runs Alembic only; it is a superuser because the baseline creates the non-trusted pgvector extension and comments on it. `ue_spicedb` (`NOSUPERUSER NOBYPASSRLS`) owns only the `spicedb` database and runs both `spicedb-migrate` and `spicedb`; `ue_temporal` (`NOSUPERUSER NOBYPASSRLS`) owns only the `temporal` and `temporal_visibility` databases and runs both `temporal-admin-tools` and `temporal`. Neither service role has `CONNECT` on the application database. In the production Compose stack `bootstrap-backup-role.sql` also provisions `ue_backup` for the `db-backup` sidecar: `NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION BYPASSRLS`, read access to the four databases and nothing else; it exists only where its password is configured.
 
-**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the role passwords and the URLs that embed them are never listed. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, migrations only `ue_migrator`, SpiceDB and `spicedb-migrate` only `ue_spicedb`, and Temporal and `temporal-admin-tools` only `ue_temporal`. Only the bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. The production `db-backup` sidecar holds one password of its own, from the `ue_backup_db_password` secret file. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
+**Runtime credential scope.** Compose gives each container only the credentials it needs, enforced by `tests/test_compose_runtime_credential_isolation.py`. The backend and migrations take the names-only `docker-compose.runtime-app.allowlist`, and the notifications and outbox workers take `docker-compose.runtime-worker.allowlist` (full stack: the launcher-redacted `.env.docker.workers`). An allowlisted name is injected only when the interpolation file (`.env` or `.env.docker`) defines it. The superuser password, the role passwords and the URLs that embed them are never listed. Neither are the root logins of Redis, NATS, MinIO and Grafana, nor any name the application does not read: these containers get the cache password and the broker token only inside the URL or token variable their service sets, and the launcher leaves the root logins out of `.env.docker.workers` too. Pass any other value your own script needs with `docker compose run -e`. The backend and outbox worker receive only `DATABASE_URL` (`ue_app`), the notifications worker only its own `ue_worker` URL, migrations only `ue_migrator`, SpiceDB and `spicedb-migrate` only `ue_spicedb`, and Temporal and `temporal-admin-tools` only `ue_temporal`. Only the bootstrap one-shots (`postgres-roles-init`, `postgres-databases-init`) and the `postgres` server may see the superuser password, and `postgres-roles-init` the role passwords. The production `db-backup` sidecar holds one password of its own, from the `ue_backup_db_password` secret file. Membership in `ue_rls_bypass` is the only grant that lifts the tenant policies for query access, and a session GUC never lifts them. Maintenance jobs need different authority: `pg_dump` runs with `row_security=off`, so a dump login needs the `BYPASSRLS` attribute, because membership does not satisfy it. Provision a SELECT-only `BYPASSRLS` login for `backup-database-url`. The `migrate_passwords` inventory fails closed unless its login is a `ue_rls_bypass` member.
 
 ---
 
@@ -55,12 +55,12 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset or blank (the env examples ship `MVP_TENANT_ID=` empty and Compose passes it through), no default tenant is selected and existing fail-closed RLS behavior remains. Any other value must be a UUID, or startup fails. `docker-compose.prod.yml` requires it for the backend, both workers and the migrations service. The Helm chart renders it for the backend and the outbox worker from `backend.config.mvpTenantId` (empty means unset; any other value must be a canonical UUID); the deploy workflow supplies it from the `MVP_TENANT_ID` GitHub Environment variable through `.github/scripts/deploy-helm.sh`, which requires a canonical UUID for production releases and only warns elsewhere. | Unset (`None`) |
+| `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset or blank (the env examples ship `MVP_TENANT_ID=` empty and Compose passes it through), no default tenant is selected and existing fail-closed RLS behavior remains. Any other value must be a UUID, or startup fails. `docker-compose.prod.yml` requires it for the backend, both workers and the migrations service. The Helm chart renders it for the backend and both workers from `backend.config.mvpTenantId` (empty means unset; any other value must be a canonical UUID); the deploy workflow supplies it from the `MVP_TENANT_ID` GitHub Environment variable through `.github/scripts/deploy-helm.sh`, which requires a canonical UUID for production releases and only warns elsewhere. | Unset (`None`) |
 | `MVP_TENANT_NAME` | Display name used only by `python -m app.services.tenant_bootstrap`, which the Compose `migrations` service runs after Alembic to create the `MVP_TENANT_ID` row when it is missing. Request handling never reads it. The step is skipped while name and slug are both empty; setting only one fails. Max 256 characters. | Empty |
 | `MVP_TENANT_SLUG` | Slug for the same bootstrap row: 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit. It must not belong to another tenant. | Empty |
 | `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
-| `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this many seconds | `60` |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL in minutes; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this value × 60 seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` for one email from one client address (an IPv6 `/64` counts as one address); see ADR-063. Empty disables them. | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
@@ -78,7 +78,7 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MFA_TOTP_ISSUER` | TOTP app name | `University Ecosystem` |
+| `MFA_TOTP_ISSUER` | TOTP app name | `GUU Ecosystem` |
 | `MFA_TOTP_ENCRYPTION_KEYS` | Comma-separated `kid:Fernet-key` ring for TOTP enrollment ciphertext; non-active entries are legacy decrypt keys. A character that is not part of a key stops the start (older releases ignored it) | Empty in development; required for API and migrations in staging/production |
 | `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` | Non-secret key ID used to encrypt new TOTP enrollments | Empty in development; required for API and migrations in staging/production |
 | `MFA_CHALLENGE_TTL_SECONDS` | Challenge validity | `600` (the local `.env.example` explicitly overrides this to `300`) |
@@ -142,11 +142,11 @@ local-key operations and S3 behavior are unchanged.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `STORAGE_BACKEND` | `static`, `local`, `s3`, `minio`. `docker-compose.prod.yml` sets `minio` for the backend and the outbox worker (credentials through `STORAGE_S3_*_FILE` secrets), the object store that the paired database/object snapshot covers; plain `static` keeps uploads in a Docker volume the snapshot does not read | `static` |
+| `STORAGE_BACKEND` | `static`, `filesystem`, `local`, `s3`, `minio`. `docker-compose.prod.yml` sets `minio` for the backend and the outbox worker (credentials through `STORAGE_S3_*_FILE` secrets), the object store that the paired database/object snapshot covers; plain `static` keeps uploads in a Docker volume the snapshot does not read | `static` |
 | `STORAGE_STATIC_BASE_URL` | Public URL for static files; an absolute HTTP(S) prefix also identifies private StaticFS attachments | `/static` |
 | `STORAGE_STATIC_ORIGIN` | Trusted backend origin with a lowercase HTTP(S) scheme for persisted private StaticFS identities when the public prefix is relative; no path, credentials, query or fragment | `http://localhost:8000` |
 | `STORAGE_QUARANTINE_QUOTA_BYTES` | Charged rejected-upload payload bytes per shared storage scope | `1073741824` |
-| `STORAGE_QUARANTINE_RETENTION_DAYS` | TTL for acknowledged stored quarantine objects; ambiguous pending writes remain charged | `7` |
+| `STORAGE_QUARANTINE_RETENTION_DAYS` | TTL for acknowledged stored quarantine objects; pending reservations expire after a 15-minute lease and are released after verified absence | `7` |
 | `STORAGE_QUARANTINE_SWEEP_INTERVAL_SECONDS` | API quarantine cleanup interval | `300` |
 | `STORAGE_QUARANTINE_INVENTORY_PAGE_SIZE` | Maximum objects per bootstrap inventory page | `100` |
 | `STORAGE_QUARANTINE_SCOPE_ID` | Shared scope override for aliases of one physical store; see [quarantine runbook](docs/runbooks/upload-quarantine.md) | Empty |
@@ -169,7 +169,7 @@ local-key operations and S3 behavior are unchanged.
 | `INTERNAL_AUTH_TOKEN` | Token for ws-hub's exact room-participant callback; managed Compose/Helm/K8s deployments derive it from the existing ws-hub secret | Empty in development |
 | `IDEMPOTENCY_HMAC_SECRET` | HMAC key that signs idempotency keys (`_FILE` supported). An empty key makes keys enumerable from the `Idempotency-Key` header, so startup refuses it outside development/test unless CI | Empty (development only) |
 | `TEMPORAL_JWKS_URL` | Temporal service: the `https://` JWKS endpoint whose keys its default authorizer trusts. `services/temporal/entrypoint.sh` refuses empty or plain-HTTP values; Compose sets `https://caddy:8443/.well-known/jwks.json`, which Caddy serves with its internal CA | Required (no default) |
-| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port. The Helm chart binds `:9108` and admits only the monitoring namespace. The Compose full and observability files bind `ws-hub-metrics:9108`, a name that exists on the `internal` network only | `127.0.0.1:9108` |
+| `WS_HUB_METRICS_ADDR` | Bind address of ws-hub's scrape-only Prometheus listener, separate from the public WebSocket port. The Helm chart binds `:9108` and admits only the configured Prometheus pods. The Compose full and observability files bind `ws-hub-metrics:9108`, a name that exists on the `internal` network only | `127.0.0.1:9108` |
 | `WS_REVOCATION_REPLAY_WINDOW_SECONDS` | How far back a late-starting ws-hub replica replays room revocations from `CACHE_INVALIDATIONS`. It must be at least `ACCESS_TOKEN_EXPIRE_MINUTES` × 60; the Helm value `wsHub.config.revocationReplayWindowSeconds` is validated against it | `3600` |
 
 ---
@@ -189,7 +189,6 @@ local-key operations and S3 behavior are unchanged.
 | `OUTBOX_POLL_INTERVAL_SECONDS` | Polling interval (seconds) for the active embedded worker | `5.0` |
 | `OUTBOX_MAX_RETRIES` | Dispatch attempts before DLQ | `5` |
 | `EMBEDDED_OUTBOX_WORKER_ENABLED` | Enable the embedded polling outbox worker | `true` |
-| `EMBEDDED_CDC_OUTBOX_WORKER_ENABLED` | Unsupported/deferred. Keep `false`: `true` is rejected before startup resources are opened. Use the polling outbox worker. Standalone CDC is also rejected before connecting or provisioning; production integration remains deferred under [ADR-037](docs/adr/ADR-037-cdc-outbox-transport-ownership.md). | `false` |
 
 ---
 
@@ -207,6 +206,8 @@ local-key operations and S3 behavior are unchanged.
 | `VAPID_PUBLIC_KEY` | VAPID public key for WebPush | Empty |
 | `VAPID_PRIVATE_KEY` | VAPID private key for WebPush | Empty |
 | `NOTIFICATIONS_RETENTION_DAYS` | Days to keep notification history | `90` |
+
+In the Helm chart, `smtp.host`, `smtp.port`, `smtp.security`, `smtp.user` and `smtp.from` render `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER` and `MAIL_FROM` for the backend and the outbox worker, while `webPush.publicKey` and `webPush.subject` render `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` for the backend, the outbox worker and the notifications worker. `SMTP_PASSWORD_FILE` and `VAPID_PRIVATE_KEY_FILE` point to the `smtp-password` and `vapid-private-key` keys of the application Secret ([chart README](charts/university-ecosystem/README.md#mail-and-web-push)).
 
 ---
 
@@ -478,8 +479,6 @@ or `os.getenv` reads, and fails when a name has no row with a documented default
 |----------|-------------|---------|
 | `CI` | CI runner flag. Together with `GITHUB_ACTIONS` it relaxes secret enforcement for tooling steps; set by the CI platform, not by operators. Read in `app/core/config/__init__.py`, `app/core/config/integrations.py` and `app/core/settings_sources.py`. | Unset (not CI) |
 | `GITHUB_ACTIONS` | GitHub Actions runner flag; same effect as `CI` (`true` only). | Unset (not CI) |
-| `ENABLE_PROFILING` | Selects the Pyroscope profiler when `true` (case-insensitive); any other value uses the no-op profiler. Read in `app/core/profiling.py`. | `false` |
-| `PYROSCOPE_SERVER_ADDRESS` | Pyroscope server URL used when profiling is enabled and no explicit address is passed. | `http://pyroscope:4040` |
 | `ENV_FILE_PATH` | Overrides the environment file read by the settings sources. An empty or nonexistent path disables the file; an explicitly selected file or `.env` identical to the example is accepted with a warning. Read in `app/core/settings_sources.py`. | Unset (first existing project-root `.env` or `.env.local`, otherwise no file) |
 | `ENV_EXAMPLE_PATH` | Overrides the example file used to detect an unedited copy in `ENV_FILE_PATH`. | `.env.example` in the project root |
 | `OTEL_SDK_DISABLED` | OpenTelemetry kill switch read before any provider or exporter starts; `1`, `true`, `yes` or `on` disable the SDK. Read in `app/core/observability.py`. | Unset (SDK enabled) |
@@ -505,6 +504,7 @@ fallback is also used by browser code, so it must not contain secrets.
 | `HOST` | Address on which the production SSR wrapper listens. | `0.0.0.0` |
 | `PORT` | SSR wrapper listen port; the explicitly enabled Lighthouse SSR preview can override it. | `3000` when unset |
 | `BACKEND_ORIGIN` | Backend origin for SSR API and JWKS requests. A nonempty runtime value takes precedence over the build-time `VITE_BACKEND_ORIGIN`. | Build-time origin when nonempty; otherwise `http://localhost:8000` |
+| `JWT_AUDIENCE` | Audience expected by SSR JWT verification, read when the server runs; use the same value as the backend. Blank or invalid values fail authentication. | `university-ecosystem-api` when omitted |
 | `JWT_ISSUER` | Issuer expected by SSR JWT verification; use the same value as the backend. Blank or invalid values fail authentication. | Unset in production (authentication fails closed); `university-ecosystem` when omitted outside production |
 | `NODE_ENV` | Node mode used by SSR issuer validation. The frontend container sets `production`. | Unset in the process unless supplied |
 | `TSS_PRERENDERING` | TanStack build flag: `true` uses a placeholder nonce and suppresses the request-origin getter during prerendering. Leave unset for live requests. | Unset |
@@ -526,7 +526,7 @@ precedence over the unprefixed name.
 |----------|-------------|---------|
 | `GATEWAY_PORT` | Gateway HTTP listen port. | `8080` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). The gateway also labels its request metrics with the host of these origins, and with `other` for any other `Host`. | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
 | `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
@@ -534,7 +534,7 @@ precedence over the unprefixed name.
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
 | `FILE_PROCESSOR_ADDR` | gRPC address of the file-processor service. | `file-processor:50051` |
-| `FILE_PROCESSOR_SPIFFE_ID` | SPIFFE ID expected for the file-processor peer. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
+| `FILE_PROCESSING_ENABLED` | Gateway: `false` says that the file processor is not deployed. The gateway then does not dial it, `/health/ready` does not wait for it, and `POST /api/v1/files/process/sync` answers `503 {"error":"file_processing_disabled"}`. Compose defaults it to `false` (the launcher's `-Temporal` sets `true`); the Helm chart takes it from `fileProcessor.enabled`. When it is `false`, no gRPC client certificate is required; a value that is not a boolean stops the gateway at startup. | `true` |
 | `FILE_PROCESSING_CAPABILITY_SECRET` | Gateway secret that signs file-processing capabilities (`_FILE` supported); minimum strength enforced at startup. | Validated at startup |
 | `WSHUB_URL` | Gateway upstream URL for the ws-hub service. | `http://ws-hub:8081` |
 | `WSHUB_SPIFFE_ID` | SPIFFE ID expected for the ws-hub peer. | `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
@@ -557,8 +557,8 @@ precedence over the unprefixed name.
 | `NATS_PASSWORD` | NATS password for ws-hub (`_FILE` supported). | Unset |
 | `NATS_STREAM_CHAT` | JetStream stream name for chat events. | `CHAT_EVENTS` |
 | `WS_NATS_ACK_POLICY` | ws-hub NATS consumer ack policy. Only `explicit` is accepted; any other value fails startup. | `explicit` |
-| `WS_NATS_ACK_WAIT_SECONDS` | ws-hub durable consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
-| `WS_NATS_MAX_DELIVER` | ws-hub durable consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |
+| `WS_NATS_ACK_WAIT_SECONDS` | ws-hub ephemeral consumer ack wait in seconds. Must be an integer from 31 through 600 and exceed the 30 s callback timeout. | `60` |
+| `WS_NATS_MAX_DELIVER` | ws-hub ephemeral consumer maximum redeliveries of one invalidation. Must be an integer from 5 through 100. | `20` |
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
 | `ENABLE_JETSTREAM` | Enables JetStream consumers in ws-hub. | `true` |
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
@@ -581,7 +581,6 @@ precedence over the unprefixed name.
 | `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
-| `FP_NATS_URL` | file-processor NATS URL (`_FILE` supported). | `nats://nats:4222` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
 | `FP_REVOCATION_REDIS_URL` | file-processor revocation Redis URL (`_FILE` supported). | Unset |
 | `FP_GRPC_PORT` | file-processor gRPC listen port. | `50051` |
@@ -600,20 +599,17 @@ precedence over the unprefixed name.
 | `FP_JWT_ACTIVE_KID` | Key identifier for the static PEM fallback. | `primary` |
 | `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
-| `FP_SENTRY_DSN` | Sentry DSN for the file-processor. | Unset |
 | `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |
 | `FP_OTLP_INSECURE` | Disables TLS for the OpenTelemetry exporter; staging and production require `false`. | `true` |
-| `FP_SPIFFE_ENABLED` | Enables SPIFFE identity on the gRPC listener. | `false` |
 | `FP_SPIFFE_ENDPOINT_SOCKET` | SPIFFE Workload API socket path. | `unix:///run/spire/sockets/agent.sock` |
 | `FP_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain. | `university.ecosystem` |
 | `FP_SPIFFE_MY_ID` | SPIFFE identity of the file-processor. | `spiffe://university.ecosystem/ns/default/sa/file-processor` |
-| `FP_ALLOWED_CLIENT_SPIFFE_IDS` | Exact SPIFFE client identities permitted by the gRPC listener. | `spiffe://university.ecosystem/ns/default/sa/gateway` |
 | `FP_INTERNAL_HTTP_MTLS_ENABLED` | Enables SPIFFE mTLS for HTTP requests to the backend, independently of the gRPC listener. | `false` |
 | `FP_BACKEND_SPIFFE_ID` | Exact backend identity required when internal HTTP mTLS is enabled. | Unset |
-| `FP_GRPC_TLS_CERT_FILE` | Server certificate for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_TLS_KEY_FILE` | Server key for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Unset |
-| `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production when SPIFFE is disabled. | Empty |
+| `FP_GRPC_TLS_CERT_FILE` | Server certificate for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_TLS_KEY_FILE` | Server key for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_CLIENT_CA_FILE` | Client CA for conventional gRPC mTLS; required in staging/production. | Unset |
+| `FP_GRPC_ALLOWED_CLIENT_URIS` | Exact client URI SAN allowlist for conventional gRPC mTLS; required in staging/production. | Empty |
 
-**Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `GATEWAY_TRUSTED_PROXIES` and `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.
+**Production Compose overlay variables.** These are read by Compose and the container entrypoints, not by the Go code: `INTERNAL_TLS_SOURCE_DIR` (directory holding the files `scripts/generate_internal_tls.py` writes; required by `docker-compose.prod-tls.yml`), `WS_HUB_TRUSTED_PROXIES` (required by `docker-compose.prod.yml`; mapped to `TRUSTED_PROXIES` for ws-hub), `STORAGE_UPSTREAM_TLS` (the Caddy `tls_trust_pool` directive for the S3 store; empty in development), `TEMPORAL_FRONTEND_TLS_CERT_FILE` and `TEMPORAL_FRONTEND_TLS_KEY_FILE` (Temporal frontend certificate and key; both or neither) and `TEMPORAL_TLS_CA_FILE` (CA the namespace initializer trusts). `SSL_CERT_FILE` points the gateway, ws-hub and file-processor at the internal CA. See [ADR-058](docs/adr/ADR-058-production-internal-tls.md) and the deployment guide.

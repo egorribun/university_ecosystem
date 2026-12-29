@@ -25,8 +25,10 @@ describe("Switch behavior contract", () => {
     const { container } = render(<Switch checked={false} aria-label="notifications" />)
     const input = screen.getByRole("switch", { name: "notifications" })
     const root = input.parentElement as HTMLElement
-    const [focusRing, track, thumb] = Array.from(root.children) as HTMLElement[]
+    const [firstChild, focusRing, track, thumb] = Array.from(root.children) as HTMLElement[]
 
+    expect(firstChild).toBe(input)
+    expect(input).toHaveClass("peer")
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
       borderColor: "var(--border-control)",
       backgroundColor: "var(--bg-surface)",
@@ -35,7 +37,8 @@ describe("Switch behavior contract", () => {
       x: 0,
       scale: 1,
     })
-    expect(focusRing).toHaveClass("scale-90", "opacity-0")
+    expect(focusRing).toHaveClass("peer-focus-visible:shadow-focus")
+    expect(focusRing?.className).not.toContain("opacity-dim")
 
     fireEvent.mouseEnter(root)
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
@@ -58,7 +61,7 @@ describe("Switch behavior contract", () => {
     const { container } = render(<Switch checked aria-label="enabled" className="custom-switch" />)
     const input = screen.getByRole("switch", { name: "enabled" })
     const root = input.parentElement as HTMLElement
-    const [, track, thumb] = Array.from(root.children) as HTMLElement[]
+    const [, , track, thumb] = Array.from(root.children) as HTMLElement[]
 
     expect(root).toHaveClass("custom-switch")
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
@@ -73,16 +76,28 @@ describe("Switch behavior contract", () => {
     expect(container.firstElementChild).toHaveClass("relative", "inline-flex", "min-h-11")
   })
 
-  it("shows and restores the keyboard focus ring", () => {
-    render(<Switch checked={false} aria-label="focusable" />)
+  it("uses a peer focus-visible ring and forwards focus callbacks without synthetic focus classes", () => {
+    const onFocus = vi.fn()
+    const onBlur = vi.fn()
+    render(<Switch checked={false} aria-label="focusable" onFocus={onFocus} onBlur={onBlur} />)
     const input = screen.getByRole("switch", { name: "focusable" })
-    const focusRing = input.parentElement?.firstElementChild
-    expect(focusRing).toHaveClass("scale-90", "opacity-0")
+    const root = input.parentElement as HTMLElement
+    const [firstChild, focusRing] = Array.from(root.children) as HTMLElement[]
+
+    expect(firstChild).toBe(input)
+    expect(input).toHaveClass("peer")
+    expect(focusRing).toHaveClass("peer-focus-visible:shadow-focus")
+    expect(focusRing?.className).not.toContain("opacity-dim")
 
     fireEvent.focus(input)
-    expect(focusRing).toHaveClass("scale-100", "opacity-100", "ring-4")
+    expect(onFocus).toHaveBeenCalledOnce()
+    expect(focusRing).not.toHaveClass("scale-100")
+    expect(focusRing).not.toHaveClass("ring-4")
+
     fireEvent.blur(input)
-    expect(focusRing).toHaveClass("scale-90", "opacity-0")
+    expect(onBlur).toHaveBeenCalledOnce()
+    expect(focusRing).not.toHaveClass("scale-100")
+    expect(focusRing).not.toHaveClass("ring-4")
   })
 
   it("does not throw when the optional change callback is omitted", () => {
@@ -95,8 +110,9 @@ describe("Switch behavior contract", () => {
     render(<Switch checked={false} disabled aria-label="disabled" />)
     const input = screen.getByRole("switch", { name: "disabled" })
     const root = input.parentElement as HTMLElement
-    const [, track, thumb] = Array.from(root.children) as HTMLElement[]
+    const [, focusRing, track, thumb] = Array.from(root.children) as HTMLElement[]
 
+    expect(focusRing).not.toHaveClass("peer-focus-visible:shadow-focus")
     fireEvent.mouseEnter(root)
     expect(JSON.parse(track?.dataset.animate ?? "{}") as Record<string, unknown>).toMatchObject({
       borderColor: "var(--border-control)",
@@ -122,7 +138,7 @@ describe("Switch behavior contract", () => {
       render(<Switch checked aria-label="reduced" />)
       const input = screen.getByRole("switch", { name: "reduced" })
       const root = input.parentElement as HTMLElement
-      const [, track, thumb] = Array.from(root.children) as HTMLElement[]
+      const [, , track, thumb] = Array.from(root.children) as HTMLElement[]
 
       expect(root).toHaveClass("motion-reduce:hover:scale-100", "motion-reduce:active:scale-100")
       fireEvent.mouseEnter(root)

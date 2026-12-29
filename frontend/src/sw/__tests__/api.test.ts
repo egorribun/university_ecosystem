@@ -18,6 +18,7 @@ import { deferred } from "@/tests/helpers/testHarness"
 
 const registeredRoutes: Array<{ matchFn: (...args: any[]) => boolean; handler: any }> = []
 const networkFirstOptions: Array<Record<string, unknown>> = []
+const deletedMetadataCaches: string[] = []
 let networkFirstHandleResult: Response | Promise<Response> = new Response(
   JSON.stringify({ ok: true }),
   { status: 200, headers: { "Content-Type": "application/json" } }
@@ -64,11 +65,29 @@ vi.mock("workbox-expiration", () => ({
     readonly type = "ExpirationPlugin"
 
     constructor(readonly opts: unknown) {}
+
+    async cachedResponseWillBeUsed({ cachedResponse }: { cachedResponse?: Response | null }) {
+      return cachedResponse ?? null
+    }
+  },
+  CacheExpiration: class CacheExpirationMock {
+    readonly type = "CacheExpiration"
+
+    constructor(
+      readonly cacheName: string,
+      readonly config: unknown
+    ) {}
+
+    readonly updateTimestamp = vi.fn(async () => undefined)
+    readonly expireEntries = vi.fn(async () => undefined)
+
+    readonly delete = vi.fn(async () => {
+      deletedMetadataCaches.push(this.cacheName)
+    })
   },
 }))
 
 vi.mock("./logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))
@@ -110,6 +129,7 @@ let mod: typeof import("../api")
 beforeEach(async () => {
   registeredRoutes.length = 0
   networkFirstOptions.length = 0
+  deletedMetadataCaches.length = 0
   networkFirstHandleResult = new Response(JSON.stringify({ ok: true }), { status: 200 })
   vi.resetModules()
   // Fresh import so initApiCaching re-registers all routes cleanly
@@ -216,6 +236,13 @@ describe("clearSessionCaches", () => {
     expect(deletedCaches).toContain("api-news-interactions")
     expect(deletedCaches).toContain("api-events-cache")
     expect(deletedCaches).not.toContain("fonts-cache")
+    expect(deletedMetadataCaches).toContain("api-cache")
+    expect(deletedMetadataCaches).toContain("api-cache:user-42")
+    expect(deletedMetadataCaches).toContain("media-private:avatar")
+    expect(deletedMetadataCaches).toContain("api-news-cache")
+    expect(deletedMetadataCaches).toContain("api-news-interactions")
+    expect(deletedMetadataCaches).toContain("api-events-cache")
+    expect(deletedMetadataCaches).not.toContain("fonts-cache")
   })
 
   it("purges the shared media cache but not its versioned successor", async () => {
@@ -228,6 +255,7 @@ describe("clearSessionCaches", () => {
     await mod.clearSessionCaches()
 
     expect(deletedCaches).toEqual(["media-public"])
+    expect(deletedMetadataCaches).toEqual(["media-public"])
   })
 
   it("is a no-op when there are no matching caches", async () => {
@@ -237,6 +265,7 @@ describe("clearSessionCaches", () => {
     await mod.clearSessionCaches()
 
     expect(cachesMock.delete).not.toHaveBeenCalled()
+    expect(deletedMetadataCaches).toEqual([])
   })
 
   it("handles an empty cache list gracefully", async () => {
@@ -352,6 +381,10 @@ describe("initApiCaching — route matching", () => {
 
     it("does NOT match GET /auth/session (excluded for security)", () => {
       expect(isRouteMatched("/auth/session")).toBe(false)
+    })
+
+    it("does NOT match GET /api/v1/auth/session (excluded for security)", () => {
+      expect(isRouteMatched("/api/v1/auth/session")).toBe(false)
     })
 
     it("does NOT match GET /api/csrf (excluded for security)", () => {
@@ -509,7 +542,14 @@ describe("initApiCaching — route matching", () => {
       const plugins = options?.plugins as unknown[]
       return {
         plugin: plugins[0] as SessionPlugin,
-        expiration: plugins[1] as { opts: unknown },
+        expiration: plugins[1] as {
+          opts: unknown
+          cachedResponseWillBeUsed?: (arg: {
+            event: { waitUntil: (p: Promise<unknown>) => void }
+            request: Request
+            cachedResponse?: Response
+          }) => Promise<Response | null>
+        },
         cacheName: options?.cacheName as string,
       }
     }
@@ -576,10 +616,12 @@ describe("initApiCaching — route matching", () => {
 
       await plugin.cacheDidUpdate()
       expect(deletedCaches).toEqual([])
+      expect(deletedMetadataCaches).toEqual([])
 
       mod.setSessionHash(null)
       await plugin.cacheDidUpdate()
       expect(deletedCaches).toEqual([cacheName])
+      expect(deletedMetadataCaches).toEqual([cacheName])
     })
 
     it("rejects a response that arrives after its session ended", async () => {
@@ -629,6 +671,37 @@ describe("initApiCaching — route matching", () => {
       const { expiration } = await startPrivateRequest()
 
       expect(expiration.opts).toEqual({ maxEntries: 100, maxAgeSeconds: 3_600 })
+    })
+
+    it("checks session ownership on cached API hits and removes retired cache metadata", async () => {
+      const { expiration, cacheName } = await startPrivateRequest()
+      const waits: Promise<unknown>[] = []
+      const request = new Request("http://localhost/api/schedule")
+      const cachedResponse = new Response("cached", { status: 200 })
+
+      mod.setSessionHash("other-account")
+      await expiration.cachedResponseWillBeUsed!({
+        event: { waitUntil: (p) => waits.push(p) },
+        request,
+        cachedResponse,
+      })
+      await Promise.all(waits)
+
+      expect(deletedCaches).toEqual([cacheName])
+      expect(deletedMetadataCaches).toEqual([cacheName])
+    })
+
+    it("installs the session check even when ExpirationPlugin lacks cachedResponseWillBeUsed", async () => {
+      const { ExpirationPlugin } = await import("workbox-expiration")
+      const proto = ExpirationPlugin.prototype as { cachedResponseWillBeUsed?: unknown }
+      const original = proto.cachedResponseWillBeUsed
+      try {
+        delete proto.cachedResponseWillBeUsed
+        const { expiration } = await startPrivateRequest()
+        expect(typeof expiration.cachedResponseWillBeUsed).toBe("function")
+      } finally {
+        proto.cachedResponseWillBeUsed = original
+      }
     })
 
     it("marks the synthetic timeout answer as uncacheable JSON", async () => {

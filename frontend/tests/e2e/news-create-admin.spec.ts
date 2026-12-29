@@ -82,19 +82,6 @@ test.describe("News & Admin — ", () => {
     expect(errors).toHaveLength(0)
   })
 
-  test("news route resolves to news page or login redirect", async ({ page }) => {
-    await page.goto("/news", { waitUntil: "commit", timeout: 30_000 })
-    // Valid outcomes: authenticated news page OR unauthenticated redirect
-    await expect(page).toHaveURL(/news|login|\/$/)
-  })
-
-  test("news route body has rendered content", async ({ page }) => {
-    await page.goto("/news", { waitUntil: "commit", timeout: 30_000 })
-    await expect(page.locator("body")).toBeVisible()
-    const text = await page.locator("body").innerText()
-    expect(text.trim().length).toBeGreaterThan(0)
-  })
-
   test("admin route is protected (redirects when not authenticated)", async ({ page }) => {
     await page.goto("/admin/users", { waitUntil: "domcontentloaded" })
 

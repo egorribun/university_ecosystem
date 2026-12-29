@@ -4,14 +4,13 @@ AsyncMock repo + fake-UoW harness (mirrors tests/test_audit_service.py style)
 targeting the previously-uncovered branches: register_user invite validation
 (L249-264) + generic-exception rollback wrap (L291-301), create_user permission
 / invite branches (L312-320) and the IntegrityError email-vs-other split
-(L336-341), plus export/delete guard clauses (L103, 207, 213).
+(L336-341).
 """
 
 from __future__ import annotations
 
 import sqlite3
 import uuid
-from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,7 +20,6 @@ from sqlalchemy.exc import IntegrityError, StatementError
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
     EntityAlreadyExists,
-    EntityNotFound,
     PermissionDenied,
 )
 from app.models.enums import UserRole
@@ -90,34 +88,6 @@ def _request() -> MagicMock:
     request.client.host = "127.0.0.1"
     request.headers = {}
     return request
-
-
-# ---------------------------------------------------------------------------
-# export_user_data / delete_user_data guard clauses
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_export_user_data_missing_user_raises(svc, repo):
-    repo.get.return_value = None
-    user = MagicMock(id=uuid.uuid4())
-    with pytest.raises(EntityNotFound):
-        await svc.export_user_data(user, request=_request())
-
-
-@pytest.mark.asyncio
-async def test_delete_user_data_requires_confirmation(svc):
-    user = MagicMock(id=uuid.uuid4())
-    with pytest.raises(BusinessRuleViolation):
-        await svc.delete_user_data(user, request=_request(), confirm=False)
-
-
-@pytest.mark.asyncio
-async def test_delete_user_data_missing_user_raises(svc, repo):
-    repo.get_orm_for_anonymization.return_value = None
-    user = MagicMock(id=uuid.uuid4())
-    with pytest.raises(EntityNotFound):
-        await svc.delete_user_data(user, request=_request(), confirm=True)
 
 
 # ---------------------------------------------------------------------------
@@ -495,81 +465,3 @@ def test_a_cycle_of_causes_is_walked_once():
     error = IntegrityError("INSERT", {}, Looping())
 
     assert compliance_module._is_registration_email_conflict(error) is False
-
-
-@pytest.mark.asyncio
-async def test_export_pages_continue_after_the_last_row_of_the_page():
-    rows = [
-        SimpleNamespace(
-            id=uuid.UUID(int=n), created_at=datetime(2026, 1, n, tzinfo=UTC)
-        )
-        for n in (3, 2, 1)
-    ]
-    fetch = AsyncMock(side_effect=[rows[:2], rows[2:]])
-
-    collected = await compliance_module._collect_export_pages(fetch, 2)
-
-    assert collected == rows
-    assert [call.args for call in fetch.await_args_list] == [
-        (None, None),
-        (rows[1].created_at, rows[1].id),
-    ]
-
-
-@pytest.mark.asyncio
-async def test_collect_export_pages_advances_keyset_cursor_until_short_page():
-    from datetime import UTC, datetime, timedelta
-    from types import SimpleNamespace
-
-    from app.services.user.compliance_service import _collect_export_pages
-
-    base = datetime(2030, 1, 1, tzinfo=UTC)
-    items = [
-        SimpleNamespace(
-            id=uuid.UUID(int=index), created_at=base + timedelta(minutes=index)
-        )
-        for index in range(1, 5)
-    ]
-    calls: list[tuple[datetime | None, uuid.UUID | None]] = []
-
-    async def fetch_page(
-        before_dt: datetime | None, after_id: uuid.UUID | None
-    ) -> list[SimpleNamespace]:
-        calls.append((before_dt, after_id))
-        if before_dt is None and after_id is None:
-            return items[:2]
-        if (before_dt, after_id) == (items[1].created_at, items[1].id):
-            return items[2:4]
-        if (before_dt, after_id) == (items[3].created_at, items[3].id):
-            return []
-        raise AssertionError(f"unexpected cursor: {(before_dt, after_id)!r}")
-
-    collected = await _collect_export_pages(fetch_page, page_size=2)
-    assert collected == items
-    assert calls == [
-        (None, None),
-        (items[1].created_at, items[1].id),
-        (items[3].created_at, items[3].id),
-    ]
-
-    empty_calls: list[tuple[datetime | None, uuid.UUID | None]] = []
-
-    async def fetch_empty(
-        before_dt: datetime | None, after_id: uuid.UUID | None
-    ) -> list[SimpleNamespace]:
-        empty_calls.append((before_dt, after_id))
-        return []
-
-    assert await _collect_export_pages(fetch_empty, page_size=2) == []
-    assert empty_calls == [(None, None)]
-
-    partial_calls: list[tuple[datetime | None, uuid.UUID | None]] = []
-
-    async def fetch_partial(
-        before_dt: datetime | None, after_id: uuid.UUID | None
-    ) -> list[SimpleNamespace]:
-        partial_calls.append((before_dt, after_id))
-        return items[:1]
-
-    assert await _collect_export_pages(fetch_partial, page_size=2) == items[:1]
-    assert partial_calls == [(None, None)]

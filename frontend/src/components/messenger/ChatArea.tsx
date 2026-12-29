@@ -22,7 +22,7 @@ import {
   Users,
   X,
 } from "lucide-react"
-import { memo, Dispatch, SetStateAction, useCallback, useEffect, useRef, useState } from "react"
+import { memo, useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate, useRouter, useRouterState } from "@tanstack/react-router"
 import {
@@ -96,11 +96,11 @@ interface ChatAreaProps {
   olderMessagesError?: boolean
   onLoadOlderMessages?: () => void | Promise<void>
   showSearchInChat: boolean
-  setShowSearchInChat: Dispatch<SetStateAction<boolean>>
+  setShowSearchInChat: (value: boolean) => void
   searchQuery: string
-  setSearchQuery: Dispatch<SetStateAction<string>>
+  setSearchQuery: (value: string) => void
   showChatMenu: boolean
-  setShowChatMenu: Dispatch<SetStateAction<boolean>>
+  setShowChatMenu: (value: boolean) => void
   handleSendMessage: (text: string, files: File[]) => void | Promise<boolean | string>
   handleViewProfile: () => void
   handleClearChat: () => void

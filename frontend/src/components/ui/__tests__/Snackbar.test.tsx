@@ -28,6 +28,26 @@ describe("Snackbar", () => {
     expect(toast.closest("[aria-live], [role]")).toBeNull()
   })
 
+  it("portals the visible toast to document.body across the viewport width while keeping the live region inline", () => {
+    const { container } = render(
+      <div data-testid="low-z-ancestor" className="relative z-[1]">
+        <Snackbar open message="Network error" onClose={() => {}} />
+      </div>
+    )
+    const lowZAncestor = screen.getByTestId("low-z-ancestor")
+    const region = politeRegion(container)
+    const toastCard = screen.getByText("Network error", { ignore: ".sr-only" })
+    const toastContainer = toastCard.parentElement as HTMLElement
+
+    expect(lowZAncestor).toContainElement(region)
+    expect(lowZAncestor).not.toContainElement(toastContainer)
+    expect(document.body).toContainElement(toastContainer)
+    expect(toastContainer).toHaveClass("inset-x-4", "flex", "justify-center")
+    expect(toastContainer).not.toHaveClass("left-1/2")
+    expect(toastContainer).not.toHaveClass("-translate-x-1/2")
+    expect(toastCard).toHaveClass("max-w-md")
+  })
+
   it("renders only its empty live region when closed", () => {
     const { container } = render(<Snackbar open={false} message="Hidden" onClose={() => {}} />)
     expect(container.childElementCount).toBe(1)

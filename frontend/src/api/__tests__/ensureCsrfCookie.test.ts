@@ -95,6 +95,7 @@ describe("ensureCsrfCookie production behavior", () => {
   })
 
   afterEach(() => {
+    vi.useRealTimers()
     vi.unstubAllEnvs()
     vi.restoreAllMocks()
     document.cookie = "csrf_token=; expires=Thu, 01 Jan 1970 00:00:00 UTC; path=/;"
@@ -192,5 +193,57 @@ describe("ensureCsrfCookie production behavior", () => {
     document.cookie = "csrf_token=; path=/;"
     await ensureCsrfCookie()
     expect(fetchSpy).toHaveBeenCalledTimes(2)
+  })
+
+  it("clears the timeout timer when the request resolves before the deadline", async () => {
+    vi.useFakeTimers()
+    const captured: { signal: AbortSignal | null | undefined } = { signal: undefined }
+    vi.spyOn(globalThis, "fetch").mockImplementationOnce((_input, init) => {
+      captured.signal = init?.signal
+      return Promise.resolve(new Response(null))
+    })
+
+    await ensureCsrfCookie()
+    vi.advanceTimersByTime(8_000)
+
+    expect(captured.signal?.aborted).toBe(false)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+  it("aborts a stalled request after 8 seconds, clears timers, and resets the singleton", async () => {
+    vi.useFakeTimers()
+    const captured: { signal: AbortSignal | null | undefined } = { signal: undefined }
+    const stalled: { abort?: () => void } = {}
+    const fetchSpy = vi
+      .spyOn(globalThis, "fetch")
+      .mockImplementationOnce((_input, init) => {
+        captured.signal = init?.signal
+        return new Promise<Response>((_resolve, reject) => {
+          const abort = () => reject(new DOMException("Aborted", "AbortError"))
+          stalled.abort = abort
+          init?.signal?.addEventListener("abort", abort, { once: true })
+        })
+      })
+      .mockResolvedValueOnce(new Response(null))
+
+    const pending = ensureCsrfCookie()
+    try {
+      expect(captured.signal).toBeInstanceOf(AbortSignal)
+      expect(captured.signal?.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(7_999)
+      expect(captured.signal?.aborted).toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1)
+      expect(captured.signal?.aborted).toBe(true)
+      await expect(pending).resolves.toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+
+      await ensureCsrfCookie()
+      expect(fetchSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      stalled.abort?.()
+      await pending
+    }
   })
 })

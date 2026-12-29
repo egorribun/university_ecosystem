@@ -459,7 +459,7 @@ async def test_get_reactors_returns_users_oldest_first(db_session, user_factory)
 
 
 # --------------------------------------------------------------------------- #
-# delete_messages + cheap lookups (get_participants/get_chat_type/by_id)       #
+# delete_messages + cheap lookups (get_participants/by_id)       #
 # --------------------------------------------------------------------------- #
 
 
@@ -493,20 +493,6 @@ async def test_get_participants_lists_member_ids(db_session, user_factory):
     participants = await repo.get_participants(chat.id)
 
     assert set(participants) == {u1.id, u2.id}
-
-
-@pytest.mark.asyncio
-async def test_get_chat_type_defaults_to_dm(db_session, user_factory):
-    repo, chat, *_ = await _make_dm(db_session, user_factory)
-    assert await repo.get_chat_type(chat.id) == "dm"
-
-
-@pytest.mark.asyncio
-async def test_get_chat_type_none_for_missing_chat(db_session):
-    import uuid
-
-    repo = ChatRepository(db_session)
-    assert await repo.get_chat_type(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio

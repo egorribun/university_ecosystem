@@ -50,6 +50,24 @@ interface CachedWeather {
 
 const WeatherConditionSchema = v.picklist(["clear", "cloudy", "rain", "snow", "fog", "storm"])
 const FiniteNumberSchema = v.pipe(v.number(), v.finite())
+const OpenMeteoResponseSchema = v.object({
+  current: v.object({
+    temperature_2m: FiniteNumberSchema,
+    weather_code: FiniteNumberSchema,
+    is_day: FiniteNumberSchema,
+    apparent_temperature: v.nullish(FiniteNumberSchema),
+    wind_speed_10m: v.nullish(FiniteNumberSchema),
+    relative_humidity_2m: v.nullish(FiniteNumberSchema),
+    uv_index: v.nullish(FiniteNumberSchema),
+  }),
+  hourly: v.nullish(
+    v.object({
+      time: v.nullish(v.unknown()),
+      temperature_2m: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
+      weather_code: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
+    })
+  ),
+})
 const MapWeatherDataSchema = v.object({
   temperature: FiniteNumberSchema,
   weatherCode: FiniteNumberSchema,
@@ -155,23 +173,26 @@ async function fetchWeather(): Promise<MapWeatherData> {
   const res = await fetch(API_URL)
   if (!res.ok) throw new Error(`Weather API ${res.status}`)
 
-  const json = await res.json()
-  const current = json.current
+  const json: unknown = await res.json()
+  const parsed = v.safeParse(OpenMeteoResponseSchema, json)
+  if (!parsed.success) throw new Error("Invalid weather API response")
+  const { current, hourly } = parsed.output
 
   // Parse hourly forecast (12 points)
   const hourlyForecast: HourlyPoint[] = []
-  const hourlyTimes: string[] = json.hourly?.time ?? []
-  const hourlyTemps: number[] = json.hourly?.temperature_2m ?? []
-  const hourlyCodes: number[] = json.hourly?.weather_code ?? []
+  const hourlyTimes = Array.isArray(hourly?.time) ? hourly.time : []
+  const hourlyTemps = hourly?.temperature_2m ?? []
+  const hourlyCodes = hourly?.weather_code ?? []
 
   // Indexed like the provider's arrays; a non-array `time` has no usable length or entries.
   const hourlyIndexes = Array.from({ length: Math.min(hourlyTimes.length, 12) }, (_, i) => i)
   for (const i of hourlyIndexes) {
     const hour = parseProviderWallHour(hourlyTimes[i])
-    if (hour === null) continue
+    const rawTemperature = hourlyTemps[i]
+    if (hour === null || rawTemperature == null) continue
     hourlyForecast.push({
       hour,
-      temperature: Math.round(hourlyTemps[i] ?? 0),
+      temperature: Math.round(rawTemperature),
       condition: wmoToCondition(hourlyCodes[i] ?? 0),
     })
   }

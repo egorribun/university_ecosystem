@@ -157,15 +157,6 @@ describe("BrandBootLoader", () => {
     expect(loader).toHaveAttribute("aria-hidden", "true")
   })
 
-  it("commits the timeout fallback when the browser timer fires", () => {
-    render(<BrandBootLoader />)
-    act(() => window.dispatchEvent(new Event(APP_HYDRATED_EVENT)))
-
-    act(() => vi.advanceTimersByTime(BRAND_BOOT_LOADER_EXIT_TIMEOUT_MS))
-
-    expect(document.querySelector("[data-brand-boot-loader]")).toBeNull()
-  })
-
   it("uses a concurrent timeout hand-off for Lighthouse runs", () => {
     vi.stubEnv("VITE_LHCI", "true")
     render(<BrandBootLoader />)

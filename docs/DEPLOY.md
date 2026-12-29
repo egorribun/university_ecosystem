@@ -12,7 +12,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Чтобы передать идентификатор релиза в Sentry, задайте `VITE_APP_RELEASE`. Значение подставляется на этапе сборки.
 - Для включения клиентского мониторинга ошибок задайте `VITE_SENTRY_DSN` и, при необходимости, `VITE_ENVIRONMENT`. В дев-сборке SDK автоматически не активируется.
 - Логгер на фронтенде (`src/app/logger.ts`) автоматически отправляет `logError`/`logWarning` в Sentry и дублирует вывод в консоль. Необработанные `Promise`/`axios` ошибки перехватываются глобальными хендлерами (`initGlobalErrorHandlers()` вызывается в `src/main.tsx`).
-- Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта метрики пишутся в консоль. Canonical MVP release image отключает сбор через `VITE_ENABLE_WEB_VITALS=false`.
+- Для отдельной диагностики Web Vitals можно при сборке задать `VITE_ENABLE_WEB_VITALS=true` и, при необходимости, `VITE_WEB_VITALS_ENDPOINT`; без эндпоинта в production-сборке ничего не выводится в консоль (`logDebug` работает только в dev, а сбор там выключен). Canonical MVP release image отключает сбор через `VITE_ENABLE_WEB_VITALS=false`.
 - Field Core Web Vitals (field CWV) находятся вне MVP: приёмка
   не использует внешнее staging/production или измерения на реальных устройствах,
   а canonical release frontend не включает сбор field CWV. Для MVP применяются
@@ -28,22 +28,24 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - В production браузерный трафик к frontend, API и asset-маршрутам должен идти через HTTPS, чтобы браузер не блокировал mixed content при загрузке `/static` и `/storage`. Поддерживаемый локальный full-Compose стек намеренно открывает приложение на том же origin по `http://localhost` через Caddy на порту 80; это HTTP-исключение только для локальной разработки.
 - Для лимитирования запросов настройте backend с помощью `RATE_LIMIT_STORAGE_BACKEND` и `RATE_LIMIT_STORAGE_URI`. Значение `redis` и URI, полученный из защищённого хранилища через переменные окружения, включает общий сторедж для middleware и чувствительных эндпоинтов; не помещайте учётные данные в URL или историю shell. Для однопроцессного режима разработки и тестирования задайте `RATE_LIMIT_STORAGE_BACKEND=memory` и `RATE_LIMIT_STORAGE_URI=memory://`. В staging и production обязательны `RATE_LIMIT_STORAGE_BACKEND=redis` и корректный Redis URI; режим memory отклоняется при валидации настроек.
 - Проверку объектного хранилища в health настраивают `HEALTH_STORAGE_PROBE_ENABLED` (при `true` выполняется проверка записи и удаления) и `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` (результат кешируется между интервалами). Когда она выключена, проверка по возможности использует дешёвые вызовы bucket/list, что щадит внешних провайдеров.
-- Хранилище отзыва сессий обязано быть единым и выделенным для всех сервисов: backend, gateway и ws-hub используют только `REVOCATION_REDIS_URL`. В штатных Compose/Helm-конфигурациях это отдельный Redis/Valkey с AOF, персистентным томом и `maxmemory-policy noeviction`; кэш (`CACHE_REDIS_URL`) и rate-limit Redis (`REDIS_URL`, DB 3) не являются источниками security-state. Совместное использование cache/rate-limit процесса запрещено: вытеснение `revoked:jti:*` может повторно сделать отозванный JWT действительным.
+- Хранилище отзыва сессий обязано быть единым и выделенным для всех сервисов: backend, gateway и ws-hub используют только `REVOCATION_REDIS_URL`. В штатных Compose/Helm-конфигурациях это отдельный Redis/Valkey с AOF, персистентным томом и `maxmemory-policy noeviction`; кэш (`CACHE_REDIS_URL`) и rate-limit Redis (backend `RATE_LIMIT_STORAGE_URI`, DB 1; gateway `REDIS_URL`, DB 3) не являются источниками security-state. Совместное использование cache/rate-limit процесса запрещено: вытеснение `revoked:jti:*` может повторно сделать отозванный JWT действительным.
 - Для продакшена есть override (`docker-compose.prod.yml`) с обязательными секретами. Раздел [Production-деплой через Compose](#production-деплой-через-compose-один-хост) перечисляет все обязательные входы, файлы хоста и равенства между секретами и значениями `.env` и содержит команды для их создания:
   - Подготовьте все файловые секреты из секции `secrets:` в `docker-compose.prod.yml`: там приведён полный список обязательных `*_SOURCE_FILE`.
   - Разделяйте три подключения: `DATABASE_URL_SOURCE_FILE` передаёт backend/outbox логин `ue_app`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` передаёт notifications логин `ue_worker`, а `MIGRATION_DATABASE_URL_SOURCE_FILE` передаёт логин `ue_migrator` только миграциям. Файлы `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE` и `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` должны содержать пароли соответствующих URL: в строках подключения применяйте URL-encoding пароля, а в файлах паролей ролей сохраняйте исходное значение. Bootstrap также требует отдельные `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` и `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Несекретный `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` задайте напрямую. Кольцо TOTP и ID получает backend и миграция; не-auth workers остаются без них.
   - Так же напрямую задайте несекретные `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID` и `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (каждый называет запись своего файлового кольца) и настройки почты `SMTP_HOST`, `SMTP_USER` и `MAIL_FROM` (`SMTP_PORT` по умолчанию 587, `SMTP_SECURITY` по умолчанию `starttls`). Backend получает ключ CSRF, все три кольца MFA и SMTP; outbox worker получает только кольцо доставки почты и SMTP, потому что отправляет письма MFA.
-  - Положите ключ подписи RS256 в `./.secrets/jwt_rs256.pem` (монтируется как `/app/.secrets/jwt_rs256.pem`; gateway, ws-hub и file-processor читают парный `./.secrets/jwt_rs256.pub.pem`). Backend работает от UID 10001, поэтому приватный ключ должен быть доступен этому пользователю на чтение (например, владелец `10001`, режим `0400`). В production backend останавливается при старте с ошибкой `Failed to load JWT_PRIVATE_KEY_PATH`, если файл отсутствует или недоступен, а `/health/ready` отвечает 503, пока ключ подписи недоступен.
+  - Положите ключ подписи RS256 в `./.secrets/jwt_rs256.pem` (монтируется как `/app/.secrets/jwt_rs256.pem`; gateway, ws-hub и file-processor (только Temporal) получают публичные ключи из `http://backend:8000/.well-known/jwks.json`; file-processor также читает парный `./.secrets/jwt_rs256.pub.pem` как запасной). Backend работает от UID 10001, поэтому приватный ключ должен быть доступен этому пользователю на чтение (например, владелец `10001`, режим `0400`). Вне development backend останавливается при старте с ошибкой `Failed to load JWT_PRIVATE_KEY_PATH`, если файл отсутствует или недоступен, а `/health/ready` отвечает 503, пока ключ подписи недоступен.
   - Путь к файлу bootstrap-пароля PostgreSQL передайте через `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL используют `pgbouncer:5432`, а migration URL напрямую `postgres:5432`, без transaction pooler. Не передавайте runtime-сервисам учётные данные мигратора или bootstrap.
   - Задайте `PUBLIC_HOSTNAME`: публичное имя хоста без схемы и порта. Его обслуживает Caddy, а проверка хоста в backend (`ALLOWED_HOSTS`) принимает его вместе с внутренними именами `backend`, `caddy`, `localhost` и `127.0.0.1`. Caddy и gateway передают публичный заголовок `Host` без изменений, поэтому любое другое публичное имя получит 400.
   - Задайте `GATEWAY_TRUSTED_PROXIES` и `WS_HUB_TRUSTED_PROXIES`: адрес Caddy в сети `public` (например, подсеть `public` из `UE_PUBLIC_NET_SUBNET`, по умолчанию `10.210.12.0/24`, или `/32` самого Caddy, если вы фиксируете его адрес). Без них gateway и ws-hub принимают Caddy за каждого клиента, и все пользователи делят один лимит (100 запросов/с на gateway, 120 WebSocket-апгрейдов в минуту на ws-hub). Пока любая из переменных не задана, рендер Compose завершается ошибкой. `TRUSTED_PROXIES` остаётся отдельным списком для backend.
   - Сгенерируйте материал внутреннего TLS и задайте `INTERNAL_TLS_SOURCE_DIR` (см. [Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)).
   - Затем запускайте `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d`, явно задав `FRONTEND_ORIGIN` и `FRONTEND_ORIGINS`; Go overlay обязателен, потому что Caddy направляет API и WebSocket-трафик через gateway/ws-hub, а TLS overlay обязателен, потому что эти сервисы работают в production-режиме (см. [ADR-058](adr/ADR-058-production-internal-tls.md)).
   - Порядок файлов Compose важен: Docker Compose 5.6 игнорирует `!reset` в третьем и последующих `-f`-файлах, поэтому `docker-compose.prod-tls.yml` задаёт окружение Go-сервисов целиком через `!override`, а не удаляет переменные.
-- Helm chart читает подключения из заранее созданного Secret `university-connections` (полный список ключей приведён в `charts/university-ecosystem/values.yaml`). Кольцо TOTP — ключ application Secret для backend и migration Job. Активный key ID является прямым несекретным значением chart. Оба не-auth worker не получают эти настройки. В production обязательно задайте `applicationSecrets.existingSecret`. Этот Secret должен содержать JWT/RSA-ключи, отдельные HMAC/интеграционные секреты, S3 credentials (ключи `minio-access-key`/`minio-secret-key`) и Temporal API key, перечисленные там же. Production-render отклоняет plaintext S3, Temporal, gRPC и OTLP. Так секреты не попадают в Helm release state, а небезопасная конфигурация не доходит до кластера.
+- Helm chart читает подключения из заранее созданного Secret `university-connections` (полный список ключей приведён в `charts/university-ecosystem/values.yaml`). Кольцо TOTP — ключ application Secret для backend и migration Job. Активный key ID является прямым несекретным значением chart. Оба не-auth worker не получают эти настройки. В staging и production обязательно задайте `applicationSecrets.existingSecret`. Этот Secret должен содержать JWT/RSA-ключи, отдельные HMAC/интеграционные секреты, S3 credentials (ключи `minio-access-key`/`minio-secret-key`) и Temporal API key, перечисленные там же. Staging/production-render отклоняет plaintext S3, Temporal, gRPC и OTLP. Так секреты не попадают в Helm release state, а небезопасная конфигурация не доходит до кластера.
+- Исходящая почта в Kubernetes: backend и outbox worker берут сервер из `smtp.host`, `smtp.port` (587), `smtp.security` (`starttls` или `ssl`), `smtp.user` и `smtp.from`; в staging и production chart не рендерится без хоста и адреса отправителя. Пароль пользователя `smtp.user` — ключ `smtp-password` application Secret, а не значение chart. Назовите почтовый сервер для NetworkPolicy: его адреса в `smtp.egressCIDRs`, а для релея внутри кластера — `smtp.namespaceSelector` и `smtp.podSelector`. Web Push выключен, пока не задан `webPush.publicKey` (чарт отклоняет всё, кроме целого публичного ключа: `B` и ещё 86 символов, с необязательным завершающим `=`); вместе с ним задайте `webPush.subject` (адрес `mailto:` или `https`-URL) и положите приватный ключ в ключ `vapid-private-key` того же Secret. Deploy-workflow берёт их из переменных (не секретов) GitHub Environment: `SMTP_HOST` и `MAIL_FROM` обязательны для staging и production; `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `VAPID_PUBLIC_KEY` и `VAPID_SUBJECT` необязательны. `SMTP_EGRESS_CIDRS` (через запятую) обязательна, если блок `smtp` файла значений `HELM_VALUES_FILE` сам не называет почтовый сервер.
+- Объектное хранилище в Kubernetes: outbox worker получает те же настройки `STORAGE_*` и файлы S3-ключей, что и backend. MinIO внутри кластера (`backend.config.storageS3EndpointURL` называет сервис одним словом или в namespace релиза) должен иметь label `app.kubernetes.io/name=minio` и явный порт в URL; внешний endpoint должен использовать TCP 443.
 
-В Kubernetes chart передаёт значения Secret backend, outbox worker, migration Job,
+В Kubernetes chart передаёт значения Secret backend, обоим worker, migration Job,
 gateway, ws-hub и file-processor как projected files. Каждый workload получает
 только используемые им ключи в `items`; файлы доступны по пути
 `/run/secrets/<secret-name>/<key>` через read-only mount с режимом `0440`.
@@ -76,8 +78,9 @@ backend через `environment: !override`, а не сбрасывает отк
 если у какого-либо сервиса открытый секрет остаётся рядом с двойником `*_FILE` или
 backend теряет несекретную настройку базового файла.
 
-Compose не отрендерит конфигурацию, пока не заданы все входы ниже, поэтому для
-первого запуска нужны все.
+Compose не отрендерит конфигурацию, пока не заданы входы ниже, поэтому для первого
+запуска нужны все, кроме файлов с пометкой «только Temporal»: они нужны при запуске
+с `--profile temporal`.
 
 ### Входы и как их создать
 
@@ -86,9 +89,9 @@ Compose не отрендерит конфигурацию, пока не зад
 | `.env` (корень репозитория) | Источник интерполяции Compose; базовый файл требует 15 ключей, даже если production-файл сбрасывает их для Python-сервисов: `DATABASE_URL`, `MIGRATION_DATABASE_URL`, `NOTIFICATIONS_DATABASE_URL`, `SECRET_KEY`, `REDIS_PASSWORD`, `REVOCATION_REDIS_PASSWORD`, `NATS_PASSWORD`, `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD`, `SPICEDB_PRESHARED_KEY`, `MINIO_ROOT_USER`, `MINIO_ROOT_PASSWORD`, `INTERNAL_HMAC_SECRET`, `WS_HUB_INTERNAL_SECRET` | см. ниже |
 | Файлы секретов `*_SOURCE_FILE` | По файлу на каждую запись блока `secrets:` в `docker-compose.prod.yml`; хранятся вне репозитория | см. ниже |
 | `.secrets/jwt_rs256.pem` | Приватный ключ RS256, монтируется в backend; должен читаться под UID 10001 | публичный ключ ниже |
-| `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor | PEM выше |
-| `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока | PEM выше |
-| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой | PEM выше |
+| `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor (только Temporal) | PEM выше |
+| `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока (только Temporal) | PEM выше |
+| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой (только Temporal) | PEM выше |
 | `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Имя хоста, которое обслуживает Caddy (без схемы и порта), и контактный адрес для сертификата (в домене должна быть точка). Оба обязательны: со значениями для разработки у Caddy нет пригодного сертификата | |
 | `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Публичные origin и CIDR Caddy/gateway (по умолчанию три подсети сетей Compose) | |
 | `GATEWAY_TRUSTED_PROXIES`, `WS_HUB_TRUSTED_PROXIES` | Адрес Caddy в сети `public` (её подсеть, по умолчанию `10.210.12.0/24`), чтобы лимиты gateway и ws-hub видели реальные адреса клиентов | |
@@ -260,8 +263,9 @@ file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_inte
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password` и право выполнения (`x`) для
 этих UID на `"$S"` и каждый родительский каталог. Проверьте ключ под UID 10001 до
-первого запуска (`test -r`): нечитаемый `.secrets/jwt_rs256.pem` при старте не
-обнаруживается, и каждый аутентифицированный запрос тогда возвращает 500.
+первого запуска (`test -r`): вне development нечитаемый `.secrets/jwt_rs256.pem`
+завершает старт ошибкой `RuntimeError` (`Failed to load JWT_PRIVATE_KEY_PATH`);
+в development backend пишет предупреждение и откатывается на `SECRET_KEY`.
 
 ### Tenant (организация)
 
@@ -275,7 +279,7 @@ security скрывает всех пользователей (ADR-053). `docker
 (API никогда не создаёт и не реактивирует tenant). Выберите UUID один раз и
 сохраните его; `MVP_TENANT_SLUG` — от 1 до 64 строчных букв, цифр или дефисов.
 Helm chart принимает тот же UUID в `backend.config.mvpTenantId` и передаёт его как
-`MVP_TENANT_ID` backend и outbox worker: пустое значение означает «не задано», как
+`MVP_TENANT_ID` backend и обоим worker: пустое значение означает «не задано», как
 в Compose, любое другое должно быть UUID в каноническом виде. Chart не создаёт
 строку tenant: она должна существовать и быть активной до деплоя, иначе никто не
 сможет зарегистрироваться или войти.
@@ -322,13 +326,24 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 
 ### Запуск и проверка
 
+Temporal и file-processor, единственный его пользователь, запускаются по запросу:
+добавьте к команде `--profile temporal` (и ко всем следующим `ps` и `down`) и
+задайте в `.env` `FILE_PROCESSING_ENABLED=true`. Без них стек полный и здоровый;
+серверное изменение размера изображений (`POST /api/v1/files/process/sync`, ни
+одна страница сайта им не пользуется) отвечает
+`503 {"error":"file_processing_disabled"}`. После обновления с выпуска, где они
+стартовали по умолчанию, старые контейнеры продолжают работать, пока вы их не
+остановите:
+`docker compose --profile prod --profile temporal <те же файлы> stop file-processor temporal temporal-admin-tools temporal-ui`.
+
 Сначала создайте файлы внутреннего TLS (шаг 1 раздела
-[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Создайте
-`profile.toml` in `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
+[Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)) и укажите их каталог в `INTERNAL_TLS_SOURCE_DIR`. Если нужен Temporal, создайте
+`profile.toml` в `.temporal-bootstrap/` (последний блок скрипта) прямо перед первым
 запуском: токен живёт пять минут, а просроченный заставляет
 `temporal-namespace-init` завершиться ошибкой, из-за чего file-processor не
-стартует. Затем выполните команду выше, дождитесь завершения `migrations` и
-`temporal-namespace-init` со статусом 0 и состояния healthy у остальных сервисов
+стартует. Затем выполните команду выше, дождитесь завершения `migrations` (с
+Temporal также `temporal-namespace-init`) со статусом 0 и состояния healthy у
+остальных сервисов
 (`docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml ps`)
 и проверьте `https://<PUBLIC_HOSTNAME>/healthz` через Caddy. Первый запуск PostgreSQL
 выполняет `initdb` и на медленном диске может занять время: healthcheck даёт две
@@ -390,8 +405,9 @@ restore drill:
 ## Локальный Docker: режимы ресурсов
 
 Обычный `.\start-docker.ps1` (и `-Build`/`-Rebuild`) остаётся полным production-like
-стендом и запускает весь `docker-compose.full.yml`. Для ноутбука или ограниченного
-Docker Desktop используйте явный opt-in режим:
+стендом и запускает весь `docker-compose.full.yml`, кроме Temporal и
+file-processor: их добавляет `-Temporal`. Для ноутбука или ограниченного Docker
+Desktop используйте явный opt-in режим:
 
 ```powershell
 .\start-docker.ps1 -Core        # или -Lean
@@ -401,10 +417,10 @@ Docker Desktop используйте явный opt-in режим:
 Core-режим использует тот же проверенный Compose-файл, но запускает только
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
 хранилище SeaweedFS, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers и Caddy.
-Обработка файлов и зависящие от Temporal сценарии вложений намеренно недоступны:
-`file-processor` исключён из core-топологии. Он останавливает уже работающие контейнеры Temporal и observability
-(`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,
-Pyroscope и их probe-контейнеры) без удаления образов или именованных томов,
+Temporal и file-processor в него не входят (`-Core` и `-Temporal` исключают друг
+друга). Он останавливает уже работающие контейнеры Temporal и observability
+(`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy
+и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
 проверки для намеренно не запущенных сервисов не выполняются. Core-режим
 предназначен только для локального resource-constrained запуска и не изменяет
@@ -765,8 +781,53 @@ Workflow проверяет эти права до мутаций и прину�
      (`helm history "$RELEASE" --namespace "$NAMESPACE"`) и ревизию базы
      (`SELECT version_num FROM alembic_version;` в базе приложения: на 1.0.1 это
      `202612140001`, на 1.0.0 — `202612130001`).
-2. С `deploy.yml` теперь запустите workflow с выключенным `rotate-mfa-keys`
-   (ротации нужен работающий `outbox-worker`) и продолжайте, только когда job
+   - Дайте 1.1 то, что она читает, а 1.0 не читала. Чарт теперь запускает worker
+     напоминаний (`notifications-worker`). Он входит в базу как `ue_worker` — это
+     `LOGIN NOSUPERUSER NOBYPASSRLS`, член `ue_rls_bypass`; этот логин создаёт уже
+     `infrastructure/postgres-roles/bootstrap-app-roles.sql` из 1.0. В базе
+     приложения `SELECT pg_has_role('ue_worker', 'ue_rls_bypass', 'MEMBER');`
+     должен вернуть `t`. Если это не так, выполните ещё раз этот скрипт из 1.0, а
+     не из 1.1: скрипт 1.1 ещё и урезает права `ue_app`, а 1.0 пока работает.
+     Затем положите URL этого логина в Secret подключений под ключом
+     `notifications-database-url` (с External Secrets — путь Vault
+     `university/connections`): это значение `database-url`, где логином стоят
+     `ue_worker` и его пароль. Без логина или ключа новый под не стартует, и
+     обновление падает уже после миграции.
+
+     Остальные логины и ключи те же, что в 1.0:
+
+     - в Secret подключений — `database-url` (логин `ue_app`),
+       `migration-database-url` (логин `ue_migrator`), `redis-backend-url`,
+       `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
+       `nats-url`, `nats-auth-token`, а если включены — `keda-postgresql-url`
+       (PostgreSQL-scaler KEDA) и `backup-database-url` (`backup.enabled`);
+     - в Secret приложения — `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`, `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`, `token-hmac-secret`, `idempotency-hmac-secret`, `audit-log-secret`, `spicedb-preshared-key`, `minio-access-key`, `minio-secret-key`, `temporal-api-key`, `mfa-totp-encryption-keys`, `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`, `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`, `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`, а также `smtp-password`, если задан `smtp.user`, и `vapid-private-key`, если включён Web Push (обе новые по сравнению с 1.0).
+     - `redis-password`, `nats-server.conf`, а также `ca.crt`, `tls.crt`,
+       `tls.key` в каждом из двух Secret внутреннего gRPC.
+
+     Для staging и production нужны ещё переменные `SMTP_HOST` и `MAIL_FROM`
+     GitHub Environment (новые по сравнению с 1.0).
+
+     Сетевая политика чарта пускает только к подам PostgreSQL внутри кластера.
+     Если база находится вне кластера, добавьте свою NetworkPolicy, разрешающую
+     egress к ней из подов `app.kubernetes.io/component=notifications-worker`, как
+     это сделано у вас для backend.
+
+     Затем до любого удаления проверьте, что ни один ключ не пропущен. С
+     `deploy.yml` запустите workflow с включённым `check-secrets-only` и
+     подтвердите его: запуск читает Secret, ничего не развёртывает и должен
+     завершиться успешно. При обновлении вручную — с values вашего `helm upgrade`
+     (команда печатает имена, но не значения):
+
+     ```bash
+     helm template "$RELEASE" charts/university-ecosystem --namespace "$NAMESPACE" \
+       --values <ваш файл values> --set deploymentContract.enabled=true \
+       --show-only templates/deployment-contract.yaml \
+       | python3 -I .github/scripts/check_secret_keys.py "$NAMESPACE"
+     ```
+2. С `deploy.yml` теперь запустите развёртывающий workflow с выключенными
+   `rotate-mfa-keys` (ротации нужен работающий `outbox-worker`) и
+   `check-secrets-only` и продолжайте, только когда job
    `deploy` ждёт подтверждения своего environment: раньше API простаивал бы всё
    время тестов и проверки образов. Затем удалите два Deployment; обновление
    создаст их заново:
@@ -836,7 +897,14 @@ Workflow проверяет эти права до мутаций и прину�
 шага 3 обновления восстанавливайте, только если downgrade не прошёл: всё
 записанное после неё будет потеряно.
 
-1. Удалите два Deployment командой из шага 2 обновления.
+1. Удалите Deployment, которые работают с базой. В 1.1 есть третий — worker
+   напоминаний:
+
+   ```bash
+   kubectl delete deployment --namespace "$NAMESPACE" \
+     --selector "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component in (backend,outbox-worker,notifications-worker)" \
+     --cascade=foreground --wait=true --timeout=5m
+   ```
 2. Запишите хуки обновления в файл:
    `helm get hooks "$RELEASE" --namespace "$NAMESPACE" --revision <ревизия> > downgrade.yaml`.
    Берите самую новую ревизию, созданную обновлением, а не ревизию `Rollback to`:
@@ -940,7 +1008,10 @@ Workflow проверяет эти права до мутаций и прину�
   - `periodic_task_privacy_cleanup_*` — очистка артефактов приватности.
 - Остальные запланированные очистки не имеют отдельных метрик
   `periodic_task_*`.
-- Для каждой задачи доступны:
+- `periodic_task_event_image_cleanup_*` увеличивает только `*_errors_total`
+  (когда очистка отклоняется, пока старые загрузки выглядят неиспользуемыми).
+- `periodic_task_privacy_cleanup_*` отслеживает все четыре серии через
+  `track_execution()`:
   - `*_runs_total` — количество успешных итераций.
   - `*_errors_total` — количество завершений с исключением.
   - `*_deleted_total` — суммарное число удалённых записей за всё время.
@@ -1061,6 +1132,12 @@ production уже были перешифрованы.
 `IMGPROXY_BASE_URL` из `.env` и `.env.docker` (оставшиеся значения игнорируются)
 и удалите старый контейнер: само обновление его не останавливает.
 
+### Обновление: имя издателя в приложении-аутентификаторе
+
+Значение `MFA_TOTP_ISSUER` по умолчанию теперь `GUU Ecosystem`: уже
+подключённые аутентификаторы сохраняют прежнюю подпись, их коды продолжают
+работать, а установка со своим `MFA_TOTP_ISSUER` не меняется.
+
 ### Обновление: два значения чарта удалены
 
 Схема чарта больше не принимает `gateway.config.h3Enabled` и
@@ -1076,6 +1153,23 @@ Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress
 типа; появиться она могла только вручную. Сначала удалите такие связи, а перед этим
 выгрузите их, если они могут понадобиться. Команды и откат описаны в
 [ADR-008](adr/ADR-008-spicedb-rebac.md#2026-12-27-unused-definitions-and-relations-are-removed).
+
+### Обновление с релиза, где был Pyroscope
+
+Непрерывное профилирование удалено: уберите `ENABLE_PROFILING` и
+`PYROSCOPE_SERVER_ADDRESS` из `.env` и `.env.docker` (оставшиеся значения
+игнорируются). Если вы запускали `docker-compose.observability.yml`, удалите старый
+контейнер `pyroscope` (само обновление его не останавливает) и, когда старые
+профили не нужны, том `pyroscope-data`.
+
+### Обновление: том трассировок observability-оверлея
+
+`docker-compose.observability.yml` больше не подключает для Tempo собственный том:
+поверх `docker-compose.yml` трассировки теперь хранятся в томе `tempo_data`
+базового файла. Трассировки, записанные прежним релизом, после обновления не
+видны. Они остаются на диске в томе `tempo-data` (Compose добавляет перед именем
+имя проекта). Удалите этот том, когда они больше не нужны, если вы не запускаете
+ещё и `docker-compose.full.yml`: он по-прежнему хранит трассировки там.
 
 ### Обновление с релиза, где была интеграция Spotify
 
@@ -1133,6 +1227,14 @@ PostgreSQL, и индексы `news` и `events` больше никто не ч
   другое. С `deploy.yml` тогда же удалите переменные environment
   `ELASTICSEARCH_URL` и `ELASTICSEARCH_EGRESS_CIDRS`.
 
+### Обновление с релиза, где была очередь `files.process`
+
+file-processor получает работу только по gRPC и через Temporal. В существующей установке
+остаётся пустой поток NATS `FILES_PROCESS` с консьюмером `file-processors-temporal`; они
+не мешают. `FP_NATS_URL` и `FP_NATS_URL_FILE` больше не читаются. Уберите
+`fileProcessor.config.natsURL` из своих values для Helm: схема чарта его отклоняет.
+`keda.fileProcessor.natsJetstream` и `keda.fileProcessor.minReplicas` игнорируются.
+
 ### Обновление: очистка старых текстов ошибок в базе
 
 Прежние релизы сохраняли исходный текст ошибки в `stored_events.last_error`,
@@ -1180,8 +1282,8 @@ PostgreSQL, и индексы `news` и `events` больше никто не ч
 | gateway -> file-processor (gRPC) | `file-processor-grpc-server`, SAN `file-processor` | `gateway-grpc-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/gateway` |
 | health probe file-processor | тот же сервер | `file-processor-health-client`, URI SAN `spiffe://university.ecosystem/ns/default/sa/file-processor-health` |
 | file-processor -> Temporal frontend | `temporal-frontend`, SAN `temporal` | нет; доступ даёт JWT Temporal |
-| gateway, ws-hub, file-processor, backend -> Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | нет |
-| file-processor и Caddy -> объектное хранилище S3 | `object-storage`, SAN `minio` (и `localhost` для health probe) | нет |
+| gateway, ws-hub, file-processor, backend, notifications-worker -> Tempo (OTLP) | `tempo-otlp`, SAN `tempo` | нет |
+| backend, outbox-worker, file-processor, backup-agent, minio-init и Caddy -> объектное хранилище S3 | `object-storage`, SAN `minio` (и `localhost`, `127.0.0.1` для health probe) | нет |
 
 File-processor принимает ровно два URI SAN клиента из таблицы; сертификат того же CA с другой идентичностью отклоняется.
 
@@ -1195,8 +1297,8 @@ File-processor принимает ровно два URI SAN клиента из 
    ```
 
    Утилита пишет в `--output-dir` тринадцать файлов (сертификат CA, а также сертификат и ключ каждого сервиса). Листовые сертификаты действуют 180 дней (`--leaf-days`), CA пять лет (`--ca-days`).
-2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key`, `file-processor-grpc-server.key` и `file-processor-health-client.key` для gateway и file-processor (UID 65532 в штатных образах; ключ health-клиента только для file-processor), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
-3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
+2. Задайте `INTERNAL_TLS_SOURCE_DIR=/etc/university/tls`. Compose монтирует файлы как file secrets и не меняет uid, gid и режим, поэтому выдайте чтение каждого ключа тому пользователю, который его читает: `gateway-grpc-client.key` для gateway, `file-processor-grpc-server.key` и `file-processor-health-client.key` только для file-processor (оба UID 65532 в штатных образах), `temporal-frontend.key` для Temporal (UID 1000), `tempo-otlp.key` для Tempo (UID 10001), `object-storage.key` для объектного хранилища (root). Сертификаты публичные. Не делайте ключи доступными всем.
+3. Запускайте командой из четырёх файлов выше. Если любое production-требование не выполнено, gateway, ws-hub и file-processor останавливаются при старте и называют недостающую переменную; с `--profile temporal` `docker compose ps` показывает file-processor healthy только после успешного TLS health probe.
 4. Обновляйте до истечения листовых сертификатов: повторите ту же команду с тем же `--ca-dir` и `--force`, затем перезапустите затронутые сервисы (они читают сертификаты один раз). Чтобы заменить сам CA, создайте новый `--ca-dir`, выпустите новые листовые сертификаты и перезапустите всё вместе.
 
 Контейнеры Go-сервисов доверяют только внутреннему CA (`SSL_CERT_FILE` указывает на него). Сервису, которому нужен публичный HTTPS-адрес (например, Sentry DSN на gateway), нужен набор, содержащий и публичные корневые сертификаты.
@@ -1209,9 +1311,9 @@ Plaintext остаётся в двух местах, не входящих в э
 
 ## Docker image
 
-- `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.21.0-alpine`, запускается непривилегированным пользователем `app` (UID `10001`) и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
+- `frontend.Dockerfile` использует отдельные stages для сборки Rust/WASM, установки build/runtime-зависимостей и TanStack Start SSR. Финальный образ использует закреплённую по digest ссылку `node:24.24.0-alpine3.24`, запускается непривилегированным пользователем `app` (UID `10001`) и содержит только production-зависимости, WASM-пакеты, `dist/` и SSR launcher.
 - `VITE_BACKEND_ORIGIN` остаётся build-time fallback для фронтенда. Node SSR сначала читает runtime-переменную `BACKEND_ORIGIN`, поэтому один immutable image можно безопасно использовать с разными Compose/Helm service names; chart и Compose уже задают внутренний адрес backend. Браузерные API-запросы остаются same-origin и идут через gateway.
-- Статику и SSR отдаёт `frontend/scripts/server-prod.mjs`: хешированные файлы в `assets/` получают `Cache-Control: public, max-age=31536000, immutable`, HTML — `no-cache`/`no-store`.
+- Статику и SSR отдаёт `frontend/scripts/server-prod.mjs`: файлы в `/assets/` и `/fonts/` получают `Cache-Control: public, max-age=31536000, immutable`, HTML — `no-store, private, max-age=0`, `/sw.js` и `/registerSW.js` — `no-store, no-cache, must-revalidate, max-age=0`, прочая статика — `no-cache`.
 - Контейнер слушает порт `3000` во внутренней сети `frontend_net`; Compose публикует Caddy на хостовых портах `80` и `443`. Локальный full-Compose Caddyfile обслуживает приложение на `:80` без HTTPS redirect; в production браузерный трафик должен идти через HTTPS. Caddy проксирует запросы на `frontend:3000`. Docker healthcheck проверяет `/healthz` внутри контейнера, а `start-docker.ps1` отдельно проверяет отрисованный `/login` через Caddy.
 
 Используйте [инструкцию по запуску полного стека Compose](../README.md#2-ignition), чтобы собрать фронтенд и запустить его через Caddy вместе с API-шлюзом и WebSocket-сервисом.
@@ -1251,7 +1353,7 @@ server {
 В production используется `Europe/Moscow`: `docker-compose.prod.yml` задаёт его
 для backend и обоих worker, а `.github/scripts/deploy-helm.sh` задаёт
 `backend.config.campusTimezone` для production-релизов Helm, и chart передаёт
-его backend и outbox worker. Development, CI и staging сохраняют `UTC`.
+его backend и обоим worker. Development, CI и staging сохраняют `UTC`.
 Для других локальных Compose-стеков задайте его в `.env.docker`, в Helm —
 в `backend.config.campusTimezone`, поскольку staging и production отклоняют
 `backend.env`. Сервер рассчитывает даты занятий по часовому поясу кампуса,
@@ -1313,7 +1415,7 @@ ingress proxy не требуются.
   - Эндпоинт `/healthz` проверяет доступность сканера лёгкой командой `PING` без загрузки тестовых данных.
   - Он же помечает `db` как `error`, если `alembic_version` в базе не совпадает с текущим `head`.
   - При недоступности сканера запросы загрузки файлов вернут HTTP 503, а при обнаружении угрозы — HTTP 422 с локализованным сообщением.
-- Отправка писем (например, восстановления пароля) должна выполняться неблокирующе. Backend использует `anyio.to_thread.run_sync`, чтобы SMTP-вызовы выполнялись в отдельном потоке и не блокировали event loop; при кастомизации не вызывайте SMTP напрямую из корутин.
+- Отправка писем (например, восстановления пароля) должна выполняться неблокирующе. Письма из очереди отправляются через асинхронный `aiosmtplib.SMTP` (`app/tasks/email.py`), не блокируя event loop; при кастомизации не вызывайте синхронный `smtplib` напрямую из корутин.
 
 ## Notifications worker
 
@@ -1321,6 +1423,7 @@ ingress proxy не требуются.
 - Отдельный воркер по умолчанию слушает `127.0.0.1:9101` для `/healthz` и `/metrics`. Адрес задаётся через `NOTIFICATIONS_WORKER_METRICS_HOST`, порт — через `NOTIFICATIONS_WORKER_METRICS_PORT`; порт `0` отключает listener. `docker-compose.yml` слушает внутри контейнера и публикует доступ на хосте через `127.0.0.1:9102`; `docker-compose.full.yml` не публикует порт воркера на хосте.
 - В docker-compose уже добавлен сервис `notifications-worker` с политикой перезапуска `unless-stopped`.
 - Этот же воркер проверяет цепочки аудита после запуска и каждую ночь в 02:00 UTC ([ночная проверка](runbooks/audit-chain.md#nightly-check)).
+- Helm chart тоже запускает этот воркер (`notificationsWorker`): всегда один pod, стратегия `Recreate`. Перед обновлением существующего релиза добавьте в connection Secret ключ `notifications-database-url` с логином `ue_worker` или задайте `notificationsWorker.enabled=false`.
 
 ## Файлы, которые не удалось убрать из хранилища
 
@@ -1351,7 +1454,7 @@ API запускает один почасовой планировщик (`app/
 Окна хранения настраиваются (`NOTIFICATIONS_RETENTION_DAYS`, `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES`, `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES`, `MFA_CHALLENGE_CLEANUP_GRACE_PERIOD_SECONDS`, `SESSION_RETENTION_DAYS`, `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, ...).
 Задачи с точкой входа модуля можно запустить вручную, например `python -m app.services.session_cleanup` или `python -m app.services.mfa_challenge_cleanup`.
 Следите за метриками `periodic_task_*_runs_total`, `_errors_total` и `_deleted_total` для задач, которые их публикуют (см. [Метрики фоновых задач](#метрики-фоновых-задач)).
-Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` публикует только одну. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, а пока какая-то старая загрузка выглядит неиспользуемой, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
+Очистка изображений событий (`app/services/event_image_cleanup.py`) не имеет точки входа `__main__` (`python -m app.services.event_image_cleanup` завершается с кодом 0 и ничего не делает), а из метрик `periodic_task_*` регистрирует все четыре, но увеличивает только `errors_total`. Если row-level security фильтрует её сессию или не видно ни одного события, она ничего не удаляет, а пока какая-то старая загрузка выглядит неиспользуемой, пишет в лог `event_image_cleanup_refused` и увеличивает `periodic_task_event_image_cleanup_errors_total`; поэтому под обычными ролями приложения она ничего не удаляет (`event_image_orphans_removed` — строка запуска, который удаляет). Чтобы освободить место, запустите `python -m app.management.reclaim_event_images` с учётной записью миграций ([хранение изображений событий](runbooks/event-image-retention.md#reclaiming-by-hand), на английском).
 
 Успешный logout и операции отзыва сессий помечают существующие строки сессий полем `revoked_at`, а не удаляют их сразу. `/auth/sessions` отфильтровывает отозванные строки. Плановая или ручная очистка сессий удаляет истёкшие или отозванные строки; наличие отозванной строки само по себе не означает, что отзыв не сработал.
 

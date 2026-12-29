@@ -43,6 +43,7 @@ import type { QueryFunctionContext } from "@tanstack/react-query"
 
 import { fetchCurrentUser } from "@/hooks/auth/useProfileSync"
 import type { User } from "@/types/User"
+import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 
 /**
  * QueryKey for the current user. Stable across SSR and browser paths so
@@ -56,12 +57,6 @@ export type CurrentUserQueryKey = typeof currentUserQueryKey
 /** Kept in sync with schedule.ts factory defaults. */
 const QUERY_STALE_TIME_MS = 60_000
 const QUERY_GC_TIME_MS = 5 * 60_000
-
-/**
- * Exponential backoff for flaky mobile connections (verbatim
- * from `useScheduleData.ts` via schedule.ts).
- */
-const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
 
 /**
  * Pure factory for the `/users/me` query.
@@ -89,6 +84,6 @@ export const currentUserQueryOptions = () => ({
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
 })

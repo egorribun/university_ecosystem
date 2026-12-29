@@ -32,14 +32,43 @@ def test_prometheus_generator_preserves_actual_rule_groups() -> None:
             encoding="utf-8"
         )
     )
+    gateway = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/gateway.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
     assert alert_contract.rules() == {
         "groups": [
             *manifest["spec"]["groups"],
             *backup["groups"],
             *ws_hub_rules["groups"],
             *audit["groups"],
+            *gateway["groups"],
         ]
     }
+
+
+def test_prometheus_generator_loads_every_deployed_alert_file() -> None:
+    obs_dir = ROOT / "infrastructure/observability"
+    config = yaml.safe_load((obs_dir / "prometheus.yml").read_text(encoding="utf-8"))
+    matched: set[Path] = set()
+    for pattern in config["rule_files"]:
+        matched.update(obs_dir.glob(pattern))
+    matched_names = {path.name for path in matched}
+    assert {
+        "gateway.yaml",
+        "backup.yaml",
+        "ws-hub.yaml",
+        "audit-chain.yaml",
+    } <= matched_names
+
+    generated = alert_contract.rules()["groups"]
+    assert isinstance(generated, list)
+    generated_names = {group["name"] for group in generated}
+    for path in sorted(matched):
+        data = yaml.safe_load(path.read_text(encoding="utf-8"))
+        for group in data["groups"]:
+            assert group["name"] in generated_names, (path.name, group["name"])
 
 
 def _existing_prometheus_image() -> str:
@@ -108,6 +137,7 @@ def test_prometheus_generator_has_ten_actual_metric_boundary_cases() -> None:
     assert tests[10:] == [
         *alert_contract.backup_cases(),
         *alert_contract.audit_cases(),
+        *alert_contract.gateway_cases(),
     ]
     tests = tests[:10]
     by_name = {case["name"]: case for case in tests}
@@ -297,6 +327,45 @@ def test_the_audit_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> No
         assert firing[-1] == int(not name.endswith("-low")), name
 
 
+def test_the_gateway_cases_cover_every_alert_with_a_firing_and_a_quiet_run() -> None:
+    manifest = yaml.safe_load(
+        (ROOT / "infrastructure/observability/alerts/gateway.yaml").read_text(
+            encoding="utf-8"
+        )
+    )
+    rules = [rule for group in manifest["groups"] for rule in group["rules"]]
+    assert {rule["alert"] for rule in rules} == {
+        "GatewayL1CacheEfficiencyLow",
+        "EventImageCleanupRefused",
+    }
+    cases = {case["name"]: case for case in alert_contract.gateway_cases()}
+    for rule in rules:
+        assert {f"{rule['alert']}-high", f"{rule['alert']}-low"} <= set(cases)
+    for name, case in cases.items():
+        firing = [
+            check["exp_samples"][0]["value"]
+            for check in case["promql_expr_test"]
+            if 'alertstate="firing"' in check["expr"]
+        ]
+        assert firing[-1] == int(name.endswith("-high")), name
+
+    auth_go = (ROOT / "services/gateway/middleware/auth.go").read_text(encoding="utf-8")
+    for metric in (
+        "gateway_l1_cache_evictions_total",
+        "gateway_l1_cache_hits_total",
+        "gateway_l1_cache_misses_total",
+    ):
+        assert metric in auth_go, metric
+
+    cleanup_py = (ROOT / "app/services/event_image_cleanup.py").read_text(
+        encoding="utf-8"
+    )
+    assert 'get_periodic_task_metrics("event_image_cleanup")' in cleanup_py
+
+    observability_py = (ROOT / "app/core/observability.py").read_text(encoding="utf-8")
+    assert "_errors_total" in observability_py
+
+
 def _seconds(duration: str) -> int:
     parts = re.findall(r"(\d+)([dhms])", duration)
     assert "".join(number + unit for number, unit in parts) == duration, duration
@@ -460,3 +529,25 @@ def test_ws_hub_dashboard_json_structure() -> None:
         assert isinstance(targets, list) and targets
         for target in targets:
             assert isinstance(target.get("expr"), str) and target["expr"].strip()
+
+
+def test_k8s_container_memory_alert_uses_working_set_and_workload_containers() -> None:
+    manifest = yaml.safe_load(
+        (ROOT / "k8s/monitoring/prometheus-rules.yaml").read_text(encoding="utf-8")
+    )
+    rules = [rule for group in manifest["spec"]["groups"] for rule in group["rules"]]
+    [rule] = [item for item in rules if item.get("alert") == "ContainerMemoryHigh"]
+    expr = rule["expr"]
+
+    assert "container_memory_working_set_bytes" in expr
+    assert "container_memory_usage_bytes" not in expr
+
+    numerator = re.search(r"container_memory_working_set_bytes\{([^}]*)\}", expr)
+    denominator = re.search(
+        r"container_spec_memory_limit_bytes\{([^}]*)\}\s*>\s*0\b", expr
+    )
+    assert numerator is not None
+    assert denominator is not None
+    for selector in (numerator.group(1), denominator.group(1)):
+        assert 'container!=""' in selector
+        assert 'container!="POD"' in selector

@@ -1,12 +1,116 @@
 /// <reference lib="webworker" />
 declare const self: ServiceWorkerGlobalScope
+import { openDB, type DBSchema, type IDBPDatabase } from "idb"
 import { SERVICE_WORKER_MESSAGE_TYPES } from "../constants/serviceWorkerMessages"
 import type { WorkboxPlugin } from "workbox-core"
-import { ExpirationPlugin } from "workbox-expiration"
+import { CacheExpiration, ExpirationPlugin } from "workbox-expiration"
 import { registerRoute } from "workbox-routing"
 import { NetworkFirst } from "workbox-strategies"
 
 const API_CACHE = "api-cache"
+const API_CACHE_EXPIRATION = { maxEntries: 100, maxAgeSeconds: 60 * 60 }
+const EXPIRATION_DB_NAME = "workbox-expiration"
+const EXPIRATION_STORE_NAME = "cache-entries"
+const LEGACY_CACHE_NAMES = new Set([
+  API_CACHE,
+  "api-news-cache",
+  "api-news-interactions",
+  "api-events-cache",
+  "media-public",
+])
+
+interface WorkboxExpirationSchema extends DBSchema {
+  "cache-entries": {
+    key: string
+    value: {
+      id: string
+      url: string
+      cacheName: string
+      timestamp: number
+    }
+    indexes: {
+      cacheName: string
+      timestamp: number
+    }
+  }
+}
+
+function isLegacyCacheName(name: string): boolean {
+  return LEGACY_CACHE_NAMES.has(name)
+}
+
+function isRetiredSessionCacheName(name: string): boolean {
+  return (
+    (isLegacyCacheName(name) ||
+      name.startsWith(`${API_CACHE}:`) ||
+      name.startsWith("media-private:")) &&
+    // A newer login may already own a fresh scope while this purge is pending.
+    (!currentSessionScope || !name.endsWith(`:${currentSessionScope}`))
+  )
+}
+
+async function sweepExpirationMetadata(shouldPurge: (cacheName: string) => boolean): Promise<void> {
+  let db: IDBPDatabase<WorkboxExpirationSchema> | undefined
+  try {
+    db = await openDB<WorkboxExpirationSchema>(EXPIRATION_DB_NAME, 1, {
+      upgrade(database) {
+        const store = database.createObjectStore(EXPIRATION_STORE_NAME, { keyPath: "id" })
+        store.createIndex("cacheName", "cacheName", { unique: false })
+        store.createIndex("timestamp", "timestamp", { unique: false })
+      },
+    })
+    const tx = db.transaction(EXPIRATION_STORE_NAME, "readwrite")
+    const rows = await tx.store.getAll()
+    for (const row of rows) {
+      if (shouldPurge(row.cacheName)) await tx.store.delete(row.id)
+    }
+    await tx.done
+  } catch {
+    // Missing or blocked IndexedDB must not fail cache purges or 401 delivery.
+  } finally {
+    db?.close()
+  }
+}
+
+function isResponseDateFresh(response: Response): boolean {
+  const dateHeader = response.headers.get("date")
+  if (!dateHeader) return true
+  const parsedTime = new Date(dateHeader).getTime()
+  if (Number.isNaN(parsedTime)) return true
+  return parsedTime >= Date.now() - API_CACHE_EXPIRATION.maxAgeSeconds * 1000
+}
+
+function sessionExpirationPlugin(cacheName: string, ownsNow: () => boolean): ExpirationPlugin {
+  const plugin = new ExpirationPlugin(API_CACHE_EXPIRATION)
+  const expiration = new CacheExpiration(cacheName, API_CACHE_EXPIRATION)
+  plugin.cachedResponseWillBeUsed = async ({ event, request, cachedResponse }) => {
+    if (!cachedResponse) return null
+    const isFresh = isResponseDateFresh(cachedResponse)
+    const updateDone = (async () => {
+      try {
+        if (isFresh && ownsNow()) await expiration.updateTimestamp(request.url)
+        if (ownsNow()) await expiration.expireEntries()
+      } catch {
+        // Missing or blocked IndexedDB must not turn a cache hit into an unhandled rejection.
+      } finally {
+        if (!ownsNow()) await deleteCacheAndMetadata(cacheName)
+      }
+    })()
+    event.waitUntil(updateDone)
+    return isFresh ? cachedResponse : null
+  }
+  return plugin
+}
+
+async function deleteCacheAndMetadata(name: string): Promise<void> {
+  await caches.delete(name)
+  try {
+    await new CacheExpiration(name, API_CACHE_EXPIRATION).delete()
+  } catch {
+    // Cache deletion already removed the stored responses; missing or blocked
+    // IndexedDB must not fail the purge or block 401 delivery.
+  }
+}
 /** How long a page may take to re-derive its key before a suspension fails closed. */
 export const SESSION_SUSPENSION_LIMIT_MS = 4_000
 let currentSessionHash: string | null = null
@@ -86,7 +190,8 @@ export async function ownsSession(scope: string | null, lineage: number): Promis
   const pending = suspension
   if (!pending || pending.scope !== scope || pending.lineage !== lineage) return false
   await new Promise<void>((wake) => pending.waiters.push(wake))
-  return currentSessionScope === scope && sessionLineage === lineage
+  // A lineage belongs to one scope, so it alone tells whether that scope is back.
+  return sessionLineage === lineage
 }
 
 /** A restarted worker has no trusted identity. Ask the requesting, controlled
@@ -129,19 +234,8 @@ export async function ensureSessionIdentity(event?: Event): Promise<boolean> {
 
 export async function purgeLegacyCaches() {
   const names = await caches.keys()
-  await Promise.all(
-    names
-      .filter((name) =>
-        [
-          "api-cache",
-          "api-news-cache",
-          "api-news-interactions",
-          "api-events-cache",
-          "media-public",
-        ].includes(name)
-      )
-      .map((name) => caches.delete(name))
-  )
+  await Promise.all(names.filter(isLegacyCacheName).map((name) => deleteCacheAndMetadata(name)))
+  await sweepExpirationMetadata(isLegacyCacheName)
 }
 
 export function getSessionHash() {
@@ -165,10 +259,12 @@ export function allowsStorage(response: Response): boolean {
 
 /** Applies to every private response, including events, attendance, attachments
  * and news interactions. Cookies (especially HttpOnly cookies) are not identity. */
-function sessionCachePlugin(scope: string, cacheName: string): WorkboxPlugin {
+function sessionCachePlugin(
+  scope: string,
+  cacheName: string,
+  ownsNow: () => boolean
+): WorkboxPlugin {
   const lineage = sessionLineage
-  // Storage never waits: a suspended namespace is neither read nor written.
-  const ownsNow = () => currentSessionScope === scope && sessionLineage === lineage
   return {
     cacheWillUpdate: async ({ response }) =>
       ownsNow() && allowsStorage(response) ? response : null,
@@ -176,7 +272,7 @@ function sessionCachePlugin(scope: string, cacheName: string): WorkboxPlugin {
       ownsNow() && cachedResponse && allowsStorage(cachedResponse) ? cachedResponse : null,
     cacheDidUpdate: async () => {
       // cache.put is asynchronous: a logout may finish while it is writing.
-      if (!ownsNow()) await caches.delete(cacheName)
+      if (!ownsNow()) await deleteCacheAndMetadata(cacheName)
     },
     fetchDidSucceed: async ({ response, request }) => {
       if (!(await ownsSession(scope, lineage))) return Response.error()
@@ -234,19 +330,28 @@ export function initApiCaching() {
         !scope ||
         new URL(request.url).pathname === "/api/v1/search" ||
         request.cache === "no-store" ||
-        /\bno-store\b/i.test(request.headers.get("Cache-Control") ?? "")
+        /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {
         // Bypassing storage must not bypass the session response fence.
         const response = await fetch(request)
         return (await ownsSession(scope, lineage)) ? response : Response.error()
       }
       const cacheName = `${API_CACHE}:${scope}`
+      // Storage never waits: a suspended namespace is neither read nor written.
+      const ownsNow = () => sessionLineage === lineage
       const strategy = new NetworkFirst({
         cacheName,
         networkTimeoutSeconds: 5,
         plugins: [
-          sessionCachePlugin(scope, cacheName),
-          new ExpirationPlugin({ maxEntries: 100, maxAgeSeconds: 60 * 60 }),
+          sessionCachePlugin(scope, cacheName, ownsNow),
+          sessionExpirationPlugin(cacheName, ownsNow),
+          {
+            cacheDidUpdate: async () => {
+              // ExpirationPlugin updates IndexedDB after plugins[0]; clean up if
+              // logout landed while the write was still running.
+              if (!ownsNow()) await deleteCacheAndMetadata(cacheName)
+            },
+          },
         ],
       })
       let timer: ReturnType<typeof setTimeout> | undefined
@@ -287,21 +392,9 @@ export async function clearSessionCaches() {
   setSessionHash(null)
   const cacheNames = await caches.keys()
   await Promise.all(
-    cacheNames
-      .filter(
-        (name) =>
-          (name === API_CACHE ||
-            name.startsWith(`${API_CACHE}:`) ||
-            name.startsWith("media-private:") ||
-            name === "media-public" ||
-            name === "api-news-cache" ||
-            name === "api-news-interactions" ||
-            name === "api-events-cache") &&
-          // A newer login may already own a fresh scope while this purge is pending.
-          (!currentSessionScope || !name.endsWith(`:${currentSessionScope}`))
-      )
-      .map((name) => caches.delete(name))
+    cacheNames.filter(isRetiredSessionCacheName).map((name) => deleteCacheAndMetadata(name))
   )
+  await sweepExpirationMetadata(isRetiredSessionCacheName)
 }
 
 /** A page re-deriving its session key closes the current namespace exactly like a

@@ -31,6 +31,7 @@ const {
       isLoading: boolean
       isFetching: boolean
       isError?: boolean
+      refetch?: () => unknown
     },
   },
   mockNavigate: vi.fn(),
@@ -96,12 +97,16 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "en", setLanguage: vi.fn() }),
 }))
-vi.mock("@/contexts/CampusTimezoneContext", () => ({
-  useCampusTimezone: () =>
+vi.mock("@/contexts/CampusTimezoneContext", () => {
+  const readCampusZone = () =>
     campusZone.current === undefined
       ? Intl.DateTimeFormat().resolvedOptions().timeZone
-      : campusZone.current,
-}))
+      : campusZone.current
+  return {
+    useCampusTimezone: readCampusZone,
+    useCampusDisplayTimezone: readCampusZone,
+  }
+})
 vi.mock("@/hooks/useDashboardEvents", () => ({
   useDashboardEvents: () => eventsState.current,
   prefetchDashboardEvents: mockPrefetchDashboardEvents,
@@ -357,10 +362,15 @@ describe("EventsCard", () => {
     expect(screen.queryByText("dashboard:events.empty")).not.toBeInTheDocument()
   })
 
-  it("shows no events until the campus timezone is known", () => {
+  it("shows the loading state until the campus timezone is known", () => {
     campusZone.current = null
     renderCard()
-    expect(screen.getByText("dashboard:events.empty")).toBeInTheDocument()
+    expect(screen.getByText("dashboard:events.heading").closest("[aria-busy]")).toHaveAttribute(
+      "aria-busy",
+      "true"
+    )
+    expect(screen.getByRole("presentation").querySelectorAll('[aria-busy="true"]')).toHaveLength(9)
+    expect(screen.queryByText("dashboard:events.empty")).not.toBeInTheDocument()
     expect(screen.queryByRole("list")).not.toBeInTheDocument()
   })
 
@@ -627,18 +637,6 @@ describe("EventsCard", () => {
       expect.stringContaining(location)
     )
   }
-
-  it("absorbs a rejected lazy page prefetch", async () => {
-    vi.doMock("@/pages/Events", () => {
-      throw new Error("chunk unavailable")
-    })
-    renderCard()
-
-    fireEvent.pointerDown(screen.getByRole("link", { name: "dashboard:aria.viewAllEvents" }))
-    await vi.waitFor(() => expect(mockPrefetchDashboardEvents).toHaveBeenCalledOnce())
-    await Promise.resolve()
-    vi.doUnmock("@/pages/Events")
-  })
 
   it("filters invalid and missing dates, navigates today events, and renders no location badge", async () => {
     reducedMotion.value = false

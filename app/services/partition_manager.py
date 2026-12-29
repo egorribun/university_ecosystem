@@ -7,10 +7,12 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import text
+from sqlalchemy import DateTime, bindparam, column, delete, text
+from sqlalchemy import table as sql_table
 from sqlalchemy.exc import OperationalError as SAOperationalError
 from sqlalchemy.exc import ProgrammingError as SAProgrammingError
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.sql.elements import quoted_name
 
 from app.core.database import engine
 from app.core.logging import get_logger
@@ -30,8 +32,8 @@ _RANGE_PARTITION_BOUND_RE = re.compile(
 )
 
 PARTITIONED_TABLES = [
-    ("notifications", "created_at"),
     ("notification_deliveries", "attempted_at"),
+    ("notifications", "created_at"),
     ("data_access_logs", "created_at"),
     ("failed_login_attempts", "attempted_at"),
 ]
@@ -41,6 +43,7 @@ PARTITIONED_TABLES = [
 # leaf is swept after each privileged maintenance run.
 _AUDIT_PARTITION_TABLE = "data_access_logs"
 _RUNTIME_ROLE = "ue_app"
+_PARTITION_PRUNE_LOCK_TIMEOUT_MS = 250
 
 
 class PartitionMaintenanceError(RuntimeError):
@@ -214,7 +217,11 @@ class _PartitionCandidate:
 
 
 @asynccontextmanager
-async def _bounded_partition_statement(conn: Any) -> AsyncIterator[None]:
+async def _bounded_partition_statement(
+    conn: Any,
+    *,
+    lock_timeout_ms: int | None = None,
+) -> AsyncIterator[None]:
     """Bound catalog/DDL waits without changing the caller's timeout or transaction."""
     async with conn.begin_nested():
         timeout_result = await conn.execute(
@@ -229,7 +236,29 @@ async def _bounded_partition_statement(conn: Any) -> AsyncIterator[None]:
             text("SELECT pg_catalog.set_config('statement_timeout', :timeout, true)"),
             {"timeout": f"{bounded_timeout_ms}ms"},
         )
+        previous_lock_timeout_ms: int | None = None
+        if lock_timeout_ms is not None:
+            lock_timeout_result = await conn.execute(
+                text(
+                    "SELECT setting FROM pg_catalog.pg_settings "
+                    "WHERE name = 'lock_timeout'"
+                )
+            )
+            previous_lock_timeout_ms = int(lock_timeout_result.scalar_one())
+            bounded_lock_timeout_ms = min(
+                previous_lock_timeout_ms or lock_timeout_ms,
+                lock_timeout_ms,
+            )
+            await conn.execute(
+                text("SELECT pg_catalog.set_config('lock_timeout', :timeout, true)"),
+                {"timeout": f"{bounded_lock_timeout_ms}ms"},
+            )
         yield
+        if previous_lock_timeout_ms is not None:
+            await conn.execute(
+                text("SELECT pg_catalog.set_config('lock_timeout', :timeout, true)"),
+                {"timeout": f"{previous_lock_timeout_ms}ms"},
+            )
         await conn.execute(
             text("SELECT pg_catalog.set_config('statement_timeout', :timeout, true)"),
             {"timeout": f"{previous_timeout_ms}ms"},
@@ -326,6 +355,8 @@ async def _prune_expired_partition(
     retention_days: int,
     rust: Any,
     candidate: _PartitionCandidate,
+    *,
+    failed_prunes: list[str] | None = None,
 ) -> bool:
     """Drop only a still-attached, expired monthly leaf; caller owns the transaction."""
     if not _expired_partition_has_matching_bounds(table, candidate, retention_days):
@@ -347,7 +378,9 @@ async def _prune_expired_partition(
     try:
         # The savepoint lets a missing relation or NOWAIT conflict fail safely
         # without rolling back a transaction owned by the caller.
-        async with _bounded_partition_statement(conn):
+        async with _bounded_partition_statement(
+            conn, lock_timeout_ms=_PARTITION_PRUNE_LOCK_TIMEOUT_MS
+        ):
             isolation_result = await conn.execute(
                 text("SELECT pg_catalog.current_setting('transaction_isolation')")
             )
@@ -381,13 +414,57 @@ async def _prune_expired_partition(
                 table, candidate, retention_days
             )
             if valid:
+                if table == "notifications":
+                    for start_bound, end_bound in _RANGE_PARTITION_BOUND_RE.findall(
+                        candidate.partition_bound.strip()
+                    ):
+                        deliveries_table = sql_table(
+                            quoted_name("notification_deliveries", True),
+                            schema=quoted_name(candidate.parent_schema, True),
+                        )
+                        notification_created_at: Any = column(
+                            "notification_created_at", DateTime(timezone=True)
+                        )
+                        await conn.execute(
+                            delete(deliveries_table).where(
+                                notification_created_at
+                                >= bindparam(
+                                    "start_bound",
+                                    _normalise_partition_timestamp(start_bound),
+                                    type_=DateTime(timezone=True),
+                                ),
+                                notification_created_at
+                                < bindparam(
+                                    "end_bound",
+                                    _normalise_partition_timestamp(end_bound),
+                                    type_=DateTime(timezone=True),
+                                ),
+                            )
+                        )
+                    await conn.exec_driver_sql(
+                        f"ALTER TABLE {parent} DETACH PARTITION {child}"
+                    )
                 await conn.exec_driver_sql(f"DROP TABLE {child}")
     except (OSError, ConnectionError, SQLAlchemyError, TypeError, ValueError) as exc:
+        orig = getattr(exc, "orig", None)
+        if any(
+            getattr(err, "sqlstate", None) == "55P03"
+            or getattr(err, "pgcode", None) == "55P03"
+            for err in (exc, orig, getattr(orig, "__cause__", None))
+        ):
+            logger.warning(
+                "Deferring prune of busy partition %s (%s)",
+                candidate.partition_name,
+                type(exc).__name__,
+            )
+            return False
         logger.warning(
             "Could not safely prune partition %s (%s)",
             candidate.partition_name,
             type(exc).__name__,
         )
+        if failed_prunes is not None:
+            failed_prunes.append(candidate.partition_name)
         return False
     if valid:
         logger.info("Pruned old partition %s", candidate.partition_name)
@@ -402,8 +479,9 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
 
     Returns False, without any DDL, when this login cannot create tables: the
     runtime role is refused and the migrator maintenance step does the work.
-    With ``strict``, a failed partition creation raises PartitionMaintenanceError
-    after isolation has run, instead of being logged and skipped.
+    With ``strict``, a failed partition creation or prune raises
+    PartitionMaintenanceError after isolation has run, instead of only being
+    logged.
     """
     from app.core.config import settings
 
@@ -547,6 +625,8 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                         exception_type=type(exc).__name__,
                     )
 
+        failed_prunes: list[str] = []
+
         # 2. Prune old partitions
         retention_days = settings.partition_retention_days
         if retention_days > 0:
@@ -579,6 +659,7 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
                             retention_days,
                             rust_ext,
                             candidate,
+                            failed_prunes=failed_prunes,
                         )
                         # Release parent/child locks before examining the next candidate.
                         await conn.commit()
@@ -589,9 +670,18 @@ async def ensure_partitions_exist(*, strict: bool = False) -> bool:
         # 3. Isolate audit leaves that predate this code, such as baseline leaves
         # that were created while ue_app still held the default-privilege grants.
         await _isolate_audit_partitions(conn)
-        if strict and failed_creations:
+        if strict and (failed_creations or failed_prunes):
+            if failed_creations and not failed_prunes:
+                raise PartitionMaintenanceError(
+                    f"{failed_creations} partition creation(s) failed"
+                )
+            if failed_prunes and not failed_creations:
+                raise PartitionMaintenanceError(
+                    f"{len(failed_prunes)} partition prune(s) failed"
+                )
             raise PartitionMaintenanceError(
-                f"{failed_creations} partition creation(s) failed"
+                f"{failed_creations} partition creation(s) and "
+                f"{len(failed_prunes)} partition prune(s) failed"
             )
         return True
 

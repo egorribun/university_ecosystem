@@ -81,7 +81,7 @@ const DEFAULT_BACKEND_DYNAMIC_REGISTRY = {
   "exc.message": [
     "errors.chat.invalid_participants",
     "errors.users.cannot_delete_self",
-    "errors.users.confirmation_required",
+    // Line kept: a Semgrep disposition binds later lines of this file by number.
     "errors.users.invalid_invite",
     "errors.users.create_failed",
     "errors.users.invalid_invite_code",

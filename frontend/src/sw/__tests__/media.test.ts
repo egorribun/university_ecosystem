@@ -5,10 +5,14 @@ const { registerRouteMock, getSessionHashMock, fetchMock, publicCache, privateCa
     const publicCache = {
       match: vi.fn(),
       put: vi.fn(),
+      keys: vi.fn().mockResolvedValue([]),
+      delete: vi.fn().mockResolvedValue(true),
     }
     const privateCache = {
       match: vi.fn(),
       put: vi.fn(),
+      keys: vi.fn().mockResolvedValue([]),
+      delete: vi.fn().mockResolvedValue(true),
     }
     return {
       registerRouteMock: vi.fn(),
@@ -39,6 +43,9 @@ vi.mock("workbox-cacheable-response", () => ({
 vi.mock("workbox-expiration", () => ({
   ExpirationPlugin: class {
     constructor(public readonly options: unknown) {}
+  },
+  CacheExpiration: class {
+    delete = async () => undefined
   },
 }))
 
@@ -199,6 +206,7 @@ describe("service-worker media cache", () => {
     for (const sensitivePath of [
       "/api/v1/secret.png",
       "/api/v1/users/me",
+      "/users/me",
       "/auth/login",
       "/csrf",
     ]) {

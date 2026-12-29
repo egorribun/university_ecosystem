@@ -8,6 +8,7 @@ from sqlalchemy.sql import Executable
 
 import app.models as models
 from app.repositories.user_stats_repository import (
+    UserAttendanceRow,
     UserStatsRepository,
     _as_utc,
     _attendance_statement,
@@ -91,19 +92,19 @@ async def test_attendance_rows_name_only_current_registrations(
         utc(row.starts_at): (
             bool(row.is_registered),
             row.title,
-            utc(row.registered_at),
         )
         for row in rows
     } == {
         starts["first moment of the window"]: (
             True,
             "first moment of the window",
-            registered_at,
         ),
-        starts["previous window"]: (True, None, None),
-        starts["missed"]: (False, None, None),
-        starts["attended"]: (True, "attended", registered_at),
+        starts["previous window"]: (True, None),
+        starts["missed"]: (False, None),
+        starts["attended"]: (True, "attended"),
     }
+    assert all(not hasattr(row, "registered_at") for row in rows)
+    assert "registered_at" not in UserAttendanceRow.__dataclass_fields__
 
 
 NOW = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
@@ -194,23 +195,23 @@ async def test_attendance_statement_masks_previous_registered_and_current_unregi
     ).all()
     by_start = {_as_utc(row.starts_at): row for row in rows}
 
-    # Registered event in [previous_start, window_start) masks title/registered_at.
+    # Registered event in [previous_start, window_start) masks title.
     prev_row = by_start[previous_registered_start]
     assert prev_row.is_registered is True
     assert prev_row.title is None
-    assert prev_row.registered_at is None
+    assert not hasattr(prev_row, "registered_at")
 
-    # Unregistered event in [window_start, now) masks title/registered_at.
+    # Unregistered event in [window_start, now) masks title.
     unreg_row = by_start[current_unregistered_start]
     assert unreg_row.is_registered is False
     assert unreg_row.title is None
-    assert unreg_row.registered_at is None
+    assert not hasattr(unreg_row, "registered_at")
 
-    # Registered event in [window_start, now) preserves title/registered_at.
+    # Registered event in [window_start, now) preserves title.
     reg_row = by_start[current_registered_start]
     assert reg_row.is_registered is True
     assert reg_row.title == "Current Registered Event"
-    assert _as_utc(reg_row.registered_at) == registered_at
+    assert not hasattr(reg_row, "registered_at")
 
 
 @pytest.mark.asyncio

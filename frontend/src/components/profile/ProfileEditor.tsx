@@ -11,7 +11,6 @@ type ProfileEditorProps = {
   fullNameInputRef?: Ref<HTMLInputElement>
   setFullName: (val: string) => void
   email: string
-  setEmail: (val: string) => void
   telegram: string
   setTelegram: (val: string) => void
   about: string

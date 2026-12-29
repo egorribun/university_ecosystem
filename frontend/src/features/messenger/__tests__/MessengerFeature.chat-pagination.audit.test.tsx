@@ -362,13 +362,21 @@ describe("loaded chat-list lifetime", () => {
       next_cursor: null,
     })
 
-    // Selecting the tail chat invokes the real markRead mutation, which invalidates
-    // the shared list observed by both the controller and MessengerProvider.
+    // Selecting the tail chat refetches the loaded extent for the visit and
+    // then invokes the real markRead mutation, which invalidates the shared
+    // list observed by both the controller and MessengerProvider.
     state.chatId = "chat-21"
     rerender()
     await waitFor(() => expect(chatApi.markRead).toHaveBeenCalledWith("chat-21"))
     await waitFor(() =>
-      expect(cursors).toEqual([undefined, "chat-page-2", undefined, "chat-page-2"])
+      expect(cursors).toEqual([
+        undefined,
+        "chat-page-2",
+        undefined,
+        "chat-page-2",
+        undefined,
+        "chat-page-2",
+      ])
     )
     await waitFor(() => expect(client.isFetching()).toBe(0))
     expect(result.current.activeChat?.id).toBe("chat-21")

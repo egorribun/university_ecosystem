@@ -22,6 +22,8 @@ vi.mock("@/app/logger", () => ({ logError: vi.fn() }))
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
 import type { Event } from "@/types/Event"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const event: Event = {
   id: "evt-1",
   title: "Workshop",
@@ -155,7 +157,8 @@ describe("closing the event edit form", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    await user.upload(fileInput, new File(["image"], "cover.png", { type: "image/png" }))
+    await user.upload(fileInput, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+    await screen.findByAltText("events:alt.preview")
 
     await user.keyboard("{Escape}")
 

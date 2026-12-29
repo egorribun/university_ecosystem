@@ -21,6 +21,7 @@ from pathlib import Path
 import pytest
 
 from scripts.seed_identity import owned_seed_tenant_id
+from tests.helpers.comment_stripping import strip_powershell_comments
 from tests.test_start_docker_live_owner_key import _git
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -46,7 +47,6 @@ PORT_NAMES = (
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",
-    "PYROSCOPE",
     "CADDY_HTTP",
     "CADDY_HTTPS",
     "MAILPIT",
@@ -94,13 +94,37 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
     return project, tmp_path / "temp" / "ue-live-acceptance" / "run-36854541120"
 
 
+def _extract_config_revision_paths(launcher: str) -> set[str]:
+    active = strip_powershell_comments(launcher)
+    fn_match = re.search(r"(?m)^\s*function\s+Ensure-DockerConfigRevision\s*\{", active)
+    assert fn_match is not None, "Ensure-DockerConfigRevision function not found"
+    depth = 1
+    pos = fn_match.end()
+    while pos < len(active) and depth > 0:
+        if active[pos] == "{":
+            depth += 1
+        elif active[pos] == "}":
+            depth -= 1
+        pos += 1
+    assert depth == 0, "Ensure-DockerConfigRevision block is unterminated"
+    body = active[fn_match.end() : pos - 1]
+    array_matches = re.findall(
+        r"\$relativePaths\s*=\s*@\((.*?)\)", body, flags=re.DOTALL
+    )
+    assert len(array_matches) == 1, (
+        "Expected one $relativePaths array in Ensure-DockerConfigRevision"
+    )
+    return set(re.findall(r"""['"]([^'"]+)['"]""", array_matches[0]))
+
+
 def test_config_revision_covers_every_prometheus_rule_file() -> None:
     # A file outside the list changes without the running Prometheus being recreated.
     launcher = (ROOT / "start-docker.ps1").read_text(encoding="utf-8")
+    listed_paths = _extract_config_revision_paths(launcher)
     rules = sorted((ROOT / "infrastructure/observability/alerts").glob("*.yaml"))
     assert rules
     for rule_file in rules:
-        assert f'"{rule_file.relative_to(ROOT).as_posix()}",' in launcher
+        assert rule_file.relative_to(ROOT).as_posix() in listed_paths
 
 
 def _committed_bootstrap_source(project: Path) -> str:

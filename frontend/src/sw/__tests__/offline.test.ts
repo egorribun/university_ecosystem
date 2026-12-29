@@ -8,7 +8,7 @@ import {
   storePendingReport,
   readPendingReports,
   sanitizeReportPayload,
-  processPendingReports,
+  processOfflineQueues,
   addRecord,
   discardSessionRecords,
   STORES,
@@ -16,7 +16,6 @@ import {
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))
@@ -177,7 +176,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
 
@@ -200,7 +199,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       const remaining = await readPendingReports()
@@ -219,7 +218,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toEqual([
@@ -238,7 +237,7 @@ describe("Service Worker - Offline Storage & Sync", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toEqual([stored])

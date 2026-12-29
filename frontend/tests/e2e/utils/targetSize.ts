@@ -2,10 +2,6 @@ import { expect, type Locator } from "@playwright/test"
 
 type TargetGeometry = {
   height: number
-  paddingBottom: number
-  paddingLeft: number
-  paddingRight: number
-  paddingTop: number
   width: number
 }
 
@@ -16,13 +12,8 @@ async function readTargetGeometry(locator: Locator, label: string): Promise<Targ
 
   return locator.evaluate((element) => {
     const rect = element.getBoundingClientRect()
-    const style = getComputedStyle(element)
     return {
       height: rect.height,
-      paddingBottom: Number.parseFloat(style.paddingBottom),
-      paddingLeft: Number.parseFloat(style.paddingLeft),
-      paddingRight: Number.parseFloat(style.paddingRight),
-      paddingTop: Number.parseFloat(style.paddingTop),
       width: rect.width,
     }
   })
@@ -66,29 +57,4 @@ export async function assertControlTarget(locator: Locator, label: string): Prom
     geometry.height,
     `${label}: expected height >= 44 CSS px, observed ${geometry.height.toFixed(2)} CSS px`
   ).toBeGreaterThanOrEqual(44)
-}
-
-export async function assertTextLinkTarget(locator: Locator, label: string): Promise<void> {
-  const geometry = await readTargetGeometry(locator, label)
-
-  expect(
-    geometry.height,
-    `${label}: expected height >= 24 CSS px, observed ${geometry.height.toFixed(2)} CSS px`
-  ).toBeGreaterThanOrEqual(24)
-  expect(
-    geometry.paddingLeft,
-    `${label}: expected left padding >= 8 CSS px, observed ${geometry.paddingLeft.toFixed(2)} CSS px`
-  ).toBeGreaterThanOrEqual(8)
-  expect(
-    geometry.paddingRight,
-    `${label}: expected right padding >= 8 CSS px, observed ${geometry.paddingRight.toFixed(2)} CSS px`
-  ).toBeGreaterThanOrEqual(8)
-  expect(
-    geometry.paddingTop,
-    `${label}: expected top padding >= 6 CSS px, observed ${geometry.paddingTop.toFixed(2)} CSS px`
-  ).toBeGreaterThanOrEqual(6)
-  expect(
-    geometry.paddingBottom,
-    `${label}: expected bottom padding >= 6 CSS px, observed ${geometry.paddingBottom.toFixed(2)} CSS px`
-  ).toBeGreaterThanOrEqual(6)
 }

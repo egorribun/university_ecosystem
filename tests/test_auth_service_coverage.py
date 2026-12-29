@@ -121,53 +121,6 @@ async def test_initiate_email_change_email_in_use(auth_service, request_mock):
         auth_service.user_repo.check_email_exists = AsyncMock(return_value=True)
 
         with pytest.raises(HTTPException) as exc:
-            await auth_service.initiate_email_change(
-                user, payload, request_mock, MagicMock()
-            )
+            await auth_service.initiate_email_change(user, payload, request_mock)
 
         assert exc.value.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_confirm_email_change_expired_token(auth_service, request_mock):
-    user = MagicMock(spec=models.User)
-    user.id = 1
-
-    record = MagicMock()
-    record.user_id = 1
-    record.used = False
-    record.expires_at = datetime.now(UTC) - timedelta(minutes=1)
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-
-    with pytest.raises(HTTPException) as exc:
-        await auth_service.confirm_email_change(user, "token", request_mock)
-
-    assert exc.value.status_code == 400
-
-
-@pytest.mark.asyncio
-async def test_confirm_email_change_conflict(auth_service, request_mock):
-    user = MagicMock(spec=models.User)
-    user.id = 1
-
-    record = MagicMock()
-    record.id = 100
-    record.user_id = 1
-    record.used = False
-    record.new_email = "conflict@example.com"
-    record.expires_at = datetime.now(UTC) + timedelta(minutes=10)
-
-    auth_service.auth_repo.get_valid_email_change_token = AsyncMock(return_value=record)
-    auth_service.user_repo.check_email_exists = AsyncMock(return_value=True)
-    auth_service.auth_repo.mark_email_change_token_used = AsyncMock()
-    auth_service.auth_repo.invalidate_other_email_change_tokens = AsyncMock()
-
-    # Mock attach_pending_email to avoid DB calls
-    with patch("app.services.auth_service.attach_pending_email", AsyncMock()):
-        with pytest.raises(HTTPException) as exc:
-            await auth_service.confirm_email_change(user, "token", request_mock)
-
-        assert exc.value.status_code == 400
-
-    auth_service.auth_repo.mark_email_change_token_used.assert_called_with(100)

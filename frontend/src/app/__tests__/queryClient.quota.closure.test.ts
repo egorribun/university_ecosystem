@@ -300,7 +300,7 @@ describe("queryClient quota closure paths", () => {
   })
 
   it("uses an explicit application version buster when configured", async () => {
-    vi.stubEnv("VITE_APP_VERSION", "2026.09.01")
+    vi.stubEnv("VITE_APP_RELEASE", "2026.09.01")
     const { persistOptions } = await import("@/app/queryClient")
 
     expect(persistOptions.buster).toBe("2026.09.01")

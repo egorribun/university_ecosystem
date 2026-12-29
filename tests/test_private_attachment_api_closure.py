@@ -249,6 +249,8 @@ async def test_chat_attachment_download_denies_non_member_and_missing_values() -
         )
     assert missing_chat.value.status_code == 404
 
+    db.get.reset_mock()
+    db.execute.reset_mock()
     with pytest.raises(HTTPException) as invalid:
         await call_injected(
             chat_api.download_chat_attachment,
@@ -259,6 +261,9 @@ async def test_chat_attachment_download_denies_non_member_and_missing_values() -
             provides={"AsyncDatabaseSession": db},
         )
     assert invalid.value.status_code == 404
+    assert invalid.value.detail == "Not found"
+    db.get.assert_not_awaited()
+    db.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -556,6 +561,9 @@ async def test_event_file_download_missing_parent_file_storage_and_id() -> None:
     assert missing_event.value.status_code == 404
     checker.check_permission.assert_not_awaited()
 
+    db.get.reset_mock()
+    db.execute.reset_mock()
+    checker.check_permission.reset_mock()
     with patch.object(events_api, "resolve_locale", return_value="en"):
         with pytest.raises(HTTPException) as invalid:
             await call_injected(
@@ -568,6 +576,10 @@ async def test_event_file_download_missing_parent_file_storage_and_id() -> None:
                 provides={"AsyncDatabaseSession": db},
             )
     assert invalid.value.status_code == 404
+    assert invalid.value.detail == "Not found"
+    db.get.assert_not_awaited()
+    db.execute.assert_not_awaited()
+    checker.check_permission.assert_not_awaited()
 
     db.get.return_value = SimpleNamespace(id=event_id, is_active=True)
     files = [SimpleNamespace(file_url="/static/event_files/event_other/other.pdf")]

@@ -470,6 +470,10 @@ class TestMfaSettingsMixin:
             SecuritySettings()
         assert "MFA_TOTP_ISSUER must not be empty" in str(exc.value)
 
+    def test_totp_issuer_default(self, monkeypatch):
+        monkeypatch.delenv("MFA_TOTP_ISSUER", raising=False)
+        assert SecuritySettings().mfa_totp_issuer == "GUU Ecosystem"
+
     def test_totp_issuer_valid(self, monkeypatch):
         monkeypatch.setenv("MFA_TOTP_ISSUER", "  My University  ")
         s = SecuritySettings()

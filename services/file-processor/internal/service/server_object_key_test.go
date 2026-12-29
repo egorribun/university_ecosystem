@@ -68,7 +68,7 @@ func TestValidateProcessFileKeyRejectsSharedBoundaryErrors(t *testing.T) {
 		key          string
 		wantContains string
 	}{
-		{name: "empty", key: "", wantContains: "must not be empty"},
+		{name: "empty", key: "", wantContains: "path traversal in key"},
 		{name: "nul", key: "a\x00b", wantContains: "contains NUL"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

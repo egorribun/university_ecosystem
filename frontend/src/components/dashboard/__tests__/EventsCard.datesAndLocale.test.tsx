@@ -1,8 +1,9 @@
 import type { AnchorHTMLAttributes, ReactNode } from "react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { render, screen, within } from "@testing-library/react"
+import { act, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { DashboardEvent } from "@/hooks/useDashboardEvents"
+import { mockBrowserTimeZone } from "@/tests/helpers/browserTimeZone"
 
 const { eventsState, mockNavigate } = vi.hoisted(() => ({
   eventsState: {
@@ -55,6 +56,7 @@ describe("EventsCard date boundary handling", () => {
 
   afterEach(() => {
     window.localStorage.removeItem("ue:language")
+    vi.unstubAllGlobals()
     vi.useRealTimers()
   })
 
@@ -100,5 +102,59 @@ describe("EventsCard date boundary handling", () => {
     expect(
       within(todayList).getByRole("button", { name: "Ended previous day" })
     ).toBeInTheDocument()
+  })
+
+  it("falls back to the browser timezone online when campus config fails", async () => {
+    vi.setSystemTime(new Date("2026-06-15T22:00:00.000Z"))
+    const fetchMock = vi.fn().mockRejectedValue(new Error("config failed"))
+    vi.stubGlobal("fetch", fetchMock)
+    eventsState.current = {
+      data: [
+        {
+          id: "evt-browser-fallback",
+          title: "Late campus talk",
+          starts_at: "2026-06-15T22:30:00.000Z",
+          location: "Main Hall",
+        },
+      ],
+      isPending: false,
+      isLoading: false,
+      isFetching: false,
+      isError: false,
+    }
+
+    const browser = mockBrowserTimeZone("Europe/Istanbul")
+    try {
+      const queryClient = new QueryClient()
+      render(
+        <QueryClientProvider client={queryClient}>
+          <LanguageProvider>
+            <CampusTimezoneProvider timeZone={null}>
+              <EventsCard />
+            </CampusTimezoneProvider>
+          </LanguageProvider>
+        </QueryClientProvider>
+      )
+
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(fetchMock).toHaveBeenCalledWith("/api/v1/campus/config", expect.any(Object))
+      const card = screen.getByRole("heading", { name: "Events" }).closest("[aria-busy]")
+      expect(card).toHaveAttribute("aria-busy", "false")
+      expect(screen.queryByRole("presentation")).not.toBeInTheDocument()
+      const todayList = screen.getByRole("list", { name: "Events happening today" })
+      const eventButton = within(todayList).getByRole("button", { name: "Late campus talk" })
+      expect(within(eventButton).getByText("01:30")).toBeInTheDocument()
+      expect(within(eventButton).getByText("16")).toBeInTheDocument()
+      expect(within(eventButton).getByText("Jun")).toBeInTheDocument()
+      expect(eventButton).toHaveAccessibleDescription(
+        "Starts on June 16, 2026 at 01:30 01:30 Main Hall"
+      )
+    } finally {
+      browser.restore()
+    }
   })
 })

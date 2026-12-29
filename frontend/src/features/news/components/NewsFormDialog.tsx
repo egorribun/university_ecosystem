@@ -4,7 +4,6 @@ import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 import { Camera as PhotoCamera } from "lucide-react"
 import { useForm, Controller } from "react-hook-form"
-import { valibotResolver } from "@hookform/resolvers/valibot"
 import { textProcessingError } from "@/features/news/textProcessingError"
 import { Dialog, DialogActions, DialogContent, DialogTitle, Alert } from "@/components/settings"
 import { Button } from "@/components/ui/Button"
@@ -17,7 +16,7 @@ import { cn } from "@/utils/cn"
 import {
   NEWS_CONTENT_MAX_LENGTH,
   NEWS_TITLE_MAX_LENGTH,
-  newsFormSchema,
+  newsFormResolver,
   type NewsFormValues,
 } from "@/features/news/schema"
 import {
@@ -36,11 +35,10 @@ type FieldProps = {
   htmlFor: string
   children: React.ReactNode
   error?: string
-  errorId?: string
   required?: boolean
 }
 
-function Field({ label, htmlFor, children, error, errorId, required = false }: FieldProps) {
+function Field({ label, htmlFor, children, error, required = false }: FieldProps) {
   return (
     <div className="space-y-2">
       <label htmlFor={htmlFor} className="text-sm font-medium text-(--text-secondary)">
@@ -49,7 +47,7 @@ function Field({ label, htmlFor, children, error, errorId, required = false }: F
       </label>
       {children}
       {error ? (
-        <p id={errorId ?? `${htmlFor}-error`} role="alert" className={errorClassName}>
+        <p id={`${htmlFor}-error`} role="alert" className={errorClassName}>
           {error}
         </p>
       ) : null}
@@ -78,7 +76,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
     watch,
     formState: { errors, isSubmitting, isValid },
   } = useForm<NewsFormValues>({
-    resolver: valibotResolver(newsFormSchema),
+    resolver: newsFormResolver,
     mode: "onChange",
   })
 
@@ -88,6 +86,7 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const [imageLoading, setImageLoading] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const submittingRef = useRef(false)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -204,8 +203,13 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   }
 
   const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (submittingRef.current) return
+    submittingRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext))(event)
+    return handleSubmit((data) => onSubmit(data, telemetryContext))(event).finally(() => {
+      submittingRef.current = false
+    })
   }
 
   return (
@@ -216,7 +220,6 @@ export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
         onClose={requestClose}
         keepTrapOnEscape
         maxWidth="lg"
-        fullWidth
         ariaLabelledBy={titleId}
         ariaDescribedBy={descriptionId}
       >

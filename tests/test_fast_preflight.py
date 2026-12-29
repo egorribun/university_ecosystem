@@ -98,10 +98,16 @@ def test_default_checks_cover_frontend_backend_harness_and_focused_contracts() -
         "scripts/generate_message_contract.py",
         "--check",
     )
-    assert Path(checks[0].command[0]).name.lower() in {"npm", "npm.cmd"}
-    assert checks[0].command[1:3] == ("run", "typecheck")
+    # Both type checks run in the one type check slot of the computer.
+    runner = str(Path("/repo") / ".agents/hooks/run_in_type_check_slot.py")
+    for name in ("frontend-typecheck", "backend-typecheck"):
+        assert by_name[name].command[:3] == (sys.executable, runner, "--")
+        assert by_name[name].wait_seconds == 600
+    frontend_typecheck = by_name["frontend-typecheck"].command[3:]
+    assert Path(frontend_typecheck[0]).name.lower() in {"npm", "npm.cmd"}
+    assert frontend_typecheck[1:3] == ("run", "typecheck")
     assert checks[1].command[1:3] == ("run", "lint")
-    assert by_name["backend-typecheck"].command[:3] == (sys.executable, "-m", "mypy")
+    assert by_name["backend-typecheck"].command[3:6] == (sys.executable, "-m", "mypy")
     assert by_name["backend-lint"].command[:3] == (sys.executable, "-m", "ruff")
     assert by_name["verify-harness"].command[:2] == (
         sys.executable,
@@ -177,6 +183,35 @@ def test_run_checks_executes_all_checks_and_preserves_spec_order(
 
     assert [result.name for result in results] == ["first", "second", "third"]
     assert sorted(started) == ["first", "second", "third"]
+
+
+def test_a_type_check_keeps_its_own_time_while_it_waits_for_the_slot(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    repo_root = Path(__file__).resolve().parents[1]
+    runner = repo_root / ".agents/hooks/run_in_type_check_slot.py"
+    assert "\nWAIT_SECONDS = 600\n" in runner.read_text(encoding="utf-8")
+    seen: dict[str, float] = {}
+
+    def fake_run(
+        check: fast_preflight.CheckSpec, **options: object
+    ) -> fast_preflight.CheckResult:
+        seen[check.name] = float(str(options["timeout_seconds"]))
+        return fast_preflight.CheckResult(
+            check.name, check.command, "passed", 0, 0.0, "", ""
+        )
+
+    monkeypatch.setattr(fast_preflight, "run_check", fake_run)
+    checks = tuple(
+        check
+        for check in fast_preflight.default_checks(repo_root)
+        if check.name in {"frontend-typecheck", "backend-lint"}
+    )
+    fast_preflight.run_checks(
+        checks, repo_root=tmp_path, max_workers=2, timeout_seconds=60
+    )
+
+    assert seen == {"frontend-typecheck": 660, "backend-lint": 60}
 
 
 def test_aggregate_report_is_failed_closed_and_writes_json(tmp_path: Path) -> None:

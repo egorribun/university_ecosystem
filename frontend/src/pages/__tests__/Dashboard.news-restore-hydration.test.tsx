@@ -218,7 +218,7 @@ describe("Dashboard news during persisted-query hydration", () => {
           contentLoaded: section
             ?.querySelector(".skeleton-morph-content")
             ?.getAttribute("data-loaded"),
-          newsCardFound: Boolean(section?.querySelector(".dash-panel-news")),
+          newsCardFound: Boolean(section?.querySelector(".skeleton-morph-content h2")),
         }
       }
       const serverNewsShape = readNewsShape(container)
@@ -250,7 +250,7 @@ describe("Dashboard news during persisted-query hydration", () => {
           .querySelector(".vt-dash-news .skeleton-morph-content")
           ?.getAttribute("data-loaded")
       ).toBe("false")
-      expect(container.querySelector(".vt-dash-news .dash-panel-news")).toBeNull()
+      expect(container.querySelector(".vt-dash-news .skeleton-morph-content h2")).toBeNull()
 
       await act(async () => {
         finishRestore(undefined)
@@ -274,6 +274,7 @@ describe("Dashboard news during persisted-query hydration", () => {
         await Promise.resolve()
       })
       await waitFor(() => expect(container?.textContent).toContain(article.title))
+      expect(readNewsShape(container).newsCardFound).toBe(true)
     } finally {
       finishRestore(undefined)
       finishRequest(response)

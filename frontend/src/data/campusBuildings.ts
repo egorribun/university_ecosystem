@@ -234,7 +234,7 @@ export function getCampusBuildings(locale?: string): CampusBuilding[] {
       tags: struct.tags,
       colorVar: colors.colorVar,
       colorHex: colors.colorHex,
-      floorCount: floors.length,
+      floorCount: struct.floorCount ?? floors.length,
       floors,
       geoCoords: struct.geoCoords,
     } satisfies CampusBuilding

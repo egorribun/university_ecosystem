@@ -58,6 +58,26 @@ describe("DataTablePagination", () => {
     // The Select trigger sets its own 48px height; a fixed wrapper height clipped its layout box.
     expect(screen.getByRole("combobox").parentElement).not.toHaveClass("h-8")
   })
+
+  it("renders nothing when the table has zero pages", () => {
+    const emptyTable = {
+      getFilteredSelectedRowModel: () => ({ rows: [] }),
+      getFilteredRowModel: () => ({ rows: [] }),
+      state: { pagination: { pageIndex: 0, pageSize: 10 } },
+      getPageCount: () => 0,
+      getCanPreviousPage: () => false,
+      getCanNextPage: () => false,
+      setPageSize: vi.fn(),
+      setPageIndex: vi.fn(),
+      previousPage: vi.fn(),
+      nextPage: vi.fn(),
+    } as unknown as DataTableInstance<TestRow>
+
+    const { container } = render(<DataTablePagination table={emptyTable} />)
+
+    expect(container.firstChild).toBeNull()
+    expect(screen.queryByText(/Page 1 of 0/)).not.toBeInTheDocument()
+  })
 })
 
 describe("DataTablePagination in Russian", () => {

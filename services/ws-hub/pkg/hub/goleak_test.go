@@ -53,9 +53,6 @@ func TestMain(m *testing.M) {
 		goleak.IgnoreTopFunction("syscall.syscalln"),
 		goleak.IgnoreTopFunction("syscall.GetAddrInfoW"),
 		goleak.IgnoreTopFunction("internal/singleflight.(*Group).doCall"),
-		goleak.IgnoreTopFunction("github.com/lestrrat-go/httprc.runFetchWorker"),
-		goleak.IgnoreTopFunction("github.com/lestrrat-go/httprc.(*queue).refreshLoop"),
-		goleak.IgnoreTopFunction("github.com/lestrrat-go/httprc.(*queue).fetchLoop"),
 		goleak.IgnoreTopFunction("sync.runtime_notifyListWait"),
 		goleak.IgnoreTopFunction("sync.(*Cond).Wait"),
 	}

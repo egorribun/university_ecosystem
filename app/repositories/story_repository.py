@@ -56,5 +56,22 @@ class StoryRepository(BaseRepository[Story, StoryDTO, dict[str, Any], dict[str, 
         objs = result.scalars().all()
         return [self._to_dto(obj) for obj in objs]
 
+    async def get_all_for_admin(
+        self, *, offset: int = 0, limit: int = 100
+    ) -> list[StoryDTO]:
+        """Get all stories for administrators, newest first."""
+        result = await self.db.execute(
+            select(Story)
+            .order_by(
+                Story.published_at.desc(),
+                Story.created_at.desc(),
+                Story.id.desc(),
+            )
+            .offset(offset)
+            .limit(limit)
+        )
+        objs = result.scalars().all()
+        return [self._to_dto(obj) for obj in objs]
+
 
 __all__ = ["StoryRepository"]

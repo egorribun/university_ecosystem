@@ -29,7 +29,6 @@ const (
 // Config holds processor configuration.
 type Config struct {
 	GRPCPort     string `mapstructure:"grpc_port"`
-	NatsURL      string `mapstructure:"nats_url"`
 	TemporalHost string `mapstructure:"temporal_host"`
 	// TemporalTLSDisabled is true only for the plaintext local development
 	// server. Managed/staging/production Temporal endpoints must use TLS.
@@ -47,7 +46,7 @@ type Config struct {
 	MinioSecretKey          string `mapstructure:"minio_secret_key"`
 	MinioSecure             bool   `mapstructure:"minio_secure"`
 	// ProcessingCapabilitySecret authenticates backend-issued, object-bound
-	// processing capabilities at every ingress (gRPC and NATS).
+	// processing capabilities at the gRPC ingress.
 	ProcessingCapabilitySecret string `mapstructure:"processing_capability_secret"`
 	MetricsPort                string `mapstructure:"metrics_port"`
 	JWTSecret                  string `mapstructure:"jwt_secret"`
@@ -77,7 +76,6 @@ type Config struct {
 	// public key as an explicitly reviewed trust root.
 	RSAPublicKeyPEM  string `mapstructure:"rsa_public_key_pem"`
 	RSAPublicKeyFile string `mapstructure:"rsa_public_key_file"`
-	SentryDSN        string `mapstructure:"sentry_dsn"`
 	Environment      string `mapstructure:"environment"`
 
 	// OTLPEndpoint is the OpenTelemetry collector gRPC endpoint.
@@ -88,11 +86,9 @@ type Config struct {
 	OTLPInsecure bool `mapstructure:"otlp_insecure"`
 
 	// SPIFFE Workload API & mTLS configuration
-	SpiffeEnabled          bool     `mapstructure:"spiffe_enabled"`
-	SpiffeEndpointSocket   string   `mapstructure:"spiffe_endpoint_socket"`
-	SpiffeTrustDomain      string   `mapstructure:"spiffe_trust_domain"`
-	SpiffeMyID             string   `mapstructure:"spiffe_my_id"`
-	AllowedClientSpiffeIDs []string `mapstructure:"allowed_client_spiffe_ids"`
+	SpiffeEndpointSocket string `mapstructure:"spiffe_endpoint_socket"`
+	SpiffeTrustDomain    string `mapstructure:"spiffe_trust_domain"`
+	SpiffeMyID           string `mapstructure:"spiffe_my_id"`
 	// HTTP identity is independent of the gRPC listener and its health probes.
 	InternalHTTPMTLSEnabled bool   `mapstructure:"internal_http_mtls_enabled"`
 	BackendSpiffeID         string `mapstructure:"backend_spiffe_id"`
@@ -138,7 +134,6 @@ func configureViper() {
 	// Default values
 	viper.SetDefault("grpc_port", "50051")
 	viper.SetDefault("metrics_port", "8080")
-	viper.SetDefault("nats_url", "nats://nats:4222")
 	viper.SetDefault("temporal_host", "temporal:7233")
 	viper.SetDefault("temporal_tls_disabled", true)
 	viper.SetDefault("max_concurrent_activities", 1)
@@ -147,7 +142,6 @@ func configureViper() {
 	viper.SetDefault("minio_access_key", defaultMinioCredential)
 	viper.SetDefault("minio_secret_key", defaultMinioCredential)
 	viper.SetDefault("minio_secure", false)
-	viper.SetDefault("spiffe_enabled", false)
 	viper.SetDefault("internal_http_mtls_enabled", false)
 	viper.SetDefault("backend_spiffe_id", "")
 	viper.SetDefault("environment", "development")
@@ -160,7 +154,6 @@ func configureViper() {
 	viper.SetDefault("spiffe_endpoint_socket", "unix:///run/spire/sockets/agent.sock")
 	viper.SetDefault("spiffe_trust_domain", "university.ecosystem")
 	viper.SetDefault("spiffe_my_id", "spiffe://university.ecosystem/ns/default/sa/file-processor")
-	viper.SetDefault("allowed_client_spiffe_ids", []string{"spiffe://university.ecosystem/ns/default/sa/gateway"})
 	viper.SetDefault("grpc_allowed_client_uris", []string{})
 
 	viper.SetDefault("otlp_endpoint", "tempo:4317")
@@ -170,49 +163,45 @@ func configureViper() {
 }
 
 func bindConfigEnvironment() error {
-	bindEnvs := map[string]string{
-		"grpc_port":                    "GRPC_PORT",
-		"metrics_port":                 "METRICS_PORT",
-		"environment":                  "ENVIRONMENT",
-		"nats_url":                     "NATS_URL",
-		"temporal_host":                "TEMPORAL_HOST",
-		"temporal_api_key_file":        "TEMPORAL_API_KEY_FILE",
-		"temporal_tls_disabled":        "TEMPORAL_TLS_DISABLED",
-		"max_concurrent_activities":    "FP_MAX_CONCURRENT_ACTIVITIES",
-		"minio_bucket":                 "MINIO_BUCKET",
-		"minio_endpoint":               "MINIO_ENDPOINT",
-		"minio_access_key":             "MINIO_ACCESS_KEY",
-		"minio_secret_key":             "MINIO_SECRET_KEY",
-		"minio_secure":                 "MINIO_SECURE",
-		"processing_capability_secret": "PROCESSING_CAPABILITY_SECRET",
-		"jwt_secret":                   "JWT_SECRET",
-		"jwt_audience":                 "JWT_AUDIENCE",
-		"jwt_issuer":                   "JWT_ISSUER",
-		"jwks_url":                     "JWKS_URL",
-		"internal_http_mtls_enabled":   "INTERNAL_HTTP_MTLS_ENABLED",
-		"backend_spiffe_id":            "BACKEND_SPIFFE_ID",
-		"jwks_refresh_interval":        "JWKS_REFRESH_INTERVAL",
-		"jwt_active_kid":               "JWT_ACTIVE_KID",
-		"revocation_redis_url":         "REVOCATION_REDIS_URL",
-		"rsa_public_key_pem":           "RSA_PUBLIC_KEY_PEM",
-		"rsa_public_key_file":          "RSA_PUBLIC_KEY_FILE",
-		"sentry_dsn":                   "SENTRY_DSN",
-		"otlp_endpoint":                "OTLP_ENDPOINT",
-		"otlp_insecure":                "OTLP_INSECURE",
-		"spiffe_enabled":               "SPIFFE_ENABLED",
-		"spiffe_endpoint_socket":       "SPIFFE_ENDPOINT_SOCKET",
-		"spiffe_trust_domain":          "SPIFFE_TRUST_DOMAIN",
-		"spiffe_my_id":                 "SPIFFE_MY_ID",
-		"allowed_client_spiffe_ids":    "ALLOWED_CLIENT_SPIFFE_IDS",
-		"grpc_tls_cert_file":           "GRPC_TLS_CERT_FILE",
-		"grpc_tls_key_file":            "GRPC_TLS_KEY_FILE",
-		"grpc_client_ca_file":          "GRPC_CLIENT_CA_FILE",
-		"grpc_allowed_client_uris":     "GRPC_ALLOWED_CLIENT_URIS",
+	bindKeys := []string{
+		"grpc_port",
+		"metrics_port",
+		"environment",
+		"temporal_host",
+		"temporal_api_key_file",
+		"temporal_tls_disabled",
+		"max_concurrent_activities",
+		"minio_bucket",
+		"minio_endpoint",
+		"minio_access_key",
+		"minio_secret_key",
+		"minio_secure",
+		"processing_capability_secret",
+		"jwt_secret",
+		"jwt_audience",
+		"jwt_issuer",
+		"jwks_url",
+		"internal_http_mtls_enabled",
+		"backend_spiffe_id",
+		"jwks_refresh_interval",
+		"jwt_active_kid",
+		"revocation_redis_url",
+		"rsa_public_key_pem",
+		"rsa_public_key_file",
+		"otlp_endpoint",
+		"otlp_insecure",
+		"spiffe_endpoint_socket",
+		"spiffe_trust_domain",
+		"spiffe_my_id",
+		"grpc_tls_cert_file",
+		"grpc_tls_key_file",
+		"grpc_client_ca_file",
+		"grpc_allowed_client_uris",
 	}
 
-	for key, env := range bindEnvs {
-		if err := bindEnvFunc(key, env); err != nil {
-			return fmt.Errorf("failed to bind env %s: %w", env, err)
+	for _, key := range bindKeys {
+		if err := bindEnvFunc(key); err != nil {
+			return fmt.Errorf("failed to bind env %s: %w", key, err)
 		}
 	}
 	return nil
@@ -266,9 +255,6 @@ func validateReleaseConfig(cfg *Config, environment string) error {
 	}
 	if cfg.OTLPInsecure {
 		return fmt.Errorf("FP_OTLP_INSECURE=false is required in %s", environment)
-	}
-	if cfg.SpiffeEnabled {
-		return nil
 	}
 	required := []struct {
 		name  string

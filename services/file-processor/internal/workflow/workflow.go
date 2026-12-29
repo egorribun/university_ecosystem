@@ -9,6 +9,7 @@ import (
 	"image/jpeg"
 	"image/png"
 	"io"
+	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
@@ -198,13 +199,10 @@ var maxImageDecodeBytes int64 = 64 << 20
 // imageMIMETypes is an explicit allowlist for Content-Type headers written to MinIO.
 // using "image/"+format without a whitelist
 // allows future codec registrations to inject arbitrary MIME types into MinIO
-// object metadata.  Unknown formats fall back to application/octet-stream.
+// object metadata.
 var imageMIMETypes = map[string]string{
 	"jpeg": "image/jpeg",
-	"jpg":  "image/jpeg",
 	"png":  "image/png",
-	"gif":  "image/gif",
-	"webp": "image/webp",
 }
 
 var (
@@ -223,7 +221,7 @@ var (
 
 // sanitizeMinIOKey validates and normalises a MinIO object key through the
 // shared object-key boundary. Keeping this adapter thin prevents the workflow
-// from interpreting backslashes differently from gRPC or NATS ingress.
+// from interpreting backslashes differently from the gRPC ingress.
 // path traversal in object keys can reach outside the intended
 // prefix when MinIO uses path-style access. Classify as InvalidInputError so
 // Temporal marks the workflow non-retryable (see NonRetryableErrorTypes policy).
@@ -287,10 +285,7 @@ func (a *FileActivities) ResizeImageActivity(ctx context.Context, job ProcessJob
 	}
 
 	// Upload result
-	contentType, ok := imageMIMETypes[outFormat]
-	if !ok {
-		contentType = "application/octet-stream"
-	}
+	contentType := imageMIMETypes[outFormat]
 	_, err = a.MinioClient.PutObject(ctx, a.Bucket, destKey, buf, int64(buf.Len()),
 		minio.PutObjectOptions{ContentType: contentType})
 
@@ -310,10 +305,9 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 		return nil, "", err
 	}
 	defer func() {
-		if closeErr := obj.Close(); closeErr != nil {
-			// Log error rather than swallowing.
-			// context was likely already done or MinIO connection severed.
-			_ = closeErr
+		// A cancelled fetch has closed the object below, which Close reports.
+		if closeErr := obj.Close(); closeErr != nil && ctx.Err() == nil {
+			slog.WarnContext(ctx, "closing the source image failed", slog.String("error", closeErr.Error()))
 		}
 	}()
 
@@ -438,6 +432,7 @@ func encodeImage(dst *image.RGBA, format string) (*bytes.Buffer, string, error) 
 	outFormat := format
 	switch format {
 	case "jpeg", "jpg":
+		outFormat = "jpeg"
 		if err := jpegEncodeFunc(&buf, dst, &jpeg.Options{Quality: 85}); err != nil {
 			return nil, "", err
 		}

@@ -276,13 +276,23 @@ export const ScheduleCard = memo(function ScheduleCard({
         {/* Always list view on dashboard — timeline removed (too cramped for card width) */}
         {shouldRenderLessonList(loadingSched, todayLessons.length) ? (
           <ul className="space-y-2.5">
-            {todayLessons.map((l, idx) => {
+            {todayLessons.map((l) => {
               const isCurrent = l === currentLesson
               const isNext = l === nextLessonToDisplay
+              const teacher = l.teacher?.trim() ?? ""
+              const room = l.room?.trim() ?? ""
+              const metaLabel =
+                teacher && room
+                  ? t("dashboard:lessonMeta", { teacher, room })
+                  : teacher
+                    ? teacher
+                    : room
+                      ? t("dashboard:lessonRoom", { room })
+                      : ""
               return (
                 <li
                   key={l.id}
-                  className="dash-list-item px-0 py-0"
+                  className="px-0 py-0"
                   data-lesson-status={isCurrent ? "now" : isNext ? "next" : undefined}
                 >
                   <div
@@ -292,7 +302,6 @@ export const ScheduleCard = memo(function ScheduleCard({
                       "flex flex-col gap-2 sm:gap-2.5",
                       "cursor-default"
                     )}
-                    style={{ "--stagger-i": idx } as React.CSSProperties}
                   >
                     <div className="flex w-full items-center justify-between gap-3">
                       <span
@@ -328,9 +337,7 @@ export const ScheduleCard = memo(function ScheduleCard({
                           l.lesson_type_display
                         )}
                       />
-                      <span className="opacity-heavy">
-                        {t("dashboard:lessonMeta", { teacher: l.teacher, room: l.room })}
-                      </span>
+                      {metaLabel ? <span className="opacity-heavy">{metaLabel}</span> : null}
                     </div>
                     {isCurrent ? (
                       <ProgressBar

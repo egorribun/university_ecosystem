@@ -94,7 +94,7 @@ function ScheduleWithNavigation({
         currentProgress={0}
         isOnline={true}
         onDeleteLesson={(id) => actions.deleted.push(id)}
-        getLessonTypeColor={() => "var(--lt-lecture-badge)"}
+        getLessonTypeColor={() => "var(--badge-lec)"}
         getLessonTypeLabel={() => "Lecture"}
       />
       {children}

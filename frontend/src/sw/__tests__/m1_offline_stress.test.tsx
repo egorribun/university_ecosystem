@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import {
   initOfflineQueue,
   readPendingReports,
-  processPendingReports,
+  processOfflineQueues,
   addRecord,
   STORES,
   sanitizeReportPayload,
@@ -12,7 +12,6 @@ import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 // Mock logger
 vi.mock("../logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))
@@ -60,7 +59,7 @@ describe("Milestone 1 — Offline Queue Adversarial Stress Tests", () => {
       vi.stubGlobal("fetch", fetchMock)
 
       // Attempt processing
-      await processPendingReports()
+      await processOfflineQueues()
 
       // No request was made, so the stored retry count remains unchanged.
       const records1 = await readPendingReports()
@@ -92,11 +91,11 @@ describe("Milestone 1 — Offline Queue Adversarial Stress Tests", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 500 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
       const records = await readPendingReports()
       expect(records[0].retryCount).toBe(4)
 
-      await processPendingReports()
+      await processOfflineQueues()
       const remaining = await readPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
       expect(remaining).toEqual(records)
@@ -145,7 +144,7 @@ describe("Milestone 1 — Offline Queue Adversarial Stress Tests", () => {
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 400 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       const records = await readPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()

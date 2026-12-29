@@ -33,12 +33,6 @@ class ActiveSessionRepository(
         await self.db.flush()
         return self.dto_class.model_validate(obj)
 
-    async def get_by_jti(self, jti: str) -> ActiveSessionDTO | None:
-        stmt = select(ActiveSession).where(ActiveSession.jti == jti)
-        result = await self.db.execute(stmt)
-        row = result.scalar_one_or_none()
-        return self._to_dto(row) if row else None
-
     async def get_active_count_for_user(self, user_id: uuid.UUID, now: datetime) -> int:
         stmt = (
             select(func.count(ActiveSession.id))

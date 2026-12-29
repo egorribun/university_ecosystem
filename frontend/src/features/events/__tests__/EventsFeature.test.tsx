@@ -178,12 +178,13 @@ vi.mock("../components/EventsList", async (importOriginal) => {
 
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
+import enSchedule from "@/i18n/locales/en/schedule.json"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { EventsFeature } from "../EventsFeature"
 
 function render(ui: ReactElement) {
-  const i18n = createLazyI18n({ events: enEvents, common: enCommon })
+  const i18n = createLazyI18n({ events: enEvents, common: enCommon, schedule: enSchedule })
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
@@ -462,6 +463,131 @@ describe("EventsFeature date range, timezone, and tab filter contracts", () => {
     expect(screen.getByRole("article", { name: "Future Event" })).toBeInTheDocument()
     expect(screen.queryByRole("article", { name: "Exact Clock Event" })).not.toBeInTheDocument()
     expect(screen.queryByRole("article", { name: "Past Event" })).not.toBeInTheDocument()
+  })
+
+  it("hides search and location filters on My Events without blaming them for an empty list", async () => {
+    routerState.search = { tab: "my", q: "robotics", loc: "Hall A" }
+    myQuery.data = makeMyPage([])
+    const user = userEvent.setup()
+
+    render(<EventsFeature />)
+
+    expect(screen.queryByRole("textbox", { name: enEvents.filters.search })).not.toBeInTheDocument()
+    await user.click(screen.getByRole("button", { name: enEvents.aria.openFilters }))
+    const dialog = await screen.findByRole("dialog")
+    expect(within(dialog).queryByLabelText(enEvents.filters.location)).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("button", { name: enSchedule.empty.resetFilters })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: enEvents.states.none })).toBeInTheDocument()
+    expect(screen.queryByRole("heading", { name: enEvents.states.empty })).not.toBeInTheDocument()
+  })
+
+  it("resets only My Events filters while keeping search and location params intact", async () => {
+    const initialSearch = {
+      tab: "my",
+      q: "robotics",
+      loc: "Hall A",
+      cat: "lecture",
+      dr: "today",
+      sort: "upcoming",
+    }
+    routerState.search = initialSearch
+    myQuery.data = makeMyPage([])
+    const user = userEvent.setup()
+
+    render(<EventsFeature />)
+
+    const resetButton = screen.getByRole("button", { name: enSchedule.empty.resetFilters })
+    await user.click(resetButton)
+
+    expect(routerState.navigate).toHaveBeenCalledTimes(1)
+    const call = routerState.navigate.mock.calls[0]?.[0]
+    expect(call?.search(initialSearch)).toEqual({
+      tab: "my",
+      q: "robotics",
+      loc: "Hall A",
+    })
+  })
+
+  it("clears only date range on filter popover reset in My Events", async () => {
+    const initialSearch = { tab: "my", q: "robotics", loc: "Hall A", dr: "today" }
+    routerState.search = initialSearch
+    myQuery.data = makeMyPage([])
+    const user = userEvent.setup()
+
+    render(<EventsFeature />)
+
+    await user.click(screen.getByRole("button", { name: enEvents.aria.openFilters }))
+    const dialog = await screen.findByRole("dialog")
+    await user.click(within(dialog).getByRole("button", { name: enCommon.buttons.reset }))
+
+    expect(routerState.navigate).toHaveBeenCalledTimes(1)
+    const call = routerState.navigate.mock.calls[0]?.[0]
+    expect(call?.search(initialSearch)).toEqual({
+      tab: "my",
+      q: "robotics",
+      loc: "Hall A",
+    })
+  })
+
+  it("resets active-tab filters and keeps popular sort", async () => {
+    const initialSearch = {
+      tab: "active",
+      q: "robotics",
+      loc: "Hall A",
+      cat: "lecture",
+      dr: "today",
+      sort: "popular",
+    }
+    routerState.search = initialSearch
+    listQuery.events = []
+    listQuery.hasNextPage = false
+    const user = userEvent.setup()
+
+    render(<EventsFeature />)
+
+    await user.click(screen.getByRole("button", { name: enSchedule.empty.resetFilters }))
+
+    expect(routerState.navigate).toHaveBeenCalledTimes(1)
+    const call = routerState.navigate.mock.calls[0]?.[0]
+    expect(call?.search(initialSearch)).toEqual({
+      tab: "active",
+      sort: "popular",
+    })
+  })
+
+  it("keeps search and location when switching active to My Events and back", async () => {
+    const initialSearch = { tab: "active", q: "robotics", loc: "Hall A" }
+    routerState.search = initialSearch
+    listQuery.events = []
+    myQuery.data = makeMyPage([])
+    const user = userEvent.setup()
+
+    const { rerender } = render(<EventsFeature />)
+
+    expect(screen.getByRole("textbox", { name: enEvents.filters.search })).toHaveValue("robotics")
+    await user.click(screen.getByRole("tab", { name: enEvents.tabs.my }))
+    const toMyCall = routerState.navigate.mock.calls[0]?.[0]
+    const mySearch = toMyCall?.search(initialSearch)
+    expect(mySearch).toEqual({ tab: "my", q: "robotics", loc: "Hall A" })
+
+    routerState.search = (mySearch ?? {}) as Record<string, string | undefined>
+    rerender(<EventsFeature />)
+    expect(screen.queryByRole("textbox", { name: enEvents.filters.search })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("tab", { name: enEvents.tabs.active }))
+    const toActiveCall = routerState.navigate.mock.calls[1]?.[0]
+    const activeSearch = toActiveCall?.search(mySearch ?? {})
+    expect(activeSearch).toEqual({ q: "robotics", loc: "Hall A" })
+
+    routerState.search = (activeSearch ?? {}) as Record<string, string | undefined>
+    rerender(<EventsFeature />)
+    expect(screen.getByRole("textbox", { name: enEvents.filters.search })).toHaveValue("robotics")
+    await user.click(screen.getByRole("button", { name: enEvents.aria.openFilters }))
+    expect(
+      within(await screen.findByRole("dialog")).getByLabelText(enEvents.filters.location)
+    ).toHaveValue("Hall A")
   })
 })
 

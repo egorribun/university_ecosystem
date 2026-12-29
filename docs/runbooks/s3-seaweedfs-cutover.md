@@ -231,8 +231,9 @@ After the first start, prove on the real endpoint: Python `aioboto3` and Go
 objects (`chat_uploads`, `event_files`, `quarantine`) denied on unsigned GET,
 authorized downloads through the backend APIs, and public media under the
 reviewed prefixes (`avatars`, `covers`, `news_images`, `story_covers`,
-`tmp/event_images`). SeaweedFS buckets are private: unsigned GET through
-Caddy's `/storage/*` route returns 403, so public media must be served through
+`tmp/event_images`). SeaweedFS buckets are private: Caddy's `/storage/*` route returns 404 for non-GET/HEAD methods or paths
+outside the five public prefixes and 403 from SeaweedFS for unsigned GET/HEAD on
+those five public prefixes, so public media must be served through
 the credentialed backend image route `/api/v1/img/<key>`. Reconcile historical
 `/storage/uploads/...` or off-origin references with a tested migration;
 never add an implicit URL-to-key fallback or make the bucket public.

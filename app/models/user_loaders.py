@@ -87,11 +87,6 @@ USER_AUTH_WITH_MFA_OPTIONS: tuple[Any, ...] = (
     selectinload(User.recovery_codes),
 )
 
-# [NEW] Minimal options for list views (Admin Dashboard, Search)
-# We only load the profile (for full_name) and potentially the group.
-# Preferences, Education Path, and all MFA data are omitted.
-USER_LIST_LOAD_OPTIONS: tuple[Any, ...] = (joinedload(User.profile),)
-
 
 async def _load_user_relationships(
     db: AsyncSession, user: User, names: Sequence[str]

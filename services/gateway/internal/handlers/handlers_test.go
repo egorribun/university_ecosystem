@@ -796,3 +796,39 @@ func TestProxyHandlerTellsTheProxyHooksTheRoute(t *testing.T) {
 	assert.Equal(t, "/api/*path", route)
 	assert.Empty(t, ProxiedRoute(context.Background()))
 }
+
+func TestReadinessWithoutFileProcessorHandlerReportsReady(t *testing.T) {
+	router := gin.New()
+	router.GET("/health/ready", ReadinessWithoutFileProcessorHandler())
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/health/ready", nil))
+
+	assert.Equal(t, http.StatusOK, recorder.Code)
+	assert.JSONEq(t, `{"status":"ready","service":"gateway"}`, recorder.Body.String())
+}
+
+func TestProxyWithoutFileHandlerRefusesOnlyTheSyncRoute(t *testing.T) {
+	var forwarded []string
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded = append(forwarded, r.Method+" "+r.URL.Path)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	t.Cleanup(backend.Close)
+	router := gin.New()
+	router.Any("/v1/*path", ProxyWithoutFileHandler(createTestProxy(backend.URL), nil))
+
+	ask := func(method, path string) *closeNotifyingRecorder {
+		recorder := newCloseNotifyingRecorder()
+		router.ServeHTTP(recorder, httptest.NewRequestWithContext(t.Context(), method, path, nil))
+		return recorder
+	}
+
+	refused := ask(http.MethodPost, "/v1/files/process/sync")
+	assert.Equal(t, http.StatusServiceUnavailable, refused.Code)
+	assert.JSONEq(t, `{"error":"file_processing_disabled"}`, refused.Body.String())
+	assert.Empty(t, forwarded)
+
+	assert.Equal(t, http.StatusNoContent, ask(http.MethodGet, "/v1/files/process/sync").Code)
+	assert.Equal(t, http.StatusNoContent, ask(http.MethodPost, "/v1/files/other").Code)
+	assert.Equal(t, []string{"GET /v1/files/process/sync", "POST /v1/files/other"}, forwarded)
+}

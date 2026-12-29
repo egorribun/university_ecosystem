@@ -111,7 +111,7 @@ function baseProps(overrides: Partial<TableProps> = {}): TableProps {
     currentProgress: 0,
     isOnline: true,
     onDeleteLesson: vi.fn(),
-    getLessonTypeColor: () => "var(--lt-lecture-badge)",
+    getLessonTypeColor: () => "var(--badge-lec)",
     getLessonTypeLabel: (value) => value ?? "Lecture",
     ...overrides,
   }

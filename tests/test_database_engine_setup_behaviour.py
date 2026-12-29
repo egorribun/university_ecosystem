@@ -739,7 +739,6 @@ async def test_init_database_default_idempotence_and_replacement(
         assert old_replica is not None
         assert str(old_primary.url) == first_url
         assert str(old_replica.url) == replica_url
-        assert database_module.get_read_engine() is old_replica
 
         async with old_replica.begin() as conn:
             await conn.run_sync(_ItemBase.metadata.create_all)
@@ -770,7 +769,6 @@ async def test_init_database_default_idempotence_and_replacement(
         assert new_primary is not old_primary
         assert str(new_primary.url) == second_url
         assert database_module._read_replica_engine is None
-        assert database_module.get_read_engine() is new_primary
         async with database_module.read_session_factory() as session:
             assert session.bind is new_primary
 
@@ -867,39 +865,6 @@ def test_init_database_double_checked_lock_avoids_second_engine(
 
     assert called[0] is False
     assert database_module._engine is sentinel
-
-
-def test_get_read_engine_initializes_and_fails_when_missing(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    database_module._engine = None
-    database_module._read_replica_engine = None
-    monkeypatch.setattr(database_module, "init_database", lambda: None)
-
-    with pytest.raises(RuntimeError) as caught:
-        database_module.get_read_engine()
-    assert str(caught.value) == "Database engine could not be initialized."
-
-
-@pytest.mark.asyncio
-async def test_get_read_engine_uses_replica_without_initializing_primary(
-    isolated_database_state: None,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    replica_engine = _make_memory_engine()
-
-    def fail_if_called() -> None:
-        raise AssertionError("init_database must not run")
-
-    try:
-        database_module._engine = None
-        database_module._read_replica_engine = replica_engine
-        monkeypatch.setattr(database_module, "init_database", fail_if_called)
-
-        assert database_module.get_read_engine() is replica_engine
-    finally:
-        await replica_engine.dispose()
 
 
 @pytest.mark.asyncio

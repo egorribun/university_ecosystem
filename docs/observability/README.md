@@ -22,12 +22,13 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 
 ## What the panels can show
 
-- The chart annotates the gateway and ws-hub for scraping. It neither enables
-  the backend `/metrics` endpoint nor deploys the notifications worker, so their
-  panels stay empty in Kubernetes unless the operator adds both.
+- The chart annotates the gateway, ws-hub and notifications worker (deployed by
+  default, with `file-processor` and the Temporal server also annotated when
+  enabled) for scraping. It does not enable the backend `/metrics` endpoint, so
+  backend panels stay empty in Kubernetes unless the operator adds it.
 - The backend runs several worker processes without Prometheus multiprocess
   mode. One scrape reads the counters of one process.
-- The notifications worker exports its scheduler metrics only. Notification
+- The notifications worker exports its scheduler and audit-chain metrics only. Notification
   delivery counters come from the backend process alone.
 - The outbox worker has no metrics listener: nothing scrapes its
   `outbox_events_processed_total`, `outbox_event_processing_duration_seconds` and
@@ -40,15 +41,8 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 The platform dashboard queries the backend, gateway and notifications-worker
 metrics. A test fails when a panel names a series that nothing exports.
 
-The CSP example uses
-`sum(rate(csp_reports_total{outcome="accepted"}[5m])) > 20`: more than 20 accepted
-reports per second across all series, averaged over the preceding five minutes.
-With `for: 5m`, the condition must stay true for five minutes before firing.
-The annotation describes this unchanged threshold; the example does not define
-an approved alert policy.
-
 The "Audit chain" row and `audit-chain.yaml` query
-`ue_audit_chain_check_timestamp_seconds`, served by the notifications worker
+`ue_audit_chain_check_timestamp_seconds` and `ue_audit_chain_faulty_chains`, served by the notifications worker
 ([audit_chain_check.py](../../app/services/audit_chain_check.py)).
 
 `ws-hub-dashboard.json` and `ws-hub.yaml` query `ws_hub_*` metrics declared in

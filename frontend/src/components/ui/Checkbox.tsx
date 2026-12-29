@@ -55,7 +55,7 @@ const Checkbox = React.forwardRef<HTMLInputElement, CheckboxProps>(
             "flex h-5 w-5 cursor-pointer items-center justify-center rounded-[0.3125rem] border-2 transition-colors duration-base",
             "border-(--border-control) bg-surface",
             "hover:border-brand",
-            "peer-focus-visible:ring-4 peer-focus-visible:ring-brand/[calc(var(--opacity-dim)*100%)]",
+            "peer-focus-visible:shadow-focus",
             isChecked && "border-brand bg-brand",
             disabled && "cursor-not-allowed grayscale",
             className

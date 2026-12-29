@@ -10,15 +10,12 @@ import {
   storePendingReport,
   readPendingReports,
   readPendingNavigations,
-  processPendingReports,
-  processPendingNavigations,
   STORES,
 } from "../offline"
 import { warn } from "../logger"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))
@@ -135,7 +132,7 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       // Should not call fetch because client is offline
       expect(fetchMock).not.toHaveBeenCalled()
@@ -148,7 +145,7 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
       onlineSpy.mockReturnValue(true)
 
       // 6. The legacy report has no session owner, even after reconnection.
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       stored = await readPendingReports()
@@ -167,7 +164,7 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
       payload: null,
     })
 
-    await processPendingReports()
+    await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await readPendingReports()).toEqual([
@@ -179,9 +176,11 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     onlineSpy.mockReturnValue(false)
     const fetchMock = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
+    vi.mocked(openDB).mockClear()
 
     await processOfflineQueues()
 
+    expect(openDB).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
   })
 
@@ -190,13 +189,13 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     vi.stubGlobal("clients", { openWindow })
     await storePendingNavigation({ url: "http://localhost/first", timestamp: 1 })
 
-    await processPendingNavigations()
+    await processOfflineQueues()
 
     expect(openWindow).not.toHaveBeenCalled()
 
     vi.stubGlobal("clients", undefined)
     await storePendingNavigation({ url: "http://localhost/second", timestamp: 2 })
-    await processPendingNavigations()
+    await processOfflineQueues()
     expect(openWindow).not.toHaveBeenCalled()
     expect(await readPendingNavigations()).toEqual([
       expect.objectContaining({ url: "http://localhost/first", timestamp: 1 }),
@@ -208,12 +207,12 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     onlineSpy.mockReturnValue(false)
     await storePendingNavigation({ url: "http://localhost/offline", timestamp: 1 })
 
-    await processPendingNavigations()
+    await processOfflineQueues()
 
     onlineSpy.mockReturnValue(true)
     const openWindow = vi.fn().mockResolvedValue(undefined)
     vi.stubGlobal("clients", { openWindow })
-    await processPendingNavigations()
+    await processOfflineQueues()
     expect(openWindow).not.toHaveBeenCalled()
     expect(await readPendingNavigations()).toEqual([
       expect.objectContaining({ url: "http://localhost/offline", timestamp: 1 }),
@@ -230,7 +229,7 @@ describe("Service Worker — Offline / Database Failures & Network Outage", () =
     const fetchMock = vi.fn().mockRejectedValue(failure)
     vi.stubGlobal("fetch", fetchMock)
 
-    await processPendingReports()
+    await processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()

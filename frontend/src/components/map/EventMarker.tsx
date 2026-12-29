@@ -124,7 +124,6 @@ export function EventMarker({
             viewBox="0 0 40 50"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
-            className="map-event-pin-svg"
           >
             <ellipse cx="20" cy="48" rx="7" ry="2" fill="rgba(0,0,0,0.15)" />
             <path

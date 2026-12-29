@@ -21,7 +21,26 @@ test("SearchDialog focus regression uses the real seeded browser and keyboard", 
     /const showResults = query\.length >= 2 && query === debouncedQuery/u,
     "one typed character never starts a search request"
   )
-  assert.match(dialog, /enabled:\s*showResults && !verifying,/u)
+  assert.match(
+    dialog,
+    /const signedOut = useAuthStore\(\(state\) => !state\.loading && state\.user === null\)/u,
+    "tracks settled sign-out so signed-out visitors never start a server search request"
+  )
+  assert.match(
+    dialog,
+    /const account = owner \?\? \(signedOut \? "" : null\)/u,
+    "distinguishes unverified accounts from settled sign-out before searching"
+  )
+  assert.match(
+    dialog,
+    /const verifying = account !== typedBy/u,
+    "marks unverified accounts as verifying so they never start a server search request"
+  )
+  assert.match(
+    dialog,
+    /enabled:\s*showResults && !verifying && !signedOut,/u,
+    "signed-out visitors and unverified accounts never start a server search request"
+  )
   assert.match(
     dialog,
     /if \(open\) \{\s*requestAnimationFrame\([^\n]*\n\s*\} else \{\s*setQuery\(""\)/u,

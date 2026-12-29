@@ -89,7 +89,6 @@ func TestAdversarial_ValidateUpgradeTicket_ConcurrentRace(t *testing.T) {
 	})
 
 	h := setupTestHub()
-	h.redisClient = rdb
 	h.revocationRedisClient = rdb
 
 	ticket := strings.Repeat("b2", 32)
@@ -129,12 +128,6 @@ func TestAdversarial_ValidateUpgradeTicket_ConcurrentRace(t *testing.T) {
 }
 
 func TestAdversarial_ValidateUpgradeTicket_RevocationScenarios(t *testing.T) {
-	mr := miniredis.RunT(t)
-	rdb := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
-	t.Cleanup(func() {
-		require.NoError(t, rdb.Close())
-	})
-
 	revMr := miniredis.RunT(t)
 	revRdb := goredis.NewClient(&goredis.Options{Addr: revMr.Addr()})
 	t.Cleanup(func() {
@@ -142,7 +135,6 @@ func TestAdversarial_ValidateUpgradeTicket_RevocationScenarios(t *testing.T) {
 	})
 
 	h := setupTestHub()
-	h.redisClient = rdb
 	h.revocationRedisClient = revRdb
 
 	// 1. Unrevoked ticket stored in revocation Redis.

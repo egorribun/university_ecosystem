@@ -266,57 +266,48 @@ async def test_delete_sensitive_data_erases_all_thirteen_pii_tables(
 
 
 @pytest.mark.asyncio
-async def test_compliance_deletions_erase_unlinked_failed_logins_and_clear_email_fields(
+async def test_compliance_deletion_erases_unlinked_failed_logins_and_clears_email_fields(
     db_session, user_factory
 ) -> None:
     now = datetime.now(UTC)
-    self_user = await user_factory(email=f"self-del-{uuid4().hex}@example.com")
     admin_target = await user_factory(email=f"adm-del-{uuid4().hex}@example.com")
     admin = await user_factory(role=UserRole.ADMIN)
 
-    for account in (self_user, admin_target):
-        account.pending_email = f"pending-{account.id.hex[:6]}@example.com"
-        account.email_verified_at = now
-        account.email_mfa_enabled_at = now
-        account.mfa_epoch = 2
-        db_session.add(
-            models.FailedLoginAttempt(
-                user_id=None,
-                email=account.email.upper(),
-                ip_address="198.51.100.5",
-            )
+    admin_target.pending_email = f"pending-{admin_target.id.hex[:6]}@example.com"
+    admin_target.email_verified_at = now
+    admin_target.email_mfa_enabled_at = now
+    admin_target.mfa_epoch = 2
+    db_session.add(
+        models.FailedLoginAttempt(
+            user_id=None,
+            email=admin_target.email.upper(),
+            ip_address="198.51.100.5",
         )
+    )
     await db_session.commit()
 
-    self_user_id = self_user.id
     admin_target_id = admin_target.id
-    self_orig_email = self_user.email
     admin_target_orig_email = admin_target.email
     service = UserComplianceService(uow_from_session(db_session), AuditService())
 
     with patch.object(service, "_revoke_user_sessions", new=AsyncMock(return_value=0)):
-        await service.delete_user_data(self_user, _request(), confirm=True)
         await service.admin_delete_user(admin_target_id, _request(), admin)
 
     db_session.expire_all()
-    for uid, orig_email in (
-        (self_user_id, self_orig_email),
-        (admin_target_id, admin_target_orig_email),
-    ):
-        row = await db_session.get(models.User, uid)
-        assert row is not None
-        assert row.pending_email is None
-        assert row.email_verified_at is None
-        assert row.email_mfa_enabled_at is None
-        assert row.mfa_epoch == 3
-        unlinked = (
-            await db_session.scalars(
-                select(models.FailedLoginAttempt).where(
-                    models.FailedLoginAttempt.email.ilike(orig_email)
-                )
+    row = await db_session.get(models.User, admin_target_id)
+    assert row is not None
+    assert row.pending_email is None
+    assert row.email_verified_at is None
+    assert row.email_mfa_enabled_at is None
+    assert row.mfa_epoch == 3
+    unlinked = (
+        await db_session.scalars(
+            select(models.FailedLoginAttempt).where(
+                models.FailedLoginAttempt.email.ilike(admin_target_orig_email)
             )
-        ).all()
-        assert unlinked == []
+        )
+    ).all()
+    assert unlinked == []
 
 
 @pytest.mark.asyncio

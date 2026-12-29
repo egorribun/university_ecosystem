@@ -174,7 +174,6 @@ async def test_generate_reminders_deduplicates_and_skips_invalid_rows(monkeypatc
     assert create.await_args.kwargs["body"] == "body"
     assert create.await_args.kwargs["title_translations"] == {"en": "title-s2"}
     assert create.await_args.kwargs["body_translations"] == {"en": "body"}
-    assert create.await_args.kwargs["tag"] == "tag-s2"
     assert create.await_args.kwargs["actions"] == [
         {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
     ]
@@ -450,7 +449,7 @@ async def test_reference_week_reminder_persists_once_for_real_campus_occurrence(
     monkeypatch.setattr(reminders, "dt", clock)
     monkeypatch.setattr(notifications_delivery, "dt", clock)
     monkeypatch.setattr(settings, "campus_timezone", "Europe/Istanbul")
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
 
     group = Group(name="Reference-week persistence")
     db_session.add(group)
@@ -601,7 +600,8 @@ def test_reminder_from_the_registered_template_in_both_languages(templates):
     english = f"Starts at: {_WHEN_EN}\nLecture · room 101 · Ann · G-1"
     russian = f"Начало: {_WHEN}\nЛекция · ауд. 101 · Ann · G-1"
     assert (title, body) == ("Upcoming class: Algebra", english)
-    assert tag == dedupe == "schedule-reminder:lesson-1"
+    assert tag == "schedule-reminder:lesson-1"
+    assert dedupe == "schedule-reminder:lesson-1:1784790000"
     assert data == _default_data(
         lessonType="Lecture", room="room 101", group="G-1", startText=_WHEN_EN
     )
@@ -685,7 +685,7 @@ def test_a_room_that_already_carries_its_label_is_not_labelled_again(templates, 
     [
         ({"dedupeKey": "first", "dedupe_key": "second"}, "first"),
         ({"dedupeKey": "", "dedupe_key": "second"}, "second"),
-        ({"dedupeKey": None, "dedupe_key": ""}, "own-tag"),
+        ({"dedupeKey": None, "dedupe_key": ""}, "own-tag:1784790000"),
     ],
 )
 def test_what_an_operator_template_says_wins(templates, extra, dedupe):
@@ -777,7 +777,7 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         due,
         occurrence_at=dt.datetime(2026, 7, 23, 1, 0, tzinfo=ZoneInfo("Europe/Moscow")),
     )
-    title, body, tag, data, titles, bodies, dedupe = expected
+    title, body, _tag, data, titles, bodies, dedupe = expected
     assert data["startsAt"] == "2026-07-23T01:00:00+03:00"
     assert sent == {
         "title": title,
@@ -786,7 +786,6 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         "body_translations": bodies,
         "type": "schedule.reminder",
         "url": "/schedule",
-        "tag": tag,
         "dedupe_key": dedupe,
         "actions": [
             {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}

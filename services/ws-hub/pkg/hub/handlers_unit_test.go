@@ -104,9 +104,9 @@ func hubWithTicketRedisReplies(t *testing.T, getdelReply, existsReply string) *H
 	t.Helper()
 	addr := startTicketRESPServer(t, getdelReply, existsReply)
 	h := setupTestHub()
-	h.redisClient = goredis.NewClient(&goredis.Options{Addr: addr})
-	h.revocationRedisClient = h.redisClient
-	t.Cleanup(func() { _ = h.redisClient.Close() }) //nolint:errcheck // test cleanup
+	client := goredis.NewClient(&goredis.Options{Addr: addr})
+	h.revocationRedisClient = client
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 	return h
 }
 
@@ -118,7 +118,7 @@ const validSessionJTI = "11111111-1111-4111-8111-111111111111"
 // ---------------------------------------------------------------------------
 
 func TestValidateUpgradeTicketIdentity_NoRedisConfigured(t *testing.T) {
-	h := setupTestHub() // redisClient nil
+	h := setupTestHub() // revocationRedisClient nil
 	_, err := h.validateUpgradeTicketIdentity(context.Background(), validTicket)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "redis not available")
@@ -217,7 +217,6 @@ func TestValidateUpgradeTicketIdentity_RejectsRevokedJTI(t *testing.T) {
 	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
 	h := setupTestHub()
-	h.redisClient = redisClient
 	h.revocationRedisClient = redisClient
 
 	require.NoError(t, mr.Set(wsTicketKeyPrefix+validTicket, "user-77:"+validSessionJTI+":9999999999"))
@@ -461,4 +460,91 @@ func TestHandleWebSocket_EdgeCases(t *testing.T) {
 		defer h.mu.RUnlock()
 		assert.Empty(t, h.Clients, "a failed upgrade must not register a client")
 	})
+}
+
+func TestHandleWebSocket_ClampsNonPositiveSendBufferSize(t *testing.T) {
+	for _, size := range []int{-1, 0} {
+		t.Run(fmt.Sprintf("size=%d", size), func(t *testing.T) {
+			h := hubWithTicketRedis(t, "user-clamp:"+validSessionJTI+":9999999999")
+			cfg := &config.Config{SendBufferSize: size}
+			oldValidate := validateUpgradeTicketIdentityFunc
+			t.Cleanup(func() { validateUpgradeTicketIdentityFunc = oldValidate })
+			validateUpgradeTicketIdentityFunc = func(*Hub, context.Context, string) (upgradeTicketIdentity, error) {
+				return upgradeTicketIdentity{
+					UserID:           "user-clamp",
+					SessionJTI:       validSessionJTI,
+					SessionExpiresAt: time.Unix(9999999999, 0),
+				}, nil
+			}
+
+			ctx, cancel := context.WithCancel(context.Background())
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.Run(ctx)
+			}()
+			defer func() {
+				cancel()
+				<-done
+			}()
+
+			require.Eventually(t, func() bool {
+				runCtx := hubLifecycleContext(h)
+				return runCtx != nil && runCtx.Err() == nil
+			}, 2*time.Second, 10*time.Millisecond)
+
+			panicCh := make(chan any, 1)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				defer func() {
+					if recovered := recover(); recovered != nil {
+						panicCh <- recovered
+					}
+				}()
+				h.HandleWebSocket(w, r, cfg)
+			}))
+			defer srv.Close()
+
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + "?ticket=" + validTicket
+			conn, resp, err := websocket.DefaultDialer.Dial(wsURL, nil)
+			if resp != nil && resp.Body != nil {
+				t.Cleanup(func() {
+					assert.NoError(t, resp.Body.Close())
+				})
+			}
+			if conn != nil {
+				defer func() {
+					assert.NoError(t, conn.Close())
+				}()
+			}
+
+			select {
+			case recovered := <-panicCh:
+				require.Failf(t, "HandleWebSocket panicked", "%v", recovered)
+			default:
+			}
+			require.NoError(t, err)
+
+			var client *Client
+			require.Eventually(t, func() bool {
+				h.mu.RLock()
+				defer h.mu.RUnlock()
+				for _, candidate := range h.Clients {
+					if candidate.UserID == "user-clamp" {
+						client = candidate
+						return true
+					}
+				}
+				return false
+			}, 2*time.Second, 10*time.Millisecond)
+			require.NotNil(t, client)
+			require.Positive(t, cap(client.Send), "send channel must be buffered")
+
+			payload := []byte(`{"type":"buffer-check"}`)
+			require.True(t, safeSend(client.Send, payload), "non-blocking send must succeed on a buffered channel")
+			require.NoError(t, conn.SetReadDeadline(time.Now().Add(2*time.Second)))
+			var got Message
+			require.NoError(t, conn.ReadJSON(&got))
+			assert.Equal(t, "buffer-check", got.Type)
+		})
+	}
 }

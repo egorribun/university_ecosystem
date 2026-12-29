@@ -2113,6 +2113,13 @@ describe("useMessengerController — branch top-up", () => {
   })
 
   describe("markRead effects (693-743)", () => {
+    afterEach(() => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "visible",
+      })
+    })
+
     const message = (id: string, senderId: string, minute: number) => ({
       id,
       chat_id: "chat-1",
@@ -2207,17 +2214,20 @@ describe("useMessengerController — branch top-up", () => {
 
       await act(async () => {
         queryClient.setQueryData(["messages", "chat-1"], {
-          items: [message("peer-replaced", "peer", 2)],
+          items: [{ ...message("peer-1", "peer", 1), content: "edited in place" }],
           has_more: false,
           next_cursor: null,
         })
       })
-      await waitFor(() => expect(result.current.messages.at(-1)?.id).toBe("peer-replaced"))
+      await waitFor(() => expect(result.current.messages.at(-1)?.text).toBe("edited in place"))
       expect(mocks.chatApi.markRead).not.toHaveBeenCalled()
 
       await act(async () => {
         queryClient.setQueryData(["messages", "chat-1"], {
-          items: [message("peer-replaced", "peer", 2), message("mine-1", "current-user-id", 3)],
+          items: [
+            { ...message("peer-1", "peer", 1), content: "edited in place" },
+            message("mine-1", "current-user-id", 3),
+          ],
           has_more: false,
           next_cursor: null,
         })
@@ -4265,6 +4275,90 @@ describe("useMessengerController — the server's reason for a refused action", 
 
     await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
   })
+
+  it("keeps the plain sentence for a network error without a response", async () => {
+    mocks.chatApi.addReaction.mockRejectedValueOnce(new AxiosError("Network Error"))
+    const { result } = await renderInChat()
+
+    act(() => result.current.handleToggleReaction("message-1", "👍"))
+
+    await waitFor(() => expect(result.current.actionError).toBe("messenger:error.actionFailed"))
+  })
+
+  it.each([
+    {
+      name: "clearChat",
+      api: () => mocks.chatApi.clearChat,
+      start: (r: { current: ReturnType<typeof useMessengerController> }) => {
+        act(() => r.current.handleClearChat())
+        act(() => r.current.confirmDialog?.onConfirm())
+      },
+    },
+    {
+      name: "deleteChat",
+      api: () => mocks.chatApi.deleteChat,
+      start: (r: { current: ReturnType<typeof useMessengerController> }) => {
+        act(() => r.current.handleDeleteChat())
+        act(() => r.current.confirmDialog?.onConfirm())
+      },
+    },
+    {
+      name: "deleteMessage",
+      api: () => mocks.chatApi.deleteMessage,
+      start: (r: { current: ReturnType<typeof useMessengerController> }) => {
+        act(() => r.current.handleDeleteMessage("msg-1"))
+        act(() => r.current.confirmDialog?.onConfirm())
+      },
+    },
+    {
+      name: "toggleReaction",
+      api: () => mocks.chatApi.addReaction,
+      start: (r: { current: ReturnType<typeof useMessengerController> }) => {
+        act(() => r.current.handleToggleReaction("msg-1", "👍"))
+      },
+    },
+  ])(
+    "ignores a failed $name request that settles after its session was retired",
+    async ({ api, start }) => {
+      seedChat("chat-1")
+      mocks.chatApi.getMessages.mockResolvedValue({
+        items: [
+          {
+            id: "msg-1",
+            chat_id: "chat-1",
+            sender_id: "current-user-id",
+            content: "hello",
+            created_at: "2026-10-30T10:00:00.000Z",
+            read_status: false,
+            attachments: [],
+          },
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      let rejectAction!: (error: Error) => void
+      api().mockImplementationOnce(
+        () =>
+          new Promise((_resolve, reject) => {
+            rejectAction = reject
+          })
+      )
+      const { queryClient, HookWrapper } = createQueryHarness()
+      const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+      await waitFor(() => expect(result.current.messages).toHaveLength(1))
+
+      start(result)
+      await waitFor(() => expect(api()).toHaveBeenCalled())
+
+      act(() => invalidateSessionEpoch())
+      await act(async () => {
+        rejectAction(refused(403, { detail: reason }))
+      })
+      await waitFor(() => expect(queryClient.isMutating()).toBe(0))
+
+      expect(result.current.actionError).toBeNull()
+    }
+  )
 
   it.each([
     [403, { detail: reason }, reason],

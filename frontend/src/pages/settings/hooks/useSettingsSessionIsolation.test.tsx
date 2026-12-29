@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient, QueryClientProvider, onlineManager } from "@tanstack/react-query"
+import { AxiosError, AxiosHeaders } from "axios"
 import type { ChangeEvent, FocusEvent, PropsWithChildren } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 import type { User } from "@/types/User"
@@ -11,6 +12,7 @@ import { useEmailMfa } from "./useEmailMfa"
 import { useTotpEnrollment } from "./useTotpEnrollment"
 
 const mocks = vi.hoisted(() => ({
+  browserTimeZone: null as string | null,
   user: null as User | null,
   loading: false,
   setUser: vi.fn(),
@@ -30,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 }))
 // Quiet hours report the browser zone on their own request; these cases pin the
 // requests the settings actions themselves make.
-vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => null }))
+vi.mock("@/utils/browserTimeZone", () => ({ getBrowserTimeZone: () => mocks.browserTimeZone }))
 vi.mock("@/contexts/AuthContext", () => ({
   useAuth: () => ({ user: mocks.user, loading: mocks.loading, setUser: mocks.setUser }),
 }))
@@ -55,6 +57,8 @@ vi.mock("@/api/mfa", () => ({
 vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: (key: string) => key, i18n: { language: "en" } }),
 }))
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const account = (id: string) =>
   ({
     id,
@@ -97,6 +101,7 @@ function renderSettings() {
 beforeEach(() => {
   vi.resetAllMocks()
   rotateBrowserSession()
+  mocks.browserTimeZone = null
   mocks.user = account("account-a")
   mocks.loading = false
   mocks.setUser.mockImplementation((next: User | ((previous: User | null) => User | null)) => {
@@ -132,7 +137,7 @@ async function prepareAction(kind: AsyncAction, hook: SettingsHook) {
     return {
       request: mocks.post,
       run: () =>
-        result.current.avatar.upload(new File(["image"], "profile.png", { type: "image/png" })),
+        result.current.avatar.upload(new File([PNG_BYTES], "profile.png", { type: "image/png" })),
     }
   }
   if (kind === "email") {
@@ -500,7 +505,7 @@ describe("settings session isolation", () => {
     act(() => {
       operation = action.run()
     })
-    expect(action.request).toHaveBeenCalled()
+    await waitFor(() => expect(action.request).toHaveBeenCalled())
     rotateBrowserSession()
     const nextUser = account("account-b")
     mocks.user = nextUser
@@ -637,6 +642,88 @@ describe("settings session isolation", () => {
       } as FocusEvent<HTMLInputElement>)
     )
     expect(mocks.put).not.toHaveBeenCalled()
+    expect(result.current.dnd.dndSaving).toBe(false)
+  })
+
+  it("rechecks DND ownership before sending a queued toggle after the first save", async () => {
+    mocks.user = {
+      ...account("account-a"),
+      preferences: { dnd_enabled: true, dnd_start: "22:00:00", dnd_end: "07:00:00" },
+    } as User
+    let resolvePut!: (value: { data: User }) => void
+    mocks.put.mockImplementationOnce(
+      () =>
+        new Promise<{ data: User }>((resolve) => {
+          resolvePut = resolve
+        })
+    )
+    const updatedUser = {
+      ...account("account-a"),
+      preferences: { dnd_enabled: true, dnd_start: "20:00:00", dnd_end: "07:00:00" },
+    } as User
+    mocks.setUser.mockImplementationOnce(() => {
+      localStorage.setItem(
+        "ecosystem.session.generation.v1",
+        JSON.stringify({ nonce: "other-tab", hash: null })
+      )
+    })
+
+    const { result } = renderSettings()
+    act(() => {
+      result.current.dnd.handleDndStartBlur({
+        currentTarget: { value: "20:00" },
+      } as FocusEvent<HTMLInputElement>)
+      result.current.dnd.handleDndToggle({} as ChangeEvent<HTMLInputElement>, false)
+    })
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      resolvePut({ data: updatedUser })
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+  })
+
+  it("does not retry quiet hours without the time zone after an account switch", async () => {
+    mocks.browserTimeZone = "Mars/Olympus"
+    const pending = deferred<never>()
+    mocks.put.mockResolvedValue({ data: account("account-b") }).mockReturnValueOnce(pending.promise)
+    const { result, rerender, setSnackbar } = renderSettings()
+
+    act(() => result.current.dnd.handleDndToggle({} as ChangeEvent<HTMLInputElement>, true))
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.put).toHaveBeenCalledWith("/users/me", {
+      preferences: {
+        dnd_enabled: true,
+        dnd_start: "22:00:00",
+        dnd_end: "07:00:00",
+        timezone: "Mars/Olympus",
+      },
+    })
+
+    rotateBrowserSession()
+    mocks.user = account("account-b")
+    rerender()
+
+    await act(async () => {
+      pending.reject(
+        new AxiosError("Unprocessable", undefined, undefined, undefined, {
+          status: 422,
+          statusText: "Unprocessable Entity",
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+          data: {},
+        })
+      )
+      await pending.promise.catch(() => {})
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    expect(mocks.setUser).not.toHaveBeenCalled()
+    expect(setSnackbar).not.toHaveBeenCalled()
     expect(result.current.dnd.dndSaving).toBe(false)
   })
 })

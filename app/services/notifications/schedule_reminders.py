@@ -319,15 +319,23 @@ def build_schedule_reminder_message(
         filtered_data = {
             key: value for key, value in merged_data.items() if value not in (None, "")
         }
-        dedupe_candidate = (
-            template.get("dedupeKey")
-            if template and template.get("dedupeKey") not in (None, "")
-            else (
-                template.get("dedupe_key")
-                if template and template.get("dedupe_key") not in (None, "")
-                else tag_value
-            )
+        template_tag = (
+            str(template.get("tag"))
+            if template and template.get("tag") not in (None, "")
+            else None
         )
+        if template and template.get("dedupeKey") not in (None, ""):
+            dedupe_candidate: object = template.get("dedupeKey")
+        elif template and template.get("dedupe_key") not in (None, ""):
+            dedupe_candidate = template.get("dedupe_key")
+        elif template_tag is not None:
+            dedupe_candidate = (
+                template_tag
+                if template_tag.endswith(f":{timestamp_part}")
+                else f"{template_tag}:{timestamp_part}"
+            )
+        else:
+            dedupe_candidate = default_tag
         dedupe_value = (
             str(dedupe_candidate) if dedupe_candidate not in (None, "") else ""
         )
@@ -523,7 +531,7 @@ async def _generate_schedule_reminders(
     if not any(group_users.values()):
         return 0
 
-    dup_since = now_utc - dt.timedelta(minutes=30)
+    dup_since = now_utc - dt.timedelta(hours=4)
     all_user_ids = {uid for users in group_users.values() for uid in users}
     existing_by_dedupe: dict[tuple[str, uuid.UUID | None], set[uuid.UUID]] = (
         defaultdict(set)
@@ -601,7 +609,6 @@ async def _generate_schedule_reminders(
                     body_translations=body_translations,
                     type="schedule.reminder",
                     url="/schedule",
-                    tag=tag,
                     dedupe_key=key_for_dedupe,
                     actions=[
                         {

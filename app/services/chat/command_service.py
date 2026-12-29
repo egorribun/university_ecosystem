@@ -1208,6 +1208,11 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
+        if not new_content.strip():
+            raise_validation_error("errors.chat.empty_message", locale)
+        if len(new_content) > settings.chat_max_message_length:
+            raise_validation_error("errors.chat.message_too_long", locale)
+
         _, affected = await self.repository.edit_message(
             message_id, user.id, new_content, chat_id=chat_id
         )
@@ -1422,11 +1427,10 @@ class ChatMaintenanceService:
     ) -> None:
         """Add a member to a group (any participant may add).
 
-        After commit, invalidate the chat-participant cache + the new + existing
-        members' presence-audience caches — the SECURITY invariant: broadcast_to_chat
-        AND the ws-hub join-gate both read chat:{id}:participants, so a stale cache
-        would lock the new member out of live frames (or keep a removed one in). No
-        live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
+        After commit, delete the former chat-participant and presence-audience
+        cache keys of the new and existing members. Membership itself needs no
+        cache: broadcast_to_chat and the ws-hub join gate read the roster from
+        the database. No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
         member-change frames). add_participant is idempotent (added == False ⇒ no
         membership change ⇒ skip the invalidation).
         """

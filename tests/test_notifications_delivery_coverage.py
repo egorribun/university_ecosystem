@@ -276,7 +276,6 @@ async def test_sent_path_normalizes_payload(
         title="Rich",
         body="Body",
         url="/rich",
-        tag="rich-tag",
         payload_data={"extra": "value", "recipientUserId": "spoofed-recipient"},
         actions=[
             {"action": "open", "title": "Open", "icon": "/i.png", "junk": "drop"},
@@ -904,7 +903,6 @@ def _spy_inserted_rows(
                 "url": "/rich",
                 "type": "news",
                 "topic": " System.Release ",
-                "tag": "caller-tag",
                 "actions": [
                     {"action": "no-title"},
                     {"title": "No action"},

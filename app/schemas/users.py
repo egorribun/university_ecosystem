@@ -265,24 +265,6 @@ class UserAdminUpdate(BaseModel):
         return _require_column_length(value, "full_name")
 
 
-class DataExportOut(BaseModel):
-    profile: dict[str, Any]
-    sessions: list[dict[str, Any]] = Field(default_factory=list)
-    notifications: list[dict[str, Any]] = Field(default_factory=list)
-    mfa_challenge_count: int = 0
-    mfa_enrollments: list[dict[str, Any]] = Field(default_factory=list)
-    access_logs: list[dict[str, Any]] = Field(default_factory=list)
-
-
-class DataDeletionRequest(BaseModel):
-    confirm: bool = Field(..., description="Explicit consent to remove personal data")
-
-
-class DataDeletionOut(BaseModel):
-    deleted: bool
-    anonymized_email: EmailStr
-
-
 _ALLOWED_PREFERENCE_UPDATE_KEYS: frozenset[str] = frozenset(
     {"dnd_enabled", "dnd_start", "dnd_end", "timezone"}
 )

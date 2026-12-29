@@ -159,7 +159,6 @@ function EditLessonHarness() {
 
   return (
     <EditLessonDialog
-      schedule={[sampleLesson]}
       lessonTypeOptions={lessonTypeOptions}
       toBackendLessonType={(value) => value ?? "lecture"}
       applyScheduleUpdate={vi.fn()}

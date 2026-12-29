@@ -288,10 +288,9 @@ describe("schedule-domain today across the schedule page and dashboard", () => {
 
     // Dashboard header: campus clock, date, academic week, parity and greeting.
     const header = region("dashboard header")
-    const status = within(header).getByRole("status")
-    expect(status).toHaveTextContent(expected.clock)
-    expect(status).toHaveTextContent(expected.heroDate)
-    expect(status).toHaveTextContent(expected.week)
+    expect(within(header).getByLabelText("Current time")).toHaveTextContent(expected.clock)
+    expect(within(header).getByText(expected.heroDate)).toBeInTheDocument()
+    expect(header).toHaveTextContent(expected.week)
     expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent(expected.greeting)
 
     // Dashboard "Today's schedule" lists the same day's (and week's) lessons.

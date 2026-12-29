@@ -306,7 +306,6 @@ LIVE_PORT_SPECS = (
     ("GRAFANA", "grafana", 3000),
     ("PROMETHEUS", "prometheus", 9090),
     ("ALLOY", "alloy", 12345),
-    ("PYROSCOPE", "pyroscope", 4040),
     ("CADDY_HTTP", "caddy", 80),
     ("CADDY_HTTPS", "caddy", 443),
     ("MINIO", "minio", 9000),
@@ -323,7 +322,6 @@ PRE_MINIO_PUBLISHED_PORT_NAMES = (
     "GRAFANA",
     "PROMETHEUS",
     "ALLOY",
-    "PYROSCOPE",
     "CADDY_HTTP",
     "CADDY_HTTPS",
     "MAILPIT",
@@ -339,7 +337,6 @@ LEGACY_PUBLISHED_PORTS = {
     "GRAFANA": 3000,
     "PROMETHEUS": 9090,
     "ALLOY": 12345,
-    "PYROSCOPE": 4040,
     "CADDY_HTTP": 80,
     "CADDY_HTTPS": 443,
     "MAILPIT": MAILPIT_PORT,
@@ -362,6 +359,9 @@ LEGACY_OWNER_SCHEMA_VERSION = 2
 LIVE_STACK_FULL = "full"
 LIVE_STACK_CORE = "core"
 LIVE_STACKS = (LIVE_STACK_FULL, LIVE_STACK_CORE)
+# Temporal and the file processor start only on request. The stand always selects
+# their Compose profile, so that the full model and every teardown include them.
+LIVE_COMPOSE_PROFILES = "temporal"
 LIVE_CORE_SERVICE_ROOTS = (
     "caddy",
     "mailpit",
@@ -2278,6 +2278,7 @@ def stand_environment(
         raise StandError("MVP_TENANT_ID does not match the owned live project")
     env["MVP_TENANT_ID"] = tenant_identity
     env["COMPOSE_PROJECT_NAME"] = project_name
+    env["COMPOSE_PROFILES"] = LIVE_COMPOSE_PROFILES
     env["LIVE_VAPID_PUBLIC_KEY"] = keys["public"]
     env["LIVE_VAPID_PRIVATE_KEY"] = keys["private"]
     env["LIVE_BASE_URL"] = _stand_base_url(ports)
@@ -2313,6 +2314,7 @@ def compose_control_environment(
         ports = dict(_validate_published_ports(published_ports, allow_privileged=True))
     env = dict(os.environ if base_environment is None else base_environment)
     env["COMPOSE_PROJECT_NAME"] = project_name
+    env["COMPOSE_PROFILES"] = LIVE_COMPOSE_PROFILES
     env["LIVE_BASE_URL"] = _stand_base_url(ports)
     # Compose interpolates these required live-overlay fields while loading
     # the project, even for `ps`, `stop`, or `down`. These commands never
@@ -2331,6 +2333,11 @@ def compose_control_environment(
         else:
             env[f"LIVE_HOST_PORT_{name}"] = str(port)
     return env
+
+
+def _temporal_launcher_arguments(stack: str) -> tuple[str, ...]:
+    """Full-stack acceptance asks for Temporal; the Core closure has none."""
+    return ("-Temporal",) if stack == LIVE_STACK_FULL else ()
 
 
 def compose_command(*args: str, project_name: str) -> list[str]:
@@ -4130,6 +4137,7 @@ def _run_live_trusted_proxy_refresh(
         owner.stack,
         "-LiveAcceptanceServicesJson",
         json.dumps(owner.selected_services, separators=(",", ":")),
+        *_temporal_launcher_arguments(owner.stack),
     ]
     if IN_PLACE_MODE:
         command.extend(("-LiveStandStateRoot", str(WORKTREE.resolve(strict=True))))
@@ -5142,6 +5150,7 @@ def _up_locked(ref: str, stack: str = LIVE_STACK_FULL) -> None:
         "-InitializeTrustedProxyBootstrap",
         "-ExtraCompose",
         OVERLAY,
+        *_temporal_launcher_arguments(stack),
     ]
     if IN_PLACE_MODE:
         prepare_command.extend(
@@ -5224,6 +5233,7 @@ def _up_locked(ref: str, stack: str = LIVE_STACK_FULL) -> None:
         start_command.extend(
             ("-LiveStandStateRoot", str(WORKTREE.resolve(strict=True)))
         )
+    start_command.extend(_temporal_launcher_arguments(owner.stack))
     if allow_existing_owned_volumes:
         start_command.append("-AllowExistingOwnedVolumes")
     _run_owned_start_command(start_command, owner, env)

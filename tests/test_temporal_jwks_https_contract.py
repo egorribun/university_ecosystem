@@ -12,12 +12,15 @@ from __future__ import annotations
 
 import copy
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import yaml
+
+from tests.helpers.comment_stripping import strip_hash_comments
 
 ROOT = Path(__file__).resolve().parents[1]
 TEMPORAL_ENTRYPOINT = ROOT / "services" / "temporal" / "entrypoint.sh"
@@ -137,21 +140,62 @@ def test_temporal_entrypoint_refuses_to_start_without_an_https_jwks_url(
     assert b"temporal-server" not in result.stdout
 
 
+def _assert_entrypoint_jwks_trust(entrypoint: str) -> None:
+    lines = [line.strip() for line in strip_hash_comments(entrypoint).splitlines()]
+    active = "\n".join(lines)
+    assert (
+        'TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"'
+        in active
+    )
+    assert "until [ -s " in active
+    assert "${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in active
+
+    export_pattern = re.compile(
+        r"(?:^|[;&])\s*export\s+SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle\.pem(?=\s|$|[;&])"
+    )
+    export_idx: int | None = None
+    tail_parts: list[str] = []
+    for index, line in enumerate(lines):
+        match = export_pattern.search(line)
+        if match is not None:
+            export_idx = index
+            remainder = line[match.end() :]
+            if remainder:
+                tail_parts.append(remainder)
+            tail_parts.extend(lines[index + 1 :])
+            break
+    assert export_idx is not None, "Active SSL_CERT_FILE export is required"
+    tail = "\n".join(tail_parts)
+    assert not re.search(
+        r"\bunset\b(?:\s+-[A-Za-z]+)*\s+(?:[^\n;&]*\s)?SSL_CERT_FILE\b",
+        tail,
+    ), "SSL_CERT_FILE must not be unset after export"
+    assert not re.search(
+        r"(?:^|[;&\n])\s*(?:export\s+)?SSL_CERT_FILE=",
+        tail,
+    ), "SSL_CERT_FILE must not be reassigned after export"
+
+    # The renderer must not place the CA private key or the whole Caddy data
+    # directory in Temporal's trust path.
+    assert "caddy_data" not in active
+    assert "/caddy-data" not in active
+
+
+def _assert_exporter_command(command: str) -> None:
+    active = "\n".join(
+        line.strip() for line in strip_hash_comments(command).splitlines()
+    )
+    assert "/caddy-data/caddy/pki/authorities/local/root.crt" in active
+    assert "cp " in active
+    assert "root.key" not in active
+    assert "/out/root.crt" in active
+
+
 def test_temporal_entrypoint_trusts_only_the_mounted_jwks_root_in_addition_to_system_roots() -> (
     None
 ):
     entrypoint = TEMPORAL_ENTRYPOINT.read_text(encoding="utf-8")
-    assert (
-        'TEMPORAL_JWKS_CA_FILE="${TEMPORAL_JWKS_CA_FILE:-/etc/temporal/jwks-ca/root.crt}"'
-        in (entrypoint)
-    )
-    assert "until [ -s " in entrypoint
-    assert "export SSL_CERT_FILE=/tmp/temporal-jwks-ca-bundle.pem" in entrypoint
-    assert "${TEMPORAL_JWKS_URL}|${TEMPORAL_JWKS_URL}|g" in entrypoint
-    # The renderer must not place the CA private key or the whole Caddy data
-    # directory in Temporal's trust path.
-    assert "caddy_data" not in entrypoint
-    assert "/caddy-data" not in entrypoint
+    _assert_entrypoint_jwks_trust(entrypoint)
 
 
 @pytest.mark.parametrize("relative_path", COMPOSE_STACKS)
@@ -201,10 +245,7 @@ def test_compose_temporal_gets_https_jwks_url_and_only_the_public_root(
     assert f"{anchor_volume}:/out" in exporter_volumes
 
     command = "\n".join(exporter["command"])
-    assert "/caddy-data/caddy/pki/authorities/local/root.crt" in command
-    assert "cp " in command
-    assert "root.key" not in command
-    assert "/out/root.crt" in command
+    _assert_exporter_command(command)
 
     declared_volumes = _compose(relative_path)["volumes"]
     assert anchor_volume in declared_volumes

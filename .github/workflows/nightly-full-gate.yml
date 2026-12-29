@@ -82,9 +82,9 @@ jobs:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.21.0"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -156,9 +156,9 @@ jobs:
           python-version: "3.14"
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.21.0"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -340,9 +340,9 @@ jobs:
           python-version: "3.14"
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.21.0"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -453,9 +453,9 @@ jobs:
           python-version: "3.14"
 
       - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          node-version: "24.21.0"
+          node-version: "24.24.0"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -590,7 +590,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -692,7 +692,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -773,7 +773,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -893,7 +893,7 @@ jobs:
       # recovery assertion is reported as NOT EVALUATED (never a pass); the
       # dry-run still validates configuration and every manifest offline.
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
 
       - name: Run chaos loadtest dry-runs
         run: |
@@ -938,7 +938,7 @@ jobs:
           python-version: "3.14"
 
       - name: Install uv
-        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           cache-dependency-glob: uv.lock
@@ -1039,8 +1039,8 @@ jobs:
             sleep 2
           done
           if [ -z "$backend_ready" ]; then
-            docker compose $CF ps || true
-            docker compose $CF logs --tail=120 backend postgres valkey nats temporal || true
+            docker compose "${CF[@]}" ps || true
+            docker compose "${CF[@]}" logs --tail=120 backend postgres valkey nats temporal || true
             exit 1
           fi
 
@@ -1054,8 +1054,8 @@ jobs:
             sleep 2
           done
           if [ -z "$gateway_ready" ]; then
-            docker compose $CF ps || true
-            docker compose $CF logs --tail=120 gateway ws-hub || true
+            docker compose "${CF[@]}" ps || true
+            docker compose "${CF[@]}" logs --tail=120 gateway ws-hub || true
             exit 1
           fi
 
@@ -1222,8 +1222,15 @@ jobs:
             echo "::error::Protected main did not resolve to a full commit SHA."
             exit 1
           fi
-          if [[ "$EVENT_SHA" != "$trusted_sha" || "$WORKFLOW_SHA" != "$trusted_sha" ]]; then
-            echo "::error::Workflow source is not the current immutable protected-main commit."
+          if [[ "$EVENT_SHA" != "$WORKFLOW_SHA" || ! "$EVENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::Workflow source is not the immutable commit of this run."
+            exit 1
+          fi
+          # Main may move during the night: the commit of this run must still be
+          # part of protected main.
+          relation="$(gh api "repos/$GITHUB_REPOSITORY/compare/$EVENT_SHA...$trusted_sha" --jq '.status')"
+          if [[ "$relation" != "identical" && "$relation" != "ahead" ]]; then
+            echo "::error::Workflow source is not part of protected main."
             exit 1
           fi
 

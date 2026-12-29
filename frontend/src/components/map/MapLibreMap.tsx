@@ -273,11 +273,22 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
+  const [prevSelectedBuilding, setPrevSelectedBuilding] = useState(selectedBuilding)
+  if (selectedBuilding !== prevSelectedBuilding) {
+    setPrevSelectedBuilding(selectedBuilding)
+    if (
+      activePopupId?.startsWith("bldg-") &&
+      activePopupId !== (selectedBuilding ? `bldg-${selectedBuilding}` : null)
+    ) {
+      setActivePopupId(null)
+    }
+  }
   const [openedPlace, setOpenedPlace] = useState<MapPlace | null>(null)
   if (requestedPlace !== openedPlace) {
     setOpenedPlace(requestedPlace)
     if (requestedPlace?.kind === "poi") setActivePopupId(`poi-${requestedPlace.id}`)
   }
+  const [mapReady, setMapReady] = useState(false)
   // pixelRatio is a MapLibre init option, so read it once when the map mounts.
   // A server render has no devicePixelRatio, which getMapPixelRatio maps to 1.
   const [mapPixelRatio] = useState(() => getMapPixelRatio(globalThis.devicePixelRatio))
@@ -298,6 +309,13 @@ export function MapLibreMapComponent({
     if (activeCategory === "all") return buildings
     return buildings.filter((b) => b.tags.includes(activeCategory))
   }, [buildings, activeCategory])
+
+  if (
+    activePopupId?.startsWith("bldg-") &&
+    !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId)
+  ) {
+    setActivePopupId(null)
+  }
 
   /* ── Gentle pan to selected building or POI (no zoom/pitch jump) ── */
   const panTo = useCallback(
@@ -416,6 +434,7 @@ export function MapLibreMapComponent({
       }
 
       applied = true
+      setMapReady(true)
       if (subscribedMap && loadHandler && typeof subscribedMap.off === "function") {
         subscribedMap.off("load", loadHandler)
         subscribedMap = null
@@ -627,6 +646,7 @@ export function MapLibreMapComponent({
           <MapControls
             mapRef={mapRef}
             initialPitch={urlInitialViewport?.pitch ?? CAMPUS_VIEW.pitch}
+            mapReady={mapReady}
           />
         )}
       </div>

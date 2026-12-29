@@ -50,6 +50,7 @@ $deletesVolumes = @($args | Where-Object {
 }).Count -gt 0
 $composeCommand = ""
 $composeCommandIndex = -1
+$probeProjectArgs = @()
 for ($index = 0; $index -lt $args.Count; $index++) {
   $option = [string]$args[$index]
   if (($option -like "-p*" -and $option -ne "-p") -or
@@ -60,10 +61,14 @@ for ($index = 0; $index -lt $args.Count; $index++) {
     exit 2
   }
   if ($option -in @("-p", "--project-name")) {
+    if ($index + 1 -lt $args.Count) {
+      $probeProjectArgs = @("-p", [string]$args[$index + 1])
+    }
     $index++
     continue
   }
   if ($option -like "--project-name=*") {
+    $probeProjectArgs = @("-p", ($option -split '=', 2)[1])
     continue
   }
   if ($option.StartsWith("-")) {
@@ -112,9 +117,11 @@ if ($composeCommand -notin $safeCommand) {
   if ([string]::IsNullOrWhiteSpace($composeProject)) {
     $composeProject = "university_ecosystem"
   }
-  for ($index = 0; $index -lt $args.Count; $index++) {
-    if ([string]$args[$index] -in @("-p", "--project-name") -and $index + 1 -lt $args.Count) {
+  $projectOptionLimit = if ($composeCommandIndex -ge 0) { $composeCommandIndex } else { $args.Count }
+  for ($index = 0; $index -lt $projectOptionLimit; $index++) {
+    if ([string]$args[$index] -in @("-p", "--project-name") -and $index + 1 -lt $projectOptionLimit) {
       $composeProject = [string]$args[$index + 1]
+      $index++
     } elseif ([string]$args[$index] -like "--project-name=*") {
       $composeProject = ([string]$args[$index] -split '=', 2)[1]
     }
@@ -150,5 +157,52 @@ if ($composeCommand -notin $safeCommand) {
   }
 }
 
-& docker compose -f docker-compose.full.yml --env-file $envFile @args
-exit $LASTEXITCODE
+# Temporal and the file processor carry the "temporal" profile; without it these
+# commands would leave containers started with -Temporal untouched.
+$profileArguments = @()
+if ($composeCommand -in @("down", "stop", "ps", "logs", "images", "top", "events", "port", "kill", "rm")) {
+  $profileArguments = @("--profile", "temporal")
+}
+$isDryRun = $false
+if ($composeCommand -eq "down") {
+  for ($index = $composeCommandIndex + 1; $index -lt $args.Count; $index++) {
+    if ([string]$args[$index] -eq "--dry-run") {
+      $isDryRun = $true
+      break
+    }
+  }
+}
+& docker compose -f docker-compose.full.yml --env-file $envFile @profileArguments @args
+$composeExitCode = $LASTEXITCODE
+if ($composeExitCode -eq 0 -and $composeCommand -eq "down" -and -not $isDryRun) {
+  $envLines = @(Get-Content -LiteralPath $envFile)
+  $needsFpReset = @($envLines | Where-Object {
+    $_ -match '^\s*FILE_PROCESSING_ENABLED\s*=' -and $_ -cne 'FILE_PROCESSING_ENABLED=false'
+  }).Count -gt 0
+  if ($needsFpReset) {
+    $fpRunning = @(& docker compose -f docker-compose.full.yml --env-file $envFile @probeProjectArgs --profile temporal ps -q file-processor 2>$null)
+    $fpProbeExit = $LASTEXITCODE
+    $fpActive = @($fpRunning | Where-Object { -not [string]::IsNullOrWhiteSpace([string]$_) }).Count -gt 0
+    if ($fpProbeExit -eq 0 -and -not $fpActive) {
+      $updated = $false
+      $nextLines = @(
+        foreach ($line in $envLines) {
+          if ($line -match '^\s*FILE_PROCESSING_ENABLED\s*=' -and $line -cne 'FILE_PROCESSING_ENABLED=false') {
+            $updated = $true
+            'FILE_PROCESSING_ENABLED=false'
+          } else {
+            $line
+          }
+        }
+      )
+      if ($updated) {
+        [System.IO.File]::WriteAllText(
+          $envFile,
+          "$(($nextLines -join "`n").TrimEnd())`n",
+          (New-Object System.Text.UTF8Encoding($false))
+        )
+      }
+    }
+  }
+}
+exit $composeExitCode

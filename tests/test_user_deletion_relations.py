@@ -1,6 +1,5 @@
 """Account deletion loads persisted relations in a fresh request identity map."""
 
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -9,7 +8,6 @@ from sqlalchemy import select
 
 from app import models
 from app.auth.security import get_password_hash
-from app.core.exceptions.domain import BusinessRuleViolation, EntityNotFound
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
@@ -18,10 +16,7 @@ from tests.helpers.synthetic_credentials import make_test_password
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["admin", "self"])
-async def test_delete_account_anonymizes_existing_relations(
-    operation, user_factory, db_session
-):
+async def test_delete_account_anonymizes_existing_relations(user_factory, db_session):
     target = await user_factory(
         full_name="Deletion Target",
         about="Private profile text",
@@ -36,19 +31,13 @@ async def test_delete_account_anonymizes_existing_relations(
     request = Request(
         {"type": "http", "method": "DELETE", "path": "/users", "headers": []}
     )
-    if operation == "admin":
-        admin = await user_factory(role="admin")
-        result = await service.admin_delete_user(target_id, request, admin)
-        assert result["deleted"] is True
-    else:
-        # Authentication may already have materialized noload attributes in
-        # this request; deletion must refresh these too.
-        loaded = await db_session.get(models.User, target_id)
-        assert loaded.profile is None
-        result = await service.delete_user_data(
-            SimpleNamespace(id=target_id), request, confirm=True
-        )
-        assert result.deleted is True
+    admin = await user_factory(role="admin")
+    # Something else in the request may already have materialized noload
+    # attributes of the account; deletion must refresh these too.
+    loaded = await db_session.get(models.User, target_id)
+    assert loaded.profile is None
+    result = await service.admin_delete_user(target_id, request, admin)
+    assert result["deleted"] is True
 
     db_session.expunge_all()
     account = await db_session.get(models.User, target_id)
@@ -91,20 +80,3 @@ async def test_admin_delete_route_succeeds_for_separately_loaded_persisted_user(
 @pytest.mark.asyncio
 async def test_anonymization_loader_returns_none_for_missing_account(db_session):
     assert await UserRepository(db_session).get_orm_for_anonymization(uuid4()) is None
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("confirm", "error"), [(False, BusinessRuleViolation), (True, EntityNotFound)]
-)
-async def test_self_deletion_rejects_unconfirmed_or_missing_account(
-    db_session, confirm, error
-):
-    service = UserComplianceService(uow_from_session(db_session), AuditService())
-    request = Request(
-        {"type": "http", "method": "POST", "path": "/users/me/delete", "headers": []}
-    )
-    with pytest.raises(error):
-        await service.delete_user_data(
-            SimpleNamespace(id=uuid4()), request, confirm=confirm
-        )

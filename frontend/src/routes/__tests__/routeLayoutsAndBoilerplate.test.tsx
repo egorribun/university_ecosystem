@@ -218,6 +218,12 @@ describe("Routes layouts and boilerplate", () => {
   })
 
   it("renders simple page route components", async () => {
+    const newsParamsSpy = vi
+      .spyOn(NewsDetailRoute, "useParams")
+      .mockReturnValue({ id: "1" } as ReturnType<typeof NewsDetailRoute.useParams>)
+    const eventsParamsSpy = vi
+      .spyOn(EventsDetailRoute, "useParams")
+      .mockReturnValue({ id: "1" } as ReturnType<typeof EventsDetailRoute.useParams>)
     const MessengerChatComp = MessengerChatRoute.options.component as any
     const MessengerComp = MessengerRoute.options.component as any
     const NewsDetailComp = NewsDetailRoute.options.component as any
@@ -229,30 +235,38 @@ describe("Routes layouts and boilerplate", () => {
     const ScheduleComp = ScheduleRoute.options.component as any
     const SettingsComp = SettingsRoute.options.component as any
 
-    const views = [
-      render(<MessengerChatComp />),
-      render(<MessengerComp />),
-      render(<NewsDetailComp />),
-      render(<ActivityComp />),
-      render(<EventsDetailComp />),
-      render(<EventsComp />),
-      render(<MapComp />),
-      render(<NewsComp />),
-      render(<ScheduleComp />),
-      render(<SettingsComp />),
-    ]
-    await waitFor(() => {
-      expect(screen.getAllByTestId("route-messenger")).toHaveLength(2)
-      expect(screen.getByTestId("route-news-detail")).toBeInTheDocument()
-      expect(screen.getByTestId("route-activity")).toBeInTheDocument()
-      expect(screen.getByTestId("route-event-detail")).toBeInTheDocument()
-      expect(screen.getByTestId("route-events")).toBeInTheDocument()
-      expect(screen.getByTestId("route-map")).toBeInTheDocument()
-      expect(screen.getByTestId("route-news")).toBeInTheDocument()
-      expect(screen.getByTestId("route-schedule")).toBeInTheDocument()
-      expect(screen.getByTestId("route-settings")).toBeInTheDocument()
-    })
-    views.forEach((view) => view.unmount())
+    try {
+      const views = [
+        render(<MessengerChatComp />),
+        render(<MessengerComp />),
+        render(<NewsDetailComp />),
+        render(<ActivityComp />),
+        render(<EventsDetailComp />),
+        render(<EventsComp />),
+        render(<MapComp />),
+        render(<NewsComp />),
+        render(<ScheduleComp />),
+        render(<SettingsComp />),
+      ]
+      try {
+        await waitFor(() => {
+          expect(screen.getAllByTestId("route-messenger")).toHaveLength(2)
+          expect(screen.getByTestId("route-news-detail")).toBeInTheDocument()
+          expect(screen.getByTestId("route-activity")).toBeInTheDocument()
+          expect(screen.getByTestId("route-event-detail")).toBeInTheDocument()
+          expect(screen.getByTestId("route-events")).toBeInTheDocument()
+          expect(screen.getByTestId("route-map")).toBeInTheDocument()
+          expect(screen.getByTestId("route-news")).toBeInTheDocument()
+          expect(screen.getByTestId("route-schedule")).toBeInTheDocument()
+          expect(screen.getByTestId("route-settings")).toBeInTheDocument()
+        })
+      } finally {
+        views.forEach((view) => view.unmount())
+      }
+    } finally {
+      newsParamsSpy.mockRestore()
+      eventsParamsSpy.mockRestore()
+    }
   })
 
   it("DashboardRoute loader test", async () => {

@@ -286,44 +286,6 @@ async def test_create_with_invite_marks_code_used_and_none_path(user_repo, db_se
     assert dto2.id is not None
 
 
-# --- Access logs -------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_get_user_access_logs(user_repo, test_user, db_session):
-    # data_access_logs is RANGE-partitioned by created_at on PostgreSQL — keep
-    # the timestamp recent so it lands in a valid partition on the CI tier.
-    now = datetime.datetime.now(datetime.UTC)
-    log = models.DataAccessLog(
-        actor_user_id=test_user.id,
-        resource_type="user",
-        action="view",
-        created_at=now,
-    )
-    db_session.add(log)
-    await db_session.commit()
-
-    logs = await user_repo.get_user_access_logs(test_user.id)
-    assert len(logs) >= 1
-
-    # before_dt + after_id keyset branch.
-    paged = await user_repo.get_user_access_logs(
-        test_user.id,
-        before_dt=now + datetime.timedelta(hours=1),
-        after_id=log.id,
-    )
-    assert isinstance(paged, list)
-
-    # before_dt-only branch.
-    before_only = await user_repo.get_user_access_logs(
-        test_user.id, before_dt=now + datetime.timedelta(hours=1)
-    )
-    assert isinstance(before_only, list)
-
-    # Invalid-UUID branch → [].
-    assert await user_repo.get_user_access_logs("not-a-uuid") == []
-
-
 @pytest.mark.asyncio
 async def test_get_orm_for_update_with_relations_loads_noload_children(
     user_repo, test_user, db_session
@@ -583,88 +545,6 @@ async def test_list_users_restricts_group_membership(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("as_string", [False, True], ids=["uuid", "string"])
-async def test_get_user_sessions_excludes_revoked_and_other_users(
-    user_repo, db_session, user_factory, as_string
-):
-    owner = await user_factory()
-    other = await user_factory()
-    now = datetime.datetime.now(datetime.UTC)
-    sessions = [
-        models.ActiveSession(
-            user_id=owner.id,
-            jti=f"session-list-{index}",
-            created_at=now - datetime.timedelta(minutes=4 - index),
-            expires_at=now + datetime.timedelta(hours=1),
-            revoked_at=now if index == 3 else None,
-        )
-        for index in range(4)
-    ]
-    db_session.add_all(
-        [
-            *sessions,
-            models.ActiveSession(
-                user_id=other.id,
-                jti="session-list-other",
-                created_at=now,
-                expires_at=now + datetime.timedelta(hours=1),
-            ),
-        ]
-    )
-    await db_session.flush()
-    user_id = str(owner.id) if as_string else owner.id
-
-    results = await user_repo.get_user_sessions(user_id, limit=2)
-
-    assert [session.id for session in results] == [sessions[2].id, sessions[1].id]
-    assert all(session.user_id == owner.id for session in results)
-    assert all(session.revoked_at is None for session in results)
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("as_string", [False, True], ids=["uuid", "string"])
-async def test_get_user_notifications_caps_and_orders_owned_records(
-    user_repo, db_session, user_factory, as_string
-):
-    owner = await user_factory()
-    other = await user_factory()
-    now = datetime.datetime.now(datetime.UTC)
-    notifications = [
-        models.Notification(
-            user_id=owner.id,
-            title=f"Owned notification {index}",
-            created_at=now - datetime.timedelta(seconds=101 - index),
-        )
-        for index in range(101)
-    ]
-    db_session.add_all(
-        [
-            *notifications,
-            models.Notification(user_id=other.id, title="Other user", created_at=now),
-        ]
-    )
-    await db_session.flush()
-    user_id = str(owner.id) if as_string else owner.id
-
-    results = await user_repo.get_user_notifications(user_id, limit=1000)
-
-    assert [item.id for item in results] == [
-        item.id for item in reversed(notifications[1:])
-    ]
-    assert all(item.user_id == owner.id for item in results)
-    limited = await user_repo.get_user_notifications(user_id, limit=2)
-    assert [item.id for item in limited] == [
-        notifications[-1].id,
-        notifications[-2].id,
-    ]
-
-
-@pytest.mark.asyncio
-async def test_user_collection_lookups_reject_malformed_identifiers(user_repo):
-    assert await user_repo.get_user_sessions("not-a-uuid") == []
-    assert await user_repo.get_user_notifications("not-a-uuid") == []
-
-
 @pytest.mark.asyncio
 async def test_check_email_exists_accepts_string_exclusion_and_rejects_invalid_id(
     user_repo, test_user

@@ -133,3 +133,22 @@ def test_compose_grafana_loads_every_board(compose_file: str) -> None:
     )
     assert {mounts[board].parent for board in BOARDS} == {directory}
     assert len({mounts[board].name for board in BOARDS}) == len(BOARDS)
+
+
+def test_notifications_scheduler_last_success_age_guards_zero_timestamp() -> None:
+    board = json.loads((ROOT / PLATFORM_BOARD).read_text(encoding="utf-8"))
+    [panel] = [
+        item
+        for item in board["panels"]
+        if item.get("title") == "Notifications Scheduler Age (seconds)"
+    ]
+    [target] = [
+        item
+        for item in panel["targets"]
+        if item.get("legendFormat") == "since last success"
+    ]
+
+    assert re.search(
+        r"\bnotifications_scheduler_last_success_timestamp_seconds\s*>\s*0\b",
+        target["expr"],
+    )

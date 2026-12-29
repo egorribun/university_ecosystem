@@ -272,7 +272,7 @@ describe("usePushPreferences notifications flow", () => {
 
     expect(subscription.unsubscribe).toHaveBeenCalled()
     expect(deleteSubscriptionMock).toHaveBeenCalledWith(subscription.endpoint)
-    expect(setPushConsentMock).toHaveBeenCalledWith(false)
+    expect(setPushConsentMock).toHaveBeenCalledWith(false, { explicit: true })
     expect(ensurePushSubscriptionMock).not.toHaveBeenCalled()
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({ text: tNotifications("messages.disabled"), severity: "success" })

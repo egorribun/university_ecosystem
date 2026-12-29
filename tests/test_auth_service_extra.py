@@ -22,6 +22,7 @@ def auth_service():
     uow.__aenter__.return_value = uow
     uow.__aexit__.return_value = None
     uow.commit = AsyncMock()
+    uow.rollback = AsyncMock()
 
     return AuthService(
         audit=audit,
@@ -74,6 +75,7 @@ async def test_auth_perform_password_reset_success(auth_service):
         return_value=MagicMock(is_active=True, id=token_rec.user_id)
     )
     auth_service.user_repo.update = AsyncMock()
+    auth_service.auth_repo.db.execute = AsyncMock(return_value=MagicMock())
     auth_service.auth_repo.mark_password_reset_token_used = AsyncMock()
     auth_service.auth_repo.invalidate_all_user_password_reset_tokens = AsyncMock()
 

@@ -78,6 +78,8 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 type Language = "en" | "ru"
 
 const COPY: Record<
@@ -361,9 +363,9 @@ async function editTitleAndPickImage(
   const titleInput = screen.getByLabelText(copy.titleLabel)
   await user.clear(titleInput)
   await user.type(titleInput, copy.updatedTitle)
-  const file = new File(["img"], "cover.png", { type: "image/png" })
+  const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
   await user.upload(getFileInput(), file)
-  expect(screen.getByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
+  expect(await screen.findByAltText(copy.previewAlt)).toHaveAttribute("src", "blob:preview-1")
   return file
 }
 

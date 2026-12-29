@@ -48,7 +48,12 @@ describe("MapWeatherPanel", () => {
 
   it("renders the weather dialog with stat cards when open", () => {
     render(<MapWeatherPanel {...baseProps} />)
-    expect(screen.getByRole("dialog", { name: "weather.hourlyForecast" })).toBeInTheDocument()
+    const dialog = screen.getByRole("dialog", { name: "weather.detailsTitle" })
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).toHaveAttribute("aria-labelledby")
+    expect(document.getElementById(dialog.getAttribute("aria-labelledby")!)).toBe(
+      screen.getByRole("heading", { level: 2, name: "weather.detailsTitle" })
+    )
     expect(screen.getByRole("dialog")).not.toHaveAttribute("aria-modal")
     expect(screen.getByRole("dialog")).toHaveAttribute("aria-describedby")
     expect(screen.getByText("weather.detailsTitle")).toBeInTheDocument()

@@ -255,7 +255,7 @@ export function initPushHandlers() {
         const rawPayload = clickData.reportPayload || {}
         const sanitized = sanitizeReportPayload(rawPayload)
         const payload =
-          sanitized !== null && typeof sanitized === "object" && !Array.isArray(sanitized)
+          typeof sanitized === "object" && !Array.isArray(sanitized)
             ? { ...sanitized, notificationId: clickData.notificationId }
             : { notificationId: clickData.notificationId }
 

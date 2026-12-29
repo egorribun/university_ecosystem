@@ -43,7 +43,6 @@ export const NewsFeature = () => {
     isFetchingNextPage,
     hasNextPage,
     fetchNextPage,
-    queryKey,
   } = useNewsListQuery({ language })
   const isInitialLoading = (isNewsQueryPending ?? isNewsQueryLoading) && isOnline
 
@@ -74,8 +73,8 @@ export const NewsFeature = () => {
 
   const refreshNews = useCallback(() => {
     resetEtagCache()
-    void queryClient.invalidateQueries({ queryKey, exact: true })
-  }, [queryClient, queryKey])
+    void queryClient.invalidateQueries({ queryKey: ["news"] })
+  }, [queryClient])
 
   /* ── Filter + sort + search ── */
   const filteredNews = useMemo(() => {

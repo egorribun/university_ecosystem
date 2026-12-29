@@ -1,16 +1,19 @@
 """Failure-path closure tests for cache version mutations."""
 
 import hashlib
+import re
 import time
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from redis.exceptions import RedisError
 
 from app.core.cache_versioning import (
     CacheVersionManager,
     StoriesVersionResolver,
 )
-from app.deps.cache import CacheEntry, MemoryCache, RedisCache
+from app.deps.cache import CacheEntry, MemoryCache, RedisCache, TieredCache
 
 
 def _redis_cache() -> MagicMock:
@@ -48,7 +51,9 @@ async def test_get_version_returns_zero_for_non_numeric_value():
         new_callable=AsyncMock,
         return_value=client,
     ):
-        assert await manager.get_version(_redis_cache()) == "0"
+        version = await manager.get_version(_redis_cache())
+        assert version != "0"
+        assert _is_generation(version)
 
 
 @pytest.mark.asyncio
@@ -65,7 +70,9 @@ async def test_get_version_returns_numeric_value_and_zero_for_missing_key():
         assert await manager.get_version(_redis_cache()) == "7"
 
         client.get.return_value = None
-        assert await manager.get_version(_redis_cache()) == "0"
+        missing = await manager.get_version(_redis_cache())
+        assert missing != "0"
+        assert _is_generation(missing)
 
 
 @pytest.mark.asyncio
@@ -77,7 +84,9 @@ async def test_get_version_swallows_redis_errors():
         new_callable=AsyncMock,
         side_effect=OSError("connection failed"),
     ):
-        assert await manager.get_version(_redis_cache()) == "0"
+        version = await manager.get_version(_redis_cache())
+        assert version != "0"
+        assert _is_generation(version)
 
 
 @pytest.mark.asyncio
@@ -153,7 +162,8 @@ async def test_reset_writes_zero_to_redis():
     ):
         await manager.reset(_redis_cache())
 
-    client.set.assert_awaited_once_with("events:list:version", "0")
+    client.incr.assert_awaited_once_with("events:list:version")
+    client.set.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -297,3 +307,180 @@ async def test_stories_invalidation_stores_a_bounded_new_generation():
     ((key, generation, ttl),) = cache.writes
     assert (key, ttl) == ("ue:stories:generation", 300)
     assert _is_generation(generation)
+
+
+class _StatefulRedisClient:
+    """In-memory Redis double supporting GET, SET NX, and INCR."""
+
+    def __init__(self, initial: dict[str, bytes] | None = None) -> None:
+        self.store: dict[str, bytes] = dict(initial or {})
+        self.calls: list[tuple[object, ...]] = []
+
+    async def get(self, key: str) -> bytes | None:
+        self.calls.append(("get", key))
+        return self.store.get(key)
+
+    async def set(self, key: str, value: str, nx: bool = False) -> bool:
+        self.calls.append(("set", key, value, nx))
+        if nx and key in self.store:
+            return False
+        self.store[key] = value.encode()
+        return True
+
+    async def incr(self, key: str) -> int:
+        self.calls.append(("incr", key))
+        updated = int(self.store.get(key, b"0")) + 1
+        self.store[key] = str(updated).encode()
+        return updated
+
+
+@pytest.mark.asyncio
+async def test_missing_redis_key_is_seeded_once_with_set_nx_and_reused() -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    client = _StatefulRedisClient()
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        first = await manager.get_version(_redis_cache())
+        second = await manager.get_version(_redis_cache())
+        await manager.increment(_redis_cache())
+        after_increment = await manager.get_version(_redis_cache())
+
+    assert first != "0"
+    assert first.isdigit()
+    assert int(first) > 0
+    assert second == first
+    assert after_increment == str(int(first) + 1)
+    assert client.calls == [
+        ("get", "events:list:version"),
+        ("set", "events:list:version", first, True),
+        ("get", "events:list:version"),
+        ("get", "events:list:version"),
+        ("incr", "events:list:version"),
+        ("get", "events:list:version"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_missing_redis_key_evicted_after_set_nx_falls_back_to_hex() -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    client = AsyncMock()
+    client.get.return_value = None
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        version = await manager.get_version(_redis_cache())
+
+    client.set.assert_awaited_once()
+    set_args, set_kwargs = client.set.await_args
+    assert set_args[0] == "events:list:version"
+    assert set_args[1].isdigit() and int(set_args[1]) > 0
+    assert set_kwargs == {"nx": True}
+    assert client.get.await_count == 2
+    assert version != "0"
+    assert _is_generation(version)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("case", ["missing", "corrupt", "redis_error"])
+async def test_missing_corrupt_or_failed_redis_read_never_returns_zero_generation(
+    case: str,
+) -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    local = MemoryCache()
+    zero_key = manager.build_cache_key(locale="en", version="0")
+    await local.set(zero_key, {"stale": True})
+    tiered = TieredCache(l1=local, l2=_redis_cache())
+
+    if case == "missing":
+        stateful = _StatefulRedisClient()
+        with patch(
+            "app.core.cache_versioning.get_cache_client",
+            new_callable=AsyncMock,
+            return_value=stateful,
+        ):
+            first = await manager.get_version(tiered)
+            second = await manager.get_version(tiered)
+            await manager.increment(tiered)
+            incremented = await manager.get_version(tiered)
+
+        assert first != "0"
+        assert first == second
+        assert first.isdigit()
+        assert int(first) > 0
+        assert incremented == str(int(first) + 1)
+        first_key = manager.build_cache_key(locale="en", version=first)
+        assert first_key != zero_key
+        assert await local.get(first_key) is None
+        return
+
+    client = AsyncMock()
+    if case == "corrupt":
+        client.get.return_value = b"not-a-number"
+    else:
+        client.get.side_effect = RedisError("read failed")
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        first = await manager.get_version(tiered)
+        second = await manager.get_version(tiered)
+
+    assert first != "0"
+    assert second != "0"
+    assert first != second
+    assert re.fullmatch(r"[0-9a-f]{32}", first) is not None
+    assert re.fullmatch(r"[0-9a-f]{32}", second) is not None
+    first_key = manager.build_cache_key(locale="en", version=first)
+    assert first_key != zero_key
+    assert await local.get(first_key) is None
+
+
+@pytest.mark.asyncio
+async def test_reset_advances_redis_version_instead_of_writing_zero() -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    client = SimpleNamespace(incr=AsyncMock(), set=AsyncMock())
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        await manager.reset(_redis_cache())
+
+    client.incr.assert_awaited_once_with("events:list:version")
+    client.set.assert_not_awaited()
+
+    fallback = SimpleNamespace(
+        get=AsyncMock(return_value=b"4"),
+        set=AsyncMock(),
+    )
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=fallback,
+    ):
+        await manager.reset(_redis_cache())
+
+    fallback.set.assert_awaited_once_with("events:list:version", "5")
+
+    missing_fallback = SimpleNamespace(
+        get=AsyncMock(return_value=None),
+        set=AsyncMock(),
+    )
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=missing_fallback,
+    ):
+        await manager.reset(_redis_cache())
+
+    missing_fallback.set.assert_awaited_once_with("events:list:version", "1")
