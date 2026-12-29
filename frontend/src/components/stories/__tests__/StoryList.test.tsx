@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import postcss, { type AtRule } from "postcss"
 import { describe, it, expect, vi } from "vitest"
@@ -108,5 +108,49 @@ describe("StoryList", () => {
         "calc(round(down,100%+var(--fluid-gap),var(--size-story-md)+var(--fluid-gap))-var(--fluid-gap))",
       "max-width": "100%",
     })
+  })
+
+  it("opens a story on a touch tap after a mouse drag without a button click", () => {
+    const handleOpen = vi.fn()
+    render(<StoryList stories={mockStories} onOpenStory={handleOpen} />)
+    const strip = screen.getByRole("list")
+    const storyButton = screen.getByLabelText("Story: Story 1")
+
+    fireEvent.pointerDown(strip, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(strip, { pointerType: "mouse", clientX: 20, pointerId: 1 })
+    fireEvent.pointerUp(strip, { pointerType: "mouse", button: 0, clientX: 20, pointerId: 1 })
+
+    fireEvent.pointerDown(storyButton, {
+      pointerType: "touch",
+      button: 0,
+      clientX: 20,
+      pointerId: 2,
+    })
+    fireEvent.click(storyButton, { detail: 1 })
+
+    expect(handleOpen).toHaveBeenCalledTimes(1)
+    expect(handleOpen).toHaveBeenCalledWith(mockStories[0], 0)
+  })
+
+  it("clears the drag flag on a stray list click while suppressing the immediate post-drag button click", () => {
+    const handleOpen = vi.fn()
+    render(<StoryList stories={mockStories} onOpenStory={handleOpen} />)
+    const strip = screen.getByRole("list")
+    const storyButton = screen.getByLabelText("Story: Story 1")
+
+    fireEvent.pointerDown(strip, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(strip, { pointerType: "mouse", clientX: 20, pointerId: 1 })
+    fireEvent.pointerUp(strip, { pointerType: "mouse", button: 0, clientX: 20, pointerId: 1 })
+    fireEvent.click(storyButton, { detail: 1 })
+    expect(handleOpen).not.toHaveBeenCalled()
+
+    fireEvent.pointerDown(strip, { pointerType: "mouse", button: 0, clientX: 100, pointerId: 1 })
+    fireEvent.pointerMove(strip, { pointerType: "mouse", clientX: 20, pointerId: 1 })
+    fireEvent.pointerUp(strip, { pointerType: "mouse", button: 0, clientX: 20, pointerId: 1 })
+    fireEvent.click(strip, { detail: 1 })
+    fireEvent.click(storyButton, { detail: 1 })
+
+    expect(handleOpen).toHaveBeenCalledTimes(1)
+    expect(handleOpen).toHaveBeenCalledWith(mockStories[0], 0)
   })
 })
