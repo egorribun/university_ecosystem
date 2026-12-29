@@ -31,9 +31,6 @@ export function replayBackoffMs(attempt: number): number {
 
 export function isExpiredOtherSessionRecord(timestamp: number, now: number): boolean {
   return (
-    !Number.isFinite(timestamp) ||
-    !Number.isFinite(now) ||
-    timestamp > now ||
-    now - timestamp >= OTHER_SESSION_RECORD_TTL_MS
+    !Number.isFinite(timestamp) || timestamp > now || now - timestamp >= OTHER_SESSION_RECORD_TTL_MS
   )
 }

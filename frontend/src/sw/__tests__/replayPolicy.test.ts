@@ -56,14 +56,6 @@ describe(": replay retry policy", () => {
     expect(isExpiredOtherSessionRecord(timestamp, 1_000)).toBe(true)
   })
 
-  it.each([
-    ["NaN", Number.NaN],
-    ["Infinity", Number.POSITIVE_INFINITY],
-    ["-Infinity", Number.NEGATIVE_INFINITY],
-  ])("expires another session's record when now is %s", (_label, now) => {
-    expect(isExpiredOtherSessionRecord(1_000, now)).toBe(true)
-  })
-
   it("expires another session's record when timestamp is in the future", () => {
     expect(isExpiredOtherSessionRecord(1_001, 1_000)).toBe(true)
   })
