@@ -31,6 +31,9 @@ VOCABULARY_COLUMNS = frozenset(
 # Tables a later revision drops (202612220002), so no model maps them any more.
 DROPPED_TABLES = frozenset({"spotify_integrations"})
 
+# Checks a later revision replaces (202612290001), so the model carries the new text.
+_SUPERSEDED_CHECKS = frozenset({("schedule", "ck_schedule_weekday_valid")})
+
 
 def _migration() -> ModuleType:
     spec = importlib.util.spec_from_file_location(
@@ -168,7 +171,7 @@ def test_every_constraint_matches_the_model_declaration() -> None:
     model_checks = _model_checks()
 
     for table, name, condition in migration._constraints():
-        if table in DROPPED_TABLES:
+        if table in DROPPED_TABLES or (table, name) in _SUPERSEDED_CHECKS:
             continue
         assert model_checks[(table, name)] == condition
         assert len(name) <= 63

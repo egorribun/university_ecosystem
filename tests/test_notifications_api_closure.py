@@ -17,7 +17,11 @@ from app.core.localization import translate
 from app.models import Notification
 from tests.conftest import call_injected
 from tests.helpers.log_events import captured_log_events
-from tests.helpers.schedule_lessons import lesson_starting_in
+from tests.helpers.schedule_lessons import (
+    FIXED_MONDAY_UTC,
+    freeze_api_clock,
+    lesson_starting_in,
+)
 
 
 def _user(*, group_id: uuid.UUID | None = None) -> SimpleNamespace:
@@ -626,11 +630,14 @@ async def test_check_schedule_without_group_delegates_to_list() -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_schedule_skips_duplicate_and_creates_new() -> None:
+async def test_check_schedule_skips_duplicate_and_creates_new(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson_one = lesson_starting_in(5)
-    lesson_two = lesson_starting_in(6)
+    lesson_one = lesson_starting_in(5, now=FIXED_MONDAY_UTC)
+    lesson_two = lesson_starting_in(6, now=FIXED_MONDAY_UTC)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson_one, lesson_two]
     existing_result = MagicMock()
@@ -673,10 +680,13 @@ async def test_check_schedule_skips_duplicate_and_creates_new() -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_schedule_uses_scalar_one_legacy_count_fallback() -> None:
+async def test_check_schedule_uses_scalar_one_legacy_count_fallback(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson = lesson_starting_in(5)
+    lesson = lesson_starting_in(5, now=FIXED_MONDAY_UTC)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson]
     existing_empty = MagicMock()
@@ -789,10 +799,13 @@ async def test_postgres_missing_column_fallback_recovers_transaction() -> None:
 
 
 @pytest.mark.asyncio
-async def test_check_schedule_commits_only_when_reminders_created() -> None:
+async def test_check_schedule_commits_only_when_reminders_created(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
     user = _user(group_id=uuid.uuid4())
     response = Response()
-    lesson = lesson_starting_in(5)
+    lesson = lesson_starting_in(5, now=FIXED_MONDAY_UTC)
     lessons_result = MagicMock()
     lessons_result.scalars.return_value.all.return_value = [lesson]
     message = (
@@ -1311,8 +1324,9 @@ async def test_check_schedule_localizes_push_action_and_uses_canonical_topic(
     monkeypatch.setattr(webpush_module, "_send_push_async", _send)
 
     try:
+        freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
         with patch.object(settings, "campus_timezone", "Europe/Moscow"):
-            fields = reference_week_fields(datetime.now(UTC) + timedelta(minutes=10))
+            fields = reference_week_fields(FIXED_MONDAY_UTC + timedelta(minutes=10))
             db_session.add(
                 Schedule(
                     group_id=group_id,

@@ -667,6 +667,11 @@ reconciliation proof, and an explicit rollout applies the new values.
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
   the stored choices; stop the upgraded application first.
+- Revision `202612290001` narrows `ck_schedule_weekday_valid` on `schedule` to
+  Monday through Saturday. A preflight stops the migration without deleting rows
+  if any Sunday lessons exist; remove or update them first. The check is added
+  `NOT VALID` and validated separately, with a 10-second lock timeout. Downgrade
+  restores the seven-day check.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

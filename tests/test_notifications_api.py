@@ -355,12 +355,20 @@ async def test_check_schedule_creates_notifications(
 
     from unittest.mock import patch
 
-    from tests.helpers.schedule_lessons import reference_week_fields
+    from tests.helpers.schedule_lessons import (
+        FIXED_MONDAY_UTC,
+        freeze_api_clock,
+        reference_week_fields,
+    )
 
     # The schedule editor stores a reference-week wall time in the campus zone,
     # never a dated start; the reminder must still match the next occurrence.
-    with patch.object(settings, "campus_timezone", "Europe/Moscow"):
-        fields = reference_week_fields(datetime.now(UTC) + timedelta(minutes=10))
+    with (
+        pytest.MonkeyPatch.context() as monkeypatch,
+        patch.object(settings, "campus_timezone", "Europe/Moscow"),
+    ):
+        freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
+        fields = reference_week_fields(FIXED_MONDAY_UTC + timedelta(minutes=10))
         assert fields["start_time"].year == 1970
         db_session.add(
             Schedule(

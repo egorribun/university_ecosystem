@@ -5,11 +5,20 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import datetime, timedelta
+from typing import Literal
 
 from pydantic import ValidationInfo, field_validator, model_validator
 
 from app.schemas.common import BaseModel, OrmModel
 
+ScheduleWeekday = Literal[
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+]
 _VALID_WEEKDAYS: frozenset[str] = frozenset(
     {
         "monday",
@@ -18,7 +27,6 @@ _VALID_WEEKDAYS: frozenset[str] = frozenset(
         "thursday",
         "friday",
         "saturday",
-        "sunday",
     }
 )
 _VALID_PARITIES: frozenset[str] = frozenset({"odd", "even", "both"})
@@ -83,7 +91,7 @@ class ScheduleBase(BaseModel):
     # The teacher's account, if the lesson is linked to one. Grants no right.
     teacher_id: uuid.UUID | None = None
     room: str | None = None
-    weekday: str
+    weekday: ScheduleWeekday
     start_time: datetime
     end_time: datetime
     parity: str | None = "both"
@@ -91,10 +99,12 @@ class ScheduleBase(BaseModel):
 
 
 class ScheduleCreate(ScheduleBase):
-    @field_validator("weekday")
+    @field_validator("weekday", mode="before")
     @classmethod
-    def _validate_weekday(cls, value: str) -> str:
-        return _check_weekday_str(value)
+    def _validate_weekday(cls, value: object) -> object:
+        if isinstance(value, str):
+            return _check_weekday_str(value)
+        return value
 
     @field_validator("parity")
     @classmethod
@@ -135,16 +145,18 @@ class ScheduleUpdate(BaseModel):
     # Left out: unchanged. Explicit null: unlink.
     teacher_id: uuid.UUID | None = None
     room: str | None = None
-    weekday: str | None = None
+    weekday: ScheduleWeekday | None = None
     start_time: datetime | None = None
     end_time: datetime | None = None
     parity: str | None = None
     lesson_type: str | None = None
 
-    @field_validator("weekday")
+    @field_validator("weekday", mode="before")
     @classmethod
-    def _validate_weekday(cls, value: str | None) -> str | None:
-        return _check_weekday_str(value) if value is not None else None
+    def _validate_weekday(cls, value: object) -> object:
+        if isinstance(value, str):
+            return _check_weekday_str(value)
+        return value
 
     @field_validator("parity")
     @classmethod

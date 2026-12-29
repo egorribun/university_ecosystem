@@ -1,0 +1,102 @@
+"""The schedule weekday migration restricts lessons to Monday through Saturday."""
+
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+import sqlalchemy as sa
+
+import app.models as models
+from tests.test_bound_text_columns_migration import _statements
+
+ROOT = Path(__file__).resolve().parents[1]
+MIGRATION_PATH = (
+    ROOT / "alembic" / "versions" / "202612290001_restrict_schedule_weekday_mon_sat.py"
+)
+SIX_DAY_CHECK = (
+    "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday')"
+)
+SEVEN_DAY_CHECK = "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')"
+
+
+def _migration() -> ModuleType:
+    if not MIGRATION_PATH.exists():
+        pytest.fail(f"Migration file not found: {MIGRATION_PATH}")
+    spec = importlib.util.spec_from_file_location(
+        "restrict_schedule_weekday_mon_sat", MIGRATION_PATH
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_revision_metadata_follows_previous_head() -> None:
+    migration = _migration()
+    assert migration.revision == "202612290001"
+    assert migration.down_revision == "202612280001"
+    assert not hasattr(migration, "downgrade_policy")
+
+
+def test_upgrade_preflights_adds_not_valid_and_validates_after_commit() -> None:
+    migration = _migration()
+    statements = _statements(migration.upgrade)
+
+    assert len(statements) == 13
+    assert statements[:3] == [
+        "SET LOCAL lock_timeout = '10s'",
+        "SET LOCAL statement_timeout = '60s'",
+        "LOCK TABLE public.schedule IN ACCESS EXCLUSIVE MODE",
+    ]
+    preflight = statements[3]
+    assert preflight.startswith("DO $$")
+    assert (
+        "weekday NOT IN ('monday','tuesday','wednesday','thursday','friday','saturday')"
+    ) in preflight
+    assert "RAISE EXCEPTION" in preflight
+    assert not any("DELETE" in statement.upper() for statement in statements)
+    assert statements[4:] == [
+        "ALTER TABLE public.schedule DROP CONSTRAINT IF EXISTS ck_schedule_weekday_valid",
+        "ALTER TABLE public.schedule ADD CONSTRAINT ck_schedule_weekday_valid "
+        f"CHECK ({SIX_DAY_CHECK}) NOT VALID",
+        "COMMIT",
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '60s'",
+        "ALTER TABLE public.schedule VALIDATE CONSTRAINT ck_schedule_weekday_valid",
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+        "BEGIN",
+    ]
+
+
+def test_downgrade_restores_seven_day_check_and_validates_after_commit() -> None:
+    migration = _migration()
+    statements = _statements(migration.downgrade)
+
+    assert statements == [
+        "SET LOCAL lock_timeout = '10s'",
+        "SET LOCAL statement_timeout = '60s'",
+        "ALTER TABLE public.schedule DROP CONSTRAINT IF EXISTS ck_schedule_weekday_valid",
+        "ALTER TABLE public.schedule ADD CONSTRAINT ck_schedule_weekday_valid "
+        f"CHECK ({SEVEN_DAY_CHECK}) NOT VALID",
+        "COMMIT",
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '60s'",
+        "ALTER TABLE public.schedule VALIDATE CONSTRAINT ck_schedule_weekday_valid",
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+        "BEGIN",
+    ]
+
+
+def test_schedule_model_uses_six_day_weekday_check_constraint() -> None:
+    checks = {
+        constraint.name: constraint.sqltext.text
+        for constraint in models.Schedule.__table__.constraints
+        if isinstance(constraint, sa.CheckConstraint) and constraint.name
+    }
+    assert checks["ck_schedule_weekday_valid"] == SIX_DAY_CHECK
+    assert "'sunday'" not in checks["ck_schedule_weekday_valid"]

@@ -17,6 +17,7 @@ from app.services.event_handlers import handle_schedule_changed
 from app.services.notifications.schedule_changes import (
     SCHEDULE_CHANGE_TOPIC,
     _active_members,
+    _weekday,
     is_significant_change,
     notify_about_schedule_change,
 )
@@ -552,3 +553,44 @@ async def test_active_members_chunks_large_group_in_list() -> None:
     assert len(members) == len(unique_group_ids)
     assert len(members) == len(set(members))
     assert set(members) == set(member_by_group.values())
+
+
+@pytest.mark.asyncio
+async def test_sunday_weekday_is_omitted_from_schedule_change_notifications(
+    db_session, user_factory
+) -> None:
+    assert _weekday("sunday", "en") is None
+    assert _weekday("sunday", "ru") is None
+    expected_weekdays = {
+        "monday": ("Monday", "Понедельник"),
+        "tuesday": ("Tuesday", "Вторник"),
+        "wednesday": ("Wednesday", "Среда"),
+        "thursday": ("Thursday", "Четверг"),
+        "friday": ("Friday", "Пятница"),
+        "saturday": ("Saturday", "Суббота"),
+    }
+    for name, (english, russian) in expected_weekdays.items():
+        assert _weekday(name, "en") == english
+        assert _weekday(name, "ru") == russian
+
+    group = await _group(db_session, "NO-SUNDAY")
+    await user_factory(group_id=group.id)
+    with patch(
+        "app.services.notifications.delivery._is_push_configured", return_value=False
+    ):
+        created = await notify_about_schedule_change(
+            db_session,
+            event_id="change-sunday",
+            schedule_id="s-sunday",
+            previous=_state(group.id),
+            current=_state(group.id, weekday="sunday", room="303"),
+        )
+
+    assert created == 1
+    (row,) = await _notifications(db_session)
+    for text in (row.body or "", row.body_en or ""):
+        assert "sunday" not in text
+        assert "Sunday" not in text
+        assert "Воскресенье" not in text
+    assert "room 303" in (row.body_en or "")
+    assert "ауд. 303" in (row.body or "")

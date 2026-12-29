@@ -155,19 +155,20 @@ def test_schedule_occurrence_in_window_missing_numeric_parity_and_boundaries() -
     )
     assert cross_week_match == dt.datetime(2026, 1, 12, 3, 0, tzinfo=istanbul)
 
-    new_york = ZoneInfo("America/New_York")
+    # Friday 2026-04-24 00:00-00:59 does not exist in Cairo (spring forward).
+    cairo = ZoneInfo("Africa/Cairo")
     dst_gap = SimpleNamespace(
-        weekday="sunday",
+        weekday="friday",
         parity="both",
-        start_time=dt.datetime(1970, 1, 4, 2, 30, tzinfo=dt.UTC),
+        start_time=dt.datetime(1970, 1, 9, 0, 30, tzinfo=dt.UTC),
     )
     dst_match = schedule_reminders._schedule_occurrence_in_window(
         dst_gap,
-        now_utc=dt.datetime(2026, 3, 8, 6, 0, tzinfo=dt.UTC),
-        window_end_utc=dt.datetime(2026, 3, 15, 7, 0, tzinfo=dt.UTC),
-        campus_timezone=new_york,
+        now_utc=dt.datetime(2026, 4, 23, 21, 30, tzinfo=dt.UTC),
+        window_end_utc=dt.datetime(2026, 4, 30, 22, 0, tzinfo=dt.UTC),
+        campus_timezone=cairo,
     )
-    assert dst_match == dt.datetime(2026, 3, 15, 2, 30, tzinfo=new_york)
+    assert dst_match == dt.datetime(2026, 5, 1, 0, 30, tzinfo=cairo)
 
 
 def test_build_reminder_real_template_ru_locale_and_full_payload(
