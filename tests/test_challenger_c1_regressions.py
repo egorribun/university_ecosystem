@@ -490,11 +490,12 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
     ):
         processed = await worker.process_batch()
 
-    assert processed == 1
+    assert processed == 2
     assert good_event.status == "processed"
     assert good_event.processed_at is not None
     assert poison_mfa.error_count == 5
-    assert poison_mfa.processed_at is None
+    assert poison_mfa.status == "failed"
+    assert poison_mfa.processed_at is not None
     assert db.commit.await_count == 2
 
 
