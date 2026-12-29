@@ -4,7 +4,7 @@ import {
   type UseQueryOptions,
   type UseQueryResult,
 } from "@tanstack/react-query"
-import { isCancel } from "axios"
+import { isAxiosError, isCancel } from "axios"
 
 import api from "@/api/client"
 import type {
@@ -125,6 +125,8 @@ const fetchActivitySummary = async (
   } catch (error) {
     if (signal?.aborted) throw error
     if (isRequestCancellation(error)) throw error
+    const status = isAxiosError(error) ? error.response?.status : undefined
+    if (status === 401 || status === 403 || status === 429) throw error
     // Fallback: per-endpoint requests for older backend or partial outage.
     const [a, g, p] = await Promise.allSettled([
       api.get<AttendanceSummaryResponse>("/stats/attendance", {
