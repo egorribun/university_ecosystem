@@ -1151,6 +1151,30 @@ describe("MapLibreMap", () => {
     expect(poiOpenButton).toHaveFocus()
   })
 
+  it("closes a POI popup on Escape from inside it when document.activeElement is null", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    const activeElementSpy = vi.spyOn(document, "activeElement", "get").mockReturnValue(null)
+    try {
+      fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+      expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      })
+      act(() => {
+        screen.getByTestId("poi-popup-close").dispatchEvent(escapeEvent)
+      })
+
+      expect(escapeEvent.defaultPrevented).toBe(true)
+      expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+    } finally {
+      activeElementSpy.mockRestore()
+    }
+  })
+
   it("does not refocus a previous marker when Escape closes a popup opened via requestedPlace", () => {
     const firstPoi = CAMPUS_POIS[0]!
     const secondPoi = CAMPUS_POIS[1]!
