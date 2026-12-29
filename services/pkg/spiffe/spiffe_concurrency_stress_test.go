@@ -1,4 +1,4 @@
-package spiffe_test
+package spiffe
 
 import (
 	"context"
@@ -8,7 +8,8 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
-	"encoding/pem"
+	"errors"
+	"io"
 	"math/big"
 	"net"
 	"net/url"
@@ -17,110 +18,126 @@ import (
 	"testing"
 	"time"
 
+	"github.com/spiffe/go-spiffe/v2/bundle/x509bundle"
 	"github.com/spiffe/go-spiffe/v2/spiffeid"
-	"github.com/university-ecosystem/services/pkg/spiffe"
+	"github.com/spiffe/go-spiffe/v2/spiffetls/tlsconfig"
+	"github.com/spiffe/go-spiffe/v2/svid/x509svid"
 )
 
-// generateTestCredentials creates a CA certificate and SVID certificate for testing.
-func generateTestCredentials(t *testing.T, spiffeIDStr string) ([]byte, []byte, []byte) {
+type fakeX509Source struct {
+	svid   atomic.Pointer[x509svid.SVID]
+	bundle atomic.Pointer[x509bundle.Bundle]
+}
+
+func newFakeX509Source(svid *x509svid.SVID, bundle *x509bundle.Bundle) *fakeX509Source {
+	s := &fakeX509Source{}
+	s.svid.Store(svid)
+	s.bundle.Store(bundle)
+	return s
+}
+
+func (s *fakeX509Source) GetX509SVID() (*x509svid.SVID, error) {
+	svid := s.svid.Load()
+	if svid == nil {
+		return nil, errors.New("no test SVID configured")
+	}
+	return svid, nil
+}
+
+func (s *fakeX509Source) GetX509BundleForTrustDomain(td spiffeid.TrustDomain) (*x509bundle.Bundle, error) {
+	bundle := s.bundle.Load()
+	if bundle == nil {
+		return nil, errors.New("no test bundle configured")
+	}
+	return bundle.GetX509BundleForTrustDomain(td)
+}
+
+func (*fakeX509Source) Close() error { return nil }
+
+type testSPIFFECA struct {
+	trustDomain spiffeid.TrustDomain
+	cert        *x509.Certificate
+	key         *ecdsa.PrivateKey
+	bundle      *x509bundle.Bundle
+	nextSerial  atomic.Int64
+}
+
+func newTestSPIFFECA(t *testing.T, trustDomain string) *testSPIFFECA {
 	t.Helper()
 
-	caPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	td, err := spiffeid.TrustDomainFromString(trustDomain)
+	if err != nil {
+		t.Fatalf("invalid trust domain %q: %v", trustDomain, err)
+	}
+	caKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatalf("failed to generate CA key: %v", err)
 	}
-
+	now := time.Now()
 	caTemplate := &x509.Certificate{
 		SerialNumber:          big.NewInt(1),
 		Subject:               pkix.Name{CommonName: "SPIFFE CA"},
-		NotBefore:             time.Now().Add(-1 * time.Hour),
-		NotAfter:              time.Now().Add(24 * time.Hour),
+		NotBefore:             now.Add(-1 * time.Hour),
+		NotAfter:              now.Add(24 * time.Hour),
 		IsCA:                  true,
 		KeyUsage:              x509.KeyUsageCertSign | x509.KeyUsageCRLSign,
 		BasicConstraintsValid: true,
 	}
-
-	caBytes, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caPriv.PublicKey, caPriv)
+	caDER, err := x509.CreateCertificate(rand.Reader, caTemplate, caTemplate, &caKey.PublicKey, caKey)
 	if err != nil {
 		t.Fatalf("failed to create CA cert: %v", err)
 	}
-
-	caPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: caBytes})
-
-	svidPriv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	caCert, err := x509.ParseCertificate(caDER)
 	if err != nil {
-		t.Fatalf("failed to generate SVID key: %v", err)
+		t.Fatalf("failed to parse CA cert: %v", err)
 	}
-
-	id, err := spiffeid.FromString(spiffeIDStr)
-	if err != nil {
-		t.Fatalf("invalid spiffe id %s: %v", spiffeIDStr, err)
+	ca := &testSPIFFECA{
+		trustDomain: td,
+		cert:        caCert,
+		key:         caKey,
+		bundle:      x509bundle.FromX509Authorities(td, []*x509.Certificate{caCert}),
 	}
-
-	svidTemplate := &x509.Certificate{
-		SerialNumber: big.NewInt(2),
-		Subject:      pkix.Name{CommonName: "SPIFFE Workload"},
-		NotBefore:    time.Now().Add(-5 * time.Minute),
-		NotAfter:     time.Now().Add(1 * time.Hour),
-		KeyUsage:     x509.KeyUsageDigitalSignature | x509.KeyUsageKeyEncipherment,
-		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
-		URIs:         []*url.URL{id.URL()},
-	}
-
-	svidBytes, err := x509.CreateCertificate(rand.Reader, svidTemplate, caTemplate, &svidPriv.PublicKey, caPriv)
-	if err != nil {
-		t.Fatalf("failed to create SVID cert: %v", err)
-	}
-
-	svidPEM := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: svidBytes})
-
-	keyBytes, err := x509.MarshalECPrivateKey(svidPriv)
-	if err != nil {
-		t.Fatalf("failed to marshal key: %v", err)
-	}
-	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyBytes})
-
-	return caPEM, svidPEM, keyPEM
+	ca.nextSerial.Store(1)
+	return ca
 }
 
-func TestGoSPIFFE_ConcurrentTLSHandshakes(t *testing.T) {
-	// Test mTLS server & client constructed via spiffe package under concurrent load.
-	serverCA, serverSVID, serverKey := generateTestCredentials(t, "spiffe://university.ecosystem/ns/default/sa/server")
-	clientCA, clientSVID, clientKey := generateTestCredentials(t, "spiffe://university.ecosystem/ns/default/sa/client")
-
-	_ = serverCA
-	_ = clientCA
-
-	// Create TLS certs
-	serverTLSCert, err := tls.X509KeyPair(serverSVID, serverKey)
+func (ca *testSPIFFECA) issueSVID(spiffeIDStr string) (*x509svid.SVID, error) {
+	id, err := spiffeid.FromString(spiffeIDStr)
 	if err != nil {
-		t.Fatalf("invalid server cert key pair: %v", err)
+		return nil, err
 	}
-	clientTLSCert, err := tls.X509KeyPair(clientSVID, clientKey)
+	svidKey, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
-		t.Fatalf("invalid client cert key pair: %v", err)
+		return nil, err
 	}
-
-	// Create root CAs pool
-	serverCAPool := x509.NewCertPool()
-	serverCAPool.AppendCertsFromPEM(serverCA)
-
-	clientCAPool := x509.NewCertPool()
-	clientCAPool.AppendCertsFromPEM(clientCA)
-
-	serverTLSConfig := &tls.Config{
-		Certificates: []tls.Certificate{serverTLSCert},
-		ClientCAs:    clientCAPool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		MinVersion:   tls.VersionTLS13,
+	now := time.Now()
+	svidTemplate := &x509.Certificate{
+		SerialNumber:          big.NewInt(ca.nextSerial.Add(1)),
+		Subject:               pkix.Name{CommonName: "SPIFFE Workload"},
+		NotBefore:             now.Add(-5 * time.Minute),
+		NotAfter:              now.Add(1 * time.Hour),
+		KeyUsage:              x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth, x509.ExtKeyUsageClientAuth},
+		BasicConstraintsValid: true,
+		URIs:                  []*url.URL{id.URL()},
 	}
-
-	clientTLSConfig := &tls.Config{
-		Certificates:       []tls.Certificate{clientTLSCert},
-		RootCAs:            serverCAPool,
-		InsecureSkipVerify: true, // We verify SPIFFE URI SAN in custom check if needed
-		MinVersion:         tls.VersionTLS13,
+	svidDER, err := x509.CreateCertificate(rand.Reader, svidTemplate, ca.cert, &svidKey.PublicKey, ca.key)
+	if err != nil {
+		return nil, err
 	}
+	svidCert, err := x509.ParseCertificate(svidDER)
+	if err != nil {
+		return nil, err
+	}
+	return &x509svid.SVID{
+		ID:           id,
+		Certificates: []*x509.Certificate{svidCert},
+		PrivateKey:   svidKey,
+	}, nil
+}
+
+func assertUnauthorizedClientRejected(t *testing.T, serverTLSConfig, clientTLSConfig *tls.Config) {
+	t.Helper()
 
 	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverTLSConfig)
 	if err != nil {
@@ -128,18 +145,120 @@ func TestGoSPIFFE_ConcurrentTLSHandshakes(t *testing.T) {
 	}
 	defer listener.Close()
 
+	serverErrs := make(chan error, 1)
+	var acceptWG sync.WaitGroup
+	acceptWG.Add(1)
+	go func() {
+		defer acceptWG.Done()
+		conn, acceptErr := listener.Accept()
+		if acceptErr != nil {
+			serverErrs <- acceptErr
+			return
+		}
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		buf := make([]byte, 64)
+		n, readErr := conn.Read(buf)
+		if readErr == nil && n > 0 {
+			_, _ = conn.Write([]byte("OK"))
+		}
+		serverErrs <- readErr
+	}()
+
+	conn, dialErr := tls.Dial("tcp", listener.Addr().String(), clientTLSConfig)
+	if dialErr != nil {
+		if errors.Is(dialErr, io.EOF) {
+			t.Fatalf("expected TLS handshake error on dial, got io.EOF")
+		}
+		var netErr net.Error
+		if errors.As(dialErr, &netErr) && netErr.Timeout() {
+			t.Fatalf("expected TLS handshake error on dial, got timeout: %v", dialErr)
+		}
+	} else {
+		defer conn.Close()
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		_, writeErr := conn.Write([]byte("TEST"))
+		buf := make([]byte, 64)
+		n, readErr := conn.Read(buf)
+		if writeErr == nil && readErr == nil {
+			t.Fatalf("expected server to reject unauthorized client, but got response %q", string(buf[:n]))
+		}
+		if writeErr != nil && errors.Is(writeErr, io.EOF) {
+			t.Fatalf("expected TLS handshake/alert error on write, got io.EOF")
+		}
+		if writeErr == nil && errors.Is(readErr, io.EOF) {
+			t.Fatalf("expected TLS handshake/alert error on read, got io.EOF")
+		}
+		var netErr net.Error
+		if writeErr == nil && errors.As(readErr, &netErr) && netErr.Timeout() {
+			t.Fatalf("expected TLS handshake/alert error on read, got timeout: %v", readErr)
+		}
+	}
+
+	acceptWG.Wait()
+	serverErr := <-serverErrs
+	if serverErr == nil {
+		t.Fatalf("expected server TLS handshake error, got nil")
+	}
+	if errors.Is(serverErr, io.EOF) {
+		t.Fatalf("expected server TLS handshake error, got io.EOF")
+	}
+	var netErr net.Error
+	if errors.As(serverErr, &netErr) && netErr.Timeout() {
+		t.Fatalf("expected server TLS handshake error, got timeout: %v", serverErr)
+	}
+}
+
+func TestGoSPIFFE_ConcurrentTLSHandshakes(t *testing.T) {
+	const (
+		serverID = "spiffe://university.ecosystem/ns/default/sa/server"
+		clientID = "spiffe://university.ecosystem/ns/default/sa/client"
+	)
+
+	ca := newTestSPIFFECA(t, "university.ecosystem")
+	serverSVID, err := ca.issueSVID(serverID)
+	if err != nil {
+		t.Fatalf("failed to issue server SVID: %v", err)
+	}
+	clientSVID, err := ca.issueSVID(clientID)
+	if err != nil {
+		t.Fatalf("failed to issue client SVID: %v", err)
+	}
+
+	serverClient := &Client{source: newFakeX509Source(serverSVID, ca.bundle), trustDomain: ca.trustDomain}
+	clientClient := &Client{source: newFakeX509Source(clientSVID, ca.bundle), trustDomain: ca.trustDomain}
+
+	serverTLSConfig, err := serverClient.ServerTLSConfig(clientID)
+	if err != nil {
+		t.Fatalf("ServerTLSConfig failed: %v", err)
+	}
+	serverTLSConfig.MinVersion = tls.VersionTLS13
+
+	clientTLSConfig, err := clientClient.ClientTLSConfig(serverID)
+	if err != nil {
+		t.Fatalf("ClientTLSConfig failed: %v", err)
+	}
+	clientTLSConfig.MinVersion = tls.VersionTLS13
+
+	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverTLSConfig)
+	if err != nil {
+		t.Fatalf("failed to start listener: %v", err)
+	}
+
 	var wg sync.WaitGroup
+	var acceptWG sync.WaitGroup
+	var connWG sync.WaitGroup
 	var successCount int64
 	var failCount int64
 
-	// Accept loop
 	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 
+	acceptWG.Add(1)
 	go func() {
+		defer acceptWG.Done()
 		for {
-			conn, err := listener.Accept()
-			if err != nil {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
 				select {
 				case <-ctx.Done():
 					return
@@ -147,143 +266,194 @@ func TestGoSPIFFE_ConcurrentTLSHandshakes(t *testing.T) {
 					continue
 				}
 			}
+			connWG.Add(1)
 			go func(c net.Conn) {
+				defer connWG.Done()
 				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 				buf := make([]byte, 64)
-				n, err := c.Read(buf)
-				if err == nil && n > 0 {
-					c.Write([]byte("PONG:" + string(buf[:n])))
+				n, readErr := c.Read(buf)
+				if readErr == nil && n > 0 {
+					_, _ = c.Write([]byte("PONG:" + string(buf[:n])))
 				}
 			}(conn)
 		}
 	}()
 
-	// 100 Concurrent Client Handshakes
 	numWorkers := 100
 	wg.Add(numWorkers)
 
 	for i := 0; i < numWorkers; i++ {
-		go func(id int) {
+		go func() {
 			defer wg.Done()
-			conn, err := tls.Dial("tcp", listener.Addr().String(), clientTLSConfig)
-			if err != nil {
+			conn, dialErr := tls.Dial("tcp", listener.Addr().String(), clientTLSConfig)
+			if dialErr != nil {
 				atomic.AddInt64(&failCount, 1)
 				return
 			}
 			defer conn.Close()
 
-			conn.SetDeadline(time.Now().Add(2 * time.Second))
-			_, err = conn.Write([]byte("PING"))
-			if err != nil {
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			_, writeErr := conn.Write([]byte("PING"))
+			if writeErr != nil {
 				atomic.AddInt64(&failCount, 1)
 				return
 			}
 
 			buf := make([]byte, 64)
-			n, err := conn.Read(buf)
-			if err == nil && string(buf[:n]) == "PONG:PING" {
+			n, readErr := conn.Read(buf)
+			if readErr == nil && string(buf[:n]) == "PONG:PING" {
 				atomic.AddInt64(&successCount, 1)
 			} else {
 				atomic.AddInt64(&failCount, 1)
 			}
-		}(i)
+		}()
 	}
 
 	wg.Wait()
+	cancel()
+	_ = listener.Close()
+	acceptWG.Wait()
+	connWG.Wait()
 
-	t.Logf("Go mTLS Concurrency Results: Successes=%d, Failures=%d", successCount, failCount)
-	if successCount != int64(numWorkers) {
-		t.Errorf("Expected %d successes, got %d", numWorkers, successCount)
+	gotSuccesses := atomic.LoadInt64(&successCount)
+	gotFailures := atomic.LoadInt64(&failCount)
+	t.Logf("Go mTLS Concurrency Results: Successes=%d, Failures=%d", gotSuccesses, gotFailures)
+	if gotSuccesses != int64(numWorkers) {
+		t.Errorf("Expected %d successes, got %d (failures: %d)", numWorkers, gotSuccesses, gotFailures)
 	}
 }
 
 func TestGoSPIFFE_UnauthorizedClientRejection(t *testing.T) {
-	serverCA, serverSVID, serverKey := generateTestCredentials(t, "spiffe://university.ecosystem/ns/default/sa/server")
-	_, unauthorizedSVID, unauthorizedKey := generateTestCredentials(t, "spiffe://other.domain/ns/default/sa/attacker")
+	const (
+		serverID        = "spiffe://university.ecosystem/ns/default/sa/server"
+		allowedClientID = "spiffe://university.ecosystem/ns/default/sa/client"
+		wrongDomainID   = "spiffe://other.domain/ns/default/sa/attacker"
+		wrongSameDomain = "spiffe://university.ecosystem/ns/default/sa/other"
+	)
 
-	serverTLSCert, err := tls.X509KeyPair(serverSVID, serverKey)
+	ca := newTestSPIFFECA(t, "university.ecosystem")
+	otherCA := newTestSPIFFECA(t, "other.domain")
+
+	serverSVID, err := ca.issueSVID(serverID)
 	if err != nil {
-		t.Fatalf("invalid server cert key pair: %v", err)
+		t.Fatalf("failed to issue server SVID: %v", err)
 	}
-	unauthorizedTLSCert, err := tls.X509KeyPair(unauthorizedSVID, unauthorizedKey)
+	allowedSVID, err := ca.issueSVID(allowedClientID)
 	if err != nil {
-		t.Fatalf("invalid unauthorized cert key pair: %v", err)
+		t.Fatalf("failed to issue allowed client SVID: %v", err)
 	}
-
-	serverCAPool := x509.NewCertPool()
-	serverCAPool.AppendCertsFromPEM(serverCA)
-
-	serverTLSConfig := &tls.Config{
-		Certificates: []tls.Certificate{serverTLSCert},
-		ClientCAs:    serverCAPool,
-		ClientAuth:   tls.RequireAndVerifyClientCert,
-		MinVersion:   tls.VersionTLS13,
-	}
-
-	listener, err := tls.Listen("tcp", "127.0.0.1:0", serverTLSConfig)
+	wrongDomainSVID, err := otherCA.issueSVID(wrongDomainID)
 	if err != nil {
-		t.Fatalf("failed to start listener: %v", err)
+		t.Fatalf("failed to issue wrong-domain client SVID: %v", err)
 	}
-	defer listener.Close()
+	wrongSameDomainSVID, err := ca.issueSVID(wrongSameDomain)
+	if err != nil {
+		t.Fatalf("failed to issue wrong same-domain client SVID: %v", err)
+	}
 
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
+	serverClient := &Client{source: newFakeX509Source(serverSVID, ca.bundle), trustDomain: ca.trustDomain}
+	serverTLSConfig, err := serverClient.ServerTLSConfig(allowedClientID)
+	if err != nil {
+		t.Fatalf("ServerTLSConfig failed: %v", err)
+	}
+	serverTLSConfig.MinVersion = tls.VersionTLS13
+
+	parsedServerID, err := spiffeid.FromString(serverID)
+	if err != nil {
+		t.Fatalf("invalid server SPIFFE ID: %v", err)
+	}
+
+	t.Run("authorized client succeeds", func(t *testing.T) {
+		allowedClient := &Client{source: newFakeX509Source(allowedSVID, ca.bundle), trustDomain: ca.trustDomain}
+		clientTLSConfig, cfgErr := allowedClient.ClientTLSConfig(serverID)
+		if cfgErr != nil {
+			t.Fatalf("ClientTLSConfig failed: %v", cfgErr)
+		}
+		clientTLSConfig.MinVersion = tls.VersionTLS13
+
+		listener, listenErr := tls.Listen("tcp", "127.0.0.1:0", serverTLSConfig)
+		if listenErr != nil {
+			t.Fatalf("failed to start listener: %v", listenErr)
+		}
+		defer listener.Close()
+
+		serverErrs := make(chan error, 1)
+		var acceptWG sync.WaitGroup
+		acceptWG.Add(1)
+		go func() {
+			defer acceptWG.Done()
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				serverErrs <- acceptErr
 				return
 			}
-			go func(c net.Conn) {
-				defer c.Close()
-				buf := make([]byte, 64)
-				c.Read(buf)
-			}(conn)
-		}
-	}()
+			defer conn.Close()
+			_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+			buf := make([]byte, 64)
+			n, readErr := conn.Read(buf)
+			if readErr == nil && n > 0 {
+				_, _ = conn.Write([]byte("OK"))
+			}
+			serverErrs <- readErr
+		}()
 
-	// 1. Client with NO cert
-	noCertConfig := &tls.Config{
-		InsecureSkipVerify: true,
-		MinVersion:         tls.VersionTLS13,
-	}
-	conn, err := tls.Dial("tcp", listener.Addr().String(), noCertConfig)
-	if err == nil {
+		conn, dialErr := tls.Dial("tcp", listener.Addr().String(), clientTLSConfig)
+		if dialErr != nil {
+			t.Fatalf("expected authorized client dial to succeed: %v", dialErr)
+		}
 		defer conn.Close()
-		conn.SetDeadline(time.Now().Add(1 * time.Second))
-		_, writeErr := conn.Write([]byte("TEST"))
-		buf := make([]byte, 64)
-		_, readErr := conn.Read(buf)
-		if writeErr == nil && readErr == nil {
-			t.Errorf("expected server to reject client with NO certificate, but connection succeeded")
+		_ = conn.SetDeadline(time.Now().Add(2 * time.Second))
+		if _, writeErr := conn.Write([]byte("TEST")); writeErr != nil {
+			t.Fatalf("expected authorized client write to succeed: %v", writeErr)
 		}
-	}
+		buf := make([]byte, 64)
+		n, readErr := conn.Read(buf)
+		if readErr != nil || string(buf[:n]) != "OK" {
+			t.Fatalf("expected OK from server, got %q (err: %v)", string(buf[:n]), readErr)
+		}
+		acceptWG.Wait()
+		if serverErr := <-serverErrs; serverErr != nil {
+			t.Fatalf("expected nil server error for authorized client, got: %v", serverErr)
+		}
+	})
 
-	// 2. Client with unauthorized SVID (from untrusted domain)
-	unauthorizedConfig := &tls.Config{
-		Certificates:       []tls.Certificate{unauthorizedTLSCert},
-		InsecureSkipVerify: true,
-		MinVersion:         tls.VersionTLS13,
-	}
-	conn2, err := tls.Dial("tcp", listener.Addr().String(), unauthorizedConfig)
-	if err == nil {
-		defer conn2.Close()
-		conn2.SetDeadline(time.Now().Add(1 * time.Second))
-		_, writeErr := conn2.Write([]byte("TEST"))
-		buf := make([]byte, 64)
-		_, readErr := conn2.Read(buf)
-		if writeErr == nil && readErr == nil {
-			t.Errorf("expected server to reject untrusted client cert, but connection succeeded")
+	t.Run("no client certificate", func(t *testing.T) {
+		noCertConfig := tlsconfig.TLSClientConfig(ca.bundle, tlsconfig.AuthorizeID(parsedServerID))
+		noCertConfig.MinVersion = tls.VersionTLS13
+		assertUnauthorizedClientRejected(t, serverTLSConfig, noCertConfig)
+	})
+
+	t.Run("untrusted SVID from another trust domain", func(t *testing.T) {
+		// Trust the server bundle so the client presents its untrusted SVID to the server.
+		untrustedClient := &Client{source: newFakeX509Source(wrongDomainSVID, ca.bundle), trustDomain: otherCA.trustDomain}
+		untrustedConfig, cfgErr := untrustedClient.ClientTLSConfig(serverID)
+		if cfgErr != nil {
+			t.Fatalf("ClientTLSConfig failed: %v", cfgErr)
 		}
-	}
+		untrustedConfig.MinVersion = tls.VersionTLS13
+		assertUnauthorizedClientRejected(t, serverTLSConfig, untrustedConfig)
+	})
+
+	t.Run("wrong SPIFFE ID in same trust domain", func(t *testing.T) {
+		otherClient := &Client{source: newFakeX509Source(wrongSameDomainSVID, ca.bundle), trustDomain: ca.trustDomain}
+		otherConfig, cfgErr := otherClient.ClientTLSConfig(serverID)
+		if cfgErr != nil {
+			t.Fatalf("ClientTLSConfig failed: %v", cfgErr)
+		}
+		otherConfig.MinVersion = tls.VersionTLS13
+		assertUnauthorizedClientRejected(t, serverTLSConfig, otherConfig)
+	})
 }
 
 func TestGoSPIFFE_AuthorizationPolicy(t *testing.T) {
 	// Test SPIFFE ID authorization policy check in Go spiffe module
-	cfg := spiffe.Config{
+	cfg := Config{
 		Enabled:     false, // Test uninitialized / disabled fallback
 		TrustDomain: "university.ecosystem",
 	}
 
-	client, err := spiffe.NewClient(context.Background(), cfg, nil)
+	client, err := NewClient(context.Background(), cfg, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
