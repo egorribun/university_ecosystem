@@ -748,4 +748,27 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(await screen.findByText("Page 4 of 4")).toBeInTheDocument()
     expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-41")
   })
+
+  it("sets aria-sort only on sortable desktop table headers", async () => {
+    renderFeature()
+    const table = await screen.findByRole("table")
+
+    expect(within(table).getByRole("columnheader", { name: "Avatar" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: "Role" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: "Group" })).not.toHaveAttribute(
+      "aria-sort"
+    )
+    expect(within(table).getByRole("columnheader", { name: /Full name/ })).toHaveAttribute(
+      "aria-sort",
+      "none"
+    )
+    expect(within(table).getByRole("columnheader", { name: /Email/ })).toHaveAttribute(
+      "aria-sort",
+      "none"
+    )
+  })
 })

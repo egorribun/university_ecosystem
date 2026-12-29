@@ -209,6 +209,7 @@ export function AdminUsersFeature() {
     () => [
       {
         accessorKey: "avatar_url",
+        enableSorting: false,
         header: t("users.table.avatar"),
         cell: ({ row }) => (
           <Avatar
@@ -236,6 +237,7 @@ export function AdminUsersFeature() {
       },
       {
         accessorKey: "role",
+        enableSorting: false,
         header: t("users.table.role"),
         cell: ({ row }) => (
           <span className={roleBadgeClassName}>{roleOptions[row.original.role]}</span>
@@ -243,6 +245,7 @@ export function AdminUsersFeature() {
       },
       {
         accessorKey: "group_id",
+        enableSorting: false,
         header: t("users.table.group"),
         cell: ({ row }) => {
           const user = row.original
