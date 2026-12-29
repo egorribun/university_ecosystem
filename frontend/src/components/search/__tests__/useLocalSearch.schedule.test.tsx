@@ -196,7 +196,7 @@ describe("useLocalSearch: account confirmation, offline state, labels, and sched
     uncached.unmount()
 
     const cachedClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    cachedClient.setQueryData(["schedule", "group", "group-1"], [LESSON], { updatedAt: 1 })
+    cachedClient.setQueryData(["schedule", "group", "group-1", "en"], [LESSON], { updatedAt: 1 })
     const cached = renderLocalSearch(true, "algebra", cachedClient)
     await waitFor(() => expect(cached.result.current.isPending).toBe(false))
     await waitFor(() =>
