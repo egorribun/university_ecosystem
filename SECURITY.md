@@ -68,7 +68,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 ## 📊 PII Redaction & Audit Logging
 
 - **PII Redaction**: All log events pass through `_redact_pii` structlog processor (`app/core/logging.py`) stripping emails and phone numbers.
-- **Authentication Audit Trail**: Authentication events emit structured JSON payloads (`event`, `user_id`, `request_id`, plus `ip`, `path`, `method` when a request is present and `reason`/extra fields when supplied; `None` values are omitted). Sensitive credentials (passwords, tokens) are strictly excluded.
+- **Authentication Audit Trail**: Authentication events emit structured JSON payloads (`event`, `user_id`, `request_id`, plus `ip`, `path`, `method` when present on the request and non-empty `reason`/extra fields; `None` values are omitted). Sensitive credentials (passwords, tokens) are redacted.
 - **Sanitized Static Storage**: `StaticFSStorage._resolve_validated_path()` verifies `is_relative_to(base_dir)` and rejects symlinks. The public image endpoint (`app/api/images.py`) reads media only through the storage backend, so on a local disk this check is what confines it; before that it refuses private attachment paths, and on S3 it serves only an allow-list of public prefixes.
 
 ---
@@ -76,7 +76,7 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 ## 🚨 Dependency Audit & Vulnerability Reporting
 
 - **Automated Dependency Audits**: CI runs `npm audit` on `frontend/package-lock.json`, `scripts/osv_batch_audit.py` (OSV batch audit emitting a `pip-audit`-format report) on Python packages, and `govulncheck` on Go services.
-- **Automated Scanners**: Local pre-commit runs Semgrep (Docker-backed), Bandit, Gitleaks, and detect-secrets against `.secrets.baseline`. Hosted CI skips only the Semgrep hook inside pre-commit (running Semgrep in a separate blocking semgrep-sast job in .github/workflows/ci.yml), runs the other named hooks, performs Trivy image scans, and runs CodeQL analysis.
+- **Automated Scanners**: Local pre-commit runs Semgrep (Docker-backed), Bandit, Gitleaks, and detect-secrets against `.secrets.baseline`. Hosted CI omits only the Semgrep hook inside pre-commit (running Semgrep in a separate blocking `semgrep-sast` job in `.github/workflows/ci.yml`), runs the remaining CI pre-commit hooks, performs Trivy image scans, and runs CodeQL analysis.
 - **Reporting Vulnerabilities**: Follow [Reporting a Vulnerability](#reporting-a-vulnerability): request a private channel through a detail-free "Security contact request" issue. Private vulnerability reporting through the **Security** tab is not enabled.
 
 ### Response SLA
