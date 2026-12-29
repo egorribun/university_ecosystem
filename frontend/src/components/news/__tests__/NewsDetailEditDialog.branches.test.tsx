@@ -125,8 +125,8 @@ describe("NewsDetailEditDialog branches", () => {
         {
           title: "Исходный заголовок",
           content: "Исходный текст",
-          title_en: "",
-          content_en: "",
+          title_en: null,
+          content_en: null,
           image_url: null,
         },
         undefined

@@ -311,3 +311,66 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(save()).toBeEnabled()
   })
 })
+
+describe("NewsDetailEditDialog - optional English fields", () => {
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("sends null when title_en and content_en are %s", async (_label, value) => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.clear(contentEn)
+    if (value) {
+      await user.type(titleEn, value)
+      await user.type(contentEn, value)
+    }
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: null,
+        content_en: null,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+
+  it("trims non-empty title_en and content_en before saving", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.type(titleEn, "  English title  ")
+    await user.clear(contentEn)
+    await user.type(contentEn, "  English body  ")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: "English title",
+        content_en: "English body",
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+})

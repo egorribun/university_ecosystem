@@ -291,8 +291,8 @@ export function NewsDetailEditDialog({
           {
             title: values.title,
             content: values.content,
-            title_en: values.title_en,
-            content_en: values.content_en,
+            title_en: values.title_en.trim() || null,
+            content_en: values.content_en.trim() || null,
             image_url: finalImageUrl || null,
           },
           values.version
