@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Uuid, and_, func, literal_column, or_, select
+from sqlalchemy import and_, func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
@@ -169,7 +169,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         # Row-level security alone leaves the planner no index for this search.
         # Naming the tenant of the request lets it read ix_news_tenant_id. The
         # column belongs to the migrations, so no model maps it.
-        own = literal_column("news.tenant_id", Uuid())
         return await best_hits(
             self.db,
             key=News.id,
@@ -182,7 +181,11 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 typed,
                 any_word=True,
             ),
-            where=(own == uuid.UUID(tenant),) if tenant else (),
+            where=(
+                (literal_column("news.tenant_id") == uuid.UUID(tenant),)
+                if tenant
+                else ()
+            ),
             english=english,
             limit=limit,
         )
