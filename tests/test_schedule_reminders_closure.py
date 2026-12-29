@@ -175,7 +175,12 @@ async def test_generate_reminders_deduplicates_and_skips_invalid_rows(monkeypatc
     assert create.await_args.kwargs["title_translations"] == {"en": "title-s2"}
     assert create.await_args.kwargs["body_translations"] == {"en": "body"}
     assert create.await_args.kwargs["actions"] == [
-        {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+        {
+            "action": "open-schedule",
+            "title": "Открыть расписание",
+            "title_en": "Open schedule",
+            "url": "/schedule",
+        }
     ]
     assert create.await_args.kwargs["payload_data"] == {"lessonId": "s2"}
     assert create.await_args.kwargs["topic"] == "schedule.changed"
@@ -788,7 +793,12 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         "url": "/schedule",
         "dedupe_key": dedupe,
         "actions": [
-            {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+            {
+                "action": "open-schedule",
+                "title": "Открыть расписание",
+                "title_en": "Open schedule",
+                "url": "/schedule",
+            }
         ],
         "payload_data": data,
         "user_ids": [student],
