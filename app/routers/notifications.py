@@ -858,13 +858,7 @@ async def send_test(
         ) from exc
 
     target_id = payload.user_id if payload and payload.user_id else user.id
-    target = (
-        await db.execute(
-            select(User)
-            .where(User.id == target_id)
-            .execution_options(populate_existing=True)
-        )
-    ).scalar_one_or_none()
+    target = await db.get(User, target_id, populate_existing=True)
     if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -947,8 +941,6 @@ async def send_test(
         }
         localized_data = dict(message.get("data") or {})
         localized_data["recipientUserId"] = str(target.id)
-        if payload and payload.type:
-            localized_data["type"] = payload.type
         localized["data"] = localized_data
         _mark_announcement(localized)
         results += await deliver_and_process_push_results(
