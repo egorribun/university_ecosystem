@@ -343,6 +343,12 @@ describe.each<PageRequest>(["hydration", "older history"])(
         fetchedReadAt: "invalid-date",
         expectedReadAt: "2026-08-25T12:05:00Z",
       },
+      {
+        name: "preserves the cached read timestamp when both read timestamps are invalid",
+        liveReadAt: "invalid-live-date",
+        fetchedReadAt: "invalid-server-date",
+        expectedReadAt: "invalid-live-date",
+      },
     ])("$name", async ({ liveReadAt, fetchedReadAt, expectedReadAt }) => {
       const live = makeMessage("msg-1", { read_status: true, read_at: liveReadAt })
       const fetched = makeMessage("msg-1", { read_status: true, read_at: fetchedReadAt })
