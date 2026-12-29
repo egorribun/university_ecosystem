@@ -172,16 +172,23 @@ class FakeConnection:
         )
 
 
-def test_sql_is_fixed_text_and_only_the_insert_takes_parameters() -> None:
+def test_sql_is_fixed_text_with_expected_parameter_counts() -> None:
     statements = {
         name: value
         for name, value in vars(drill_io).items()
         if name.endswith("_SQL") and isinstance(value, str)
     }
+    expected_params = {
+        "INSERT_SQL": 6,
+        "SEED_TENANT_SQL": 3,
+        "SEED_GROUP_SQL": 3,
+        "SET_TENANT_SQL": 1,
+        "READ_TENANT_GROUP_SQL": 1,
+    }
     assert len(statements) >= 10
     for name, value in statements.items():
         assert "{" not in value and "}" not in value, name
-        assert value.count("%s") == (6 if name == "INSERT_SQL" else 0), name
+        assert value.count("%s") == expected_params.get(name, 0), name
     # The statement with %I is generated inside the database and runs without
     # parameters, which psycopg passes through untouched.
     assert "%I" in drill_io.COUNTS_SQL
@@ -208,7 +215,6 @@ def test_readers_map_rows_and_fingerprint_catalog_output() -> None:
     results: dict[str, list[tuple[Any, ...]]] = {
         drill_io.ROWS_SQL: [(1, T0, "k1", 3, "h" * 64, "ct")],
         drill_io.ALEMBIC_SQL: [("rev1",)],
-        drill_io.ROLES_SQL: [("ue_rls_bypass",)],
         drill_io.COUNTS_SQL: [("users", 0), ("events", 4)],
         drill_io.COLUMNS_SQL: [("users", "id", "bigint", "NO")],
         drill_io.INDEXES_SQL: [("users", "ix", "CREATE INDEX")],
@@ -220,7 +226,6 @@ def test_readers_map_rows_and_fingerprint_catalog_output() -> None:
     rows = drill_io.read_rows(connection)
     assert rows == [checks.RestoredRow(1, T0, "k1", 3, "h" * 64, "ct")]
     assert drill_io.read_alembic_revisions(connection) == ["rev1"]
-    assert drill_io.read_cluster_roles(connection) == ["ue_rls_bypass"]
     assert drill_io.read_table_counts(connection) == {"users": 0, "events": 4}
     assert drill_io.read_usable_probe(connection) == (3, 9)
     assert drill_io.read_newest_row(connection) == ("k9", "h" * 64)
@@ -348,3 +353,93 @@ def test_ensure_bucket_creates_only_what_is_missing_and_tolerates_a_race() -> No
     drill_io.ensure_bucket(BucketClient(False, "BucketAlreadyOwnedByYou"), "b")
     with pytest.raises(ClientError):
         drill_io.ensure_bucket(BucketClient(False, "AccessDenied"), "b")
+
+
+def test_seed_and_find_rls_probe_row() -> None:
+    connection = FakeConnection()
+    drill_io.seed_rls_probe_row(
+        connection, tenant_id="t1", group_id="g1", slug="probe-slug"
+    )
+    assert connection.statements == [
+        (drill_io.SEED_TENANT_SQL, ("t1", "probe-slug", "probe-slug")),
+        (drill_io.SEED_GROUP_SQL, ("g1", "probe-slug", "t1")),
+    ]
+    found = FakeConnection({drill_io.FIND_RLS_PROBE_GROUP_SQL: [("g1", "t1")]})
+    assert drill_io.find_rls_probe_row(found) == ("g1", "t1")
+    assert drill_io.find_rls_probe_row(FakeConnection()) is None
+
+
+def test_probe_rls_as_role_sets_reads_rolls_back_clears_reads_rolls_back() -> None:
+    class ProbeConnection(FakeConnection):
+        def __init__(self) -> None:
+            super().__init__()
+            self.events: list[tuple[Any, ...]] = []
+            self.reads = iter([[("g1",)], []])
+            self.rollbacks = 0
+
+        def execute(self, statement: str, parameters: Any = None) -> Any:
+            self.events.append(("execute", statement, parameters))
+            rows = (
+                next(self.reads) if statement == drill_io.READ_TENANT_GROUP_SQL else []
+            )
+            return SimpleNamespace(
+                fetchall=lambda: rows, fetchone=lambda: rows[0] if rows else None
+            )
+
+        def rollback(self) -> None:
+            self.rollbacks += 1
+            self.events.append(("rollback",))
+
+    connection = ProbeConnection()
+    inside, outside = drill_io.probe_rls_as_role(
+        connection, tenant_id="t1", group_id="g1"
+    )
+    assert (inside, outside) == (["g1"], [])
+    assert connection.rollbacks == 2
+    assert connection.events == [
+        ("execute", drill_io.SET_TENANT_SQL, ("t1",)),
+        ("execute", drill_io.READ_TENANT_GROUP_SQL, ("g1",)),
+        ("rollback",),
+        ("execute", drill_io.CLEAR_TENANT_SQL, None),
+        ("execute", drill_io.READ_TENANT_GROUP_SQL, ("g1",)),
+        ("rollback",),
+    ]
+
+
+def test_role_and_grant_readers_map_catalog_rows() -> None:
+    connection = FakeConnection(
+        {
+            drill_io.ROLE_ATTRIBUTES_SQL: [
+                ("ue_app", True, False, False, False, False, False),
+                ("ue_migrator", True, True, False, False, False, False),
+            ],
+            drill_io.ROLE_MEMBERSHIPS_SQL: [
+                ("ue_rls_bypass", "ue_worker", False, True, False)
+            ],
+            drill_io.ROLE_GRANTS_SQL: [
+                (
+                    "ue_worker",
+                    "public.alembic_version",
+                    False,
+                    False,
+                    False,
+                    False,
+                    False,
+                ),
+                ("ue_app", "public.users", True, True, True, True, True),
+            ],
+        }
+    )
+    assert drill_io.read_role_attributes(connection) == {
+        "ue_app": checks.RoleAttributes(True, False, False, False, False, False),
+        "ue_migrator": checks.RoleAttributes(True, True, False, False, False, False),
+    }
+    assert drill_io.read_role_memberships(connection) == {
+        checks.RoleMembership("ue_rls_bypass", "ue_worker", False, True, False)
+    }
+    assert drill_io.read_role_table_grants(connection) == {
+        ("ue_worker", "public.alembic_version"): frozenset(),
+        ("ue_app", "public.users"): frozenset(
+            {"SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE"}
+        ),
+    }

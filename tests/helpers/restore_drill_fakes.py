@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 from collections.abc import Callable, Sequence
 from types import SimpleNamespace
 from typing import Any
@@ -145,3 +146,52 @@ class FakeDocker:
             "Config": {"Labels": labels, "Image": "foreign"},
             "port": 1,
         }
+
+
+class FakeProcess:
+    """Process double with the call shape of ``subprocess.Popen``."""
+
+    def __init__(
+        self,
+        *,
+        returncode: int | None = None,
+        hang_on_terminate: bool = False,
+        hang_on_kill: bool = False,
+        exit_code_on_terminate: int = -15,
+        exit_code_on_kill: int = -9,
+        args: Sequence[str] = ("uvicorn",),
+    ) -> None:
+        self.returncode = returncode
+        self.terminated = False
+        self.killed = False
+        self.wait_calls: list[float | None] = []
+        self.hang_on_terminate = hang_on_terminate
+        self.hang_on_kill = hang_on_kill
+        self._exit_code_on_terminate = exit_code_on_terminate
+        self._exit_code_on_kill = exit_code_on_kill
+        self.args = list(args)
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+
+    def kill(self) -> None:
+        self.killed = True
+
+    def wait(self, timeout: float | None = None) -> int:
+        self.wait_calls.append(timeout)
+        if self.returncode is not None:
+            return self.returncode
+        if self.killed:
+            if self.hang_on_kill:
+                raise subprocess.TimeoutExpired(self.args, timeout or 0)
+            self.returncode = self._exit_code_on_kill
+            return self.returncode
+        if self.terminated:
+            if self.hang_on_terminate:
+                raise subprocess.TimeoutExpired(self.args, timeout or 0)
+            self.returncode = self._exit_code_on_terminate
+            return self.returncode
+        raise subprocess.TimeoutExpired(self.args, timeout or 0)

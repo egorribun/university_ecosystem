@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import re
 import secrets
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -581,12 +583,18 @@ def test_summary_is_ascii_and_lists_limits_stages_and_leftovers() -> None:
         "FAILED: step_verify",
         "RPO (data loss)",
         "worst case at a 6.00 h cadence",
+        "RTO (time to a working application, /health/ready 200)",
         "restore_snapshot",
         "- pg_restore",
+        "Other stages (not counted in RTO)",
+        "verification: 1.0 s",
         "Not measured by this drill",
         "LEFT BEHIND: container y: busy",
     ):
         assert expected in text
+    assert text.index("Other stages (not counted in RTO)") < text.index(
+        "verification: 1.0 s"
+    )
 
 
 def test_summary_without_measurements_does_not_invent_them() -> None:
@@ -618,3 +626,334 @@ def test_the_vault_redacts_every_registered_value_longest_first() -> None:
     vault.assert_clean(cleaned)
     with pytest.raises(checks.SecretLeakError):
         vault.assert_clean(text)
+
+
+# -------------------------------------------- roles, grants, app & rls
+
+
+_ROLES_DIR = Path(__file__).resolve().parents[1] / "infrastructure" / "postgres-roles"
+
+
+def _load_bootstrap_sql() -> tuple[str, str]:
+    bootstrap = (_ROLES_DIR / "bootstrap-app-roles.sql").read_text(encoding="utf-8")
+    narrow = (_ROLES_DIR / "bootstrap-narrow-grants.sql").read_text(encoding="utf-8")
+    return bootstrap, narrow
+
+
+def _sample_actual_roles() -> dict[str, checks.RoleAttributes]:
+    runtime = checks.RoleAttributes(
+        login=True,
+        superuser=False,
+        createdb=False,
+        createrole=False,
+        replication=False,
+        bypassrls=False,
+    )
+    return {
+        "ue_app": runtime,
+        "ue_worker": runtime,
+        "ue_rls_bypass": checks.RoleAttributes(
+            login=False,
+            superuser=False,
+            createdb=False,
+            createrole=False,
+            replication=False,
+            bypassrls=False,
+        ),
+        "ue_migrator": checks.RoleAttributes(
+            login=True,
+            superuser=True,
+            createdb=False,
+            createrole=False,
+            replication=False,
+            bypassrls=False,
+        ),
+    }
+
+
+def _sample_actual_memberships() -> frozenset[checks.RoleMembership]:
+    return frozenset(
+        {checks.RoleMembership("ue_rls_bypass", "ue_worker", False, True, False)}
+    )
+
+
+def _sample_actual_table_grants() -> dict[tuple[str, str], frozenset[str]]:
+    full = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
+    return {
+        ("ue_app", "public.users"): full,
+        ("ue_worker", "public.users"): full,
+        ("ue_app", "public.data_access_logs"): frozenset(
+            {"SELECT", "INSERT", "DELETE"}
+        ),
+        ("ue_worker", "public.data_access_logs"): full,
+        ("ue_app", "public.stored_events"): frozenset({"SELECT", "INSERT"}),
+        ("ue_worker", "public.stored_events"): full,
+        ("ue_app", "public.audit_chain_heads"): frozenset({"SELECT", "INSERT"}),
+        ("ue_worker", "public.audit_chain_heads"): frozenset({"SELECT", "INSERT"}),
+        ("ue_app", "public.tenants"): frozenset({"SELECT", "INSERT"}),
+        ("ue_worker", "public.tenants"): frozenset({"SELECT"}),
+        ("ue_app", "public.alembic_version"): frozenset({"SELECT"}),
+        ("ue_worker", "public.alembic_version"): frozenset(),
+    }
+
+
+def test_parse_bootstrap_rules_reads_repository_sql() -> None:
+    rules = checks.parse_bootstrap_rules(*_load_bootstrap_sql())
+    assert set(rules.role_attributes) == {
+        "ue_rls_bypass",
+        "ue_migrator",
+        "ue_app",
+        "ue_worker",
+    }
+    runtime = checks.RoleAttributes(
+        login=True,
+        superuser=False,
+        createdb=False,
+        createrole=False,
+        replication=False,
+        bypassrls=False,
+    )
+    assert rules.role_attributes["ue_app"] == runtime
+    assert rules.role_attributes["ue_worker"] == runtime
+    assert rules.role_attributes["ue_rls_bypass"] == checks.RoleAttributes(
+        login=False,
+        superuser=False,
+        createdb=False,
+        createrole=False,
+        replication=False,
+        bypassrls=False,
+    )
+    migrator = rules.role_attributes["ue_migrator"]
+    assert migrator.login is True
+    assert migrator.superuser is True
+    assert rules.memberships == frozenset(
+        {checks.RoleMembership("ue_rls_bypass", "ue_worker", False, True, False)}
+    )
+    expected = {
+        ("ue_app", "public.users"): frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"}),
+        ("ue_app", "public.data_access_logs"): frozenset(
+            {"SELECT", "INSERT", "DELETE"}
+        ),
+        ("ue_app", "public.stored_events"): frozenset({"SELECT", "INSERT"}),
+        ("ue_app", "public.audit_chain_heads"): frozenset({"SELECT", "INSERT"}),
+        ("ue_worker", "public.audit_chain_heads"): frozenset({"SELECT", "INSERT"}),
+        ("ue_app", "public.tenants"): frozenset({"SELECT", "INSERT"}),
+        ("ue_worker", "public.tenants"): frozenset({"SELECT"}),
+        ("ue_app", "public.alembic_version"): frozenset({"SELECT"}),
+        ("ue_worker", "public.alembic_version"): frozenset(),
+    }
+    for (role, table), privileges in expected.items():
+        assert rules.expected_table_privileges(role, table) == privileges
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        r"\\ir bootstrap-narrow-grants\.sql",
+        r"(?m)^ALTER ROLE .*\n",
+        r"GRANT ue_rls_bypass TO ue_worker WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;",
+        r"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
+        r"TO ue_app, ue_worker;",
+    ],
+)
+def test_parse_bootstrap_rules_fails_closed_when_required_sql_is_missing(
+    pattern: str,
+) -> None:
+    bootstrap_sql, narrow_sql = _load_bootstrap_sql()
+    mutated = re.sub(pattern, "", bootstrap_sql)
+    assert mutated != bootstrap_sql
+    with pytest.raises(ValueError):
+        checks.parse_bootstrap_rules(mutated, narrow_sql)
+
+
+@pytest.mark.parametrize(
+    "narrow_sql",
+    [
+        "",
+        "-- comments only\n",
+        "/* REVOKE ALL ON public.tenants FROM ue_app; */\n",
+        "REVOKE ALL ON public.tenants FROM unknown_role;",
+    ],
+)
+def test_parse_bootstrap_rules_fails_closed_when_narrow_sql_has_no_rules(
+    narrow_sql: str,
+) -> None:
+    bootstrap_sql, _ = _load_bootstrap_sql()
+    with pytest.raises(ValueError, match="narrow"):
+        checks.parse_bootstrap_rules(bootstrap_sql, narrow_sql)
+
+
+def test_parse_bootstrap_rules_handles_single_privileges_and_column_grants() -> None:
+    bootstrap_sql = "\n".join(
+        (
+            "ALTER ROLE ue_rls_bypass WITH NOLOGIN NOSUPERUSER NOCREATEDB "
+            "NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
+            "ALTER ROLE ue_migrator WITH LOGIN SUPERUSER;",
+            "ALTER ROLE ue_app WITH LOGIN NOSUPERUSER NOCREATEDB "
+            "NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
+            "ALTER ROLE ue_worker WITH LOGIN NOSUPERUSER NOCREATEDB "
+            "NOCREATEROLE NOREPLICATION NOBYPASSRLS;",
+            "GRANT ue_rls_bypass TO ue_worker "
+            "WITH ADMIN FALSE, INHERIT TRUE, SET FALSE;",
+            "GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public "
+            "TO ue_app, ue_worker;",
+            r"\ir bootstrap-narrow-grants.sql",
+        )
+    )
+    narrow_sql = "\n".join(
+        (
+            "DO $narrow$",
+            "BEGIN",
+            "    REVOKE ALL ON public.custom_ro FROM ue_app;",
+            "    GRANT SELECT ON public.custom_ro TO ue_app;",
+            "    GRANT SELECT ON public.custom_ro TO other_role;",
+            "    REVOKE DELETE ON public.custom_log FROM ue_app;",
+            "    REVOKE UPDATE ON public.t FROM ue_app;",
+            "    GRANT UPDATE (col) ON public.t TO ue_app;",
+            "END",
+            "$narrow$;",
+        )
+    )
+    rules = checks.parse_bootstrap_rules(bootstrap_sql, narrow_sql)
+    assert rules.expected_table_privileges("ue_app", "public.custom_ro") == frozenset(
+        {"SELECT"}
+    )
+    assert rules.expected_table_privileges("ue_app", "public.custom_log") == frozenset(
+        {"SELECT", "INSERT", "UPDATE"}
+    )
+    assert rules.expected_table_privileges(
+        "ue_worker", "public.custom_log"
+    ) == frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
+    assert rules.expected_table_privileges("ue_app", "public.t") == frozenset(
+        {"SELECT", "INSERT", "DELETE"}
+    )
+    assert ("other_role", "public.custom_ro") not in rules.narrowed_table_privileges
+
+
+def test_check_roles_and_grants_passes_against_repository_rules() -> None:
+    rules = checks.parse_bootstrap_rules(*_load_bootstrap_sql())
+    results = by_name(
+        checks.check_roles_and_grants(
+            _sample_actual_roles(),
+            _sample_actual_memberships(),
+            _sample_actual_table_grants(),
+            rules,
+        )
+    )
+    assert set(results) == {"roles_match_bootstrap", "grants_match_bootstrap"}
+    assert all(result.passed for result in results.values())
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "missing_role",
+        "extra_bypassrls",
+        "migrator_nologin",
+        "migrator_nosuperuser",
+        "extra_membership",
+        "admin_option_true",
+    ],
+)
+def test_check_roles_and_grants_flags_role_and_membership_drift(case: str) -> None:
+    rules = checks.parse_bootstrap_rules(*_load_bootstrap_sql())
+    roles = _sample_actual_roles()
+    memberships = set(_sample_actual_memberships())
+    if case == "missing_role":
+        del roles["ue_worker"]
+    elif case == "extra_bypassrls":
+        roles["ue_app"] = replace(roles["ue_app"], bypassrls=True)
+    elif case == "migrator_nologin":
+        roles["ue_migrator"] = replace(roles["ue_migrator"], login=False)
+    elif case == "migrator_nosuperuser":
+        roles["ue_migrator"] = replace(roles["ue_migrator"], superuser=False)
+    elif case == "extra_membership":
+        memberships.add(
+            checks.RoleMembership("ue_rls_bypass", "ue_app", False, True, False)
+        )
+    else:
+        memberships = {
+            checks.RoleMembership("ue_rls_bypass", "ue_worker", True, True, False)
+        }
+    results = by_name(
+        checks.check_roles_and_grants(
+            roles, frozenset(memberships), _sample_actual_table_grants(), rules
+        )
+    )
+    assert not results["roles_match_bootstrap"].passed
+    assert results["grants_match_bootstrap"].passed
+
+
+@pytest.mark.parametrize(
+    "case",
+    [
+        "empty_grants",
+        "non_public_only",
+        "unexpected_truncate",
+        "unexpected_update",
+        "missing_select",
+        "missing_table_for_other_role",
+    ],
+)
+def test_check_roles_and_grants_flags_grant_drift(case: str) -> None:
+    rules = checks.parse_bootstrap_rules(*_load_bootstrap_sql())
+    grants = _sample_actual_table_grants()
+    if case == "empty_grants":
+        grants = {}
+    elif case == "non_public_only":
+        grants = {("ue_app", "other.tbl"): frozenset({"SELECT"})}
+    elif case == "unexpected_truncate":
+        grants[("ue_app", "public.alembic_version")] = frozenset({"SELECT", "TRUNCATE"})
+    elif case == "unexpected_update":
+        grants[("ue_app", "public.alembic_version")] = frozenset({"SELECT", "UPDATE"})
+    elif case == "missing_select":
+        grants[("ue_app", "public.users")] = frozenset({"INSERT", "UPDATE", "DELETE"})
+    else:
+        del grants[("ue_worker", "public.tenants")]
+    results = by_name(
+        checks.check_roles_and_grants(
+            _sample_actual_roles(), _sample_actual_memberships(), grants, rules
+        )
+    )
+    assert results["roles_match_bootstrap"].passed
+    assert not results["grants_match_bootstrap"].passed
+    if case == "non_public_only":
+        assert (
+            results["grants_match_bootstrap"].detail
+            == "no public table grants observed"
+        )
+
+
+def test_check_application_ready_requires_non_empty_detail() -> None:
+    passed = checks.check_application_ready("200 OK database=ok")
+    assert passed.name == "application_health_ready"
+    assert passed.passed
+    assert "200 OK database=ok" in passed.detail
+    assert not checks.check_application_ready(None).passed
+    assert not checks.check_application_ready("").passed
+
+
+def test_check_row_level_security_checks_tenant_scope_and_empty_context() -> None:
+    ok = checks.check_row_level_security(
+        group_id="g1", inside_tenant_ids=["g1"], without_tenant_ids=[]
+    )
+    assert ok.name == "row_level_security_enforced_for_ue_app"
+    assert ok.passed
+    for group_id, inside, without in (
+        (None, ["g1"], []),
+        ("g1", [], []),
+        ("g1", ["other"], []),
+        ("g1", ["g1"], ["g1"]),
+    ):
+        assert not checks.check_row_level_security(
+            group_id=group_id, inside_tenant_ids=inside, without_tenant_ids=without
+        ).passed
+
+
+def test_not_measured_reflects_roles_and_app_startup_coverage() -> None:
+    joined = "\n".join(checks.NOT_MEASURED)
+    assert "application database roles" not in joined
+    assert "application services start" not in joined
+    lowered = joined.lower()
+    for term in ("dns", "ingress", "tls", "gateway", "workers", "frontend"):
+        assert term in lowered

@@ -10,11 +10,13 @@ for real.
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 from collections.abc import Callable, Sequence
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 
 import psycopg
 import pytest
@@ -31,6 +33,72 @@ HEADS = drill.repository_heads(drill.REPO_ROOT)
 DUMP_NAME = "university-20261220T020000Z.dump"
 DUMP_BYTES = b"PGDMP stand-in archive"
 TABLES = {"users": 12, "courses": 3, "empty_table": 0, "alembic_version": 1}
+DUMP_TABLES = {**TABLES, "tenants": 0, "groups": 0}
+
+
+_STANDARD_RELATIONS = (
+    "public.users",
+    "public.data_access_logs",
+    "public.stored_events",
+    "public.audit_chain_heads",
+    "public.tenants",
+    "public.alembic_version",
+    "public.groups",
+    "public.restore_drill_writes",
+)
+
+
+def _load_default_role_state() -> tuple[
+    list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]
+]:
+    roles_dir = drill.REPO_ROOT / "infrastructure" / "postgres-roles"
+    rules = checks.parse_bootstrap_rules(
+        (roles_dir / "bootstrap-app-roles.sql").read_text(encoding="utf-8"),
+        (roles_dir / "bootstrap-narrow-grants.sql").read_text(encoding="utf-8"),
+    )
+    attributes = [
+        (
+            name,
+            attrs.login,
+            attrs.superuser,
+            attrs.createdb,
+            attrs.createrole,
+            attrs.replication,
+            attrs.bypassrls,
+        )
+        for name, attrs in sorted(rules.role_attributes.items())
+    ]
+    memberships = sorted(
+        (m.role, m.member, m.admin_option, m.inherit_option, m.set_option)
+        for m in rules.memberships
+    )
+    grants: list[tuple[Any, ...]] = []
+    for role in ("ue_app", "ue_worker"):
+        for relation in _STANDARD_RELATIONS:
+            privs = rules.expected_table_privileges(role, relation)
+            grants.append(
+                (
+                    role,
+                    relation,
+                    "SELECT" in privs,
+                    "INSERT" in privs,
+                    "UPDATE" in privs,
+                    "DELETE" in privs,
+                    "TRUNCATE" in privs,
+                )
+            )
+    return attributes, memberships, grants
+
+
+def _write_process_stream(stream: Any, text: str) -> None:
+    if not text or stream is None or not callable(getattr(stream, "write", None)):
+        return
+    try:
+        stream.write(text)
+    except TypeError:
+        stream.write(text.encode("utf-8"))
+    if callable(getattr(stream, "flush", None)):
+        stream.flush()
 
 
 def write_dump(directory: Path, *, sidecar: str | None = "") -> Path:
@@ -53,16 +121,71 @@ class SimResult:
     def fetchall(self) -> list[tuple[Any, ...]]:
         return list(self._rows)
 
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self._rows[0] if self._rows else None
+
+
+class SimProcess:
+    """Stands in for a spawned application child process."""
+
+    def __init__(self, returncode: int | None = None) -> None:
+        self.returncode = returncode
+        self.terminated = False
+        self.killed = False
+
+    def poll(self) -> int | None:
+        return self.returncode
+
+    def terminate(self) -> None:
+        self.terminated = True
+        if self.returncode is None:
+            self.returncode = -15
+
+    def kill(self) -> None:
+        self.killed = True
+        if self.returncode is None:
+            self.returncode = -9
+
+    def wait(self, timeout: float | None = None) -> int:
+        if self.returncode is None:
+            self.returncode = 0
+        return self.returncode
+
+
+class SimAppHttp:
+    def __init__(
+        self, host: str, port: int, timeout: float, *, setup: Setup | None = None
+    ) -> None:
+        self.host = host
+        self.port = port
+        self._setup = setup
+        self._path = ""
+
+    def request(self, method: str, path: str) -> None:
+        self._path = path
+
+    def getresponse(self) -> Any:
+        if self._path == "/health/ready":
+            status = self._setup.app_ready_status if self._setup is not None else 200
+            body = (
+                self._setup.app_ready_body
+                if self._setup is not None
+                else json.dumps({"status": "ready"}).encode("utf-8")
+            )
+            return SimpleNamespace(status=status, read=lambda _n=-1: body)
+        return SimpleNamespace(status=200, read=lambda _n=-1: b"")
+
+    def close(self) -> None:
+        return None
+
 
 class SimConnection:
-    """The restored database: its Alembic table and its tables' exact counts."""
+    """The restored database: Alembic, counts, roles, grants and RLS probe."""
 
-    def __init__(self, revisions: Sequence[str], counts: dict[str, int]) -> None:
-        self.responses = {
-            "SELECT 1": [(1,)],
-            drill_io.ALEMBIC_SQL: [(revision,) for revision in revisions],
-            drill_io.COUNTS_SQL: sorted(counts.items()),
-        }
+    def __init__(self, setup: Setup, user: str = "") -> None:
+        self.setup = setup
+        self.user = user
+        self.current_tenant = ""
 
     def __enter__(self) -> SimConnection:
         return self
@@ -70,8 +193,80 @@ class SimConnection:
     def __exit__(self, *_exc: object) -> None:
         return None
 
+    def close(self) -> None:
+        return None
+
+    def commit(self) -> None:
+        return None
+
+    def rollback(self) -> None:
+        self.current_tenant = ""
+
     def execute(self, statement: str, parameters: Any = None) -> SimResult:
-        return SimResult(self.responses[statement])
+        setup = self.setup
+        seed_tenant_sql = getattr(drill_io, "SEED_TENANT_SQL", None)
+        if seed_tenant_sql is not None and statement == seed_tenant_sql:
+            if "tenants" not in setup.counts:
+                raise psycopg.errors.UndefinedTable('relation "tenants" does not exist')
+            setup.seeded_tenants.append(tuple(parameters or ()))
+            setup.counts["tenants"] = setup.counts.get("tenants", 0) + 1
+            return SimResult([])
+        seed_group_sql = getattr(drill_io, "SEED_GROUP_SQL", None)
+        if seed_group_sql is not None and statement == seed_group_sql:
+            if "groups" not in setup.counts:
+                raise psycopg.errors.UndefinedTable('relation "groups" does not exist')
+            setup.seeded_groups.append(tuple(parameters or ()))
+            setup.counts["groups"] = setup.counts.get("groups", 0) + 1
+            return SimResult([])
+        find_group_sql = getattr(drill_io, "FIND_RLS_PROBE_GROUP_SQL", None)
+        if find_group_sql is not None and statement == find_group_sql:
+            if "groups" not in setup.counts:
+                raise psycopg.errors.UndefinedTable('relation "groups" does not exist')
+            return SimResult([(g[0], g[2]) for g in setup.seeded_groups[:1]])
+        set_tenant_sql = getattr(drill_io, "SET_TENANT_SQL", None)
+        if set_tenant_sql is not None and statement == set_tenant_sql:
+            self.current_tenant = str(parameters[0]) if parameters else ""
+            return SimResult([])
+        clear_tenant_sql = getattr(drill_io, "CLEAR_TENANT_SQL", None)
+        if clear_tenant_sql is not None and statement == clear_tenant_sql:
+            self.current_tenant = ""
+            return SimResult([])
+        read_tenant_group_sql = getattr(drill_io, "READ_TENANT_GROUP_SQL", None)
+        if read_tenant_group_sql is not None and statement == read_tenant_group_sql:
+            if "groups" not in setup.counts:
+                raise psycopg.errors.UndefinedTable('relation "groups" does not exist')
+            target_group = parameters[0] if parameters else None
+            matched = [
+                (str(group[0]),)
+                for group in setup.seeded_groups
+                if (target_group is None or str(group[0]) == str(target_group))
+                and (
+                    setup.rls_leak
+                    or (
+                        self.current_tenant != ""
+                        and str(group[2]) == self.current_tenant
+                    )
+                )
+            ]
+            return SimResult(matched)
+        role_attrs_sql = getattr(drill_io, "ROLE_ATTRIBUTES_SQL", None)
+        if role_attrs_sql is not None and statement == role_attrs_sql:
+            attrs, _memberships, _grants = setup.ensure_role_state()
+            return SimResult(list(attrs))
+        role_members_sql = getattr(drill_io, "ROLE_MEMBERSHIPS_SQL", None)
+        if role_members_sql is not None and statement == role_members_sql:
+            _attrs, memberships, _grants = setup.ensure_role_state()
+            return SimResult(list(memberships))
+        role_grants_sql = getattr(drill_io, "ROLE_GRANTS_SQL", None)
+        if role_grants_sql is not None and statement == role_grants_sql:
+            _attrs, _memberships, grants = setup.ensure_role_state()
+            return SimResult(list(grants))
+        responses = {
+            "SELECT 1": [(1,)],
+            drill_io.ALEMBIC_SQL: [(revision,) for revision in setup.revisions],
+            drill_io.COUNTS_SQL: sorted(setup.counts.items()),
+        }
+        return SimResult(responses[statement])
 
 
 class EveryName(set[str]):
@@ -88,8 +283,22 @@ class Setup:
         self.tmp_path = tmp_path
         self.docker = FakeDocker()
         self.revisions: Sequence[str] = HEADS
-        self.counts: dict[str, int] = dict(TABLES)
+        self.counts: dict[str, int] = dict(DUMP_TABLES)
         self.tool_failures: dict[str, str] = {}
+        self.seeded_tenants: list[tuple[Any, ...]] = []
+        self.seeded_groups: list[tuple[Any, ...]] = []
+        self.role_attributes: list[tuple[Any, ...]] | None = None
+        self.role_memberships: list[tuple[Any, ...]] | None = None
+        self.role_grants: list[tuple[Any, ...]] | None = None
+        self.rls_leak = False
+        self.app_ready_status = 200
+        self.app_ready_body = b'{"status": "ready"}'
+        self.app_exit_code: int | None = None
+        self.app_log_text = ""
+        self.connected_users: list[str] = []
+        self.started_processes: list[SimProcess] = []
+        self.popen_calls: list[tuple[list[str], dict[str, Any]]] = []
+        self.app_db_url_contents: list[str] = []
         self.docker.exec_handler = self._exec
         monkeypatch.delenv("DOCKER_HOST", raising=False)
         monkeypatch.setattr(targets, "find_docker", lambda *_a, **_k: "docker")
@@ -97,10 +306,52 @@ class Setup:
             targets, "require_free_disk", lambda *_a, **_k: 20 * 1024**3
         )
         monkeypatch.setattr(
-            psycopg,
-            "connect",
-            lambda *_a, **_k: SimConnection(self.revisions, self.counts),
+            targets, "allocate_loopback_port", lambda: 45124, raising=False
         )
+        monkeypatch.setattr(
+            http.client,
+            "HTTPConnection",
+            lambda host, port, timeout=3.0: SimAppHttp(host, port, timeout, setup=self),
+        )
+
+        def connect(url: str, **_kwargs: Any) -> SimConnection:
+            user = urlsplit(url).username or ""
+            self.connected_users.append(user)
+            return SimConnection(self, user=user)
+
+        monkeypatch.setattr(psycopg, "connect", connect)
+
+    def ensure_role_state(
+        self,
+    ) -> tuple[list[tuple[Any, ...]], list[tuple[Any, ...]], list[tuple[Any, ...]]]:
+        if (
+            self.role_attributes is None
+            or self.role_memberships is None
+            or self.role_grants is None
+        ):
+            attrs, memberships, grants = _load_default_role_state()
+            if self.role_attributes is None:
+                self.role_attributes = attrs
+            if self.role_memberships is None:
+                self.role_memberships = memberships
+            if self.role_grants is None:
+                self.role_grants = grants
+        return self.role_attributes, self.role_memberships, self.role_grants
+
+    def popen(self, command: list[str], **kwargs: Any) -> SimProcess:
+        self.popen_calls.append((list(command), dict(kwargs)))
+        env = kwargs.get("env") or {}
+        db_url_file = env.get("DATABASE_URL_FILE")
+        if db_url_file and Path(db_url_file).is_file():
+            self.app_db_url_contents.append(
+                Path(db_url_file).read_text(encoding="utf-8")
+            )
+        if self.app_log_text:
+            _write_process_stream(kwargs.get("stdout"), self.app_log_text)
+            _write_process_stream(kwargs.get("stderr"), self.app_log_text)
+        proc = SimProcess(returncode=self.app_exit_code)
+        self.started_processes.append(proc)
+        return proc
 
     def _exec(self, arguments: list[str]) -> Any:
         for tool, message in self.tool_failures.items():
@@ -124,7 +375,9 @@ class Setup:
                 str(report),
                 *arguments,
             ],
-            runners=drill.Runners(docker=self.docker, process=self.process),
+            runners=drill.Runners(
+                docker=self.docker, process=self.process, popen=self.popen
+            ),
         )
         loaded = (
             json.loads(report.read_text(encoding="utf-8")) if report.exists() else None
@@ -172,28 +425,42 @@ def test_a_dump_with_its_checksum_restores_and_passes_every_check(
     assert [stage["name"] for stage in report["rto"]["stages"]] == [
         "provision_database",
         "restore_dump",
+        "bootstrap_roles",
         "usable_probe",
+        "start_application",
     ]
-    assert [(c["name"], c["passed"]) for c in report["checks"]] == [
-        ("dump_file_readable", True),
-        ("dump_checksum_matches", True),
-        ("alembic_revision_known", True),
-        ("schema_present", True),
-        ("rows_present", True),
-    ]
+    assert {c["name"] for c in report["checks"]} == {
+        "dump_file_readable",
+        "dump_checksum_matches",
+        "alembic_revision_known",
+        "schema_present",
+        "rows_present",
+        "roles_match_bootstrap",
+        "grants_match_bootstrap",
+        "application_health_ready",
+        "row_level_security_enforced_for_ue_app",
+    }
+    assert all(c["passed"] for c in report["checks"])
     assert report["profile"]["name"] == "restore-dump"
     assert report["profile"]["dump_file"] == DUMP_NAME
-    assert report["profile"]["table_row_counts"] == dict(sorted(TABLES.items()))
+    assert report["profile"]["table_row_counts"] == dict(sorted(DUMP_TABLES.items()))
     assert report["scope"] == dump_flow.SCOPE
     assert report["not_measured"] == list(dump_flow.NOT_MEASURED)
     assert any(item.startswith("RPO:") for item in report["not_measured"])
+    assert not any(
+        "application runtime roles and grants" in item
+        for item in report["not_measured"]
+    )
     assert set(report["images"]) == {"postgres"}
     # The disposable server is the only thing started, and it is removed again.
     assert len(setup.started()) == 1
+    assert setup.started_processes and setup.started_processes[-1].terminated is True
+    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
+    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
     assert setup.docker.containers == {} and setup.docker.volumes == {}
     assert report["cleanup"]["leftovers"] == []
     output = capsys.readouterr().out
-    assert "RTO (time to a usable restored service)" in output
+    assert "RTO (time to a working application, /health/ready 200)" in output
     assert "rpo_target=not_measured" in output
     assert "RPO (data loss)" not in output
 
@@ -239,6 +506,155 @@ def test_the_restore_uses_the_flags_of_the_backup_cli_inside_the_server(
     copies = [c for c in setup.docker.commands if c[0] == "cp"]
     assert copies and str(dump) in copies[0]
     assert str(dump) not in " ".join(restore)
+
+
+def test_restore_dump_runs_psql_bootstrap_after_restore(setup: Setup) -> None:
+    dump = write_dump(setup.tmp_path)
+
+    code, report = setup.run("--dump", str(dump))
+
+    assert code == 0 and report is not None
+    restore_indexes = [
+        i
+        for i, command in enumerate(setup.docker.commands)
+        if command[0] == "exec" and "pg_restore" in command
+    ]
+    psql_indexes = [
+        i
+        for i, command in enumerate(setup.docker.commands)
+        if command[0] == "exec"
+        and "psql" in command
+        and any(
+            command[j] == "-f" and command[j + 1].endswith("/entry.sql")
+            for j in range(len(command) - 1)
+        )
+    ]
+    assert restore_indexes and psql_indexes
+    assert psql_indexes[0] > restore_indexes[-1]
+    cp_cmds = [" ".join(c) for c in setup.docker.commands if c[0] == "cp"]
+    assert any("bootstrap-app-roles.sql" in cmd for cmd in cp_cmds)
+    assert any("bootstrap-narrow-grants.sql" in cmd for cmd in cp_cmds)
+    assert any(
+        c[0] == "exec" and "rm" in c and "-rf" in c for c in setup.docker.commands
+    )
+
+
+def test_restore_dump_seeds_probe_row_after_table_row_counts_when_absent(
+    setup: Setup,
+) -> None:
+    setup.counts = {**TABLES, "tenants": 0, "groups": 0}
+    setup.seeded_tenants = []
+    setup.seeded_groups = []
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 0 and report is not None
+    assert report["profile"]["table_row_counts"] == dict(
+        sorted({**TABLES, "tenants": 0, "groups": 0}.items())
+    )
+    assert setup.seeded_tenants and setup.seeded_groups
+    assert "ue_app" in setup.connected_users
+    rls_check = next(
+        c
+        for c in report["checks"]
+        if c["name"] == "row_level_security_enforced_for_ue_app"
+    )
+    assert rls_check["passed"] is True
+
+
+def test_restore_dump_reuses_existing_probe_row_without_seeding(
+    setup: Setup,
+) -> None:
+    tenant_id = "00000000-0000-4000-8000-000000000001"
+    group_id = "00000000-0000-4000-8000-000000000002"
+    setup.counts = {**TABLES, "tenants": 1, "groups": 1}
+    setup.seeded_tenants = [(tenant_id, "existing", "existing")]
+    setup.seeded_groups = [(group_id, "existing", tenant_id)]
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 0 and report is not None
+    assert setup.seeded_tenants == [(tenant_id, "existing", "existing")]
+    assert setup.seeded_groups == [(group_id, "existing", tenant_id)]
+    assert "ue_app" in setup.connected_users
+    rls_check = next(
+        c
+        for c in report["checks"]
+        if c["name"] == "row_level_security_enforced_for_ue_app"
+    )
+    assert rls_check["passed"] is True
+    assert f"probe={group_id}" in rls_check["detail"]
+
+
+def test_restore_dump_when_groups_empty_and_tenants_absent_fails_rls_and_cleans_up(
+    setup: Setup,
+) -> None:
+    setup.counts = {**TABLES, "groups": 0}
+    setup.seeded_tenants = []
+    setup.seeded_groups = []
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 1 and report is not None
+    failed = {c["name"] for c in report["checks"] if not c["passed"]}
+    assert "row_level_security_enforced_for_ue_app" in failed
+    assert setup.seeded_tenants == [] and setup.seeded_groups == []
+    assert setup.started_processes and setup.started_processes[-1].terminated is True
+    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
+    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
+    assert setup.docker.containers == {} and setup.docker.volumes == {}
+
+
+def test_restore_dump_when_groups_table_is_absent_fails_rls_and_cleans_up(
+    setup: Setup,
+) -> None:
+    setup.counts = dict(TABLES)
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 1 and report is not None
+    failed = {c["name"] for c in report["checks"] if not c["passed"]}
+    assert "row_level_security_enforced_for_ue_app" in failed
+    assert setup.started_processes and setup.started_processes[-1].terminated is True
+    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
+    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
+    assert setup.docker.containers == {} and setup.docker.volumes == {}
+
+
+def test_restore_dump_when_psql_bootstrap_fails_fails_without_rto_and_cleans_up(
+    setup: Setup,
+) -> None:
+    setup.tool_failures = {"psql": "psql: error: bootstrap failed"}
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 1 and report is not None
+    assert report["failure"] is not None
+    assert "bootstrap" in report["failure"].lower()
+    assert report["rto"] is None
+    assert report["verdict"]["integrity"] == "fail"
+    assert setup.docker.containers == {} and setup.docker.volumes == {}
+    assert report["cleanup"]["leftovers"] == []
+
+
+def test_restore_dump_when_app_exits_early_fails_without_rto_and_cleans_up(
+    setup: Setup,
+) -> None:
+    setup.app_exit_code = 1
+    setup.app_log_text = "uvicorn startup crashed\n"
+
+    code, report = setup.run("--dump", str(write_dump(setup.tmp_path)))
+
+    assert code == 1 and report is not None
+    assert report["failure"] is not None
+    assert report["rto"] is None
+    assert report["verdict"]["integrity"] == "fail"
+    assert "app" in report["diagnostics"]
+    assert "uvicorn startup crashed" in report["diagnostics"]["app"]
+    assert not list((setup.tmp_path / "state").rglob("app-*.secret"))
+    assert not list((setup.tmp_path / "state").rglob("app-jwt-rs256.pem"))
+    assert setup.docker.containers == {} and setup.docker.volumes == {}
+    assert report["cleanup"]["leftovers"] == []
 
 
 def test_a_restore_of_an_older_revision_passes_and_says_the_migrations_follow(

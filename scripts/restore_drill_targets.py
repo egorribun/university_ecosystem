@@ -9,6 +9,7 @@ closed: when ownership cannot be proved the operation is refused.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import http.client
 import json
@@ -16,7 +17,10 @@ import os
 import re
 import secrets
 import shutil
+import socket
 import subprocess
+import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -37,6 +41,27 @@ MIN_FREE_DISK_BYTES = 8 * 1024**3
 # Scratch space for dump files inside the PostgreSQL container. It sits in the
 # container's own layer, not in the data volume, and is removed after each use.
 CONTAINER_SCRATCH_DIR = "/var/lib/postgresql"
+BOOTSTRAP_REQUIRED_FILES = (
+    "bootstrap-app-roles.sql",
+    "bootstrap-narrow-grants.sql",
+)
+_ROLE_PASSWORD_KEYS = frozenset({"migrator", "app", "worker"})
+_PG_SAFE_LOG_OPTIONS = (
+    "-c log_statement=none"
+    " -c log_min_error_statement=panic"
+    " -c log_min_duration_statement=-1"
+    " -c log_min_duration_sample=-1"
+    " -c log_transaction_sample_rate=0"
+    " -c log_parameter_max_length_on_error=0"
+)
+_BOOTSTRAP_ENTRY_SQL = (
+    "\\set ON_ERROR_STOP on\n"
+    "\\getenv db POSTGRES_DB\n"
+    "\\getenv migrator_password UE_MIGRATOR_DB_PASSWORD\n"
+    "\\getenv app_password UE_APP_DB_PASSWORD\n"
+    "\\getenv worker_password UE_WORKER_DB_PASSWORD\n"
+    "\\ir bootstrap-app-roles.sql\n"
+)
 
 _RUN_ID_RE = re.compile(r"^[0-9a-f]{12}$")
 _ROLE_RE = re.compile(r"^[a-z][a-z0-9-]{1,23}$")
@@ -211,6 +236,9 @@ class DockerCli:
         self._environ = dict(os.environ if environ is None else environ)
         self._redact = redact
         self._default_timeout = default_timeout
+
+    def redact(self, text: str) -> str:
+        return self._redact(text)
 
     def run(
         self,
@@ -742,6 +770,16 @@ class DisposableGuard:
         }:
             raise RefusedTargetError("bucket name does not belong to this run")
 
+    def require_http_endpoint(self, url: str) -> None:
+        try:
+            parts = urlsplit(url)
+            host, port = parts.hostname, parts.port
+        except ValueError:
+            raise RefusedTargetError("http target is malformed") from None
+        if parts.scheme != "http":
+            raise RefusedTargetError("http target must use the local http scheme")
+        self._require_endpoint(host, port)
+
 
 class ContainerPgRunner:
     """Run PostgreSQL client tools inside a drill-owned container.
@@ -824,3 +862,337 @@ class ContainerPgRunner:
                 )
         self.last_error = self._redact(result.stderr.strip())[-400:]
         return result
+
+
+def allocate_loopback_port() -> int:
+    """Reserve and release an ephemeral TCP port on 127.0.0.1."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def run_role_bootstrap(
+    cli: DockerCli,
+    endpoint: DatabaseEndpoint,
+    *,
+    database: str,
+    bootstrap_dir: Path,
+    role_passwords: Mapping[str, str],
+) -> None:
+    """Run the role bootstrap SQL files inside the target database container."""
+    if not _PG_ROLE_NAME_RE.fullmatch(database):
+        raise RefusedTargetError("database name is not a plain identifier")
+    if set(role_passwords.keys()) != _ROLE_PASSWORD_KEYS or not all(
+        isinstance(value, str) and value for value in role_passwords.values()
+    ):
+        raise RefusedTargetError("role password mapping is incomplete or invalid")
+    for filename in BOOTSTRAP_REQUIRED_FILES:
+        if not (bootstrap_dir / filename).is_file():
+            raise DrillError(f"role bootstrap file is missing: {filename}")
+    scratch_dir = f"{CONTAINER_SCRATCH_DIR}/drill-roles-{uuid.uuid4().hex}"
+    try:
+        cli.run(["exec", endpoint.container, "mkdir", "-p", scratch_dir])
+        with tempfile.TemporaryDirectory() as local_dir:
+            entry_path = Path(local_dir) / "entry.sql"
+            entry_path.write_text(_BOOTSTRAP_ENTRY_SQL, encoding="utf-8", newline="\n")
+            cli.run(
+                [
+                    "cp",
+                    str(entry_path),
+                    f"{endpoint.container}:{scratch_dir}/entry.sql",
+                ]
+            )
+            for filename in BOOTSTRAP_REQUIRED_FILES:
+                cli.run(
+                    [
+                        "cp",
+                        str(bootstrap_dir / filename),
+                        f"{endpoint.container}:{scratch_dir}/{filename}",
+                    ]
+                )
+        result = cli.run(
+            [
+                "exec",
+                "--env",
+                "PGUSER",
+                "--env",
+                "PGDATABASE",
+                "--env",
+                "PGOPTIONS",
+                "--env",
+                "POSTGRES_DB",
+                "--env",
+                "UE_MIGRATOR_DB_PASSWORD",
+                "--env",
+                "UE_APP_DB_PASSWORD",
+                "--env",
+                "UE_WORKER_DB_PASSWORD",
+                endpoint.container,
+                "psql",
+                "-X",
+                "--no-password",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-v",
+                "ECHO=none",
+                "-v",
+                "VERBOSITY=sqlstate",
+                "-v",
+                "SHOW_CONTEXT=never",
+                "-f",
+                f"{scratch_dir}/entry.sql",
+            ],
+            env={
+                "PGUSER": endpoint.user,
+                "PGDATABASE": "postgres",
+                "PGOPTIONS": _PG_SAFE_LOG_OPTIONS,
+                "POSTGRES_DB": database,
+                "UE_MIGRATOR_DB_PASSWORD": role_passwords["migrator"],
+                "UE_APP_DB_PASSWORD": role_passwords["app"],
+                "UE_WORKER_DB_PASSWORD": role_passwords["worker"],
+            },
+            check=False,
+            timeout=300,
+        )
+        if result.returncode != 0:
+            cleaned = result.stderr
+            for secret in sorted(
+                (*role_passwords.values(), endpoint.password),
+                key=len,
+                reverse=True,
+            ):
+                if secret:
+                    cleaned = cleaned.replace(secret, "***")
+            tail = cli.redact(cleaned).strip()[-400:]
+            raise DrillError(
+                f"role bootstrap failed with exit code {result.returncode}: {tail}"
+            )
+    finally:
+        cli.run(["exec", endpoint.container, "rm", "-rf", scratch_dir], check=False)
+
+
+@dataclass
+class ApplicationProcess:
+    """Running drill application bound to a registered loopback port."""
+
+    port: int
+    process: Any = field(repr=False)
+    log_path: Path
+    secret_files: tuple[Path, ...] = ()
+    host: str = "127.0.0.1"
+
+    @property
+    def ready_url(self) -> str:
+        return f"http://{self.host}:{self.port}/health/ready"
+
+
+def _write_private_file(path: Path, content: str) -> None:
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        handle = os.fdopen(fd, "w", encoding="utf-8", newline="\n")
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+        raise
+    with handle:
+        handle.write(content)
+    with contextlib.suppress(OSError):
+        path.chmod(0o600)
+
+
+class _ApplicationExitedError(Exception):
+    def __init__(self, returncode: int) -> None:
+        super().__init__(f"application exited with code {returncode}")
+        self.returncode = returncode
+
+
+def launch_application(
+    *,
+    guard: DisposableGuard,
+    repo_root: Path,
+    run_dir: Path,
+    database_url: str,
+    secret_key: str,
+    jwt_private_key_pem: str,
+    environ: Mapping[str, str],
+    child_env_allowlist: Sequence[str],
+    popen: Callable[..., Any] = subprocess.Popen,
+    port_allocator: Callable[[], int] = allocate_loopback_port,
+) -> ApplicationProcess:
+    """Start the FastAPI app against the disposable restore database only."""
+    guard.require_database_url(database_url)
+    if urlsplit(database_url).username != "ue_app":
+        raise RefusedTargetError("application must connect as ue_app")
+    run_dir.mkdir(parents=True, exist_ok=True)
+    db_url_file = run_dir / "app-database-url.secret"
+    secret_key_file = run_dir / "app-secret-key.secret"
+    jwt_key_file = run_dir / "app-jwt-rs256.pem"
+    log_path = run_dir / "app.log"
+    secret_files = (db_url_file, secret_key_file, jwt_key_file)
+    port: int | None = None
+    try:
+        _write_private_file(db_url_file, database_url)
+        _write_private_file(secret_key_file, secret_key)
+        _write_private_file(jwt_key_file, jwt_private_key_pem)
+        port = port_allocator()
+        guard.register_endpoint("127.0.0.1", port, "app")
+        child_env = {
+            name: environ[name] for name in child_env_allowlist if name in environ
+        }
+        child_env.update(
+            {
+                "ENV_FILE_PATH": "",
+                "ENVIRONMENT": "testing",
+                "DATABASE_URL_FILE": str(db_url_file),
+                "SECRET_KEY_FILE": str(secret_key_file),
+                "ALGORITHM": "RS256",
+                "JWT_PRIVATE_KEY_PATH": str(jwt_key_file),
+                "ALLOWED_HOSTS": "127.0.0.1,localhost",
+                "AUTO_CREATE_SCHEMA": "false",
+                "CACHE_BACKEND": "memory",
+                "CACHE_ENABLED": "false",
+                "CACHE_WARMUP_ENABLED": "false",
+                "RATE_LIMIT_STORAGE_BACKEND": "memory",
+                "RATE_LIMIT_STORAGE_URI": "memory://",
+                "EMBEDDED_OUTBOX_WORKER_ENABLED": "false",
+                "PARTITION_MANAGEMENT_ENABLED": "false",
+                "DATABASE_POOL_SIZE": "2",
+                "DATABASE_MAX_OVERFLOW": "2",
+                "ENABLE_OTEL": "false",
+                "OTEL_SDK_DISABLED": "true",
+            }
+        )
+        command = [
+            sys.executable,
+            "-m",
+            "uvicorn",
+            "app.main:app",
+            "--host",
+            "127.0.0.1",
+            "--port",
+            str(port),
+            "--no-access-log",
+        ]
+        log_file = log_path.open("wb")
+        try:
+            process = popen(
+                command,
+                cwd=repo_root,
+                env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=log_file,
+                stderr=subprocess.STDOUT,
+            )
+        finally:
+            log_file.close()
+    except BaseException as error:
+        for path in (*secret_files, log_path):
+            path.unlink(missing_ok=True)
+        if port is not None:
+            guard.forget_endpoint("app")
+        if isinstance(error, OSError):
+            raise DrillError(f"application could not be started: {error}") from None
+        raise
+    return ApplicationProcess(
+        port=port,
+        process=process,
+        log_path=log_path,
+        secret_files=secret_files,
+    )
+
+
+def read_application_log_tail(
+    app: ApplicationProcess,
+    *,
+    redact: Callable[[str], str] = lambda text: text,
+    limit: int = 1500,
+) -> str:
+    """Return a redacted tail of the application log, or empty text if absent."""
+    try:
+        text = app.log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return ""
+    return redact(text.strip())[-limit:]
+
+
+def wait_for_application_ready(
+    app: ApplicationProcess,
+    guard: DisposableGuard,
+    *,
+    timeout_seconds: float = 60.0,
+    interval_seconds: float = 0.5,
+    monotonic: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], object] = threading.Event().wait,
+    redact: Callable[[str], str] = lambda text: text,
+) -> None:
+    """Poll GET /health/ready on the registered loopback app until ready."""
+    guard.require_http_endpoint(f"http://{app.host}:{app.port}")
+
+    def probe() -> bool:
+        exit_code = app.process.poll()
+        if exit_code is not None:
+            raise _ApplicationExitedError(exit_code)
+        connection = http.client.HTTPConnection(app.host, app.port, timeout=3)
+        try:
+            connection.request("GET", "/health/ready")
+            response = connection.getresponse()
+            body = response.read(4096)
+        finally:
+            connection.close()
+        if response.status != 200:
+            return False
+        try:
+            payload = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            return False
+        return isinstance(payload, dict) and payload == {"status": "ready"}
+
+    try:
+        wait_until(
+            probe,
+            what="application",
+            timeout_seconds=timeout_seconds,
+            interval_seconds=interval_seconds,
+            monotonic=monotonic,
+            pause=pause,
+        )
+    except _ApplicationExitedError as exited:
+        tail = read_application_log_tail(app, redact=redact)
+        raise DrillError(
+            f"application exited with code {exited.returncode} "
+            f"before /health/ready answered: {tail}"
+        ) from None
+
+
+def stop_application(
+    app: ApplicationProcess,
+    guard: DisposableGuard,
+    *,
+    timeout_seconds: float = 10.0,
+) -> dict[str, list[str]]:
+    """Stop the drill application, remove its secret files and forget its port."""
+    removed: list[str] = []
+    leftovers: list[str] = []
+    try:
+        if app.process.poll() is None:
+            try:
+                app.process.terminate()
+                app.process.wait(timeout=timeout_seconds)
+            except subprocess.TimeoutExpired:
+                try:
+                    app.process.kill()
+                    app.process.wait(timeout=5.0)
+                except (subprocess.TimeoutExpired, OSError):
+                    leftovers.append("process app: could not be stopped")
+            except OSError:
+                leftovers.append("process app: could not be stopped")
+        if "process app: could not be stopped" not in leftovers:
+            removed.append("process app")
+    finally:
+        guard.forget_endpoint("app")
+        for path in (*app.secret_files, app.log_path):
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                leftovers.append(f"file {path.name}: could not be removed")
+    return {"removed": removed, "leftovers": leftovers}

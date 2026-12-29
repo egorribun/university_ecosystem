@@ -18,6 +18,8 @@ from botocore.exceptions import ClientError
 
 from scripts.restore_drill_checks import (
     RestoredRow,
+    RoleAttributes,
+    RoleMembership,
     StoredObject,
     WriteRecord,
     schema_fingerprint,
@@ -42,10 +44,6 @@ ROWS_SQL = (
     "FROM restore_drill_writes ORDER BY seq"
 )
 ALEMBIC_SQL = "SELECT version_num FROM alembic_version ORDER BY version_num"
-ROLES_SQL = (
-    "SELECT rolname FROM pg_roles WHERE rolname !~ '^pg_' AND NOT rolsuper "
-    "ORDER BY rolname"
-)
 # An exact row count per table without interpolating names in Python: the
 # statement is generated and run inside the database by query_to_xml.
 COUNTS_SQL = (
@@ -76,6 +74,46 @@ NEWEST_ROW_SQL = (
     "SELECT object_key, object_sha256 FROM restore_drill_writes "
     "ORDER BY seq DESC LIMIT 1"
 )
+SEED_TENANT_SQL = "INSERT INTO public.tenants (id, name, slug) VALUES (%s, %s, %s)"
+SEED_GROUP_SQL = "INSERT INTO public.groups (id, name, tenant_id) VALUES (%s, %s, %s)"
+FIND_RLS_PROBE_GROUP_SQL = (
+    "SELECT id, tenant_id FROM public.groups "
+    "WHERE tenant_id IS NOT NULL ORDER BY id LIMIT 1"
+)
+SET_TENANT_SQL = "SELECT set_config('app.current_tenant', %s, true)"
+CLEAR_TENANT_SQL = "SELECT set_config('app.current_tenant', '', true)"
+READ_TENANT_GROUP_SQL = "SELECT id FROM public.groups WHERE id = %s"
+ROLE_ATTRIBUTES_SQL = (
+    "SELECT rolname, rolcanlogin, rolsuper, rolcreatedb, rolcreaterole, "
+    "rolreplication, rolbypassrls FROM pg_roles "
+    "WHERE rolname IN ('ue_app', 'ue_worker', 'ue_migrator', 'ue_rls_bypass') "
+    "ORDER BY rolname"
+)
+ROLE_MEMBERSHIPS_SQL = (
+    "SELECT r.rolname, m.rolname, am.admin_option, am.inherit_option, am.set_option "
+    "FROM pg_auth_members am "
+    "JOIN pg_roles r ON r.oid = am.roleid "
+    "JOIN pg_roles m ON m.oid = am.member "
+    "WHERE r.rolname IN ('ue_app', 'ue_worker', 'ue_migrator', 'ue_rls_bypass') "
+    "OR m.rolname IN ('ue_app', 'ue_worker', 'ue_migrator', 'ue_rls_bypass') "
+    "ORDER BY r.rolname, m.rolname"
+)
+ROLE_GRANTS_SQL = (
+    "SELECT r.rolname, n.nspname || '.' || c.relname AS relation, "
+    "has_table_privilege(r.oid, c.oid, 'SELECT'), "
+    "has_table_privilege(r.oid, c.oid, 'INSERT'), "
+    "has_table_privilege(r.oid, c.oid, 'UPDATE'), "
+    "has_table_privilege(r.oid, c.oid, 'DELETE'), "
+    "has_table_privilege(r.oid, c.oid, 'TRUNCATE') "
+    "FROM pg_roles r CROSS JOIN pg_class c "
+    "JOIN pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE r.rolname IN ('ue_app', 'ue_worker') "
+    "AND n.nspname = 'public' "
+    "AND c.relkind IN ('r', 'p') "
+    "AND NOT c.relispartition "
+    "ORDER BY r.rolname, relation"
+)
+_GRANT_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")
 _HASH_CHUNK_BYTES = 64 * 1024
 
 
@@ -127,10 +165,6 @@ def read_alembic_revisions(connection: Any) -> list[str]:
     return [str(row[0]) for row in connection.execute(ALEMBIC_SQL).fetchall()]
 
 
-def read_cluster_roles(connection: Any) -> list[str]:
-    return [str(row[0]) for row in connection.execute(ROLES_SQL).fetchall()]
-
-
 def read_table_counts(connection: Any) -> dict[str, int]:
     return {
         str(name): int(count)
@@ -159,6 +193,93 @@ def read_usable_probe(connection: Any) -> tuple[int, int]:
 def read_newest_row(connection: Any) -> tuple[str, str] | None:
     row = connection.execute(NEWEST_ROW_SQL).fetchone()
     return None if row is None else (str(row[0]), str(row[1]))
+
+
+def seed_rls_probe_row(
+    connection: Any, *, tenant_id: str, group_id: str, slug: str
+) -> None:
+    connection.execute(SEED_TENANT_SQL, (tenant_id, slug, slug))
+    connection.execute(SEED_GROUP_SQL, (group_id, slug, tenant_id))
+
+
+def find_rls_probe_row(connection: Any) -> tuple[str, str] | None:
+    row = connection.execute(FIND_RLS_PROBE_GROUP_SQL).fetchone()
+    return None if row is None else (str(row[0]), str(row[1]))
+
+
+def probe_rls_as_role(
+    connection: Any, *, tenant_id: str, group_id: str
+) -> tuple[list[str], list[str]]:
+    connection.execute(SET_TENANT_SQL, (tenant_id,))
+    inside = [
+        str(row[0])
+        for row in connection.execute(READ_TENANT_GROUP_SQL, (group_id,)).fetchall()
+    ]
+    connection.rollback()
+    connection.execute(CLEAR_TENANT_SQL)
+    outside = [
+        str(row[0])
+        for row in connection.execute(READ_TENANT_GROUP_SQL, (group_id,)).fetchall()
+    ]
+    connection.rollback()
+    return inside, outside
+
+
+def read_role_attributes(connection: Any) -> dict[str, RoleAttributes]:
+    return {
+        str(name): RoleAttributes(
+            login=bool(login),
+            superuser=bool(superuser),
+            createdb=bool(createdb),
+            createrole=bool(createrole),
+            replication=bool(replication),
+            bypassrls=bool(bypassrls),
+        )
+        for (
+            name,
+            login,
+            superuser,
+            createdb,
+            createrole,
+            replication,
+            bypassrls,
+        ) in connection.execute(ROLE_ATTRIBUTES_SQL).fetchall()
+    }
+
+
+def read_role_memberships(connection: Any) -> set[RoleMembership]:
+    return {
+        RoleMembership(
+            role=str(role),
+            member=str(member),
+            admin_option=bool(admin_option),
+            inherit_option=bool(inherit_option),
+            set_option=bool(set_option),
+        )
+        for (
+            role,
+            member,
+            admin_option,
+            inherit_option,
+            set_option,
+        ) in connection.execute(ROLE_MEMBERSHIPS_SQL).fetchall()
+    }
+
+
+def read_role_table_grants(
+    connection: Any,
+) -> dict[tuple[str, str], frozenset[str]]:
+    grants: dict[tuple[str, str], frozenset[str]] = {}
+    for row in connection.execute(ROLE_GRANTS_SQL).fetchall():
+        role = str(row[0])
+        relation = str(row[1])
+        flags = row[2:7]
+        grants[(role, relation)] = frozenset(
+            privilege
+            for privilege, held in zip(_GRANT_PRIVILEGES, flags, strict=True)
+            if held
+        )
+    return grants
 
 
 def make_s3_client(

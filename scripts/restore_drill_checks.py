@@ -47,9 +47,8 @@ SCOPE = (
 NOT_MEASURED: tuple[str, ...] = (
     "detection, escalation and the decision to start recovery",
     "retrieval of the real encryption key rings from the secret provider",
-    "application database roles, ownership and grants "
-    "(the backup CLI dumps with --no-owner --no-privileges)",
-    "application services start, DNS, ingress and TLS",
+    "DNS, ingress, TLS, gateway, workers and frontend services "
+    "(only the backend API starts against the restored database)",
     "transfer time from a remote backup location (this drill reads over loopback)",
     "provisioning of real infrastructure (containers start from a warm image cache)",
     "behaviour of a writer other than the synthetic append-only one",
@@ -58,6 +57,49 @@ NOT_MEASURED: tuple[str, ...] = (
 _OBJECT_SEQ_RE = re.compile(r"/(\d{10})\.bin$")
 _EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 _MAX_DETAIL_ITEMS = 5
+_SQL_COMMENT_RE = re.compile(r"--[^\n]*|/\*.*?\*/", re.DOTALL)
+_NARROW_INCLUDE_RE = re.compile(r"(?m)^\s*\\ir\s+bootstrap-narrow-grants\.sql\s*$")
+_ALTER_ROLE_RE = re.compile(
+    r"\bALTER\s+ROLE\s+(?P<role>[a-z_][a-z0-9_]*)\s+WITH\s+(?P<options>[^;]+);",
+    re.IGNORECASE,
+)
+_MEMBERSHIP_GRANT_RE = re.compile(
+    r"\bGRANT\s+(?P<role>[a-z_][a-z0-9_]*)\s+TO\s+(?P<member>[a-z_][a-z0-9_]*)"
+    r"\s+WITH\s+ADMIN\s+(?P<admin>TRUE|FALSE)"
+    r"\s*,\s*INHERIT\s+(?P<inherit>TRUE|FALSE)"
+    r"\s*,\s*SET\s+(?P<set>TRUE|FALSE)\s*;",
+    re.IGNORECASE,
+)
+_PRIV_LIST = (
+    r"(?:SELECT|INSERT|UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL)"
+    r"(?:\s*,\s*(?:SELECT|INSERT|UPDATE|DELETE|TRUNCATE|REFERENCES|TRIGGER|ALL))*"
+)
+_BASELINE_GRANTS_RE = re.compile(
+    rf"\bGRANT\s+(?P<privileges>{_PRIV_LIST})"
+    r"\s+ON\s+ALL\s+TABLES\s+IN\s+SCHEMA\s+public\s+TO\s+(?P<roles>[^;]+);",
+    re.IGNORECASE,
+)
+_NARROW_STMT_RE = re.compile(
+    rf"\b(?:REVOKE\s+(?P<r_privs>{_PRIV_LIST})\s+ON\s+"
+    r"(?P<r_rel>public\.[a-z_][a-z0-9_]*)\s+FROM\s+(?P<r_roles>[^;]+)"
+    rf"|GRANT\s+(?P<g_privs>{_PRIV_LIST})\s+ON\s+"
+    r"(?P<g_rel>public\.[a-z_][a-z0-9_]*)\s+TO\s+(?P<g_roles>[^;]+));",
+    re.IGNORECASE,
+)
+_ROLE_OPTION_FLAGS: dict[str, tuple[str, bool]] = {
+    "LOGIN": ("login", True),
+    "NOLOGIN": ("login", False),
+    "SUPERUSER": ("superuser", True),
+    "NOSUPERUSER": ("superuser", False),
+    "CREATEDB": ("createdb", True),
+    "NOCREATEDB": ("createdb", False),
+    "CREATEROLE": ("createrole", True),
+    "NOCREATEROLE": ("createrole", False),
+    "REPLICATION": ("replication", True),
+    "NOREPLICATION": ("replication", False),
+    "BYPASSRLS": ("bypassrls", True),
+    "NOBYPASSRLS": ("bypassrls", False),
+}
 
 
 class SecretLeakError(RuntimeError):
@@ -127,6 +169,147 @@ class CheckResult:
     name: str
     passed: bool
     detail: str
+
+
+@dataclass(frozen=True)
+class RoleAttributes:
+    login: bool
+    superuser: bool
+    createdb: bool
+    createrole: bool
+    replication: bool
+    bypassrls: bool
+
+
+@dataclass(frozen=True)
+class RoleMembership:
+    role: str
+    member: str
+    admin_option: bool
+    inherit_option: bool
+    set_option: bool
+
+
+@dataclass(frozen=True)
+class BootstrapRules:
+    role_attributes: Mapping[str, RoleAttributes]
+    memberships: frozenset[RoleMembership]
+    baseline_table_privileges: Mapping[str, frozenset[str]]
+    narrowed_table_privileges: Mapping[tuple[str, str], frozenset[str]]
+
+    def expected_table_privileges(self, role: str, relation: str) -> frozenset[str]:
+        return self.narrowed_table_privileges.get(
+            (role, relation), self.baseline_table_privileges[role]
+        )
+
+
+def _strip_sql_comments(sql: str) -> str:
+    return _SQL_COMMENT_RE.sub("", sql)
+
+
+def _parse_role_attributes(options: str) -> RoleAttributes:
+    values: dict[str, bool] = {
+        "login": False,
+        "superuser": False,
+        "createdb": False,
+        "createrole": False,
+        "replication": False,
+        "bypassrls": False,
+    }
+    tokens = iter(options.split())
+    for token in tokens:
+        upper = token.upper()
+        if upper == "PASSWORD":
+            next(tokens, None)
+            continue
+        if upper in _ROLE_OPTION_FLAGS:
+            field_name, flag_value = _ROLE_OPTION_FLAGS[upper]
+            values[field_name] = flag_value
+    return RoleAttributes(
+        login=values["login"],
+        superuser=values["superuser"],
+        createdb=values["createdb"],
+        createrole=values["createrole"],
+        replication=values["replication"],
+        bypassrls=values["bypassrls"],
+    )
+
+
+def _split_csv_lower(raw: str) -> list[str]:
+    return [part.strip().lower() for part in raw.split(",") if part.strip()]
+
+
+def _split_csv_upper(raw: str) -> set[str]:
+    return {part.strip().upper() for part in raw.split(",") if part.strip()}
+
+
+def parse_bootstrap_rules(bootstrap_sql: str, narrow_sql: str) -> BootstrapRules:
+    """Parse role attributes, memberships and table grant rules from bootstrap SQL."""
+    clean_bootstrap = _strip_sql_comments(bootstrap_sql)
+    if not _NARROW_INCLUDE_RE.search(clean_bootstrap):
+        raise ValueError("bootstrap SQL must include bootstrap-narrow-grants.sql")
+    role_attributes: dict[str, RoleAttributes] = {}
+    for match in _ALTER_ROLE_RE.finditer(clean_bootstrap):
+        role_attributes[match.group("role").lower()] = _parse_role_attributes(
+            match.group("options")
+        )
+    if not role_attributes:
+        raise ValueError("bootstrap SQL contains no ALTER ROLE statements")
+    memberships = frozenset(
+        RoleMembership(
+            role=match.group("role").lower(),
+            member=match.group("member").lower(),
+            admin_option=match.group("admin").upper() == "TRUE",
+            inherit_option=match.group("inherit").upper() == "TRUE",
+            set_option=match.group("set").upper() == "TRUE",
+        )
+        for match in _MEMBERSHIP_GRANT_RE.finditer(clean_bootstrap)
+    )
+    if not memberships:
+        raise ValueError("bootstrap SQL contains no membership GRANT statements")
+    baseline: dict[str, set[str]] = {}
+    for match in _BASELINE_GRANTS_RE.finditer(clean_bootstrap):
+        privileges = _split_csv_upper(match.group("privileges"))
+        for role in _split_csv_lower(match.group("roles")):
+            baseline.setdefault(role, set()).update(privileges)
+    if not baseline:
+        raise ValueError(
+            "bootstrap SQL contains no baseline table GRANT statements in public"
+        )
+    baseline_frozen = {role: frozenset(privs) for role, privs in baseline.items()}
+    narrowed: dict[tuple[str, str], frozenset[str]] = {}
+    clean_narrow = _strip_sql_comments(narrow_sql)
+    for match in _NARROW_STMT_RE.finditer(clean_narrow):
+        if match.group("r_rel") is not None:
+            relation = match.group("r_rel").lower()
+            privileges = _split_csv_upper(match.group("r_privs"))
+            roles = _split_csv_lower(match.group("r_roles"))
+            is_revoke = True
+        else:
+            relation = match.group("g_rel").lower()
+            privileges = _split_csv_upper(match.group("g_privs"))
+            roles = _split_csv_lower(match.group("g_roles"))
+            is_revoke = False
+        for role in roles:
+            if role not in baseline_frozen:
+                continue
+            current = set(narrowed.get((role, relation), baseline_frozen[role]))
+            if is_revoke:
+                if "ALL" in privileges:
+                    current.clear()
+                else:
+                    current.difference_update(privileges)
+            else:
+                current.update(privileges)
+            narrowed[(role, relation)] = frozenset(current)
+    if not narrowed:
+        raise ValueError("narrow grants SQL contains no table REVOKE/GRANT statements")
+    return BootstrapRules(
+        role_attributes=role_attributes,
+        memberships=memberships,
+        baseline_table_privileges=baseline_frozen,
+        narrowed_table_privileges=narrowed,
+    )
 
 
 def row_digest(
@@ -561,6 +744,118 @@ def check_schema(source_fingerprint: str, restored_fingerprint: str) -> CheckRes
     )
 
 
+def check_roles_and_grants(
+    actual_roles: Mapping[str, RoleAttributes],
+    actual_memberships: Iterable[RoleMembership],
+    actual_table_grants: Mapping[tuple[str, str], Iterable[str]],
+    rules: BootstrapRules,
+) -> list[CheckResult]:
+    """Compare live roles, memberships and table grants with bootstrap SQL rules."""
+    role_issues: list[str] = []
+    for role, expected in sorted(rules.role_attributes.items()):
+        actual = actual_roles.get(role)
+        if actual is None:
+            role_issues.append(f"missing role {role}")
+        elif expected.superuser:
+            if actual.login != expected.login or actual.superuser != expected.superuser:
+                role_issues.append(f"attributes differ for {role}")
+        elif actual != expected:
+            role_issues.append(f"attributes differ for {role}")
+    actual_member_set = set(actual_memberships)
+    expected_member_set = set(rules.memberships)
+    if actual_member_set != expected_member_set:
+        extra = sorted(
+            actual_member_set - expected_member_set,
+            key=lambda item: (item.role, item.member),
+        )
+        missing = sorted(
+            expected_member_set - actual_member_set,
+            key=lambda item: (item.role, item.member),
+        )
+        if extra:
+            role_issues.append(f"unexpected memberships {_sample(extra)}")
+        if missing:
+            role_issues.append(f"missing memberships {_sample(missing)}")
+    roles_result = CheckResult(
+        "roles_match_bootstrap",
+        not role_issues,
+        f"{len(rules.role_attributes)} roles and {len(expected_member_set)} "
+        "memberships match"
+        if not role_issues
+        else _sample(role_issues),
+    )
+    if not actual_table_grants:
+        grants_result = CheckResult(
+            "grants_match_bootstrap", False, "no table grants observed"
+        )
+        return [roles_result, grants_result]
+    grant_issues: list[str] = []
+    observed_tables = sorted(
+        {
+            relation
+            for _, relation in actual_table_grants
+            if relation.startswith("public.")
+        }
+    )
+    if not observed_tables:
+        return [
+            roles_result,
+            CheckResult(
+                "grants_match_bootstrap", False, "no public table grants observed"
+            ),
+        ]
+    runtime_roles = sorted(rules.baseline_table_privileges)
+    for relation in observed_tables:
+        for role in runtime_roles:
+            key = (role, relation)
+            if key not in actual_table_grants:
+                grant_issues.append(f"missing grant entry for {role} on {relation}")
+                continue
+            actual_privs = frozenset(p.upper() for p in actual_table_grants[key])
+            expected_privs = rules.expected_table_privileges(role, relation)
+            if actual_privs != expected_privs:
+                grant_issues.append(
+                    f"{role} on {relation}: actual={sorted(actual_privs)} "
+                    f"expected={sorted(expected_privs)}"
+                )
+    grants_result = CheckResult(
+        "grants_match_bootstrap",
+        not grant_issues,
+        f"{len(observed_tables)} tables match for {len(runtime_roles)} runtime roles"
+        if not grant_issues
+        else _sample(grant_issues),
+    )
+    return [roles_result, grants_result]
+
+
+def check_application_ready(ready_detail: str | None) -> CheckResult:
+    passed = bool(ready_detail and ready_detail.strip())
+    detail = (
+        ready_detail
+        if passed and ready_detail is not None
+        else "backend /health/ready did not succeed"
+    )
+    return CheckResult("application_health_ready", passed, detail)
+
+
+def check_row_level_security(
+    *,
+    group_id: str | None,
+    inside_tenant_ids: Sequence[str],
+    without_tenant_ids: Sequence[str],
+) -> CheckResult:
+    passed = (
+        bool(group_id)
+        and list(inside_tenant_ids) == [group_id]
+        and not without_tenant_ids
+    )
+    detail = (
+        f"probe={group_id} inside_tenant={list(inside_tenant_ids)} "
+        f"without_tenant={list(without_tenant_ids)}"
+    )
+    return CheckResult("row_level_security_enforced_for_ue_app", passed, detail)
+
+
 def _decrypt(cipher: Fernet | MultiFernet, token: str) -> str | None:
     try:
         return cipher.decrypt(token.encode("utf-8")).decode("utf-8")
@@ -836,7 +1131,7 @@ def render_summary(report: Mapping[str, Any]) -> str:
     rto = report["rto"]
     if rto:
         lines.append(
-            f"RTO (time to a usable restored service): "
+            f"RTO (time to a working application, /health/ready 200): "
             f"{_format_seconds(rto['total_seconds'])} against target "
             f"{_format_seconds(rto['target_seconds'])}"
         )
@@ -844,6 +1139,12 @@ def render_summary(report: Mapping[str, Any]) -> str:
             lines.append(f"  {stage['name']}: {_format_seconds(stage['seconds'])}")
             for name, seconds in rto["details"].get(stage["name"], {}).items():
                 lines.append(f"    - {name}: {_format_seconds(seconds)}")
+        lines.append("")
+    other_stages = report.get("other_stages")
+    if other_stages:
+        lines.append("Other stages (not counted in RTO)")
+        for stage in other_stages:
+            lines.append(f"  {stage['name']}: {_format_seconds(stage['seconds'])}")
         lines.append("")
     if report["checks"]:
         lines.append("Checks")
