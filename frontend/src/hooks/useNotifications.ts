@@ -328,14 +328,6 @@ export function useNotifications() {
           variables.failureKey,
           Math.max(currentSucceeded, mutationSequence.current)
         )
-        if (isCurrentAttempt(variables)) {
-          setMutationFailuresByKey((currentFailures) => {
-            if (!currentFailures.has(variables.failureKey)) return currentFailures
-            const next = new Map(currentFailures)
-            next.delete(variables.failureKey)
-            return next
-          })
-        }
       } else {
         const scopeKey = JSON.stringify([variables.ownerId, variables.ownerRevision])
         const current = mutationWatermarks.current.get(scopeKey) ?? {

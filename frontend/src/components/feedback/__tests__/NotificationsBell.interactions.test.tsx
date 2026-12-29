@@ -442,7 +442,7 @@ describe("NotificationsBell interactions", () => {
     expect(retryButton).not.toHaveTextContent(missingNotificationId)
   })
 
-  it("keeps header actions enabled when the list is empty but a mutation failure banner is visible", () => {
+  it("disables header actions when the list is empty while keeping the failure banner retry enabled", () => {
     useNotificationsMock.mockReturnValue(
       createNotificationsState({
         data: [],
@@ -464,7 +464,8 @@ describe("NotificationsBell interactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Open notifications" }))
 
     expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong: Clear")
-    expect(screen.getByRole("button", { name: "Mark all as read" })).not.toBeDisabled()
-    expect(screen.getByRole("button", { name: "Clear" })).not.toBeDisabled()
+    expect(screen.getByRole("button", { name: "Mark all as read" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled()
+    expect(screen.getByRole("button", { name: "Try again: Clear" })).toBeEnabled()
   })
 })

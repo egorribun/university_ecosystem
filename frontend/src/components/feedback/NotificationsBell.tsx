@@ -189,12 +189,7 @@ export default function NotificationsBell() {
 
   const hasNotifications = data.length > 0
   const actionsDisabled = Boolean(
-    isLoading ||
-    isError ||
-    isRefetching ||
-    (!hasNotifications && mutationFailures.length === 0) ||
-    isMarkingAll ||
-    isClearing
+    isLoading || isError || isRefetching || !hasNotifications || isMarkingAll || isClearing
   )
 
   const listVariants: Variants = {
