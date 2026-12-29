@@ -357,7 +357,7 @@ services:
       - service_net
       - public
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)"]
+      test: ["CMD", "python", "-c", "import json, time, urllib.request; r = urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4); seen = json.load(r).get('last_success'); r.close(); raise SystemExit(0 if isinstance(seen, (int, float)) and not isinstance(seen, bool) and time.time() - seen < 900 else 1)"]
       interval: 30s
       timeout: 5s
       start_period: 30s
