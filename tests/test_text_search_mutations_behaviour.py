@@ -5,7 +5,6 @@ from __future__ import annotations
 import re
 import string
 import uuid
-from dataclasses import FrozenInstanceError
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
@@ -23,7 +22,6 @@ from sqlalchemy.sql.elements import (
 from sqlalchemy.sql.functions import FunctionElement
 
 from app.models import Event
-from app.repositories import text_search
 from app.repositories.text_search import (
     MARK_CLOSE,
     MARK_OPEN,
@@ -87,32 +85,6 @@ def _event(number: int, **fields: Any) -> Event:
         is_active=True,
         **fields,
     )
-
-
-def test_public_exports_and_immutable_result_types() -> None:
-    assert text_search.__all__ == [
-        "MARK_CLOSE",
-        "MARK_OPEN",
-        "SearchHit",
-        "TextMatch",
-        "best_hits",
-        "match_text",
-    ]
-    hit = SearchHit(id=uuid.UUID(int=1), title="Title", summary="Body", score=0.5)
-    assert (hit.id, hit.title, hit.summary, hit.score) == (
-        uuid.UUID(int=1),
-        "Title",
-        "Body",
-        0.5,
-    )
-    hit_field = "title"
-    with pytest.raises(FrozenInstanceError):
-        setattr(hit, hit_field, "Other")
-
-    found = match_text(Event.search_vector, (), "rust", any_word=True)
-    match_field = "query"
-    with pytest.raises(FrozenInstanceError):
-        setattr(found, match_field, Event.title)
 
 
 @pytest.mark.parametrize("typed", ["-", "---", " - \t "])

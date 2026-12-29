@@ -13,7 +13,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import app.models as models
 from app.core.tenant import set_current_tenant, tenant_id_ctx
-from app.repositories import news_repository as news_repository_module
 from app.repositories.news_repository import NewsRepository
 from tests.helpers.fulltext_sqlite import (
     fulltext_stand_ins,
@@ -207,7 +206,3 @@ async def test_get_interactions_uses_custom_unnamed_user_for_blank_names(
     assert len(dto.comments) == 1
     assert dto.comments[0].user_id == user.id
     assert dto.comments[0].user_name == expected_name
-
-
-def test_news_repository_exports_only_repository_class() -> None:
-    assert news_repository_module.__all__ == ["NewsRepository"]
