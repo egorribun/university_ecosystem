@@ -79,6 +79,7 @@ type HarnessOpts = {
   updateSessionSigningKey?: (key: string | null) => void
   ensureSessionSigningKey?: () => Promise<string | null>
   queryClient?: ReturnType<typeof createQueryClient>
+  ssrAuthHint?: Parameters<typeof useProfileSync>[4]
 }
 
 const renderProfileSync = (opts: HarnessOpts = {}) => {
@@ -109,7 +110,8 @@ const renderProfileSync = (opts: HarnessOpts = {}) => {
         updateSessionSigningKey,
         signingKeyRef,
         promiseRef,
-        ensureSessionSigningKey
+        ensureSessionSigningKey,
+        opts.ssrAuthHint
       )
     },
     { wrapper }
@@ -1442,6 +1444,40 @@ describe("useProfileSync — auto-fetch effect", () => {
     // 401 → handleUnauthorized → updateSessionSigningKey(null) + clear user.
     expect(updateKey).toHaveBeenCalledWith(null)
     expect(result.current.user).toBeNull()
+  })
+
+  const refuseProfile = (data: unknown) =>
+    vi.spyOn(api, "get").mockImplementation((url) => {
+      if (url === "/users/me") {
+        return Promise.reject({ isAxiosError: true, response: { status: 403, data } })
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    })
+  const serverRendered = { isAuth: true, user: { role: "teacher" } } as const
+
+  it("signs a server-rendered visit out when a 403 says the session is revoked", async () => {
+    refuseProfile({ type: "https://api.university.edu/probs/session-revoked" })
+
+    const { result, updateSessionSigningKey } = renderProfileSync({
+      ssrAuthHint: serverRendered,
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+    expect(updateSessionSigningKey).toHaveBeenCalledWith(null)
+  })
+
+  it("keeps a server-rendered visit signed in after an ordinary 403", async () => {
+    refuseProfile({ detail: "forbidden" })
+
+    await withExpectedConsole("error", "Failed to fetch current user", async () => {
+      const { result, updateSessionSigningKey } = renderProfileSync({
+        ssrAuthHint: serverRendered,
+      })
+
+      await waitFor(() => expect(useAuthStore.getState().sessionUnknown).toBe(true))
+      expect(result.current.user?.id).toBe("ssr-stub")
+      expect(updateSessionSigningKey).not.toHaveBeenCalledWith(null)
+    })
   })
 
   it("logs but does not clear on a non-401 server error (e.g. 500)", async () => {

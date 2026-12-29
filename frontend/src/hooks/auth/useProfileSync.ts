@@ -1842,13 +1842,12 @@ export const useProfileSync = (
         // behaviour where a cancelled fetch did not log "Failed to fetch
         // current user" noise on logout / auto-fetch effect re-runs.
         if (isCancel(error) || isCancelledError(error) || !ownsProfile()) return null
-        if (isAxiosError(error) && error.response?.status === 401) {
+        // A revoked session signs out like a 401; an outage or a refusal about
+        // something else leaves open whose data this browser holds.
+        if (isAlreadySignedOutResponse(error)) {
           handleUnauthorized()
           return
         }
-        // A revoked session is an answer too; an outage or a refusal about
-        // something else leaves open whose data this browser holds.
-        serverAnswered = isAlreadySignedOutResponse(error)
         const apiError = extractApiError(error)
         logError("Failed to fetch current user", {
           message: apiError.message,
