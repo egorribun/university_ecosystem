@@ -49,6 +49,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
       const isCurrent = captureOperation()
       if (!isCurrent() || activeUploadRef.current?.()) return
       activeUploadRef.current = isCurrent
+      setBusy(true)
       try {
         const refusal = await checkImageUpload(file)
         if (!isCurrent()) return
@@ -66,7 +67,6 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
         }
 
         beginPreview(file)
-        setBusy(true)
         const formData = new FormData()
         formData.append("file", file)
         await api.post("/users/me/avatar", formData, {
@@ -119,7 +119,8 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
 
   const remove = useCallback(async () => {
     const isCurrent = captureOperation()
-    if (!isCurrent()) return
+    if (!isCurrent() || activeUploadRef.current?.()) return
+    activeUploadRef.current = isCurrent
     setBusy(true)
     try {
       await api.delete("/users/me/avatar")
@@ -146,6 +147,7 @@ export function useAvatarUpload(setSnackbar: SetSnackbar) {
         severity: "error",
       })
     } finally {
+      if (activeUploadRef.current === isCurrent) activeUploadRef.current = null
       if (isCurrent()) setBusy(false)
     }
   }, [captureOperation, refreshFailedMessage, refreshUser, setSnackbar, t])
