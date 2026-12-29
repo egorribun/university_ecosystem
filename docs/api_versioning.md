@@ -34,9 +34,8 @@ document marks it `deprecated` because the next change removes it: the website
 reads `totp_enrollments` of the profile instead. The routes that enrol, cancel
 and disable an authenticator stay.
 
-Also marked `deprecated` in OpenAPI is `GET /api/v1/admin/feature-flags`
-(`PATCH /api/v1/admin/feature-flags/{name}` is `deprecated=True` with
-`include_in_schema=False`, returning HTTP 405).
+Marked `deprecated` on 2026-12-26: `GET /api/v1/admin/feature-flags` (GitOps via
+`FEATURE_FLAG_CONFIG_PATH`); `PATCH /api/v1/admin/feature-flags/{name}` is omitted from OpenAPI and returns 405.
 
 ## Removed in 1.1 (2026-12-28)
 

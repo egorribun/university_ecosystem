@@ -31,15 +31,13 @@ cancelled through `DELETE /api/v1/auth/mfa/totp/pending/{enrollment_id}`.
 
 ## 2. Email OTP
 
-1. With an authenticated account, start email MFA enablement from the same
-   security settings screen and complete the fresh-MFA prompt.
+1. Unverified addresses complete email verification first (no fresh-MFA prompt);
+   verified addresses complete the fresh-MFA prompt to enable email MFA.
 2. Verify that the message is sent to the expected address without exposing
    the OTP in the UI, URL, or JSON response.
-3. Before confirming the valid code, exercise resend/rate-limit messaging
-   using the open challenge; then enter the valid code and confirm that email
-   MFA is shown as enabled.
-4. To verify a fresh challenge again, disable email MFA in step 5 first (email
-   verification itself runs only when the address is not yet verified).
+3. Exercise resend/rate-limit on the open challenge before confirming: verifying
+   only marks the email verified; confirming enablement enables email MFA.
+4. Once enabled, disable in step 5 to test a fresh enablement challenge (the UI does not re-run verification once verified).
 5. Disable email MFA only after the fresh-MFA confirmation and verify the
    factor status in the UI.
 

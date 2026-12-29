@@ -29,7 +29,7 @@ Welcome to the **University Ecosystem Platform** contribution guide. Please foll
   - Run `npm run test --prefix frontend` (Vitest suite covering pages, hooks, components, and i18n translation parity).
   - Translation tests in `src/tests/pageTranslations.test.tsx` verify localized copy across `en` and `ru`.
 - **Validation**: Frontend schemas use **Valibot**; no application code imports Zod. A Zod compatibility shim remains only as a React Compiler dependency override in `frontend/package.json` ([ADR-048](adr/ADR-048-react-compiler-schema-compatibility.md)).
-- **Bundle Budget**: Frontend main JS chunk must stay under **500 KiB raw** (enforced in CI via `frontend/scripts/check-bundle-budget.mjs`).
+- **Bundle Budget**: Frontend main JS chunk must stay at or under **500 KiB raw** (enforced in CI via `frontend/scripts/check-bundle-budget.mjs`).
 
 ### ⚡ Local Fast Preflight
 
@@ -42,7 +42,7 @@ uv run python scripts/fast_preflight.py --report artifacts/fast-preflight/fast-p
 
 The command runs frontend typecheck/lint/format/i18n, message-contract check,
 backend mypy/Ruff, the repository harness, CI-check catalog validation and
-focused CI-contract tests concurrently. It waits for every check,
+focused contract tests in parallel (typechecks share one lock slot). It waits for every check,
 writes one bounded JSON report, and exits non-zero on any failure, launch
 error or timeout. This is an early-feedback aid only; it never replaces the
 required CI matrix, current coverage floors or SHA-bound release evidence.
@@ -102,10 +102,9 @@ and are outside the MVP blocking release gate.
 
 ## 🦀 Rust Native Extension (`native/rust_ext`)
 
-- **PyO3 Engine**: Hot-path optimization for schedule conflict checks, partition helpers (`get_partition_info`, `is_partition_expired`), HMAC audit-signature verification and event-chain verification.
+- **PyO3 Engine**: Schedule conflict checks, HMAC/event-chain verification, and periodic partition helpers (`get_partition_info`, `is_partition_expired`).
 - **Building & Testing**:
-  - `cd native/rust_ext`
-  - `cargo test --no-default-features --lib`
+  - `cargo test --manifest-path native/rust_ext/Cargo.toml --no-default-features --lib`
   - `maturin develop` to compile local Python extension.
 
 ---
@@ -115,4 +114,4 @@ and are outside the MVP blocking release gate.
 Before pushing commits to remote:
 1. Run pre-commit hooks: `pre-commit run --all-files`
 2. Ensure `.secrets.baseline` is re-staged if modified.
-3. Verify all automated CI status checks pass (`uv run pytest`, `npm run test --prefix frontend`, `npm run typecheck --prefix frontend`, `make go-test`, `cargo test --manifest-path native/rust_ext/Cargo.toml --no-default-features --lib`).
+3. Verify local checks pass (`uv run pytest`, `npm run test --prefix frontend`, `npm run typecheck --prefix frontend`, `make go-test`, `cargo test --manifest-path native/rust_ext/Cargo.toml --no-default-features --lib`).

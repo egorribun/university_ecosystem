@@ -8,9 +8,8 @@ content from the main application locales to keep copy consistent.
 - Meta descriptions reference the `navigation.brandDescription` string in both
   Russian and English.
 - Offline fallback description states that the page cannot load without a
-  connection (and `offlineFallback.*` in `system.json` says the page has not
-  been cached yet), and its hints state that previously viewed schedule and
-  news stay available offline and to select Try again once reconnected.
+  connection; hints state previously viewed schedule and news stay available
+  offline and to select Try again once reconnected.
 - Manifest names and descriptions cover previously viewed schedule and campus
   news; manifest shortcuts mirror the primary navigation sections (Schedule,
   News, Campus map). Edit
@@ -65,7 +64,7 @@ Update both `en` and `ru` copies of `map.json` whenever campus map labels or
 fallback copy change so loading, error, and accessibility states stay consistent
 across languages. The MapLibre/OpenFreeMap chunks are lazy and intentionally
 network-only rather than install-time precached; a cold offline navigation
-therefore renders the generic shell fallback (`offlineFallback.*` in `system.json`).
+therefore renders the precached SPA shell (`_shell.html`).
 
 ## Documentation localization workflow
 
