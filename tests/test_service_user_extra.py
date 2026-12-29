@@ -25,6 +25,7 @@ def mock_uow():
     users.db = MagicMock()
     unreferenced_media_result = MagicMock()
     unreferenced_media_result.scalar_one_or_none.return_value = None
+    unreferenced_media_result.scalars.return_value.first.return_value = None
     users.db.execute = AsyncMock(return_value=unreferenced_media_result)
     users.get_orm_for_update_with_relations = AsyncMock()
     users.get_orm_for_anonymization = AsyncMock()
@@ -51,7 +52,9 @@ async def test_upload_avatar_success(mock_uow, monkeypatch):
     old_avatar = f"avatars/user_{user_id}_avatar_{uuid.uuid4().hex}.jpg"
     mock_user.profile = UserProfile(avatar_url=old_avatar)
     mock_uow.users.get_orm_for_update_with_relations.return_value = mock_user
-    mock_uow.users._to_dto.return_value = MagicMock(spec=UserDTO)
+    dto = MagicMock(spec=UserDTO)
+    dto.id = user_id
+    mock_uow.users._to_dto.return_value = dto
 
     mock_save = AsyncMock(return_value="new_url")
     monkeypatch.setattr("app.services.user.media_service.save_upload", mock_save)
@@ -94,7 +97,9 @@ async def test_delete_avatar(mock_uow, monkeypatch, recwarn):
     avatar_to_delete = f"avatars/user_{user_id}_avatar_{uuid.uuid4().hex}.jpg"
     mock_user.profile = UserProfile(avatar_url=avatar_to_delete)
     mock_uow.users.get_orm_for_update_with_relations.return_value = mock_user
-    mock_uow.users._to_dto.return_value = MagicMock(spec=UserDTO)
+    dto = MagicMock(spec=UserDTO)
+    dto.id = user_id
+    mock_uow.users._to_dto.return_value = dto
 
     mock_delete = AsyncMock()
     monkeypatch.setattr(

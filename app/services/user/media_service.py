@@ -1,4 +1,5 @@
 from types import TracebackType
+from typing import cast
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -12,6 +13,7 @@ from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.dtos import UserDTO
+from app.services.auth_service import attach_pending_email
 from app.services.user.logic import (
     ProfileMediaKind,
     delete_owned_profile_media,
@@ -116,7 +118,7 @@ class UserMediaService:
         old_url: str | None,
         cleanup_on_failure_url: str | None,
     ) -> None:
-        failure: Exception | None = None
+        failure: BaseException | None = None
         failure_traceback: TracebackType | None = None
         try:
             async with self.uow:
@@ -124,7 +126,9 @@ class UserMediaService:
                     update_user_attributes(db_user, {"avatar_url": new_url})
                     self.repo.add(db_user)
                     await self.uow.commit()
-                except Exception as exc:  # RZ-22-01-JUSTIFIED: cleanup before re-raise
+                except (
+                    BaseException
+                ) as exc:  # RZ-22-01-JUSTIFIED: cleanup before re-raise
                     failure = exc
                     failure_traceback = exc.__traceback__
                     rollback_succeeded = False
@@ -187,7 +191,8 @@ class UserMediaService:
             old_url=old_url,
             cleanup_on_failure_url=file_url,
         )
-        return self.repo._to_dto(db_user)
+        dto = self.repo._to_dto(db_user)
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))
 
     async def delete_avatar(self, user: UserLike) -> UserDTO:
         user_identity = extract_user_id(user)
@@ -203,4 +208,5 @@ class UserMediaService:
             old_url=old_url,
             cleanup_on_failure_url=old_url,
         )
-        return self.repo._to_dto(db_user)
+        dto = self.repo._to_dto(db_user)
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))
