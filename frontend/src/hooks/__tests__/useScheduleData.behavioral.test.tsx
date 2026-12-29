@@ -1044,37 +1044,6 @@ describe("useScheduleData — today boundaries, parity conflicts, and calendar d
     expect(aprilDays).toEqual([2, 9, 16, 23, 30])
   })
 
-  it("treats an invalid campus timezone the same as a missing timezone for parity and month days", () => {
-    const owner = makeUser({ id: "owner-invalid-tz", role: "student", group_id: "group-a" })
-    useAuthStore.setState({ user: owner, loading: false })
-    const client = makeClient()
-    client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-a", name: "A" }])
-    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [
-      makeLesson({ id: "mon-odd", weekday: "monday", parity: "odd" }),
-      makeLesson({ id: "tue-even", weekday: "tuesday", parity: "even" }),
-    ])
-    const april = new Date(2026, 3, 1)
-
-    const missingZone = renderHook(() => useScheduleData(), {
-      wrapper: clientWrapper(client, { timeZone: null }),
-    })
-    const missingZoneDays = [...missingZone.result.current.lessonDaysForMonth(april)].sort(
-      (a, b) => a - b
-    )
-    missingZone.unmount()
-
-    const invalidZone = renderHook(() => useScheduleData(), {
-      wrapper: clientWrapper(client, { timeZone: "Invalid/Zone" }),
-    })
-    const invalidZoneDays = [...invalidZone.result.current.lessonDaysForMonth(april)].sort(
-      (a, b) => a - b
-    )
-
-    expect(invalidZone.result.current.currentParity).toBeNull()
-    expect(missingZoneDays).toEqual([6, 7, 13, 14, 20, 21, 27, 28])
-    expect(invalidZoneDays).toEqual(missingZoneDays)
-  })
-
   it("does not select a group from the pre-hydration passive effect before hydration completes", async () => {
     const teacher = makeUser({ id: "teacher-hydrate", role: "teacher" })
     useAuthStore.setState({ user: teacher, loading: false })

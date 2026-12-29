@@ -143,12 +143,10 @@ export function useScheduleData() {
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
   const weekOffset = useWeekOffset()
-  const campusClock = getCampusClockParts(nowTick, timeZone)
-  const hasCampusClock = campusClock !== null
   const campusToday = getCampusToday(nowTick, timeZone)
   const realWeekStart = calendarWeekStart(campusToday)
   const shownWeekStart = offsetWeekStart(campusToday, weekOffset)
-  const automaticParity = hasCampusClock ? weekStartParity(shownWeekStart) : null
+  const automaticParity = timeZone ? weekStartParity(shownWeekStart) : null
   const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
   const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
@@ -328,6 +326,7 @@ export function useScheduleData() {
   )
 
   // ── Today's real campus state vs shown-week marks (offset 0 only) ──
+  const campusClock = getCampusClockParts(nowTick, timeZone)
   const todayIdx = campusClock === null ? -1 : campusClock.weekday - 1
   const hasRealToday = todayIdx >= 0 && todayIdx < weekdayBackend.length
   const shownTodayIdx = weekOffset === 0 ? todayIdx : -1
@@ -369,7 +368,7 @@ export function useScheduleData() {
       const jsDayOfWeekday = new Map(
         weekdayBackend.map((weekday, i): [string, number] => [weekday, (i + 1) % 7])
       )
-      if (!hasCampusClock) {
+      if (!timeZone) {
         const lessonJsDays = new Set(
           filteredSchedule.map((lesson) => jsDayOfWeekday.get(lesson.weekday))
         )
@@ -397,7 +396,7 @@ export function useScheduleData() {
         )
       )
     },
-    [filteredSchedule, groupSchedule, hasCampusClock, weekdayBackend]
+    [filteredSchedule, groupSchedule, timeZone, weekdayBackend]
   )
 
   // ── Optimistic updates ─────────────────────────────

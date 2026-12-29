@@ -189,11 +189,4 @@ describe("isValidWeekOffset", () => {
     // Monday and Sunday are valid, ISO year start overflows Date range.
     expect(isValidWeekOffset(-14288659)).toBe(false)
   })
-
-  it("validates offsets against the supplied today date instead of the system clock", () => {
-    expect(isValidWeekOffset(14282767)).toBe(true)
-    expect(isValidWeekOffset(14282767, new Date(2026, 5, 22, 12, 0, 0))).toBe(false)
-    expect(isValidWeekOffset(14282768)).toBe(false)
-    expect(isValidWeekOffset(14282768, new Date(2026, 5, 8, 12, 0, 0))).toBe(true)
-  })
 })

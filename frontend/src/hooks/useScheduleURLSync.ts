@@ -1,17 +1,15 @@
 import { useCallback, useEffect, useRef } from "react"
 import type { Lesson } from "@/components/schedule/scheduleUtils"
-import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { useURLState } from "@/hooks/useURLState"
 import { useScheduleUIStore } from "@/stores/scheduleUIStore"
-import { getCampusToday } from "@/utils/campusTimezone"
 import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 const INTEGER_WEEK_PATTERN = /^-?\d+$/
 
-function parseUrlWeek(raw: string, today: Date): number {
+function parseUrlWeek(raw: string): number {
   if (!INTEGER_WEEK_PATTERN.test(raw)) return 0
   const parsed = Number(raw)
-  return parsed !== 0 && isValidWeekOffset(parsed, today) ? parsed : 0
+  return parsed !== 0 && isValidWeekOffset(parsed) ? parsed : 0
 }
 
 /**
@@ -50,7 +48,6 @@ export function useScheduleURLSync(
     lesson?: string
     group?: string
   }>()
-  const timeZone = useCampusTimezone()
   const urlWeek = params.w !== undefined ? String(params.w) : ""
 
   const weekOffset = useScheduleUIStore((state) => state.weekOffset)
@@ -108,16 +105,14 @@ export function useScheduleURLSync(
   const isInitialSyncRef = useRef(true)
   const lastUrlWeekRef = useRef(urlWeek)
   const lastWeekOffsetRef = useRef(weekOffset)
-  const lastTimeZoneRef = useRef(timeZone)
 
   useEffect(() => {
     if (isInitialSyncRef.current) {
       isInitialSyncRef.current = false
       lastUrlWeekRef.current = urlWeek
       lastWeekOffsetRef.current = weekOffset
-      lastTimeZoneRef.current = timeZone
 
-      const initialOffset = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
+      const initialOffset = parseUrlWeek(urlWeek)
       if (initialOffset !== weekOffset) {
         setWeekOffset(initialOffset)
       }
@@ -126,21 +121,14 @@ export function useScheduleURLSync(
 
     const urlChanged = urlWeek !== lastUrlWeekRef.current
     const weekOffsetChanged = weekOffset !== lastWeekOffsetRef.current
-    const timeZoneChanged = timeZone !== lastTimeZoneRef.current
     lastUrlWeekRef.current = urlWeek
     lastWeekOffsetRef.current = weekOffset
-    lastTimeZoneRef.current = timeZone
 
     if (urlChanged) {
-      const next = parseUrlWeek(urlWeek, getCampusToday(new Date(), timeZone))
+      const next = parseUrlWeek(urlWeek)
       if (next !== weekOffset) {
         setWeekOffset(next)
       }
-      return
-    }
-
-    if (timeZoneChanged && !isValidWeekOffset(weekOffset, getCampusToday(new Date(), timeZone))) {
-      setWeekOffset(0)
       return
     }
 
@@ -151,5 +139,5 @@ export function useScheduleURLSync(
         setParam("w", expected)
       }
     }
-  }, [urlWeek, weekOffset, setWeekOffset, setParam, timeZone])
+  }, [urlWeek, weekOffset, setWeekOffset, setParam])
 }
