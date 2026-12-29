@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
 
 from app.models import Notification, NotificationDelivery
@@ -280,53 +280,68 @@ async def test_batch_deletes_recheck_cutoff_for_postgresql():
     delivery_compiled = delivery_delete.compile(dialect=pg_dialect)
     notification_compiled = notification_delete.compile(dialect=pg_dialect)
 
-    assert "notification_deliveries.attempted_at <" in str(delivery_compiled)
+    assert "notification_deliveries.attempted_at < " in str(delivery_compiled)
     assert cutoff in delivery_compiled.params.values()
-    assert "notifications.created_at <" in str(notification_compiled)
+    assert "notifications.created_at < " in str(notification_compiled)
     assert cutoff in notification_compiled.params.values()
 
 
-async def test_retention_keeps_rows_at_or_newer_than_cutoff(db_session, user_factory):
+async def test_retention_batch_deletes_preserve_rows_moved_to_cutoff_after_selection(
+    db_session, user_factory, monkeypatch
+):
     now = datetime(2027, 3, 31, 12, 0, tzinfo=UTC)
     retention_days = 30
     cutoff = now - timedelta(days=retention_days)
     older = cutoff - timedelta(seconds=1)
-    newer = cutoff + timedelta(seconds=1)
     user = await user_factory()
 
-    def _notification(created_at):
+    def _notification(**values):
         return Notification(
-            id=uuid4(),
-            user_id=user.id,
-            title="t",
-            body="b",
-            type="system",
-            read=True,
-            created_at=created_at,
+            id=uuid4(), user_id=user.id, title="t", body="b", type="system", **values
         )
 
-    old_notification = _notification(older)
-    boundary_notification = _notification(cutoff)
-    newer_notification = _notification(newer)
-    db_session.add_all([old_notification, boundary_notification, newer_notification])
-
-    def _delivery(attempted_at):
-        return NotificationDelivery(
-            id=uuid4(),
-            notification_id=boundary_notification.id,
-            notification_created_at=cutoff,
-            channel="push",
-            status="delivered",
-            attempted_at=attempted_at,
-        )
-
-    old_delivery = _delivery(older)
-    boundary_delivery = _delivery(cutoff)
-    newer_delivery = _delivery(newer)
-    db_session.add_all([old_delivery, boundary_delivery, newer_delivery])
-    kept_notifications = {boundary_notification.id, newer_notification.id}
-    kept_deliveries = {boundary_delivery.id, newer_delivery.id}
+    old_notification = _notification(read=True, created_at=older)
+    delivery_parent = _notification(created_at=cutoff)
+    old_delivery = NotificationDelivery(
+        id=uuid4(),
+        notification_id=delivery_parent.id,
+        notification_created_at=cutoff,
+        channel="push",
+        status="delivered",
+        attempted_at=older,
+    )
+    old_notification_id = old_notification.id
+    delivery_parent_id = delivery_parent.id
+    old_delivery_id = old_delivery.id
+    db_session.add_all([old_notification, delivery_parent, old_delivery])
     await db_session.commit()
+
+    real_execute = db_session.execute
+    moved_tables: set[str] = set()
+
+    async def _move_to_cutoff_before_delete(statement, *args, **kwargs):
+        if getattr(statement, "is_delete", False):
+            table_name = statement.table.name
+            if (
+                table_name == "notification_deliveries"
+                and table_name not in moved_tables
+            ):
+                moved_tables.add(table_name)
+                await real_execute(
+                    update(NotificationDelivery)
+                    .where(NotificationDelivery.id == old_delivery_id)
+                    .values(attempted_at=cutoff)
+                )
+            elif table_name == "notifications" and table_name not in moved_tables:
+                moved_tables.add(table_name)
+                await real_execute(
+                    update(Notification)
+                    .where(Notification.id == old_notification_id)
+                    .values(created_at=cutoff)
+                )
+        return await real_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", _move_to_cutoff_before_delete)
 
     result = await cleanup_stale_notifications(
         db=db_session,
@@ -334,10 +349,11 @@ async def test_retention_keeps_rows_at_or_newer_than_cutoff(db_session, user_fac
         now=now,
     )
 
-    assert result == (1, 1)
+    assert moved_tables == {"notification_deliveries", "notifications"}
+    assert result == (0, 0)
     remaining_notifications = (await db_session.scalars(select(Notification.id))).all()
-    assert set(remaining_notifications) == kept_notifications
+    assert {old_notification_id, delivery_parent_id} <= set(remaining_notifications)
     remaining_deliveries = (
         await db_session.scalars(select(NotificationDelivery.id))
     ).all()
-    assert set(remaining_deliveries) == kept_deliveries
+    assert old_delivery_id in remaining_deliveries
