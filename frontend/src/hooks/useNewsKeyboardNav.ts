@@ -44,7 +44,7 @@ export function useNewsKeyboardNav(items: NewsItem[]) {
       if (!target) return
       const tag = target.tagName
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-      if (target.closest("[role='dialog']")) return
+      if (target.closest("dialog, [role='dialog'], [role='alertdialog']")) return
       if (target instanceof HTMLElement && target.isContentEditable) return
 
       switch (e.key) {

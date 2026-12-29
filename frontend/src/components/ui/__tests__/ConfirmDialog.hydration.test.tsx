@@ -16,10 +16,11 @@ afterEach(() => {
   container = undefined
 })
 
-function confirmDialog(open: boolean) {
+function confirmDialog(open: boolean, isLoading = false) {
   return (
     <ConfirmDialog
       open={open}
+      isLoading={isLoading}
       title="Delete item?"
       message="This cannot be undone."
       confirmText="Delete"
@@ -68,6 +69,24 @@ describe("ConfirmDialog during hydration", () => {
       root = hydrateRoot(container!, confirmDialog(true))
     })
 
+    await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveFocus())
+  })
+
+  it("contains focus in a loading dialog that is already open when the page hydrates", async () => {
+    const onRecoverableError = vi.fn()
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => {})
+    const markup = renderToString(confirmDialog(true, true))
+    expect(markup).toBe("")
+    container = document.createElement("div")
+    container.innerHTML = markup
+    document.body.appendChild(container)
+
+    act(() => {
+      root = hydrateRoot(container!, confirmDialog(true, true), { onRecoverableError })
+    })
+
+    expect(onRecoverableError).not.toHaveBeenCalled()
+    expect(consoleError).not.toHaveBeenCalled()
     await waitFor(() => expect(screen.getByRole("alertdialog")).toHaveFocus())
   })
 })

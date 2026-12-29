@@ -198,11 +198,15 @@ describe("useNewsKeyboardNav", () => {
     expect(mockNavigateFn).not.toHaveBeenCalled()
   })
 
-  it("ignores keydown when target is inside a [role='dialog'] (line 38)", () => {
+  it.each([
+    ["div", "dialog"],
+    ["div", "alertdialog"],
+    ["dialog", null],
+  ])("ignores keydown inside an open <%s> with the role %s", (tag, role) => {
     const { result } = renderHook(() => useNewsKeyboardNav(ITEMS))
 
-    const dialog = document.createElement("div")
-    dialog.setAttribute("role", "dialog")
+    const dialog = document.createElement(tag)
+    if (role) dialog.setAttribute("role", role)
     const child = document.createElement("button")
     dialog.appendChild(child)
     document.body.appendChild(dialog)

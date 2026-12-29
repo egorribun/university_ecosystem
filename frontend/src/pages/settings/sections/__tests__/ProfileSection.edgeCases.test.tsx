@@ -40,10 +40,12 @@ vi.mock("qrcode.react", () => ({
   QRCodeSVG: ({
     value,
     "aria-hidden": ariaHidden,
+    className,
   }: {
     value: string
     "aria-hidden"?: boolean | "true" | "false"
-  }) => <svg role="img" aria-label={value} aria-hidden={ariaHidden} />,
+    className?: string
+  }) => <svg role="img" aria-label={value} aria-hidden={ariaHidden} className={className} />,
 }))
 
 vi.mock("@/api/client", () => ({
@@ -167,5 +169,16 @@ describe("ProfileSection edge cases", () => {
 
     expect(qrSvg).toHaveAttribute("aria-label", "")
     expect(failedNamespaces).toEqual([])
+  })
+
+  it("sizes the contact QR code and its wrapper to fit narrow dialogs", async () => {
+    const user = userEvent.setup()
+    await renderLazyProfile()
+
+    await user.click(screen.getByRole("button", { name: enProfile.buttons.viewQR }))
+    const dialog = screen.getByRole("dialog", { name: enProfile.dialog.qr.title })
+    const qrSvg = within(dialog).getByRole("img", { hidden: true })
+    expect(qrSvg.parentElement).toHaveClass("max-w-full")
+    expect(qrSvg).toHaveClass("block", "h-auto", "max-w-full")
   })
 })

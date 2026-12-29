@@ -512,7 +512,7 @@ describe("Select — selection", () => {
 
     fireEvent.keyDown(btn, { key: "Enter" })
     expect(onValueChange).not.toHaveBeenCalled()
-    expect(btn).toHaveAttribute("aria-expanded", "true")
+    expect(btn).toHaveAttribute("aria-expanded", "false")
   })
 })
 
@@ -737,6 +737,89 @@ describe("Select — keyboard", () => {
     expect(btn).toHaveAttribute("aria-expanded", "false")
     expect(btn).not.toHaveAttribute("aria-activedescendant")
   })
+
+  it("keeps the listbox open for spaces during type-ahead and selects after reset", () => {
+    vi.useFakeTimers()
+    try {
+      const onValueChange = vi.fn()
+      render(
+        <Select
+          id="sel"
+          options={[
+            { value: "1", label: "Ivan Ivanov" },
+            { value: "2", label: "Ivan Petrov" },
+          ]}
+          onValueChange={onValueChange}
+        />
+      )
+      const btn = trigger()
+      fireEvent.click(btn)
+
+      for (const key of ["i", "v", "a", "n", " ", "p"]) {
+        fireEvent.keyDown(btn, { key })
+      }
+      expect(btn).toHaveAttribute("aria-expanded", "true")
+      expect(onValueChange).not.toHaveBeenCalled()
+      expect(btn).toHaveAttribute("aria-activedescendant", optionId(1))
+
+      fireEvent.keyDown(btn, { key: "Enter" })
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("2")
+      expect(btn).toHaveAttribute("aria-expanded", "false")
+
+      onValueChange.mockClear()
+      fireEvent.click(btn)
+      fireEvent.keyDown(btn, { key: "i" })
+      vi.advanceTimersByTime(500)
+      fireEvent.keyDown(btn, { key: " " })
+      expect(onValueChange).toHaveBeenCalledExactlyOnceWith("1")
+      expect(btn).toHaveAttribute("aria-expanded", "false")
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each(["Escape", "click", "Tab", "outside"] as const)(
+    "clears the type-ahead buffer and timer when closing by %s",
+    (closeMethod) => {
+      vi.useFakeTimers()
+      try {
+        renderSelect()
+        const btn = trigger()
+        fireEvent.click(btn)
+        fireEvent.keyDown(btn, { key: "b" })
+        expect(btn).toHaveAttribute("aria-activedescendant", optionId(1))
+        expect(vi.getTimerCount()).toBeGreaterThan(0)
+
+        if (closeMethod === "Escape") {
+          fireEvent.keyDown(btn, { key: "Escape" })
+        } else if (closeMethod === "click") {
+          fireEvent.click(btn)
+        } else if (closeMethod === "Tab") {
+          fireEvent.keyDown(btn, { key: "Tab" })
+        } else {
+          fireEvent.mouseDown(document.body)
+        }
+
+        expect(btn).toHaveAttribute("aria-expanded", "false")
+        expect(vi.getTimerCount()).toBe(0)
+
+        fireEvent.click(btn)
+        fireEvent.keyDown(btn, { key: "c" })
+        expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+      } finally {
+        vi.useRealTimers()
+      }
+    }
+  )
+
+  it("ignores Alt-modified type-ahead keys", () => {
+    renderSelect({ value: "banana" })
+    const btn = trigger()
+    fireEvent.click(btn)
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(1))
+    fireEvent.keyDown(btn, { key: "a", altKey: true })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(1))
+  })
 })
 
 describe("Select — disabled", () => {
@@ -807,5 +890,94 @@ describe("Select — empty options", () => {
     secondView.rerender(<Select id="empty-up" options={OPTIONS} />)
     fireEvent.keyDown(secondButton, { key: "ArrowUp" })
     expect(secondButton).toHaveAttribute("aria-activedescendant", "empty-up-option-0")
+  })
+
+  it("hides a stale active descendant and clamps ArrowUp when options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowUp" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it("clamps ArrowDown to the last remaining option after options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it("keeps active index undefined across empty navigation after options shrink", () => {
+    const view = render(<Select id="sel" options={OPTIONS} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+
+    view.rerender(<Select id="sel" options={[]} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowUp" })
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    view.rerender(<Select id="sel" options={OPTIONS} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(0))
+  })
+
+  it.each<{ label: string; shrunkOptions: React.ComponentProps<typeof Select>["options"] }>([
+    { label: "a shorter list", shrunkOptions: [OPTIONS[0]!] },
+    { label: "an empty list", shrunkOptions: [] },
+  ])("keeps active index cleared after shrinking to $label and regrowing", ({ shrunkOptions }) => {
+    const onValueChange = vi.fn()
+    const view = render(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={shrunkOptions} onValueChange={onValueChange} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    view.rerender(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    expect(btn).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(btn, { key: "Enter" })
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(btn).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("ignores Enter right after shrinking to a shorter list", () => {
+    const onValueChange = vi.fn()
+    const view = render(<Select id="sel" options={OPTIONS} onValueChange={onValueChange} />)
+    const btn = trigger()
+    fireEvent.click(btn)
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    fireEvent.keyDown(btn, { key: "ArrowDown" })
+    expect(btn).toHaveAttribute("aria-activedescendant", optionId(2))
+
+    view.rerender(<Select id="sel" options={[OPTIONS[0]!]} onValueChange={onValueChange} />)
+    fireEvent.keyDown(btn, { key: "Enter" })
+
+    expect(onValueChange).not.toHaveBeenCalled()
+    expect(btn).toHaveAttribute("aria-expanded", "false")
   })
 })
