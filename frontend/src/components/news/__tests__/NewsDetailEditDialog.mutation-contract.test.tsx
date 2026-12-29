@@ -1108,4 +1108,42 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
     expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
   })
+
+  it("ignores a pending header check that resolves after unmount", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:unmounted-check")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const file = new File([PNG_BYTES], "unmounted.png", { type: "image/png" })
+    vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+    const onSuccess = vi.fn()
+    const onClose = vi.fn()
+    const view = renderDialog({ onSuccess, onClose })
+
+    try {
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(input, { target: { files: [file] } })
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      view.unmount()
+
+      await act(async () => {
+        resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(createObjectURL).not.toHaveBeenCalled()
+      expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+      expect(apiMocks.updateNews).not.toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      view.unmount()
+      view.client.clear()
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
 })
