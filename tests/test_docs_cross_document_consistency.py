@@ -463,11 +463,23 @@ def test_deploy_guides_match_web_vitals_vapid_staging_and_rate_limit_dbs() -> No
         assert f"`{debug_fn}`" in vitals_bullet, relative
         assert f"`{enable_var}=false`" in vitals_bullet, relative
         assert dev_flag in vitals_bullet.lower(), relative
+        if relative == "docs/DEPLOY.md":
+            assert "в production-сборке ничего не выводится в консоль" in vitals_bullet
+        else:
+            assert (
+                "nothing is logged to the console in production builds" in vitals_bullet
+            )
         helm_bullet = next(
             line for line in raw.splitlines() if f"`{existing_secret_key}`" in line
         )
         for env_name in release_envs:
             assert env_name in helm_bullet.lower(), f"{relative}: {env_name}"
+        helm_lower = helm_bullet.lower()
+        assert "plaintext s3" in helm_lower, relative
+        for protocol in ("temporal", "grpc", "otlp"):
+            assert protocol in helm_lower, f"{relative}: {protocol}"
+        reject_word = "отклоняет" if relative == "docs/DEPLOY.md" else "reject"
+        assert reject_word in helm_lower, relative
         assert "`webPush.publicKey`" in text, relative
 
 
@@ -504,6 +516,11 @@ def test_deploy_guides_match_async_smtp_and_event_image_cleanup_metrics() -> Non
         assert smtp_symbol in text
         assert f"`{incremented}`" in text
         assert f"periodic_task_{task_name}_{incremented}" in text
+    assert f"регистрирует все четыре, но увеличивает только `{incremented}`" in ru_text
+    assert (
+        f"registers all four `periodic_task_*` metrics, but increments only `{incremented}`"
+        in en_text
+    )
 
 
 def test_deploy_guides_match_internal_tls_hops_keys_and_ssr_cache_headers() -> None:
@@ -594,6 +611,7 @@ def test_upload_quarantine_runbook_matches_pending_reservation_lease() -> None:
     assert "Ambiguous `pending` writes never expire automatically." not in runbook
     assert f"{minutes}-minute" in runbook
     assert f"`{deleting_status}`" in runbook
+    assert "There is no automated pending-release command." in runbook
 
 
 def test_kind_envoy_runbook_matches_pathless_access_log_format() -> None:
@@ -670,6 +688,7 @@ def test_observability_readme_matches_notifications_worker_and_audit_chain_metri
     assert isinstance(faulty_metric, str)
     assert "AuditChainCheck(registry=metrics.registry)" in worker
     assert "exports its scheduler metrics only." not in readme
+    assert "scheduler and audit-chain metrics only." in readme
     for name in (metric, faulty_metric):
         assert name in dashboard
         assert name in alerts

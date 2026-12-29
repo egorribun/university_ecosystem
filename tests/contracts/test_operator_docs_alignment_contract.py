@@ -315,7 +315,7 @@ def test_chart_readme_ws_hub_secret_matches_deployment() -> None:
     assert '"jwt-rsa"' not in ws_hub_secrets
 
     readme = _read("charts/university-ecosystem/README.md")
-    assert "JWT/internal HMAC keys" not in readme
+    assert "JWT/internal HMAC keys" not in " ".join(readme.split())
     paragraph = _find_paragraph(readme, "WS Hub is a first-party Helm workload")
     assert "ws-hub-internal-secret" in paragraph
 

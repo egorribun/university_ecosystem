@@ -1038,7 +1038,7 @@ smtp:
   podSelector: {}
 
 # Web Push (VAPID). API signs pushes, outbox worker delivers, and notifications
-# worker requires both keys to queue reminders. Empty publicKey keeps push off;
+# worker requires both keys to queue push reminders. Empty publicKey keeps push off;
 # vapid-private-key comes from applicationSecrets.existingSecret.
 webPush:
   publicKey: ""
