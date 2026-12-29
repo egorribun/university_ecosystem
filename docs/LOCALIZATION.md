@@ -41,7 +41,7 @@ languages:
 - `label` — short name for the widget, reused in aria-labels.
 - `tooltip` — compact summary shown on hover/focus (`Weather · Clear sky · +21°`).
 - `conditions.*` — human-friendly descriptions for each weather code.
-- `aria.status` and `aria.statusNoTemp` — announcements for screen readers.
+- `aria.status` — announcement for screen readers.
 
 Ensure any changes land in both locale files so the tooltip and aria-labels do
 not fall back to raw translation keys.

@@ -146,7 +146,6 @@ useEffect(() => {
 Use the standardized `useDebounced` hook from `@/hooks/useDebounced` with strategy presets (PERF-23-04):
 
 - `"search"`: 200ms (fast typeahead autocomplete)
-- `"default"`: 300ms (general input handling)
 - `"validation"`: 350ms (expensive async schema/field validation)
 
 ---

@@ -127,7 +127,7 @@ describe("buildNotificationDetails", () => {
     expect(result.data.url).toBe("/")
   })
 
-  it("maps payload data and returns payload type", () => {
+  it("maps payload data into the notification title, options and data", () => {
     const result = buildNotificationDetails({
       title: "Custom",
       body: "Message",
