@@ -63,17 +63,19 @@ function DataTableInner<TData extends RowData>({
   const pageCount = table.getPageCount()
   const pageIndex = table.state.pagination.pageIndex
   const previousResetKeyRef = React.useRef(resetKey)
+  const previousSortingRef = React.useRef(sorting)
 
   React.useEffect(() => {
-    if (previousResetKeyRef.current !== resetKey) {
+    if (previousResetKeyRef.current !== resetKey || previousSortingRef.current !== sorting) {
       previousResetKeyRef.current = resetKey
+      previousSortingRef.current = sorting
       table.setPageIndex(0)
       return
     }
     if (!autoResetPageIndex && pageCount > 0 && pageIndex >= pageCount) {
       table.setPageIndex(Math.max(0, pageCount - 1))
     }
-  }, [autoResetPageIndex, pageCount, pageIndex, resetKey, table])
+  }, [autoResetPageIndex, pageCount, pageIndex, resetKey, sorting, table])
 
   return (
     <div className="space-y-4">
