@@ -77,13 +77,15 @@ def test_be_core_011_get_trace_id_falls_back_to_active_otel_span_without_recursi
         request_id_ctx.reset(mw_token)
 
 
-def test_be_core_018_configure_otel_attaches_prometheus_reader_when_enabled() -> None:
+def test_be_core_018_configure_otel_attaches_prometheus_reader_when_enabled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     observability.shutdown_observability()
     observability._otel_shutdown = False
     observability._otel_configured = False
     observability._otel_tracer_provider = None
     observability._otel_meter_provider = None
-    observability._sqlalchemy_instrumented = True
+    monkeypatch.setattr(observability, "_sqlalchemy_instrumented", True)
 
     settings_obj = SimpleNamespace(
         enable_otel=True,
@@ -134,13 +136,15 @@ def test_be_core_018_configure_otel_attaches_prometheus_reader_when_enabled() ->
         observability._otel_meter_provider = None
 
 
-def test_be_core_018_configure_otel_handles_missing_prometheus_exporter() -> None:
+def test_be_core_018_configure_otel_handles_missing_prometheus_exporter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     observability.shutdown_observability()
     observability._otel_shutdown = False
     observability._otel_configured = False
     observability._otel_tracer_provider = None
     observability._otel_meter_provider = None
-    observability._sqlalchemy_instrumented = True
+    monkeypatch.setattr(observability, "_sqlalchemy_instrumented", True)
 
     settings_obj = SimpleNamespace(
         enable_otel=True,

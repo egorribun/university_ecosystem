@@ -22,6 +22,8 @@ interface EventDetailHeaderProps {
   speaker?: string
   isRegistered: boolean
   isEnded: boolean
+  /** Closes new registrations and tickets; defaults to `isEnded`. */
+  registrationClosed?: boolean
   isAdmin: boolean
   /** Shows edit/delete; true only when the backend allows changing this event. */
   canManage: boolean
@@ -46,6 +48,7 @@ export function EventDetailHeader({
   speaker,
   isRegistered,
   isEnded,
+  registrationClosed,
   isAdmin,
   canManage,
   registering,
@@ -58,6 +61,7 @@ export function EventDetailHeader({
 }: EventDetailHeaderProps) {
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
+  const isRegistrationClosed = registrationClosed ?? isEnded
   const formatShortDateTime = (value: string) =>
     formatCampusDate(
       value,
@@ -142,29 +146,30 @@ export function EventDetailHeader({
         </Button>
 
         {/* Register / Unregister — aria-live for screen reader announcements */}
-        {!isEnded &&
-          !isAdmin &&
-          (isRegistered ? (
-            <>
-              {onTicketOpen && (
-                <Button
-                  variant="solid"
-                  size="sm"
-                  onClick={onTicketOpen}
-                  leadingIcon={<Ticket size={15} aria-hidden />}
-                >
-                  {t("events:ticket.open")}
+        {!isAdmin &&
+          (isRegistered
+            ? !isEnded && (
+                <>
+                  {onTicketOpen && !isRegistrationClosed && (
+                    <Button
+                      variant="solid"
+                      size="sm"
+                      onClick={onTicketOpen}
+                      leadingIcon={<Ticket size={15} aria-hidden />}
+                    >
+                      {t("events:ticket.open")}
+                    </Button>
+                  )}
+                  <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
+                    {t("events:card.actions.unregister")}
+                  </Button>
+                </>
+              )
+            : !isRegistrationClosed && (
+                <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
+                  {t("events:card.actions.register")}
                 </Button>
-              )}
-              <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
-                {t("events:card.actions.unregister")}
-              </Button>
-            </>
-          ) : (
-            <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
-              {t("events:card.actions.register")}
-            </Button>
-          ))}
+              ))}
 
         {/* Admin actions */}
         {canManage && (

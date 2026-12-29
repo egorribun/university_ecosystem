@@ -866,6 +866,7 @@ def test_live_contract_command_includes_every_live_contract_file() -> None:
         for path in frontend.glob(pattern)
     }
     contracts.add("scripts/not-found-i18n.contract.test.mjs")
+    contracts.add("scripts/live-e2e-credentials-regression.test.mjs")
     assert contracts, "the live acceptance suite must have static contracts"
     missing = sorted(path for path in contracts if path not in command)
     assert not missing, f"live contract command omits: {missing}"

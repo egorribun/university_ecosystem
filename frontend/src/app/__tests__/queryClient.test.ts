@@ -12,8 +12,23 @@ vi.mock("idb-keyval", () => ({
   del: (...args: unknown[]) => idbDel(...args),
 }))
 
+import { AxiosError, type AxiosResponse } from "axios"
 import { createIDBPersister, createQueryClient, idbPersister, queryClient } from "@/app/queryClient"
 import type { PersistedClient } from "@tanstack/react-query-persist-client"
+
+function expectRetryPolicy(retry: unknown, maxRetries: number) {
+  expect(typeof retry).toBe("function")
+  const shouldRetry = retry as (failureCount: number, error: unknown) => boolean
+  const rateLimited = new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", undefined, undefined, {
+    status: 429,
+  } as AxiosResponse)
+  const serverError = new AxiosError("Server Error", "ERR_BAD_RESPONSE", undefined, undefined, {
+    status: 500,
+  } as AxiosResponse)
+  expect(shouldRetry(0, rateLimited)).toBe(false)
+  expect(shouldRetry(maxRetries - 1, serverError)).toBe(true)
+  expect(shouldRetry(maxRetries, serverError)).toBe(false)
+}
 
 const makeClient = (overrides: Partial<PersistedClient> = {}): PersistedClient =>
   ({
@@ -32,7 +47,7 @@ describe("queryClient — default options", () => {
     const client = createQueryClient()
     const defaults = client.getDefaultOptions()
 
-    expect(defaults.queries?.retry).toBe(1)
+    expectRetryPolicy(defaults.queries?.retry, 1)
     expect(defaults.queries?.refetchOnWindowFocus).toBe(true)
     expect(defaults.queries?.refetchOnReconnect).toBe("always")
     expect(typeof defaults.queries?.staleTime).toBe("number")
@@ -56,7 +71,7 @@ describe("queryClient — default options", () => {
 
   it("exports a singleton queryClient instance", () => {
     expect(queryClient).toBeDefined()
-    expect(queryClient.getDefaultOptions().queries?.retry).toBe(1)
+    expectRetryPolicy(queryClient.getDefaultOptions().queries?.retry, 1)
   })
 
   it("createQueryClient returns a fresh instance each call", () => {

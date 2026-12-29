@@ -318,6 +318,7 @@ describe("api/client — production browser configuration", () => {
       "/auth/refresh",
       "/auth/token",
       "/auth/register",
+      "/password/forgot",
       "/password/reset",
     ]) {
       const config = {

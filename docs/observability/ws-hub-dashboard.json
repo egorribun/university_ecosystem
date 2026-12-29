@@ -39,7 +39,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Active Goroutines",
       "targets": [
         {
@@ -60,7 +60,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Broadcast Queue Depth",
       "targets": [
         {
@@ -94,7 +94,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Messages Delivered Rate",
       "targets": [
         {
@@ -111,7 +111,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Auth Failures by Reason",
       "targets": [
         {
@@ -128,7 +128,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Incoming, Unknown & Rate-Limited Drops",
       "targets": [
         {
@@ -153,7 +153,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "JetStream Activity",
       "targets": [
         {
@@ -182,7 +182,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Resident Memory",
       "targets": [
         {
@@ -199,7 +199,7 @@
       }
     },
     {
-      "type": "graph",
+      "type": "timeseries",
       "title": "Revocations & Cache Invalidations",
       "description": "Sessions closed after access was revoked, and authorization caches cleared by the backend.",
       "targets": [

@@ -5,7 +5,7 @@ import { openDB } from "idb"
 import {
   initOfflineQueue,
   readPendingReports,
-  processPendingReports,
+  processOfflineQueues,
   addRecord,
   STORES,
 } from "@/sw/offline"
@@ -18,7 +18,6 @@ import { reportRecord } from "@/tests/helpers/offlineQueue"
 // Expected terminal queue outcomes are asserted as data below; keep logger
 // output from being mistaken for an unhandled test diagnostic by strictConsole.
 vi.mock("../sw/logger", () => ({
-  log: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
 }))
@@ -35,7 +34,9 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
     }
     let counter = 0
     if (globalThis.crypto) {
-      globalThis.crypto.randomUUID = () => `stress-uuid-${++counter}` as any
+      vi.spyOn(globalThis.crypto, "randomUUID").mockImplementation(
+        () => `00000000-0000-4000-8000-${String(++counter).padStart(12, "0")}`
+      )
     }
 
     onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true)
@@ -60,25 +61,13 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
   })
 
   describe("1. RxDB Collection Operations", () => {
-    it("initializes RxDB database with schedule, notes, and messages collections", async () => {
-      // Expecting getDatabase() to succeed or fail cleanly
-      let db: AppDatabase | null = null
-      let err: any = null
-      try {
-        await withExpectedConsole("warn", /RxDB Open Core RxStorage/i, () => getDatabase()).then(
-          (value) => {
-            db = value
-          }
-        )
-      } catch (e) {
-        err = e
-      }
-      if (err) {
-        expect(err.message || String(err)).toMatch(/schema validator|dev-mode/i)
-      } else {
-        expect(db).toBeDefined()
-        expect(db!.collections.schedule).toBeDefined()
-      }
+    it("initializes RxDB database with schedule and messages collections", async () => {
+      const db: AppDatabase = await withExpectedConsole("warn", /RxDB Open Core RxStorage/i, () =>
+        getDatabase()
+      )
+      expect(db).toBeDefined()
+      expect(db.collections.schedule).toBeDefined()
+      expect(db.collections.messages).toBeDefined()
     })
   })
 
@@ -105,7 +94,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 200 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toEqual([
@@ -138,7 +127,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       }
       vi.stubGlobal("BroadcastChannel", MockChannel)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       const remaining = await readPendingReports()
       expect(fetchMock).not.toHaveBeenCalled()
@@ -159,7 +148,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 429 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
@@ -180,7 +169,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 503 })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       const remaining = await readPendingReports()
       expect(remaining).toHaveLength(1)
@@ -212,7 +201,7 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       }
       vi.stubGlobal("BroadcastChannel", MockChannel)
 
-      await processPendingReports()
+      await processOfflineQueues()
 
       expect(fetchMock).not.toHaveBeenCalled()
       const remaining = await readPendingReports()
@@ -234,13 +223,13 @@ describe("Milestone 1 — Adversarial Offline-First & Stress Test Suite", () => 
       const fetchMock = vi.fn().mockResolvedValue({ ok: true })
       vi.stubGlobal("fetch", fetchMock)
 
-      await processPendingReports()
+      await processOfflineQueues()
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toHaveLength(1)
 
       // Toggle online
       onlineSpy.mockReturnValue(true)
-      await processPendingReports()
+      await processOfflineQueues()
       expect(fetchMock).not.toHaveBeenCalled()
       const remainingMutations = await readPendingReports()
       expect(remainingMutations).toEqual([

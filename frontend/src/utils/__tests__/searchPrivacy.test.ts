@@ -157,6 +157,20 @@ describe("hideSearchText with an over-long text", () => {
   })
 })
 
+describe("hideSearchTextInEvent with a shared value", () => {
+  it("hands the same copy to every place that holds one list or record", () => {
+    const list = [`/news?q=${TYPED}`]
+    const record = { address: `/news?q=${TYPED}` }
+
+    const hidden = hideSearchTextInEvent({ list, listAgain: list, record, recordAgain: record })
+
+    expect(hidden.listAgain).toBe(hidden.list)
+    expect(hidden.recordAgain).toBe(hidden.record)
+    expect(hidden.list).toEqual(["/news?q=REDACTED"])
+    expect(hidden.record).toEqual({ address: "/news?q=REDACTED" })
+  })
+})
+
 describe("hideSearchTextInEvent", () => {
   it("copies the event and leaves what the application still holds alone", () => {
     const address = `/news?q=${TYPED}`
@@ -173,6 +187,19 @@ describe("hideSearchTextInEvent", () => {
     expect(hidden.extra.bare).toEqual({ address: "/news?q=REDACTED" })
     expect(hidden.extra.failure).toBe(failure)
     expect(held.address).toBe(address)
+  })
+})
+
+describe("hideSearchTextInEvent with shared and self-containing lists", () => {
+  it("copies a list once, however often the event holds it", () => {
+    const list: unknown[] = [`/news?q=${TYPED}`]
+    list.push(list)
+
+    const hidden = hideSearchTextInEvent({ first: list, again: list })
+
+    expect(hidden.first[0]).toBe("/news?q=REDACTED")
+    expect(hidden.first[1]).toBe(hidden.first)
+    expect(hidden.again).toBe(hidden.first)
   })
 })
 

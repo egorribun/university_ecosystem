@@ -122,8 +122,8 @@ wsHub:
       - https://REQUIRED_FRONTEND_HOST
     otelEndpoint: REQUIRED_OTLP_ENDPOINT
     otelInsecure: false
-
 fileProcessor:
+  enabled: true # off by chart default; staging and production run it
   image:
     repository: ghcr.io/REQUIRED_REPOSITORY/file-processor
     digest: REQUIRED_SHA256_DIGEST
@@ -146,6 +146,12 @@ outboxWorker:
     repository: ghcr.io/REQUIRED_REPOSITORY/backend
     digest: REQUIRED_SHA256_DIGEST
     pullPolicy: Always
+
+# Outgoing mail. The release pipeline replaces both markers from SMTP_HOST and
+# MAIL_FROM and declares the NetworkPolicy peer of the server.
+smtp:
+  host: REQUIRED_SMTP_HOST
+  from: REQUIRED_MAIL_FROM
 
 ingress:
   enabled: true

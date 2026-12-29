@@ -952,3 +952,5 @@ def test_every_generated_environment_name_is_read_by_the_compose_files() -> None
     generated = preflight._build_env_values("ue-wsload-names", 60, 3600)
 
     assert set(generated) - interpolated - _READ_BY_COMPOSE_ITSELF == set()
+    # A placeholder left out of the lab file must be one that the lab does not read.
+    assert interpolated.isdisjoint(preflight._OTHER_STACK_ENV_KEYS)

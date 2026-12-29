@@ -15,22 +15,24 @@ package middleware
 // not chased here (observation only).
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -121,6 +123,7 @@ func captureContextHandler() (gin.HandlerFunc, *map[string]any) {
 		if v, ok := c.Get("user_id"); ok {
 			captured["user_id"] = v
 		}
+		captured["called"] = true
 		c.Status(http.StatusOK)
 	}, &captured
 }
@@ -205,6 +208,7 @@ func TestOptional_RevokedSessionContinuesUnauthenticatedHS256(t *testing.T) {
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.Equal(t, true, (*captured)["called"])
 	_, hasUser := (*captured)["user_id"]
 	assert.False(t, hasUser, "revoked session → unauthenticated, request still proceeds")
 }
@@ -227,20 +231,58 @@ func TestOptional_ValidSessionSetsContextHS256(t *testing.T) {
 }
 
 func TestOptional_RejectsOverageIssuedToken(t *testing.T) {
-	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	claims := freshClaims("jti-too-old")
-	claims.IssuedAt = jwt.NewNumericDate(time.Now().Add(-jwtMaxTokenAge - time.Hour))
+	mr := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	require.NoError(t, client.Ping(t.Context()).Err())
+
+	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
+	captured := map[string]any{}
+	router := gin.New()
+	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+		captured = map[string]any{}
+		if v, ok := c.Get("user_id"); ok {
+			captured["user_id"] = v
+		}
+		if v, ok := c.Get("tenant_id"); ok {
+			captured["tenant_id"] = v
+		}
+		c.Status(http.StatusOK)
+	})
+
+	now := time.Now()
+	controlClaims := Claims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer:    DefaultJWTIssuer,
+			Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+			ID:        "jti-fresh-control",
+			IssuedAt:  jwt.NewNumericDate(now.Add(-time.Minute)),
+			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
+		},
+		UserID:   "user-edge",
+		Role:     "student",
+		IsActive: true,
+		TenantID: "tenant-edge",
+	}
+	controlRec := httptest.NewRecorder()
+	router.ServeHTTP(controlRec, bearerRequest(t, createValidToken(testSecret, controlClaims)))
+	assert.Equal(t, http.StatusOK, controlRec.Code)
+	assert.Equal(t, "user-edge", captured["user_id"])
+	assert.Equal(t, "tenant-edge", captured["tenant_id"])
+
+	claims := controlClaims
+	claims.ID = "jti-too-old"
+	claims.IssuedAt = jwt.NewNumericDate(now.Add(-jwtMaxTokenAge - time.Hour))
 	token := createValidToken(testSecret, claims)
 
-	probe, captured := captureContextHandler()
-	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, token))
 
 	assert.Equal(t, http.StatusOK, rec.Code)
-	_, authenticated := (*captured)["user_id"]
-	assert.False(t, authenticated)
+	_, hasUser := captured["user_id"]
+	_, hasTenant := captured["tenant_id"]
+	assert.False(t, hasUser)
+	assert.False(t, hasTenant)
 }
 
 func TestValidate_RejectsNonClaimsParserResult(t *testing.T) {
@@ -312,6 +354,7 @@ func TestOptional_VerifySessionDecisionBranches(t *testing.T) {
 			router.ServeHTTP(rec, bearerRequest(t, token))
 
 			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Equal(t, true, (*captured)["called"])
 			_, authenticated := (*captured)["user_id"]
 			assert.Equal(t, tc.wantUser, authenticated)
 		})
@@ -375,22 +418,48 @@ func TestWarmL1CacheStopsAtMaximumKeyLimit(t *testing.T) {
 
 func TestStartJWKSRefresher_EqualKeyNoRotation(t *testing.T) {
 	_, pubPEM := rsaTestKeys(t)
+	var polls atomic.Int32
+	pollsCh := make(chan struct{}, 16)
 	// JWKS endpoint that always returns the SAME PEM → the refresher should
 	// detect the unchanged key and NOT count a rotation on the periodic poll.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		polls.Add(1)
+		select {
+		case pollsCh <- struct{}{}:
+		default:
+		}
 		_, _ = w.Write([]byte(pubPEM)) //nolint:errcheck // test server best-effort
 	}))
 	defer srv.Close()
 
 	m := NewJWTMiddlewareWithConfig(testSecret, pubPEM, nil, DefaultL1CacheConfig())
+	initialKey := m.rsaPublicKey.Load()
+	if initialKey == nil {
+		t.Fatal("expected initial public key to be loaded")
+	}
+	rotationsBefore := testutil.ToFloat64(jwksKeyRotations)
 	ctx, cancel := context.WithCancel(context.Background())
-	// StartJWKSRefresher dereferences its logger arg (no nil-guard), so pass a
-	// real discard logger. Very short interval so a couple of polls happen.
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	go m.StartJWKSRefresher(ctx, srv.URL, 20*time.Millisecond, logger)
-	time.Sleep(80 * time.Millisecond)
-	cancel()
+	defer cancel()
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	m.StartJWKSRefresher(ctx, srv.URL, 20*time.Millisecond, logger)
 
-	// The key is still loaded and usable (equal-key poll didn't clobber it).
-	assert.NotNil(t, m.rsaPublicKey.Load(), "public key remains loaded after equal-key polls")
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	for i := 0; i < 3; i++ {
+		select {
+		case <-pollsCh:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for equal-key JWKS poll %d (got %d)", i+1, polls.Load())
+		}
+	}
+	cancel()
+	m.jwksWG.Wait()
+
+	assert.GreaterOrEqual(t, polls.Load(), int32(3), "refresher must poll the JWKS endpoint repeatedly")
+	currentKey := m.rsaPublicKey.Load()
+	require.NotNil(t, currentKey, "equal-key poll must keep a public key loaded")
+	assert.True(t, currentKey.Equal(initialKey), "equal-key poll must preserve the active public key material")
+	assert.Equal(t, rotationsBefore, testutil.ToFloat64(jwksKeyRotations), "equal-key polls must not increment rotation counter")
+	assert.NotContains(t, logBuf.String(), "JWKS key rotated successfully")
 }

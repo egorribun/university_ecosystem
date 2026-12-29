@@ -8,7 +8,6 @@ from app.core.events import (
     EventBus,
     EventCreated,
     EventUpdated,
-    event_bus,
 )
 
 
@@ -100,9 +99,3 @@ async def test_event_bus_handles_handler_errors():
     # Both handlers were called
     failing_handler.assert_called_once()
     success_handler.assert_called_once()
-
-
-def test_global_event_bus_exists():
-    """Test global event_bus singleton exists."""
-    assert event_bus is not None
-    assert isinstance(event_bus, EventBus)

@@ -107,6 +107,12 @@ def clean_database() -> Iterator[None]:
     yield
 
 
+@pytest.fixture(autouse=True)
+def push_keys_configured(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A push request is queued only when Web Push keys exist."""
+    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
+
+
 @pytest.fixture(scope="module")
 def postgres_server():
     assert _RUN_INTEGRATION_TESTS, "Owned PostgreSQL integration was not enabled"
@@ -622,7 +628,6 @@ async def test_scheduler_ticks_commit_one_campus_reminder_and_outbox(
     monkeypatch.setattr(schedule_reminders_module, "dt", clock)
     monkeypatch.setattr(notifications_delivery, "dt", clock)
     monkeypatch.setattr(settings, "campus_timezone", "Europe/Istanbul")
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
 
     tenant = Tenant(id=uuid.uuid4(), name="Scheduler tenant", slug=uuid.uuid4().hex)
     group = Group(name="Scheduler PostgreSQL reminder")
@@ -1308,7 +1313,6 @@ async def test_content_outbox_restores_tenant_scope(
                     visible_users = set((await reader.scalars(select(User.id))).all())
                     assert visible_users == expected_users
 
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(
         webpush_module,
         "_send_push_async",
@@ -1515,7 +1519,6 @@ async def test_legacy_null_tenant_content_ignores_worker_ambient_scope(
                     visible_users = set((await reader.scalars(select(User.id))).all())
                     assert visible_users == expected_users
 
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(
         webpush_module,
         "_send_push_async",
@@ -1770,7 +1773,6 @@ async def test_unscoped_missing_content_retains_retry_and_dlq_evidence(
                     expected_visible = source_id if scope else None
                     assert visible == expected_visible
 
-    monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(
         webpush_module,
         "_send_push_async",

@@ -7,6 +7,7 @@ policies:
 resources:
   - ../compliant-pod.yaml
   - approved-bitnami-pod.yaml
+  - approved-temporal-pod.yaml
   - bad.yaml
   - unpinned-bitnami-pod.yaml
   - empty-bitnami-digest-pod.yaml
@@ -38,6 +39,10 @@ results:
     result: pass
   - policy: restrict-image-registries
     resources: [university-ecosystem/approved-bitnami-pod]
+    kind: Pod
+    result: pass
+  - policy: restrict-image-registries
+    resources: [university-ecosystem/approved-temporal-pod]
     kind: Pod
     result: pass
   - policy: restrict-image-registries

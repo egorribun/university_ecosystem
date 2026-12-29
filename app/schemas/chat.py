@@ -15,7 +15,7 @@ from pydantic import (
     model_validator,
 )
 
-from app.core.config.storage import CHAT_MAX_MESSAGE_LENGTH
+from app.core.config import settings, storage
 from app.schemas.base import SecureBaseModel
 
 _REACTION_EMOJI_DATA_PATH = (
@@ -105,7 +105,7 @@ class PresenceStatus(SecureBaseModel):
 
 class MessageBase(SecureBaseModel):
     # Enforce maximum length so the DB column and HTTP body are both bounded.
-    content: str = Field(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
+    content: str = Field(..., min_length=1, max_length=storage.CHAT_MAX_MESSAGE_LENGTH)
 
 
 class AttachmentResponse(SecureBaseModel):
@@ -196,7 +196,7 @@ class MessageResponse(MessageBase):
     # min_length floor is dropped. Input validation stays strict: MessageCreate
     # keeps min_length=1, and the POST/PATCH routes parse content via
     # Form(..., min_length=1).
-    content: str = Field(..., max_length=CHAT_MAX_MESSAGE_LENGTH)
+    content: str = Field(..., max_length=storage.CHAT_MAX_MESSAGE_LENGTH)
     id: UUID
     chat_id: UUID
     sender_id: UUID
@@ -282,7 +282,9 @@ class GroupChatCreate(ChatBase):
     """
 
     name: str = Field(..., min_length=1, max_length=128)
-    participant_ids: list[UUID] = Field(..., min_length=1)
+    participant_ids: list[UUID] = Field(
+        ..., min_length=1, max_length=settings.chat_group_max_members
+    )
 
 
 class AddParticipant(ChatBase):

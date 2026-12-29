@@ -252,7 +252,9 @@ class RateLimitMiddleware:
         return f"ip:{resolve_client_ip(request)}"
 
     # Paths that are always exempt from rate limiting (health/metrics).
-    _HEALTH_PATHS: frozenset[str] = frozenset({"/", "/healthz", "/ready", "/metrics"})
+    _HEALTH_PATHS: frozenset[str] = frozenset(
+        {"/", "/healthz", "/ready", "/health/live", "/health/ready", "/metrics"}
+    )
 
     def _should_skip(self, method: str, path: str) -> bool:
         if method == "OPTIONS":

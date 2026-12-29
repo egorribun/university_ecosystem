@@ -461,7 +461,7 @@ def test_probe_accepts_the_outermost_ports(
     factory = Mock(return_value=connection)
     monkeypatch.setattr(mtls.http.client, "HTTPConnection", factory)
     assert mtls.probe("/health/live", port, {})
-    factory.assert_called_once_with("127.0.0.1", port, timeout=1)
+    factory.assert_called_once_with("127.0.0.1", port, timeout=3)
     connection.request.assert_called_once_with("GET", "/health/live")
 
 
@@ -485,7 +485,7 @@ def test_secure_probe_uses_the_worker_context_and_the_verified_peer(
     assert mtls.probe("/health/live", 8443, environment())
 
     factory.assert_called_once_with(
-        "127.0.0.1", 8443, timeout=1, context=source.current.return_value.context
+        "127.0.0.1", 8443, timeout=3, context=source.current.return_value.context
     )
     connection.sock.getpeercert.assert_called_once_with(binary_form=True)
     connection.request.assert_called_once_with("GET", "/health/live")
@@ -598,21 +598,6 @@ def test_an_unset_switch_leaves_the_transport_off_and_blanks_are_trimmed() -> No
     assert config.server_identity == IDENTITY
 
 
-@pytest.mark.parametrize("port", [1, 65535])
-def test_the_probe_reaches_every_valid_port_on_loopback_for_one_second(
-    monkeypatch: pytest.MonkeyPatch, port: int
-) -> None:
-    connection = Mock()
-    connection.getresponse.return_value.status = 200
-    factory = Mock(return_value=connection)
-    monkeypatch.setattr(mtls.http.client, "HTTPConnection", factory)
-
-    assert mtls.probe("/health/live", port, {})
-
-    factory.assert_called_once_with("127.0.0.1", port, timeout=1)
-    connection.request.assert_called_once_with("GET", "/health/live")
-
-
 def test_a_refused_probe_target_is_named(monkeypatch: pytest.MonkeyPatch) -> None:
     with pytest.raises(InternalHTTPMTLSConfigError) as refused:
         mtls.probe("/health/ready", 0, {})
@@ -656,7 +641,7 @@ def test_the_secure_probe_asks_loopback_over_the_current_identity(
     assert mtls.probe("/health/ready", 8443, environment())
 
     factory.assert_called_once_with(
-        "127.0.0.1", 8443, timeout=1, context=source.current.return_value.context
+        "127.0.0.1", 8443, timeout=3, context=source.current.return_value.context
     )
     connection.sock.getpeercert.assert_called_once_with(binary_form=True)
     connection.request.assert_called_once_with("GET", "/health/ready")

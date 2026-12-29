@@ -292,7 +292,7 @@ def test_production_ws_hub_accepts_the_public_frontend_origins(
         "docker-compose.yml",
         "docker-compose.go.yml",
         "docker-compose.prod.yml",
-        profiles=("prod",),
+        profiles=("prod", "temporal"),
         environment_overrides=overrides,
     )
 

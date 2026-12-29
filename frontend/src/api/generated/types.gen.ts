@@ -6898,6 +6898,52 @@ export type CreateStoryApiV1StoriesPostResponses = {
 export type CreateStoryApiV1StoriesPostResponse =
   CreateStoryApiV1StoriesPostResponses[keyof CreateStoryApiV1StoriesPostResponses]
 
+export type ListAllStoriesApiV1StoriesAllGetData = {
+  body?: never
+  path?: never
+  query?: {
+    /**
+     * Limit
+     */
+    limit?: number
+    /**
+     * Offset
+     */
+    offset?: number
+  }
+  url: "/api/v1/stories/all"
+}
+
+export type ListAllStoriesApiV1StoriesAllGetErrors = {
+  /**
+   * Not authenticated, or the session is invalid or expired
+   */
+  401: unknown
+  /**
+   * The authenticated user lacks the global admin permission
+   */
+  403: unknown
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError
+}
+
+export type ListAllStoriesApiV1StoriesAllGetError =
+  ListAllStoriesApiV1StoriesAllGetErrors[keyof ListAllStoriesApiV1StoriesAllGetErrors]
+
+export type ListAllStoriesApiV1StoriesAllGetResponses = {
+  /**
+   * Response List All Stories Api V1 Stories All Get
+   *
+   * Successful Response
+   */
+  200: Array<StoryOut>
+}
+
+export type ListAllStoriesApiV1StoriesAllGetResponse =
+  ListAllStoriesApiV1StoriesAllGetResponses[keyof ListAllStoriesApiV1StoriesAllGetResponses]
+
 export type UploadStoryCoverApiV1StoriesUploadCoverPostData = {
   body: BodyUploadStoryCoverApiV1StoriesUploadCoverPost
   path?: never
@@ -7352,9 +7398,9 @@ export type LivenessHealthLiveGetData = {
 
 export type LivenessHealthLiveGetErrors = {
   /**
-   * Rate limit exceeded; retry after the Retry-After interval
+   * The Host header is not one of the allowed hosts
    */
-  429: unknown
+  400: unknown
 }
 
 export type LivenessHealthLiveGetResponses = {
@@ -7380,9 +7426,9 @@ export type ReadyHealthReadyGetData = {
 
 export type ReadyHealthReadyGetErrors = {
   /**
-   * Rate limit exceeded; retry after the Retry-After interval
+   * The Host header is not one of the allowed hosts
    */
-  429: unknown
+  400: unknown
 }
 
 export type ReadyHealthReadyGetResponses = {

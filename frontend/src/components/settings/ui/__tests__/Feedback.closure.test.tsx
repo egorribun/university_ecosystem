@@ -21,7 +21,6 @@ import {
   Avatar,
   Chip,
   CircularProgress,
-  Skeleton,
   Snackbar,
   StatusMessage,
   type AlertSeverity,
@@ -172,70 +171,6 @@ describe("Feedback primitives", () => {
     expect(spinners[1]).toHaveAttribute("width", "18")
     expect(spinners[1]).toHaveClass("text-current")
     expect(spinners[1]).not.toHaveClass("text-brand")
-  })
-
-  it("renders skeleton variants and normalizes numeric dimensions", () => {
-    const { container } = render(
-      <>
-        <Skeleton variant="circular" width={16} height={24} />
-        <Skeleton variant="rounded" width="50%" height="2rem" />
-        <Skeleton variant="text" style={{ opacity: 0.5 }} />
-        <Skeleton variant="rectangular" />
-      </>
-    )
-
-    const skeletons = Array.from(container.querySelectorAll(".animate-pulse"))
-    expect(skeletons).toHaveLength(4)
-    expect(skeletons[0]).toHaveClass("bg-surface-hover")
-    expect(skeletons[0]?.className).not.toContain("bg-white/")
-    expect((skeletons[0] as HTMLElement).style.width).toBe("1rem")
-    expect((skeletons[0] as HTMLElement).style.height).toBe("1.5rem")
-    expect((skeletons[1] as HTMLElement).style.width).toBe("50%")
-    expect((skeletons[1] as HTMLElement).style.height).toBe("2rem")
-    expect(skeletons[2]).toHaveStyle({ opacity: "0.5" })
-  })
-
-  it("rounds a skeleton by its variant: a circle, a rounded rectangle, or square corners", () => {
-    const { container } = render(
-      <>
-        <Skeleton variant="circular" />
-        <Skeleton variant="rounded" />
-        <Skeleton variant="text" />
-      </>
-    )
-
-    const [circular, rounded, text] = Array.from(container.querySelectorAll(".animate-pulse"))
-    expect(circular).toHaveClass("rounded-full")
-    expect(circular).not.toHaveClass("rounded-xl")
-    expect(circular).not.toHaveClass("rounded-none")
-    expect(rounded).toHaveClass("rounded-xl")
-    expect(rounded).not.toHaveClass("rounded-full")
-    expect(rounded).not.toHaveClass("rounded-none")
-    expect(text).toHaveClass("rounded-none")
-    expect(text).not.toHaveClass("rounded-full")
-    expect(text).not.toHaveClass("rounded-xl")
-  })
-
-  it.each([
-    ["omitted", {}],
-    ["explicitly undefined", { variant: undefined }],
-  ] as const)("renders a rectangular skeleton when variant is %s", (_, variantProps) => {
-    const { container } = render(
-      <Skeleton
-        {...variantProps}
-        width={32}
-        height={16}
-        className="caller-skeleton"
-        style={{ opacity: 0.5 }}
-      />
-    )
-
-    expect(container.children).toHaveLength(1)
-    const skeleton = container.firstElementChild as HTMLElement
-    expect(skeleton).toHaveClass("rounded-none", "caller-skeleton")
-    expect(skeleton.style.width).toBe("2rem")
-    expect(skeleton.style.height).toBe("1rem")
-    expect(skeleton).toHaveStyle({ opacity: "0.5" })
   })
 
   describe("Snackbar", () => {

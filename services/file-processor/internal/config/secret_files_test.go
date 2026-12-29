@@ -39,19 +39,19 @@ func TestSecretFileReaderAcceptsProjectedSecretSymlinks(t *testing.T) {
 
 func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 	secretEnvs := []string{
-		"FP_NATS_URL_FILE", "FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
+		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
 		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	}
 	for _, name := range secretEnvs {
 		clearFPSecretFileEnv(t, name)
 	}
 	values := map[string]string{
-		"FP_NATS_URL_FILE":                     " \tnats://file-nats:4222 \n",
+		// Surrounding blanks and the final newline are trimmed from a file.
 		"FP_MINIO_ACCESS_KEY_FILE":             "access-value",
 		"FP_MINIO_SECRET_KEY_FILE":             "storage-value",
 		"FP_PROCESSING_CAPABILITY_SECRET_FILE": strings.Repeat("c", 40),
 		"FP_JWT_SECRET_FILE":                   "jwt-value",
-		"FP_REVOCATION_REDIS_URL_FILE":         "redis://file-revocation:6379/0",
+		"FP_REVOCATION_REDIS_URL_FILE":         " \tredis://file-revocation:6379/0 \n",
 	}
 	for envName, value := range values {
 		path := filepath.Join(t.TempDir(), strings.ToLower(envName))
@@ -61,7 +61,7 @@ func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 		t.Setenv(envName, path)
 	}
 	for envName, value := range map[string]string{
-		"FP_NATS_URL":                     "nats://compose:4222",
+		// Plain Compose values lose against a configured file.
 		"FP_MINIO_ACCESS_KEY":             "compose-value",
 		"FP_MINIO_SECRET_KEY":             "compose-fallback",
 		"FP_PROCESSING_CAPABILITY_SECRET": "compose-test-value",
@@ -79,7 +79,7 @@ func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 		t.Fatalf("apply secret files: %v", err)
 	}
 	for key, expected := range map[string]string{
-		"nats_url": "nats://file-nats:4222", "minio_access_key": "access-value",
+		"minio_access_key": "access-value",
 		"minio_secret_key": "storage-value", "processing_capability_secret": strings.Repeat("c", 40),
 		"jwt_secret": "jwt-value", "revocation_redis_url": "redis://file-revocation:6379/0",
 	} {
@@ -130,12 +130,12 @@ func TestReadSecretFileRejectsNonRegularOversizedEmptyAndInvalidText(t *testing.
 
 func TestApplySecretFileOverridesRejectsMultilineAndPreservesComposeEnvironment(t *testing.T) {
 	for _, name := range []string{
-		"FP_NATS_URL_FILE", "FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
+		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
 		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	} {
 		clearFPSecretFileEnv(t, name)
 	}
-	t.Setenv("FP_NATS_URL", "  nats://compose:4222  ")
+	t.Setenv("FP_REVOCATION_REDIS_URL", "  redis://compose:6379/0  ")
 	configureViper()
 	if err := bindConfigEnvironment(); err != nil {
 		t.Fatalf("bind env: %v", err)
@@ -143,7 +143,7 @@ func TestApplySecretFileOverridesRejectsMultilineAndPreservesComposeEnvironment(
 	if err := applySecretFileOverrides(); err != nil {
 		t.Fatalf("apply without file values: %v", err)
 	}
-	if actual := viper.GetString("nats_url"); actual != "  nats://compose:4222  " {
+	if actual := viper.GetString("revocation_redis_url"); actual != "  redis://compose:6379/0  " {
 		t.Fatalf("plain Compose environment value changed: %q", actual)
 	}
 
@@ -151,7 +151,7 @@ func TestApplySecretFileOverridesRejectsMultilineAndPreservesComposeEnvironment(
 	if err := os.WriteFile(path, []byte("synthetic-first-line\nsynthetic-second-line"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("FP_NATS_URL_FILE", path)
+	t.Setenv("FP_REVOCATION_REDIS_URL_FILE", path)
 	if err := applySecretFileOverrides(); err == nil {
 		t.Fatal("multiline secret file unexpectedly succeeded")
 	} else if strings.Contains(err.Error(), "synthetic-first-line") || strings.Contains(err.Error(), "synthetic-second-line") {
@@ -192,21 +192,21 @@ func TestOpenSecretFileRejectsMissingPath(t *testing.T) {
 
 func TestLoadReturnsConfiguredSecretFileErrorWithoutEnvironmentFallback(t *testing.T) {
 	for _, name := range []string{
-		"FP_NATS_URL_FILE", "FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
+		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
 		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	} {
 		clearFPSecretFileEnv(t, name)
 	}
 	missingPath := filepath.Join(t.TempDir(), "missing")
-	t.Setenv("FP_NATS_URL", "nats://environment-fallback:4222")
-	t.Setenv("FP_NATS_URL_FILE", missingPath)
+	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://environment-fallback:6379/0")
+	t.Setenv("FP_REVOCATION_REDIS_URL_FILE", missingPath)
 
 	cfg, err := Load()
 
 	if cfg != nil || err == nil {
 		t.Fatal("configured missing secret file unexpectedly fell back to the environment")
 	}
-	if !strings.Contains(err.Error(), "FP_NATS_URL_FILE") {
+	if !strings.Contains(err.Error(), "FP_REVOCATION_REDIS_URL_FILE") {
 		t.Fatal("secret-file load error did not identify the configured input")
 	}
 	if strings.Contains(err.Error(), missingPath) || strings.Contains(err.Error(), "environment-fallback") {

@@ -25,11 +25,11 @@ afterEach(() => {
 describe("notification-helpers edge cases", () => {
   it("returns English fallback title and body for non-Russian navigator languages", () => {
     Object.defineProperty(navigator, "language", { configurable: true, value: "en-US" })
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
 
     Object.defineProperty(navigator, "language", { configurable: true, value: "fr-FR" })
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
   })
 
@@ -118,7 +118,6 @@ describe("notification-helpers edge cases", () => {
     const result = buildNotificationDetails(payload)
 
     expect(result.data).toStrictEqual({ url: "/" })
-    expect(result.payloadType).toBeUndefined()
   })
 
   it("omits optional renotify, timestamp, vibrate, and action icon keys when not present", () => {
@@ -172,7 +171,6 @@ describe("notification-helpers edge cases", () => {
 
     expect(result.data.url).toBe("/messenger/42?tab=inbox")
     expect(result.options.data).toMatchObject({ url: "/messenger/42?tab=inbox", type: "chat" })
-    expect(result.payloadType).toBe("chat")
 
     const withFallbackUrl = buildNotificationDetails({
       url: "/fallback",

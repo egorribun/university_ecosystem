@@ -1,3 +1,13 @@
 #!/usr/bin/env sh
+set -eu
 
+# The type check waits for the one type check slot of this computer and for free
+# memory, see .agents/hooks/run_in_type_check_slot.py.
+for python in python3 python .venv/bin/python .venv/Scripts/python.exe; do
+  if "$python" -c "" >/dev/null 2>&1; then
+    exec "$python" .agents/hooks/run_in_type_check_slot.py -- npm --prefix frontend run typecheck
+  fi
+done
+
+echo "No Python found: the type check runs without the shared slot." >&2
 npm --prefix frontend run typecheck

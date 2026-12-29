@@ -2,7 +2,6 @@ import { FC, useCallback, useState, useEffect, useRef, type FormEvent, type Reac
 import { Camera as PhotoCamera } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { useForm, Controller } from "react-hook-form"
-import { valibotResolver } from "@hookform/resolvers/valibot"
 import { textProcessingError } from "@/features/news/textProcessingError"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
@@ -13,7 +12,7 @@ import {
 import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
-import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import { newsFormResolver, type NewsFormValues } from "@/features/news/schema"
 import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
@@ -49,8 +48,8 @@ const errorClass = "text-error-text text-xs mt-1 font-medium"
 const formValues = (data: NewsEditData): NewsFormValues => ({
   title: data.title,
   content: data.content,
-  title_en: data.title_en || "",
-  content_en: data.content_en || "",
+  title_en: data.title_en,
+  content_en: data.content_en,
   image: null,
 })
 
@@ -91,6 +90,8 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const submittingRef = useRef(false)
+  const openSessionRef = useRef(0)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -108,7 +109,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     watch,
     formState: { errors, isSubmitting, isValid, isDirty },
   } = useForm<NewsFormValues>({
-    resolver: valibotResolver(newsFormSchema),
+    resolver: newsFormResolver,
     mode: "onChange",
     shouldUnregister: false,
     defaultValues: formValues(initialData),
@@ -155,11 +156,20 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       setSubmissionError(null)
       setDiscardConfirmationOpen(false)
     } else {
+      openSessionRef.current += 1
+      submittingRef.current = false
       cancelUpload()
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
 
-  useEffect(() => cancelUpload, [cancelUpload])
+  useEffect(
+    () => () => {
+      openSessionRef.current += 1
+      submittingRef.current = false
+      cancelUpload()
+    },
+    [cancelUpload]
+  )
 
   // Handle image preview
   useEffect(() => {
@@ -204,8 +214,10 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const onSubmit = async (
     data: NewsFormValues,
     telemetryContext: CapturedTelemetryContext,
-    opened: NewsEditData
+    opened: NewsEditData,
+    session: number
   ) => {
+    if (openSessionRef.current !== session) return
     setSubmissionError(null)
     try {
       let imgUrl = opened.image_url
@@ -231,6 +243,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             }
           )
         } catch (error) {
+          if (openSessionRef.current !== session) return
           setSubmissionError("upload")
           logError(error)
           return
@@ -256,11 +269,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           api.patch(`/news/${id}`, payload, { headers: ifMatch(opened.version) })
         )
       } catch (error) {
+        if (openSessionRef.current !== session) return
         if (isEditConflict(error)) conflict.report(opened.version)
         else setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
         return
       }
+      if (openSessionRef.current !== session) return
       telemetryContext.run(() => onSuccess?.())
       onClose()
     } catch (e) {
@@ -269,8 +284,16 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   }
 
   const submit = (opened: NewsEditData, event?: FormEvent<HTMLFormElement>) => {
+    event?.preventDefault()
+    if (submittingRef.current) return
+    submittingRef.current = true
+    const session = openSessionRef.current
     const telemetryContext = captureActiveTelemetryContext()
-    return handleSubmit((data) => onSubmit(data, telemetryContext, opened))(event)
+    return handleSubmit((data) => onSubmit(data, telemetryContext, opened, session))(event).finally(
+      () => {
+        if (openSessionRef.current === session) submittingRef.current = false
+      }
+    )
   }
 
   const handleTelemetrySubmit = (event: FormEvent<HTMLFormElement>) => {
@@ -319,7 +342,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
   return (
     <Dialog
-      key={`${discardConfirmationOpen ? "discard" : "edit"}-${dialogTrapVersion}`}
+      key={`${discardConfirmationOpen}-${dialogTrapVersion}`}
       open={open}
       onClose={discardConfirmationOpen ? keepEditing : requestClose}
       title={
@@ -486,10 +509,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                   </Button>
                   <input
                     {...field}
-                    ref={(element) => {
-                      imageInputRef.current = element
-                      field.ref(element)
-                    }}
+                    ref={imageInputRef}
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden

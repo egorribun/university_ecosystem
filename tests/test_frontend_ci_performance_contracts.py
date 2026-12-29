@@ -489,3 +489,14 @@ def test_frontend_typecheck_runs_once_in_a_required_static_gate() -> None:
     ) in run
     assert "wait" in run
     assert 'exit "$failed"' in run
+
+
+def test_final_html_capture_pins_the_locked_toolchain() -> None:
+    """The capture step stops at its toolchain stage when a pin lags the lock."""
+    workflow = FRONTEND_WORKFLOW_PATH.read_text(encoding="utf-8")
+    pins = dict(re.findall(r'\["([^"]+)", "[A-Za-z]+", "([0-9.]+)"\],', workflow))
+    lock_path = REPOSITORY_ROOT / "frontend" / "package-lock.json"
+    packages = json.loads(lock_path.read_text(encoding="utf-8"))["packages"]
+
+    assert sorted(pins) == ["@babel/parser", "jsdom"]
+    assert pins == {name: packages[f"node_modules/{name}"]["version"] for name in pins}

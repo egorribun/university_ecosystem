@@ -10,7 +10,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
 import type { PropsWithChildren } from "react"
-import { CanceledError } from "axios"
+import { AxiosError, AxiosHeaders, CanceledError } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 // ── Mock the axios-based API client ─────────────────────────────────────────
@@ -442,4 +442,82 @@ describe("useActivitySummaryQuery", () => {
     expect(result.current.fetchStatus).toBe("idle")
     expect(apiMock.get).not.toHaveBeenCalled()
   })
+
+  const createHttpError = (status: number) => {
+    const config = { headers: new AxiosHeaders() }
+    return new AxiosError(
+      `Request failed with status code ${status}`,
+      undefined,
+      config,
+      undefined,
+      {
+        data: null,
+        status,
+        statusText: String(status),
+        headers: {},
+        config,
+      }
+    )
+  }
+
+  it.each([401, 403, 429])(
+    "rethrows HTTP %i from /stats/summary without calling fallback endpoints",
+    async (status) => {
+      apiMock.get.mockReset()
+      const error = createHttpError(status)
+      apiMock.get.mockRejectedValueOnce(error)
+      const options = activitySummaryOptions({ period: "30d", language: "en" })
+
+      await expect(
+        options.queryFn?.({
+          queryKey: options.queryKey,
+          signal: new AbortController().signal,
+          meta: undefined,
+          client: queryClient,
+        })
+      ).rejects.toBe(error)
+      expect(apiMock.get).toHaveBeenCalledTimes(1)
+      expect(apiMock.get).toHaveBeenCalledWith(
+        "/stats/summary",
+        expect.objectContaining({ params: { period: "30d" } })
+      )
+    }
+  )
+
+  it.each<{ label: string; error: AxiosError }>([
+    { label: "HTTP 404", error: createHttpError(404) },
+    { label: "HTTP 500", error: createHttpError(500) },
+    { label: "missing response", error: new AxiosError("Network Error", AxiosError.ERR_NETWORK) },
+  ])(
+    "falls back to per-endpoint requests when /stats/summary fails with $label",
+    async ({ error }) => {
+      apiMock.get.mockReset()
+      apiMock.get
+        .mockRejectedValueOnce(error)
+        .mockResolvedValueOnce({ data: ATTENDANCE_STUB })
+        .mockResolvedValueOnce({ data: GRADES_STUB })
+        .mockResolvedValueOnce({ data: PARTICIPATION_STUB })
+      const options = activitySummaryOptions({ period: "30d", language: "en" })
+
+      await expect(
+        options.queryFn?.({
+          queryKey: options.queryKey,
+          signal: new AbortController().signal,
+          meta: undefined,
+          client: queryClient,
+        })
+      ).resolves.toEqual({
+        attendance: ATTENDANCE_STUB,
+        grades: GRADES_STUB,
+        participation: PARTICIPATION_STUB,
+      })
+      expect(apiMock.get).toHaveBeenCalledTimes(4)
+      expect(apiMock.get.mock.calls.map(([url]) => url)).toEqual([
+        "/stats/summary",
+        "/stats/attendance",
+        "/stats/grades",
+        "/stats/participation",
+      ])
+    }
+  )
 })

@@ -25,12 +25,6 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-type coverageReplayErrorGuard struct{}
-
-func (coverageReplayErrorGuard) Consume(context.Context, string, time.Time) (bool, error) {
-	return false, errors.New("synthetic replay registry failure")
-}
-
 func TestStrictJWTOptionsAndParserUseConfiguredClockAndKeySetBranch(t *testing.T) {
 	opts, err := strictJWTOptionsWithKeySet(&config.Config{}, nil, nil, nil)
 	require.NoError(t, err)
@@ -112,7 +106,10 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 	t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 	t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 	t.Setenv("FP_OTLP_INSECURE", "false")
-	t.Setenv("FP_SPIFFE_ENABLED", "true")
+	t.Setenv("FP_GRPC_TLS_CERT_FILE", "/run/secrets/internal-grpc-mtls/tls.crt")
+	t.Setenv("FP_GRPC_TLS_KEY_FILE", "/run/secrets/internal-grpc-mtls/tls.key")
+	t.Setenv("FP_GRPC_CLIENT_CA_FILE", "/run/secrets/internal-grpc-mtls/ca.crt")
+	t.Setenv("FP_GRPC_ALLOWED_CLIENT_URIS", "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway")
 	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "")
@@ -120,17 +117,6 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 
 	err := runMain(context.Background())
 	require.ErrorContains(t, err, "RSA public key is required")
-}
-
-func TestHandleFileProcessDeliveryRecordsReplayAdmissionFailure(t *testing.T) {
-	job := natsCapabilityJob()
-	payload := natsCapabilityPayload(t, job, []byte(natsCapabilityKey), time.Now().UTC())
-	msg := &fakeProcessDeliveryMessage{payload: payload}
-	stub := &natsTemporalClientStub{calls: make(chan struct{}, 1)}
-	handleFileProcessDelivery(context.Background(), msg, stub, discardLogger(), []byte(natsCapabilityKey), coverageReplayErrorGuard{})
-	require.Equal(t, 1, msg.ackCount)
-	require.Zero(t, msg.termCount)
-	require.Zero(t, msg.nakCount)
 }
 
 func TestCloseRevocationRedisLogsCloseFailure(t *testing.T) {
@@ -172,7 +158,7 @@ func TestCloseRevocationRedisLogsCloseFailure(t *testing.T) {
 
 func TestGRPCAuthorizationOptionBranches(t *testing.T) {
 	replayGuard := pb.NewCapabilityReplayRegistry(1)
-	logger, _, provided, parsedReplay := parseGRPCServerOptions(jwtAuthOptions{Audience: "audience"}, replayGuard)
+	logger, provided, parsedReplay := parseGRPCServerOptions(jwtAuthOptions{Audience: "audience"}, replayGuard)
 	require.NotNil(t, logger)
 	require.NotNil(t, provided)
 	require.Same(t, replayGuard, parsedReplay)

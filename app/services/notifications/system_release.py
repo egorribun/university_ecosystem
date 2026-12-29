@@ -97,7 +97,6 @@ async def announce_release(
         body_translations=bodies,
         type="system.message",
         url="/",
-        tag=dedupe_key,
         dedupe_key=dedupe_key,
         payload_data={"category": "system", "version": normalized},
         user_ids=recipients,

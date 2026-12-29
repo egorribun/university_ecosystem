@@ -109,7 +109,6 @@ function renderPage() {
         refresh={vi.fn()}
       />
       <EditLessonDialog
-        schedule={[LESSON]}
         lessonTypeOptions={TYPES}
         toBackendLessonType={(value) => value ?? "lecture"}
         applyScheduleUpdate={vi.fn()}

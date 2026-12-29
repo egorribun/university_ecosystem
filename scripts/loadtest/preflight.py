@@ -74,7 +74,6 @@ _HEX24_ENV_KEYS = (
     "REVOCATION_REDIS_PASSWORD",
     "NATS_PASSWORD",
     "MINIO_ROOT_PASSWORD",
-    "GRAFANA_ADMIN_PASSWORD",
     "METRICS_BASIC_AUTH_PASSWORD",
 )
 _HEX32_ENV_KEYS = (
@@ -97,9 +96,12 @@ _ACTIVE_ID_ENV_KEYS = (
     "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID",
     "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID",
 )
-_USER_ENV_KEYS = (
+# .env.example placeholders that only other stacks read: the lab file leaves them out.
+_OTHER_STACK_ENV_KEYS = (
+    "GRAFANA_ADMIN_PASSWORD",
+    "MINIO_ACCESS_KEY",
+    "MINIO_SECRET_KEY",
     "NATS_USER",
-    "MINIO_ROOT_USER",
 )
 
 
@@ -645,10 +647,7 @@ def _build_env_values(
         values[env_name] = f"k1:{_base64url(secrets.token_bytes(32))}"
     for env_name in _ACTIVE_ID_ENV_KEYS:
         values[env_name] = "k1"
-    for env_name in _USER_ENV_KEYS:
-        values[env_name] = f"wsload_{secrets.token_hex(12)}"
-    values["MINIO_ACCESS_KEY"] = values["MINIO_ROOT_USER"]
-    values["MINIO_SECRET_KEY"] = values["MINIO_ROOT_PASSWORD"]
+    values["MINIO_ROOT_USER"] = f"wsload_{secrets.token_hex(12)}"
     values["MVP_TENANT_ID"] = str(uuid.uuid4())
     values["MVP_TENANT_NAME"] = "WS Load Lab"
     values["MVP_TENANT_SLUG"] = "ws-load-lab"
@@ -663,6 +662,8 @@ def _render_env(template_text: str, values: Mapping[str, str]) -> str:
     seen: set[str] = set()
     for line in template_text.splitlines():
         match = _ENV_ASSIGNMENT_RE.match(line)
+        if match is not None and match.group(1) in _OTHER_STACK_ENV_KEYS:
+            continue
         if match is not None and match.group(1) in values:
             env_name = match.group(1)
             output_lines.append(f"{env_name}={values[env_name]}")

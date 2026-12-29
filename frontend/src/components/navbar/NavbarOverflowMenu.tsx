@@ -12,7 +12,6 @@ interface NavbarOverflowMenuProps {
   isActive: (to: string) => boolean
   go: (to: string) => void
   prefersReducedMotion: boolean
-  isCompact: boolean
 }
 
 /** Focus the first menu item when the overflow menu opens. Null-safe for SSR/tests. */
@@ -77,13 +76,23 @@ export function NavbarOverflowMenu({
   const hasActive = items.some((it) => isActive(it.to))
 
   return (
-    <div ref={ref} className="navbar-desktop-overflow relative">
+    <div
+      ref={ref}
+      className="navbar-desktop-overflow relative"
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOpen(false)
+      }}
+    >
       <m.button
         ref={triggerRef}
         type="button"
         whileTap={prefersReducedMotion ? undefined : { scale: 0.95 }}
         transition={prefersReducedMotion ? { duration: 0 } : springSoft}
-        onClick={() => setOpen((v) => !v)}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => {
+          setOpen((v) => !v)
+          if (open) focusOverflowTrigger(triggerRef.current)
+        }}
         aria-expanded={open}
         aria-haspopup="menu"
         aria-controls="navbar-overflow-menu"
@@ -92,7 +101,7 @@ export function NavbarOverflowMenu({
           "flex size-11 items-center justify-center rounded-xl transition-[transform,opacity,background-color,color]",
           prefersReducedMotion ? "duration-0" : "duration-200",
           hasActive
-            ? "nav-active text-(--nav-active-color) bg-(--bg-surface-hover)"
+            ? "text-(--nav-active-color) bg-(--bg-surface-hover)"
             : "text-(--text-secondary) hover:text-(--text-primary) hover:bg-(--bg-surface-hover)/[calc(var(--opacity-soft)*100%)]"
         )}
       >
@@ -144,6 +153,16 @@ export function NavbarOverflowMenu({
                     role="menuitem"
                     tabIndex={-1}
                     onClick={(event) => {
+                      if (
+                        event.defaultPrevented ||
+                        event.button !== 0 ||
+                        event.ctrlKey ||
+                        event.metaKey ||
+                        event.shiftKey ||
+                        event.altKey
+                      ) {
+                        return
+                      }
                       event.preventDefault()
                       setOpen(false)
                       go(item.to)

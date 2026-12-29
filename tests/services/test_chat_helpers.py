@@ -304,6 +304,7 @@ async def test_notify_new_message_broadcasts_via_ws_excluding_sender() -> None:
     assert call_args.kwargs == {
         "propagate_nats_failure": False,
         "db_session": session,
+        "event_id": None,
     }
     get_presence.assert_awaited_once_with([message.sender_id], db=session)
 
@@ -353,6 +354,7 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
         },
         propagate_nats_failure=True,
         db_session=session,
+        event_id=None,
     )
     create_notifications.assert_not_awaited()
     session.execute.assert_not_awaited()
@@ -400,7 +402,6 @@ async def test_notify_new_message_creates_push_for_other_participants() -> None:
     assert kwargs["dedupe_key"] == f"chat-message:{message.id}"
     assert kwargs["push_via_outbox_only"] is True
     assert kwargs["url"] == f"/messenger/{chat_id}"
-    assert kwargs["tag"] == f"chat:{chat_id}"
     assert set(kwargs["user_ids"]) == {other_a.id, other_b.id}
     # All UUIDs in payload_data are stringified for JSON safety.
     payload = kwargs["payload_data"]
@@ -908,7 +909,6 @@ async def test_notify_reply_supersedes_quoted_author_off_generic() -> None:
     assert reply["title"] == "Alice"
     assert reply["body"] == "re: hi"
     assert reply["url"] == f"/messenger/{chat_id}"
-    assert reply["tag"] == f"chat-reply:{replied.id}"
     assert reply["dedupe_key"] == f"chat-reply:{message.id}"
     assert reply["push_via_outbox_only"] is True
     assert reply["topic"] == "chat.message.created"

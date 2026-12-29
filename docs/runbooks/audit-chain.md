@@ -54,8 +54,9 @@ Grafana shows the alerts under Alerting. No e-mail is sent.
 `docker compose restart notifications-worker` checks again after a minute, and
 an `intact` result clears the alerts.
 
-The Helm chart has no notifications worker, so a Kubernetes installation has no
-nightly check: run `verify` there.
+The Helm chart deploys `notifications-worker` by default
+(`notificationsWorker.enabled: true`), so a Kubernetes installation runs the
+nightly check unless that worker is disabled; otherwise run `verify` there.
 
 ## When something is reported
 

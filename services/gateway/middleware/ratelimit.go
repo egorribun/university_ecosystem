@@ -69,8 +69,6 @@ type RateLimiter struct {
 	// a 50ms Redis timeout on every request.
 	redisFailureCount atomic.Int32
 	redisOpenUntil    atomic.Int64
-	redisCBThreshold  int32
-	redisCBCooldown   time.Duration
 }
 
 var closeRedisClientFunc = func(client *redis.Client) error {
@@ -382,11 +380,6 @@ func (rl *RateLimiter) AuthenticatedMiddleware(ctx context.Context) gin.HandlerF
 }
 
 func (rl *RateLimiter) handleAuthenticatedMiddleware(c *gin.Context) {
-	if isHealthProbe(c.Request.Method, c.Request.URL.Path) {
-		c.Next()
-		return
-	}
-
 	userIDRaw, exists := c.Get("user_id")
 	userID, isString := userIDRaw.(string)
 	claimsRaw, hasClaims := c.Get("claims")
@@ -410,16 +403,8 @@ func (rl *RateLimiter) recordRedisSuccess() {
 }
 
 func (rl *RateLimiter) recordRedisFailure(now time.Time) {
-	threshold := rl.redisCBThreshold
-	if threshold <= 0 {
-		threshold = defaultRedisCBThreshold
-	}
-	if rl.redisFailureCount.Add(1) >= threshold {
-		cooldown := rl.redisCBCooldown
-		if cooldown <= 0 {
-			cooldown = defaultRedisCBCooldown
-		}
-		rl.redisOpenUntil.Store(now.Add(cooldown).UnixNano())
+	if rl.redisFailureCount.Add(1) >= defaultRedisCBThreshold {
+		rl.redisOpenUntil.Store(now.Add(defaultRedisCBCooldown).UnixNano())
 	}
 }
 

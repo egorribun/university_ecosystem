@@ -282,7 +282,6 @@
     "snow": "Снег",
     "fog": "Туман",
     "storm": "Гроза",
-    "loading": "Загрузка погоды…",
     "ariaLabel": "Погода сейчас (°C): {{temp}} {{condition}}",
     "feelsLike": "Ощущается",
     "wind": "Ветер",

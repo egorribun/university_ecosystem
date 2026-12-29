@@ -289,6 +289,23 @@ func TestLoad_ReturnsErrorWhenJWTSecretMissing(t *testing.T) {
 	assert.Contains(t, err.Error(), "JWT_SECRET")
 }
 
+func TestLoad_TrimsWhitespaceRedisURLAndDefaultsBlank(t *testing.T) {
+	t.Setenv("JWT_SECRET", "required-secret")
+	t.Setenv("REDIS_URL", "   ")
+
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, "redis://redis:6379/3", cfg.RedisURL)
+
+	t.Setenv("REDIS_URL", "  redis://custom-redis:6379/3  ")
+
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.NotNil(t, cfg)
+	assert.Equal(t, "redis://custom-redis:6379/3", cfg.RedisURL)
+}
+
 func TestLoad_ReturnsErrorWhenRevocationRedisURLIsWhitespace(t *testing.T) {
 	t.Setenv("JWT_SECRET", "required-secret")
 	t.Setenv("REVOCATION_REDIS_URL", "   ")
@@ -557,15 +574,24 @@ func TestLoad_ReleaseGRPCTLSRequiresConventionalMTLSFiles(t *testing.T) {
 		"GRPC_SERVER_NAME":         "GRPC_SERVER_NAME",
 		"GRPC_CLIENT_IDENTITY_URI": "GRPC_CLIENT_IDENTITY_URI",
 	}
+	// SPIFFE covers the backend hops only; the gRPC files are checked either way.
+	cases := map[[2]string]string{}
 	for missing, expected := range required {
-		t.Run(missing, func(t *testing.T) {
+		cases[[2]string{missing, "false"}] = expected
+		cases[[2]string{missing, "true"}] = expected
+	}
+	for key, expected := range cases {
+		missing, spiffeEnabled := key[0], key[1]
+		t.Run(missing+"/spiffe="+spiffeEnabled, func(t *testing.T) {
 			t.Setenv("JWT_SECRET", "test-secret-at-least-32-chars-long")
 			t.Setenv("JWT_ISSUER", "https://issuer.example")
 			t.Setenv("INTERNAL_HMAC_SECRET", "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!")              // pragma: allowlist secret
 			t.Setenv("FILE_PROCESSING_CAPABILITY_SECRET", "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!") // pragma: allowlist secret
 			t.Setenv("VITE_ENVIRONMENT", "staging")
 			t.Setenv("GRPC_USE_TLS", "true")
-			t.Setenv("SPIFFE_ENABLED", "false")
+			t.Setenv("SPIFFE_ENABLED", spiffeEnabled)
+			// SPIFFE_ENABLED also demands an https backend.
+			t.Setenv("BACKEND_URL", "https://backend:8000")
 			for name := range required {
 				t.Setenv(name, "/run/secrets/internal-grpc-mtls/value")
 			}
@@ -674,6 +700,11 @@ func TestValidateConfigRequiresStrongInternalHMACSecretInRelease(t *testing.T) {
 		GrpcUseTLS:                     true,
 		SpiffeEnabled:                  true,
 		BackendURL:                     "https://backend:8000",
+		GRPCCAFile:                     "/run/secrets/internal-grpc-mtls/ca.crt",
+		GRPCClientCertFile:             "/run/secrets/internal-grpc-mtls/tls.crt",
+		GRPCClientKeyFile:              "/run/secrets/internal-grpc-mtls/tls.key",
+		GRPCServerName:                 "file-processor",
+		GRPCClientIdentityURI:          "spiffe://university.ecosystem/ns/default/sa/gateway",
 		BackendSpiffeID:                "spiffe://university.ecosystem/ns/default/sa/app",
 		FileProcessingCapabilitySecret: randomStrongTestValue(t),
 	}
@@ -723,6 +754,11 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 		GrpcUseTLS:                     true,
 		SpiffeEnabled:                  true,
 		BackendURL:                     "https://backend:8000",
+		GRPCCAFile:                     "/run/secrets/internal-grpc-mtls/ca.crt",
+		GRPCClientCertFile:             "/run/secrets/internal-grpc-mtls/tls.crt",
+		GRPCClientKeyFile:              "/run/secrets/internal-grpc-mtls/tls.key",
+		GRPCServerName:                 "file-processor",
+		GRPCClientIdentityURI:          "spiffe://university.ecosystem/ns/default/sa/gateway",
 		BackendSpiffeID:                "spiffe://university.ecosystem/ns/default/sa/app",
 		InternalHMACSecret:             randomStrongTestValue(t),
 		FileProcessingCapabilitySecret: "", // deliberately missing
@@ -733,4 +769,62 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 	base.FileProcessingCapabilitySecret = " " + fileProcessingValue + " "
 	assert.NoError(t, validateConfig(&base))
 	assert.Equal(t, fileProcessingValue, base.FileProcessingCapabilitySecret)
+}
+
+func TestLoad_FileProcessingIsEnabledUnlessSwitchedOff(t *testing.T) {
+	for value, disabled := range map[string]bool{"": false, "true": false, "false": true, " false ": true} {
+		t.Run("value="+value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.Equal(t, disabled, cfg.FileProcessingDisabled)
+		})
+	}
+}
+
+func TestLoad_RejectsAFileProcessingSwitchThatIsNotABoolean(t *testing.T) {
+	for _, value := range []string{"no", "off", "flase"} {
+		t.Run(value, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", "required-secret")
+			t.Setenv("VITE_ENVIRONMENT", "development")
+			t.Setenv("FILE_PROCESSING_ENABLED", value)
+
+			cfg, err := Load()
+
+			assert.Nil(t, cfg)
+			assert.ErrorContains(t, err, "FILE_PROCESSING_ENABLED")
+		})
+	}
+}
+
+// A release deployment without the file processor opens no gRPC connection, so
+// it needs no gRPC client certificate.
+func TestLoad_ReleaseWithoutFileProcessingNeedsNoGRPCClientFiles(t *testing.T) {
+	for _, environment := range []string{"staging", "production"} {
+		t.Run(environment, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", randomStrongTestValue(t))
+			t.Setenv("JWT_ISSUER", "https://issuer.example")
+			t.Setenv("INTERNAL_HMAC_SECRET", randomStrongTestValue(t))
+			t.Setenv("FILE_PROCESSING_CAPABILITY_SECRET", randomStrongTestValue(t))
+			t.Setenv("VITE_ENVIRONMENT", environment)
+			t.Setenv("GRPC_USE_TLS", "true")
+			t.Setenv("SPIFFE_ENABLED", "false")
+			for _, name := range []string{
+				"GRPC_CA_FILE", "GRPC_CLIENT_CERT_FILE", "GRPC_CLIENT_KEY_FILE",
+				"GRPC_SERVER_NAME", "GRPC_CLIENT_IDENTITY_URI",
+			} {
+				t.Setenv(name, "")
+			}
+			t.Setenv("FILE_PROCESSING_ENABLED", "false")
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			assert.True(t, cfg.FileProcessingDisabled)
+		})
+	}
 }

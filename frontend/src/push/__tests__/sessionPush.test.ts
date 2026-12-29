@@ -275,6 +275,31 @@ describe("sign-in", () => {
     )
   })
 
+  it("prunes another account's topics and shared topics when push code cannot be fetched", async () => {
+    remember("owner-a")
+    localStorage.setItem(
+      "push:last_topics",
+      JSON.stringify({
+        version: 2,
+        shared: ["news.published"],
+        perUser: {
+          "owner-a": ["news.published"],
+          "7": ["events.published"],
+        },
+      })
+    )
+    const { subscription } = installBrowser()
+    const { syncPushAfterSignIn } = await load(unavailable)
+
+    syncPushAfterSignIn("7")
+
+    await vi.waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalledOnce())
+    expect(JSON.parse(localStorage.getItem("push:last_topics") ?? "null")).toEqual({
+      version: 2,
+      perUser: { "7": ["events.published"] },
+    })
+  })
+
   it.each([
     ["keeps the account's own subscription", "7"],
     ["has nothing to revoke without an owner", null],

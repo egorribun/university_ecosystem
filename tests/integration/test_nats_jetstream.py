@@ -135,16 +135,16 @@ async def test_publish_jetstream_propagates_subject_correctly() -> None:
     """
     broker, mock_js = _build_broker_with_mocked_js()
 
-    await broker.publish("files.process", {"file_id": "abc"})
+    await broker.publish("outbox.user_created", {"user_id": "abc"})
 
     call_subject = mock_js.publish.call_args[0][0]
-    assert call_subject == "files.process"
+    assert call_subject == "outbox.user_created"
 
 
-async def test_nats_jetstream_six_file_backed_streams_with_seven_day_retention() -> (
+async def test_nats_jetstream_five_file_backed_streams_with_seven_day_retention() -> (
     None
 ):
-    """NatsTaskBroker.connect() provisions 6 file-backed streams with 7-day retention."""
+    """NatsTaskBroker.connect() provisions 5 file-backed streams with 7-day retention."""
     broker = NatsTaskBroker()
 
     mock_js = AsyncMock()
@@ -155,10 +155,9 @@ async def test_nats_jetstream_six_file_backed_streams_with_seven_day_retention()
     with patch("app.core.nats_broker.NATS", return_value=mock_nc):
         await broker.connect()
 
-    assert mock_js.add_stream.await_count == 6
+    assert mock_js.add_stream.await_count == 5
     expected_streams = {
         "TASK_QUEUE": ["tasks.>"],
-        "FILES_PROCESS": ["files.process"],
         "CHAT_EVENTS": ["chat.*"],
         "NOTIFICATIONS_EVENTS": ["notifications.*"],
         "OUTBOX_EVENTS": ["outbox.*"],
@@ -462,80 +461,3 @@ async def test_outbox_worker_promotes_to_dlq_after_max_retries() -> None:
     dlq_entry = mock_db.add.call_args.args[0]
     assert dlq_entry.original_event_id == mock_event.id
     assert dlq_entry.retry_count == max_retries
-
-
-# ---------------------------------------------------------------------------
-# CDC Outbox Worker JetStream Integration Tests
-# ---------------------------------------------------------------------------
-
-
-async def test_cdc_outbox_worker_publishes_to_jetstream_with_dedup_header() -> None:
-    """CdcOutboxWorker must publish CDC insert events to JetStream stream OUTBOX_EVENTS
-    (subject outbox.events.<event_type>) with Nats-Msg-Id: <stored_event.id> header
-    and sub-5ms steady-state latency.
-
-    The latency contract samples a short burst instead of timing one await.  A
-    single wall-clock sample can include an unrelated scheduler pre-emption
-    when the full xdist suite is saturated; the median retains the sub-5ms
-    product target while the p95 bound still catches sustained regressions.
-    """
-    import math
-    import time
-
-    from app.workers.cdc_outbox import CDCInsertRecord, CdcOutboxWorker
-
-    broker, mock_js = _build_broker_with_mocked_js()
-    worker = CdcOutboxWorker(nats_broker=broker)
-
-    def make_record() -> tuple[str, CDCInsertRecord]:
-        event_id = str(uuid.uuid4())
-        return event_id, CDCInsertRecord(
-            relation_id=1,
-            relation_name="stored_events",
-            data={
-                "id": event_id,
-                "event_type": "news.created",
-                "aggregate_type": "News",
-                "aggregate_id": "news-int-1",
-                "payload": {
-                    "news_id": "news-int-1",
-                    "title": "CDC integration",
-                },
-                "metadata_": {"correlation_id": "corr-cdc-int"},
-            },
-            lsn=99999,
-        )
-
-    # Prime tracing/metric lazy initialization outside the measured burst.
-    _, warmup_record = make_record()
-    assert await worker.dispatch_insert_record(warmup_record) is not None
-    mock_js.reset_mock()
-
-    elapsed_ms: list[float] = []
-    events: list[object | None] = []
-    event_ids: list[str] = []
-    for _ in range(20):
-        event_id, record = make_record()
-        event_ids.append(event_id)
-        t0 = time.perf_counter()
-        events.append(await worker.dispatch_insert_record(record))
-        elapsed_ms.append((time.perf_counter() - t0) * 1000)
-
-    assert all(event is not None for event in events)
-    ordered = sorted(elapsed_ms)
-    median_ms = ordered[len(ordered) // 2]
-    p95_ms = ordered[math.ceil(len(ordered) * 0.95) - 1]
-    assert median_ms < 5.0, (
-        f"CDC dispatch median latency was {median_ms:.3f}ms (expected < 5ms)"
-    )
-    assert p95_ms < 50.0, (
-        f"CDC dispatch p95 latency was {p95_ms:.3f}ms (expected < 50ms)"
-    )
-    assert mock_js.publish.call_count == len(events)
-
-    call_args = mock_js.publish.call_args_list[-1]
-    call_subject = call_args[0][0]
-    headers = call_args.kwargs.get("headers", {})
-
-    assert call_subject == "outbox.events.news.created"
-    assert headers.get("Nats-Msg-Id") == event_ids[-1]

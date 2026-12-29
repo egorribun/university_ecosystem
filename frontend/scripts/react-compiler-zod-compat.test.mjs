@@ -867,7 +867,7 @@ test("the Docker stages carry the archive and builder keeps native compiler reso
   const builder = stage("builder")
   const prodDeps = stage("prod-deps")
   const runtime = stage("runtime")
-  const nodeImagePin = /^node:24\.21\.0-alpine@sha256:[a-f0-9]{64}$/
+  const nodeImagePin = /^node:24\.24\.0-alpine3\.24@sha256:[a-f0-9]{64}$/
   assert.match(base.image, nodeImagePin)
   assert.match(wasmBuilder.image, /^rust:1\.99\.0-slim-bookworm@sha256:[a-f0-9]{64}$/)
   assert.equal(wasmBuilder.platform, "$WASM_BUILDPLATFORM")

@@ -45,6 +45,8 @@ function advance(ms: number) {
   act(() => vi.advanceTimersByTime(ms))
 }
 
+const JSDOM_RENDER_FRAME_MS = Math.ceil(1000 / 60)
+
 function expectSelected(title: string | null) {
   for (const story of stories) {
     const circle = screen.getByRole("button", { name: `Story: ${story.title}` })
@@ -55,8 +57,9 @@ function expectSelected(title: string | null) {
 
 describe("DashboardStories real-child selection and resource boundaries", () => {
   beforeEach(() => {
-    // jsdom keeps its own focus bookkeeping on setImmediate and setInterval;
-    // faking only the clock the stories use lets the timer count measure them.
+    // jsdom runs focus bookkeeping on setImmediate/setInterval and its rendering
+    // scheduler runs a one-shot 60 Hz focus-fixup frame on setTimeout; faking
+    // only the clock the stories use lets the timer count measure them.
     vi.useFakeTimers({ now: 5_000, toFake: ["setTimeout", "clearTimeout", "performance"] })
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible")
     vi.spyOn(window, "matchMedia").mockImplementation(
@@ -109,12 +112,14 @@ describe("DashboardStories real-child selection and resource boundaries", () => 
 
     advance(6_500)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
-    // Once the focus trap's zero-delay focus return has run, only the outside timer is left.
+    // Once the focus trap's zero-delay focus return and jsdom's one-shot 60 Hz
+    // focus-fixup frame have run, only the outside timer is left.
     advance(0)
+    advance(JSDOM_RENDER_FRAME_MS)
     expect(vi.getTimerCount()).toBe(1)
     expect(outsideCallback).not.toHaveBeenCalled()
 
-    advance(3_500)
+    advance(3_500 - JSDOM_RENDER_FRAME_MS)
     expect(outsideCallback).toHaveBeenCalledOnce()
     unmount()
     expect(vi.getTimerCount()).toBe(0)

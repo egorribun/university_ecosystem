@@ -18,7 +18,6 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 )
 
@@ -119,21 +118,16 @@ func TestGatewayProxyOTelTransportAndWebTransportRemoval(t *testing.T) {
 
 		hooksMu.Lock()
 		oldSpiffeTLS := newSpiffeClientTLSConfigFunc
-		oldGRPC := newSpiffeGRPCCredentialsFunc
 		newSpiffeClientTLSConfigFunc = func(_ *spiffe.Client, expectedServerID string) (*tls.Config, error) {
 			mu.Lock()
 			requestedSpiffeIDs = append(requestedSpiffeIDs, expectedServerID)
 			mu.Unlock()
 			return &tls.Config{MinVersion: tls.VersionTLS13}, nil
 		}
-		newSpiffeGRPCCredentialsFunc = func(_ *spiffe.Client, _ string) (credentials.TransportCredentials, error) {
-			return nil, nil
-		}
 		hooksMu.Unlock()
 		t.Cleanup(func() {
 			hooksMu.Lock()
 			newSpiffeClientTLSConfigFunc = oldSpiffeTLS
-			newSpiffeGRPCCredentialsFunc = oldGRPC
 			hooksMu.Unlock()
 		})
 

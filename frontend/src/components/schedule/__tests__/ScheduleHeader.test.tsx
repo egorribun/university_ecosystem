@@ -273,7 +273,7 @@ describe("ScheduleHeader", () => {
 
     const selector = screen.getByRole("combobox")
     fireEvent.click(selector)
-    fireEvent.mouseDown(screen.getByRole("option", { name: "CS-2025" }))
+    fireEvent.click(screen.getByRole("option", { name: "CS-2025" }))
     expect(setSelectedGroup).toHaveBeenCalledWith("g2")
   })
 
@@ -293,7 +293,7 @@ describe("ScheduleHeader", () => {
 
     const selector = screen.getByRole("combobox")
     fireEvent.click(selector)
-    fireEvent.mouseDown(screen.getByRole("option", { name: "No group" }))
+    fireEvent.click(screen.getByRole("option", { name: "No group" }))
     expect(setSelectedGroup).toHaveBeenCalledWith(null)
   })
 

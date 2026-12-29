@@ -18,7 +18,7 @@ import { MapHeader } from "@/components/map/MapHeader"
 import { MapSidebar } from "@/components/map/MapSidebar"
 import { MapSearchBar } from "@/components/map/MapSearchBar"
 import { MapCategoryFilter } from "@/components/map/MapCategoryFilter"
-import { useNextLesson } from "@/hooks/useNextLesson"
+import { deriveNextLessonInfo } from "@/hooks/useNextLesson"
 import { useScheduleData } from "@/hooks/useScheduleData"
 import { useMapWeather } from "@/hooks/useMapWeather"
 import { useTimeOfDay } from "@/hooks/useTimeOfDay"
@@ -91,8 +91,11 @@ export function MapFeature() {
   const searchInputRef = useRef<HTMLInputElement>(null)
 
   /* ── Schedule integration ── */
-  const nextLessonInfo = useNextLesson()
-  const { todayLessons, isOwnGroupSelected } = useScheduleData()
+  const { nextLesson, timeLeftShort, todayLessons, isOwnGroupSelected } = useScheduleData()
+  const nextLessonInfo = useMemo(
+    () => deriveNextLessonInfo(nextLesson, timeLeftShort, isOwnGroupSelected),
+    [nextLesson, timeLeftShort, isOwnGroupSelected]
+  )
 
   /* ── Events on map ── */
   const { events: mapEvents, hasMoreEvents, isLoadingMoreEvents, loadMoreEvents } = useMapEvents()
@@ -125,6 +128,7 @@ export function MapFeature() {
   })
 
   /* ── A place opened from the search dialog (?place=) ── */
+  const [isFullscreen, setIsFullscreen] = useState(false)
   const [appliedPlace, setAppliedPlace] = useState<string>()
   const [requestedPlace, setRequestedPlace] = useState<MapPlace | null>(null)
   if (urlParams.place !== appliedPlace) {
@@ -191,6 +195,25 @@ export function MapFeature() {
     []
   )
 
+  /* ── Fullscreen overlay isolation ── */
+  const isViewportFullscreen = useCallback(
+    () =>
+      document.fullscreenElement !== null && document.fullscreenElement === mapViewportRef.current,
+    []
+  )
+
+  useEffect(() => {
+    const onFullscreenChange = () => {
+      const fullscreen = isViewportFullscreen()
+      setIsFullscreen(fullscreen)
+      if (fullscreen) {
+        setShowShortcuts(false)
+      }
+    }
+    document.addEventListener("fullscreenchange", onFullscreenChange)
+    return () => document.removeEventListener("fullscreenchange", onFullscreenChange)
+  }, [isViewportFullscreen])
+
   /* ── Building selection ── */
   const handleBuildingClick = useCallback((letter: BuildingId) => {
     setSelectedBuilding(letter)
@@ -247,8 +270,12 @@ export function MapFeature() {
   useMapKeyboardShortcuts({
     onSelectBuilding: handleBuildingClick,
     onToggleFullscreen: handleToggleFullscreen,
-    onFocusSearch: () => searchInputRef.current?.focus(),
-    onToggleShortcuts: () => setShowShortcuts((prev) => !prev),
+    onFocusSearch: () => {
+      if (!isViewportFullscreen()) searchInputRef.current?.focus()
+    },
+    onToggleShortcuts: () => {
+      if (!isViewportFullscreen()) setShowShortcuts((prev) => !prev)
+    },
   })
 
   /* ── Selected building/floor data ── */
@@ -275,7 +302,7 @@ export function MapFeature() {
 
         {/* The search keeps the PageHeader search widths (16rem, 18rem from lg) so
             its placeholder and clear button fit; the chips take the rest. */}
-        <FadeSection delay="100ms" className="flex flex-col sm:flex-row gap-3 mb-4">
+        <FadeSection className="flex flex-col sm:flex-row gap-3 mb-4">
           <div className="w-full sm:w-64 sm:shrink-0 lg:w-72">
             <MapSearchBar
               buildings={buildings}
@@ -290,7 +317,7 @@ export function MapFeature() {
         </FadeSection>
 
         {/* Map viewport + sidebar layout */}
-        <FadeSection delay="140ms">
+        <FadeSection>
           <div className={`flex gap-4 ${!isNarrow && currentBuilding ? "flex-row" : "flex-col"}`}>
             {/* Content-box sizing: the .map-viewport min-height sizes the map area and
                 the 1px border sits outside it. The in-flow map inherits that min-height
@@ -350,7 +377,7 @@ export function MapFeature() {
             </div>
 
             {/* Sidebar — desktop: inline panel, mobile: bottom sheet */}
-            {currentBuilding && (
+            {currentBuilding && !isFullscreen && (
               <MapSidebar
                 building={currentBuilding}
                 floor={currentFloor}

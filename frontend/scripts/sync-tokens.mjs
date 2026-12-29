@@ -68,10 +68,9 @@ const GROUPS = [
       // Map css vars to legacy token names
       const suffix = k.replace("motion-", "")
       // Special mappings to match existing tokens.ts
-      if (suffix === "stagger-medium") return "staggerDelay"
+      if (suffix === "stagger-medium") return null
       if (suffix === "duration-fast") return "durationFast"
       if (suffix === "duration-medium") return "durationMedium"
-      if (suffix === "nav-transition") return "navTransition"
 
       // Convert kebab-case to camelCase for others
       return suffix.replace(/-./g, (x) => x[1].toUpperCase())

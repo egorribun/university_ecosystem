@@ -588,6 +588,5 @@ export function useNotifications() {
     fetchMore,
     isFetchingMore: list.isFetchingNextPage,
     isFetchMoreError: list.isFetchNextPageError,
-    fetchMoreError: list.isFetchNextPageError ? list.error : null,
   }
 }

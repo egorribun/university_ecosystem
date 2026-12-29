@@ -360,7 +360,6 @@ async def test_delivery_carries_the_exact_localized_change(
         "body_translations": {"en": en_body, "ru": ru_body},
         "type": "schedule.change",
         "url": "/schedule",
-        "tag": f"schedule-change:{schedule_id}",
         "dedupe_key": (f"schedule-change:{schedule_id}:event:change-1"),
         "payload_data": {
             "url": "/schedule",

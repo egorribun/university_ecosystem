@@ -64,7 +64,6 @@ export function SettingsAccount({ setSnackbar, editRequested, onEditEnd }: Setti
         open={!!achievementOpen}
         onClose={() => setAchievementOpen(null)}
         maxWidth="xs"
-        fullWidth
         ariaLabelledBy={achievementTitleId}
         ariaDescribedBy={achievementDescId}
       >

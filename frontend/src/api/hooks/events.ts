@@ -20,6 +20,7 @@ import type { AllEventsApiV1EventsGetData } from "@/api/generated/types.gen"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
 import type { ResolvedLang } from "@/ssrTheme"
+import { eventsListLegacyKey } from "@/utils/accountLocalData"
 import { StorageItem } from "@/utils/storage"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import {
@@ -32,6 +33,7 @@ import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { preferCachedListItems, useActiveCacheLanguage } from "@/hooks/useCachedRelatedLists"
 import { hasActiveProfileBootstrap } from "@/hooks/auth/profileBootstrapActivity"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
+import { shouldRetryQuery } from "./queryRetry"
 
 export const EVENTS_PAGE_SIZE = 12
 
@@ -306,7 +308,7 @@ export const useEventsListQuery = (
     // implementation from silently bypassing the typed fallback below.
     // Reject ownerless legacy snapshots; they cannot establish who may read them.
     const storage = new StorageItem<Event[]>(
-      `events:list:account:${encodeURIComponent(owner)}:${normalized.language}:${activity}`
+      eventsListLegacyKey(owner, normalized.language, activity)
     )
     const items = storage.get()
     if (!Array.isArray(items) || items.length === 0) return undefined
@@ -489,7 +491,8 @@ export const useMyEventsPageQuery = (params: MyEventsPageParams, options?: MyEve
   return useQuery<MyEventsPage, Error, MyEventsPage | undefined, MyEventsPageKey>({
     ...rest,
     queryKey,
-    enabled: typeof window !== "undefined" && owner !== null && enabled,
+    // The server renders with the store's initial state, so it never has an owner.
+    enabled: owner !== null && enabled,
     queryFn: async ({ signal }) => {
       if (!ownsSession()) throw new DOMException("Session changed", "AbortError")
       const query = {
@@ -604,7 +607,7 @@ export const eventDetailQueryOptions = (id: string, language: ResolvedLang) => (
     return response.data
   },
   staleTime: 60_000,
-  retry: 1,
+  retry: shouldRetryQuery(1),
 })
 
 export const useEventDetailQuery = (

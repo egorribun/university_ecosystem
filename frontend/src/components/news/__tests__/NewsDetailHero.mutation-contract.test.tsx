@@ -100,8 +100,10 @@ describe("NewsDetailHero mutation contracts", () => {
     expect(getNewsHeroFrame(Number.POSITIVE_INFINITY)).toEqual(getNewsHeroFrame(-1))
     expect(getNewsHeroFrame(0.81).image).toBe("object-contain object-center")
     expect(getNewsHeroFrame(0.82).container).toContain("aspect-5/4")
+    expect(getNewsHeroFrame(1).image).toBe("object-cover")
     expect(getNewsHeroFrame(1.18).container).toContain("aspect-video")
     expect(getNewsHeroFrame(2.61).container).toContain("aspect-21/9")
+    expect(getNewsHeroFrame(2.61).image).toBe("object-cover")
   })
 
   it("preserves exact namespaces, translation interpolation, LCP props, and default frame", () => {

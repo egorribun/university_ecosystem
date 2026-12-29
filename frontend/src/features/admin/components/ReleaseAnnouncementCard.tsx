@@ -1,4 +1,4 @@
-import { useId, useState, type ChangeEvent, type FormEvent } from "react"
+import { useId, useRef, useState, type ChangeEvent, type FormEvent } from "react"
 import { useMutation } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
@@ -51,7 +51,13 @@ export function ReleaseAnnouncementCard() {
   const [notesEn, setNotesEn] = useState("")
   const [touched, setTouched] = useState(false)
 
-  const mutation = useMutation({ mutationFn: announcePlatformRelease })
+  const inFlightRef = useRef(false)
+  const mutation = useMutation({
+    mutationFn: announcePlatformRelease,
+    onSettled: () => {
+      inFlightRef.current = false
+    },
+  })
 
   const trimmedVersion = version.trim()
   const versionValid = isReleaseVersion(trimmedVersion)
@@ -60,8 +66,9 @@ export function ReleaseAnnouncementCard() {
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault()
     setTouched(true)
-    // The fields and button are disabled while a request is pending.
-    if (!versionValid) return
+    // The button disables after render; this ref also blocks duplicate submits before that render.
+    if (!versionValid || inFlightRef.current) return
+    inFlightRef.current = true
     mutation.mutate({ version: trimmedVersion, notesRu, notesEn })
   }
 

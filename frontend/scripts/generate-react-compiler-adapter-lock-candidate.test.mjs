@@ -471,6 +471,8 @@ test("immutable preflight rejects wrong, dirty or installed source", () => {
   ]) {
     assert.throws(() => assertImmutableCheckout({ ...state, [field]: value }))
   }
+  assertImmutableCheckout({ ...state, node: "v24.24.0" }, "v24.24.0")
+  assert.throws(() => assertImmutableCheckout(state, "v24.24.0"))
 })
 
 function installedFixture() {

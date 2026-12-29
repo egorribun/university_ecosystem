@@ -94,7 +94,6 @@ async def test_news_template_data_and_payload_filtering() -> None:
         result = await news_events.notify_about_news(AsyncMock(), news, locale="en")
     assert result == 4
     assert create.await_args.kwargs["url"] == "/news"
-    assert create.await_args.kwargs["tag"] == "news"
     assert create.await_args.kwargs["payload_data"]["category"] == "news"
     assert create.await_args.kwargs["payload_data"]["summary"] == "Summary"
 
@@ -133,7 +132,6 @@ async def test_event_default_template_covers_optional_details() -> None:
         result = await news_events.notify_about_event(AsyncMock(), event, locale="en")
     assert result == 2
     assert create.await_args.kwargs["url"] == "/events"
-    assert create.await_args.kwargs["tag"] == "event"
 
 
 @pytest.mark.asyncio
@@ -373,7 +371,6 @@ async def test_a_news_item_is_sent_with_both_languages(outbox, template) -> None
         "body_translations": {"ru": "Текст", "en": "Text"},
         "type": "news.new",
         "url": _NEWS_URL,
-        "tag": f"news:{_PLAIN_ID}",
         "payload_data": {
             "url": _NEWS_URL,
             "category": "news",
@@ -426,10 +423,7 @@ async def test_what_an_operator_template_says_wins_over_the_defaults(outbox) -> 
     assert (outbox.sent["title"], outbox.sent["body"]) == ("T", "B")
     assert outbox.sent["title_translations"] == {"ru": "T", "en": "T"}
     assert outbox.sent["body_translations"] == {"ru": "B", "en": "B"}
-    assert (outbox.sent["url"], outbox.sent["tag"]) == (
-        "/from-template",
-        "template-tag",
-    )
+    assert outbox.sent["url"] == "/from-template"
     assert outbox.sent["payload_data"] == {
         "headline": "H",
         "summary": "S",
@@ -478,9 +472,8 @@ async def test_a_news_item_without_texts_or_id_uses_the_generic_wording(
         "ru": "Откройте новость, чтобы узнать подробности.",
         "en": "Open the article to learn more.",
     }
-    assert (outbox.sent["url"], outbox.sent["tag"], outbox.sent["dedupe_key"]) == (
+    assert (outbox.sent["url"], outbox.sent["dedupe_key"]) == (
         "/news",
-        "news",
         None,
     )
     assert outbox.sent["payload_data"] == {"url": "/news", "category": "news"}
@@ -516,7 +509,6 @@ async def test_an_event_is_sent_with_both_languages_in_campus_time(
         },
         "type": "events.new",
         "url": _EVENT_URL,
-        "tag": f"event:{_PLAIN_ID}",
         "payload_data": {
             "url": _EVENT_URL,
             "category": "events",
@@ -576,9 +568,8 @@ async def test_an_event_with_nothing_but_a_time_uses_the_generic_wording(
         "en": "New event",
     }
     assert outbox.sent["body"] == "Jun 1 · 12:30"
-    assert (outbox.sent["url"], outbox.sent["tag"], outbox.sent["dedupe_key"]) == (
+    assert (outbox.sent["url"], outbox.sent["dedupe_key"]) == (
         "/events",
-        "event",
         None,
     )
     assert outbox.sent["payload_data"] == {
@@ -614,10 +605,7 @@ async def test_what_an_operator_template_says_about_an_event_wins(outbox) -> Non
     assert (outbox.sent["title"], outbox.sent["body"]) == ("T", "B")
     assert outbox.sent["title_translations"] == {"ru": "T", "en": "T"}
     assert outbox.sent["body_translations"] == {"ru": "B", "en": "B"}
-    assert (outbox.sent["url"], outbox.sent["tag"]) == (
-        "/from-template",
-        "template-tag",
-    )
+    assert outbox.sent["url"] == "/from-template"
     assert outbox.sent["payload_data"] == {**kept, "eventId": _PLAIN_ID}
 
 
@@ -663,7 +651,6 @@ async def test_a_comment_is_announced_to_the_administrators(outbox) -> None:
         },
         "type": "news.comment",
         "url": _NEWS_URL,
-        "tag": f"news-comment:{_PLAIN_ID}",
         "payload_data": {"url": _NEWS_URL, "category": "news", "newsId": _PLAIN_ID},
         "user_ids": ["admin"],
         "topic": "news.published",

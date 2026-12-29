@@ -14,7 +14,6 @@ from fastapi import Request, Response
 
 import app.api.deps.etag as etag_module
 import app.core.middleware as middleware
-import app.services.nats_messaging as nats_messaging
 import app.utils.images_vips as images_vips
 from app.api.deps.etag import cached_endpoint
 from app.core.db import listeners
@@ -175,18 +174,6 @@ async def test_nats_broker_preserves_primary_error_when_cleanup_fails() -> None:
     client.close.assert_awaited_once_with()
     assert broker._nc is None
     assert broker._js is None
-
-
-@pytest.mark.asyncio
-async def test_nats_service_connect_without_auth_token() -> None:
-    client = MagicMock()
-    client.jetstream.return_value = MagicMock()
-    connect = AsyncMock(return_value=client)
-    service = nats_messaging.NatsService(auth_token=None)
-    with patch.object(nats_messaging.nats, "connect", new=connect):
-        await service.connect()
-
-    assert "token" not in connect.await_args.kwargs
 
 
 def test_images_vips_import_success_path_with_optional_module() -> None:

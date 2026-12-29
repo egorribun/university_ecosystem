@@ -235,9 +235,7 @@ describe("useMapWeather — behavioral contracts", () => {
     })
     try {
       await waitFor(() => expect(missingTemp.result.current.isSuccess).toBe(true))
-      expect(missingTemp.result.current.data?.hourlyForecast).toEqual([
-        { hour: 14, temperature: 0, condition: "clear" },
-      ])
+      expect(missingTemp.result.current.data?.hourlyForecast).toEqual([])
     } finally {
       missingTemp.unmount()
       missingTempClient.clear()

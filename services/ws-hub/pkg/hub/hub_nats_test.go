@@ -525,7 +525,7 @@ func TestBroadcastRecipientSnapshotDoesNotDeliverAfterRoomEviction(t *testing.T)
 	recipients := h.collectRecipients(msg, nil)
 	require.Len(t, recipients, 1, "the snapshot should contain the member before revocation")
 
-	require.NoError(t, h.evictRoomMembership(context.Background(), user, room))
+	require.NoError(t, h.evictRoomMembershipAt(context.Background(), user, room, roomRevocationPublication{publishedAt: time.Now()}))
 	h.deliverBroadcastRecipient(context.Background(), msg, []byte(`{"type":"new_message"}`), recipients[0])
 
 	select {
@@ -570,7 +570,7 @@ func TestReplayFlushQueuedFrameIsNotWrittenAfterRoomRevocation(t *testing.T) {
 	go func() { flushDone <- client.flushRoomReplay(room, state, 0) }()
 	require.Eventually(t, func() bool { return len(client.Send) == 1 }, time.Second, time.Millisecond)
 
-	require.NoError(t, h.evictRoomMembership(context.Background(), user, room))
+	require.NoError(t, h.evictRoomMembershipAt(context.Background(), user, room, roomRevocationPublication{publishedAt: time.Now()}))
 	select {
 	case completed := <-flushDone:
 		assert.False(t, completed, "revocation must cancel the still-running replay flush")
@@ -607,7 +607,7 @@ func TestRoomScopedErrorPayloadIsDroppedAfterRoomRevocation(t *testing.T) {
 	client.JoinRoom(room)
 	client.Send <- []byte(`{"type":"error","room":"22222222-2222-2222-2222-222222222222","code":"backend_error","detail":"private failure","payload":{"secret":"private-data"}}`)
 
-	require.NoError(t, h.evictRoomMembership(context.Background(), user, room))
+	require.NoError(t, h.evictRoomMembershipAt(context.Background(), user, room, roomRevocationPublication{publishedAt: time.Now()}))
 	writeDone := make(chan struct{})
 	go func() {
 		client.WritePump()
@@ -750,7 +750,7 @@ func TestRoomRevocationSerializesInFlightPrivateWriteWithAuthorizationRefresh(t 
 	evictionDone := make(chan error, 1)
 	go func() {
 		close(evictionStarted)
-		evictionDone <- h.evictRoomMembership(context.Background(), user, room)
+		evictionDone <- h.evictRoomMembershipAt(context.Background(), user, room, roomRevocationPublication{publishedAt: time.Now()})
 	}()
 	<-evictionStarted
 
@@ -834,7 +834,7 @@ func TestEvictRoomMembershipWithoutRefresherFailsClosed(t *testing.T) {
 	client := newClientOn(h, serverConn, "missing-refresher-client", userID)
 	client.JoinRoom(roomID)
 
-	err := h.evictRoomMembership(context.Background(), userID, roomID)
+	err := h.evictRoomMembershipAt(context.Background(), userID, roomID, roomRevocationPublication{publishedAt: time.Now()})
 
 	require.Error(t, err, "eviction must remain unconfirmed without an authoritative refresher")
 	assert.False(t, client.isInRoom(roomID), "unconfirmed eviction must still close current local access")

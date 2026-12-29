@@ -10,8 +10,6 @@ import {
   addRecord,
   initOfflineQueue,
   processOfflineQueues,
-  processPendingReports,
-  processPendingNavigations,
   readPendingReports,
   readPendingNavigations,
   storePendingNavigation,
@@ -20,7 +18,7 @@ import {
 } from "../offline"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
 
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 
 describe(": legacy news records have no session owner", () => {
   beforeEach(async () => {
@@ -106,9 +104,6 @@ describe(": legacy news records have no session owner", () => {
     )
 
     await processOfflineQueues()
-    await processPendingNavigations()
-    await processPendingReports()
-    await processPendingReports()
 
     expect.soft(fetchMock).not.toHaveBeenCalled()
     expect.soft(openWindow).not.toHaveBeenCalled()

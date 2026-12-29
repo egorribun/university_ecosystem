@@ -49,8 +49,8 @@ interface LiveRegionProviderProps {
  * </LiveRegionProvider>
  */
 export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
-  const [politeMessage, setPoliteMessage] = useState("")
-  const [assertiveMessage, setAssertiveMessage] = useState("")
+  const [politeMessage, setPoliteMessage] = useState({ text: "", seq: 0 })
+  const [assertiveMessage, setAssertiveMessage] = useState({ text: "", seq: 0 })
   const politeTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const assertiveTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   // Defer portal rendering until after mount to avoid SSR vs client
@@ -84,11 +84,17 @@ export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
 
     // Set the message
     if (politeness === "polite") {
-      setPoliteMessage(message)
-      politeTimeoutRef.current = setTimeout(() => setPoliteMessage(""), 3000)
+      setPoliteMessage((prev) => ({ text: message, seq: prev.seq + 1 }))
+      politeTimeoutRef.current = setTimeout(
+        () => setPoliteMessage((prev) => ({ text: "", seq: prev.seq })),
+        3000
+      )
     } else {
-      setAssertiveMessage(message)
-      assertiveTimeoutRef.current = setTimeout(() => setAssertiveMessage(""), 3000)
+      setAssertiveMessage((prev) => ({ text: message, seq: prev.seq + 1 }))
+      assertiveTimeoutRef.current = setTimeout(
+        () => setAssertiveMessage((prev) => ({ text: "", seq: prev.seq })),
+        3000
+      )
     }
   }, [])
 
@@ -99,11 +105,13 @@ export function LiveRegionProvider({ children }: LiveRegionProviderProps) {
         <>
           {/* Polite live region - for non-urgent updates */}
           <div role="status" aria-live="polite" aria-atomic="true" className="sr-only">
-            {politeMessage}
+            {politeMessage.text ? <span key={politeMessage.seq}>{politeMessage.text}</span> : null}
           </div>
           {/* Assertive live region - for urgent/critical updates */}
           <div role="alert" aria-live="assertive" aria-atomic="true" className="sr-only">
-            {assertiveMessage}
+            {assertiveMessage.text ? (
+              <span key={assertiveMessage.seq}>{assertiveMessage.text}</span>
+            ) : null}
           </div>
         </>,
         document.body

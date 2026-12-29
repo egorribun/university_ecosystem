@@ -627,6 +627,123 @@ describe("useDndSettings", () => {
     })
   })
 
+  it.each([
+    ["resolves", "while the blur save is pending"],
+    ["rejects", "while the blur save is pending"],
+    ["resolves", "in the same tick as the blur save"],
+    ["rejects", "in the same tick as the blur save"],
+  ] as const)(
+    "runs a queued toggle off after a start blur save %s (%s)",
+    async (outcome, timing) => {
+      mocks.user = enabledUser("22:00:00", "07:00:00")
+      let resolveFirst!: (value: unknown) => void
+      let rejectFirst!: (reason?: unknown) => void
+      const firstPromise = new Promise((resolve, reject) => {
+        resolveFirst = resolve
+        rejectFirst = reject
+      })
+      const disabledUser: MockUser = {
+        id: "user-1",
+        preferences: { dnd_enabled: false, dnd_start: null, dnd_end: null },
+      }
+      mocks.put.mockReturnValueOnce(firstPromise).mockResolvedValueOnce({ data: disabledUser })
+      const { result } = renderHook(() => useDndSettings(vi.fn()))
+
+      act(() => {
+        result.current.handleDndStartChange(changeEvent("21:00"))
+      })
+
+      if (timing === "while the blur save is pending") {
+        act(() => {
+          result.current.handleDndStartBlur(blurEvent("21:00"))
+        })
+        await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1))
+        act(() => {
+          result.current.handleDndToggle(changeEvent(""), false)
+        })
+      } else {
+        act(() => {
+          result.current.handleDndStartBlur(blurEvent("21:00"))
+          result.current.handleDndToggle(changeEvent(""), false)
+        })
+        await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledTimes(1))
+      }
+
+      expect(mocks.put).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        if (outcome === "resolves") resolveFirst({ data: enabledUser("21:00:00", "07:00:00") })
+        else rejectFirst(new AxiosError("blur failed"))
+        await Promise.resolve()
+      })
+
+      await vi.waitFor(() => {
+        expect(mocks.put).toHaveBeenCalledTimes(2)
+        expect(result.current.dndSaving).toBe(false)
+        expect(result.current.dndEnabled).toBe(false)
+      })
+      expect(mocks.put).toHaveBeenNthCalledWith(2, "/users/me", {
+        preferences: { dnd_enabled: false, dnd_start: null, dnd_end: null },
+      })
+    }
+  )
+
+  it("sends only one request when toggle is triggered twice in the same tick", async () => {
+    let resolvePut!: (value: unknown) => void
+    mocks.put.mockReturnValue(new Promise((resolve) => (resolvePut = resolve)))
+    const { result } = renderHook(() => useDndSettings(vi.fn()))
+
+    act(() => {
+      result.current.handleDndToggle(changeEvent(""), true)
+      result.current.handleDndToggle(changeEvent(""), true)
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolvePut({ data: enabledUser("22:00:00", "07:00:00") })
+      await Promise.resolve()
+    })
+  })
+
+  it("sends only one request when start blur fires twice in the same tick", async () => {
+    mocks.user = enabledUser("22:00:00", "07:00:00")
+    let resolvePut!: (value: unknown) => void
+    mocks.put.mockReturnValue(new Promise((resolve) => (resolvePut = resolve)))
+    const { result } = renderHook(() => useDndSettings(vi.fn()))
+
+    act(() => {
+      result.current.handleDndStartBlur(blurEvent("21:00"))
+      result.current.handleDndStartBlur(blurEvent("20:00"))
+    })
+
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      resolvePut({ data: enabledUser("21:00:00", "07:00:00") })
+      await Promise.resolve()
+    })
+  })
+
+  it("ignores a failed save after the hook unmounts", async () => {
+    const setSnackbar = vi.fn()
+    let rejectPut!: (reason?: unknown) => void
+    mocks.put.mockReturnValueOnce(new Promise((_, reject) => (rejectPut = reject)))
+    const { result, unmount } = renderHook(() => useDndSettings(setSnackbar))
+
+    act(() => {
+      result.current.handleDndToggle(changeEvent(""), true)
+    })
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+
+    unmount()
+    await act(async () => {
+      rejectPut(new AxiosError("offline"))
+      await Promise.resolve()
+    })
+
+    expect(setSnackbar).not.toHaveBeenCalled()
+    expect(mocks.put).toHaveBeenCalledTimes(1)
+  })
+
   it("does not surface the detail of a non-Axios failure", async () => {
     const setSnackbar = vi.fn()
     mocks.put.mockRejectedValue({ response: { data: { detail: "Internal detail" } } })
@@ -712,6 +829,33 @@ describe("useDndSettings", () => {
           preferences: { timezone: "Asia/Yekaterinburg" },
         })
       )
+    })
+
+    it("keeps an edited start time when a timezone report updates the user", async () => {
+      mocks.zone = "Europe/Moscow"
+      mocks.user = quietHoursUser(null)
+      const updatedWithTimezone = quietHoursUser("Europe/Moscow")
+      let resolveZonePut!: (value: unknown) => void
+      mocks.put.mockReturnValueOnce(new Promise((resolve) => (resolveZonePut = resolve)))
+      const { result, rerender } = renderHook(() => useDndSettings(vi.fn()))
+      mocks.setUser.mockImplementation((nextUser: MockUser) => {
+        mocks.user = nextUser
+        rerender()
+      })
+
+      await vi.waitFor(() => expect(mocks.put).toHaveBeenCalledOnce())
+      act(() => {
+        result.current.handleDndStartChange(changeEvent("21:00"))
+      })
+      expect(result.current.dndStart).toBe("21:00")
+
+      await act(async () => {
+        resolveZonePut({ data: updatedWithTimezone })
+        await Promise.resolve()
+      })
+
+      expect(mocks.setUser).toHaveBeenCalledWith(updatedWithTimezone)
+      expect(result.current.dndStart).toBe("21:00")
     })
 
     it.each([

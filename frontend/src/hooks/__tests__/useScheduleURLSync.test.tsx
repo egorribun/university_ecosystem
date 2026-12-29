@@ -318,4 +318,98 @@ describe("useScheduleURLSync", () => {
 
     expect(mockSetParam).not.toHaveBeenCalled()
   })
+
+  type StoreState = Parameters<Parameters<typeof useScheduleUIStore>[0]>[0]
+  const buildState = (offset: number): StoreState => ({
+    weekOffset: offset,
+    hiddenWeekdays: [],
+    showPastLessons: true,
+    compactMode: false,
+    setWeekOffset: mockSetWeekOffset,
+    nextWeek: vi.fn(),
+    previousWeek: vi.fn(),
+    goToCurrentWeek: vi.fn(),
+    toggleWeekday: vi.fn(),
+    togglePastLessons: vi.fn(),
+    toggleCompactMode: vi.fn(),
+    resetPreferences: vi.fn(),
+  })
+
+  const mockUrlWeek = (w: string) => {
+    vi.mocked(useURLState).mockReturnValue({
+      params: { w },
+      setParam: mockSetParam,
+      setParams: vi.fn(),
+    })
+  }
+
+  const outOfRangeWeeks = ["99999999999", "-99999999999", "20000000", "-20000000", "1e+21", "1.5"]
+
+  it.each(outOfRangeWeeks)(
+    "treats out-of-range URL week %s as week 0 on mount when store is non-zero",
+    (raw) => {
+      mockUrlWeek(raw)
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(2)))
+
+      renderHook(() => useScheduleURLSync())
+
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    }
+  )
+
+  it.each(outOfRangeWeeks)(
+    "does not update the store for out-of-range URL week %s when already at week 0",
+    (raw) => {
+      mockUrlWeek(raw)
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(0)))
+
+      renderHook(() => useScheduleURLSync())
+
+      expect(mockSetWeekOffset).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each(["99999999999", "-99999999999"])(
+    "resets the store to week 0 when URL changes to out-of-range week %s after mount",
+    (nextWeek) => {
+      mockUrlWeek("1")
+      vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(1)))
+
+      const { rerender } = renderHook(() => useScheduleURLSync())
+      expect(mockSetWeekOffset).not.toHaveBeenCalled()
+
+      mockUrlWeek(nextWeek)
+      act(() => {
+        rerender()
+      })
+
+      expect(mockSetWeekOffset).toHaveBeenCalledWith(0)
+    }
+  )
+
+  it("normalizes negative zero in the URL to positive zero", () => {
+    mockUrlWeek("-0")
+    vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(2)))
+
+    renderHook(() => useScheduleURLSync())
+
+    expect(mockSetWeekOffset).toHaveBeenCalledTimes(1)
+    expect(mockSetWeekOffset.mock.calls[0]?.[0]).toBe(0)
+    expect(Object.is(mockSetWeekOffset.mock.calls[0]?.[0], 0)).toBe(true)
+  })
+
+  it.each([
+    ["-52", -52],
+    ["-2", -2],
+    ["0", 0],
+    ["2", 2],
+    ["100", 100],
+  ])("syncs valid offset %s from the URL on mount", (raw, expected) => {
+    mockUrlWeek(raw)
+    vi.mocked(useScheduleUIStore).mockImplementation((selector) => selector(buildState(5)))
+
+    renderHook(() => useScheduleURLSync())
+
+    expect(mockSetWeekOffset).toHaveBeenCalledWith(expected)
+  })
 })

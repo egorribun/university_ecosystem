@@ -88,9 +88,9 @@ describe("LessonCard", () => {
     expect(getLessonAccentClass("PRACTICE")).toBe("sched-accent-practice")
     expect(getLessonAccentClass("lab-work")).toBe("sched-accent-lab")
     expect(getLessonAccentClass("project-seminar")).toBe("sched-accent-project")
-    expect(getLessonAccentClass("seminar")).toBe("sched-accent-default")
-    expect(getLessonAccentClass(null)).toBe("sched-accent-default")
-    expect(getLessonAccentClass(undefined)).toBe("sched-accent-default")
+    expect(getLessonAccentClass("seminar")).toBe("")
+    expect(getLessonAccentClass(null)).toBe("")
+    expect(getLessonAccentClass(undefined)).toBe("")
   })
 
   it("renders the rich card and handles click, keyboard, and delete actions", async () => {
@@ -240,7 +240,7 @@ describe("LessonCard", () => {
       />
     )
     const compactCard = container.firstElementChild!
-    expect(compactCard).toHaveClass("gap-1", "p-2.5")
+    expect(compactCard).toHaveClass("sched-card-item", "gap-1", "p-2.5")
     expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand")
     expect(compactCard).not.toHaveAttribute("role")
     expect(compactCard).toHaveStyle({ "--sched-progress": "0" })
@@ -258,7 +258,13 @@ describe("LessonCard", () => {
       />
     )
     const fullCard = container.firstElementChild!
-    expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
+    expect(fullCard).toHaveClass(
+      "sched-card-item",
+      "sched-accent-lab",
+      "gap-1.5",
+      "p-3",
+      "cursor-pointer"
+    )
     expect(fullCard).not.toHaveClass("sched-conflict", "border-brand")
     expect(fullCard).not.toHaveAttribute("role")
     const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
@@ -535,7 +541,7 @@ describe("LessonCard", () => {
     ["physics-lab", "sched-accent-lab"],
     ["final-project", "sched-accent-project"],
     ["LAB-WORK", "sched-accent-lab"],
-    ["", "sched-accent-default"],
+    ["", ""],
   ])("finds the accent of lesson type %j anywhere in its name", (lessonType, accent) => {
     expect(getLessonAccentClass(lessonType)).toBe(accent)
   })

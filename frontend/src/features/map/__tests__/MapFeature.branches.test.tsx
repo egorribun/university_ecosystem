@@ -103,20 +103,28 @@ vi.mock("@/hooks/useURLState", () => ({
 vi.mock("@/hooks/useTimeOfDay", () => ({ useTimeOfDay: () => "afternoon" }))
 vi.mock("@/hooks/useSeason", () => ({ useSeason: () => "spring" }))
 
-const nextLesson = vi.hoisted(() => ({ value: null as { building: string } | null }))
-vi.mock("@/hooks/useNextLesson", () => ({ useNextLesson: () => nextLesson.value }))
-
 const scheduleData = vi.hoisted(() => ({
+  nextLesson: null as { room: string; subject: string } | null,
+  timeLeftShort: "",
   todayLessons: [{ id: "lesson-1" }] as unknown[],
   isOwnGroupSelected: false,
 }))
 vi.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
+    nextLesson: scheduleData.nextLesson,
+    timeLeftShort: scheduleData.timeLeftShort,
     todayLessons: scheduleData.todayLessons,
     isOwnGroupSelected: scheduleData.isOwnGroupSelected,
   }),
 }))
-const sidebarProps = vi.hoisted(() => ({ current: null as { todayLessons?: unknown } | null }))
+const sidebarProps = vi.hoisted(() => ({
+  current: null as {
+    building?: { letter?: string } | undefined
+    selectedFloor?: number | undefined
+    selectedRoom?: string | null | undefined
+    todayLessons?: unknown
+  } | null,
+}))
 vi.mock("@/components/map/MapSidebar", async (importOriginal) => {
   const actual = await importOriginal<_MockedMapSidebarModule>()
   return {
@@ -208,7 +216,8 @@ beforeEach(() => {
   urlState.setParams = vi.fn((..._a: unknown[]) => undefined)
   i18nMock.resolvedLanguage = "en"
   i18nMock.language = "en"
-  nextLesson.value = null
+  scheduleData.nextLesson = null
+  scheduleData.timeLeftShort = ""
   scheduleData.isOwnGroupSelected = false
   sidebarProps.current = null
   weather.value = undefined
@@ -568,14 +577,17 @@ describe("MapFeature — orchestration handlers", () => {
   })
 
   it("forwards nextLesson building as the highlighted building (branch 260)", async () => {
-    nextLesson.value = { building: "ПА" }
+    scheduleData.nextLesson = { room: "ПА-201", subject: "Physics" }
+    scheduleData.timeLeftShort = "10m"
+    scheduleData.isOwnGroupSelected = true
     renderFeature()
     await whenMapMounted()
     expect(mapProps.current!.highlightedBuilding).toBe("ПА")
   })
 
   it("forwards null highlighted building when there is no next lesson", async () => {
-    nextLesson.value = null
+    scheduleData.nextLesson = null
+    scheduleData.timeLeftShort = ""
     renderFeature()
     await whenMapMounted()
     expect(mapProps.current!.highlightedBuilding).toBeNull()
@@ -713,12 +725,12 @@ describe("MapFeature — Escape key + locale fallback", () => {
     await whenMapMounted()
     act(() => getSelectBuilding()("ГУК"))
     fireEvent.click(screen.getByRole("button", { name: "weather.ariaLabel" }))
-    const panel = screen.getByRole("dialog", { name: "weather.hourlyForecast" })
+    const panel = screen.getByRole("dialog", { name: "weather.detailsTitle" })
     const close = within(panel).getByRole("button", { name: "common:buttons.close" })
     close.focus()
     expect(close).toHaveFocus()
     fireEvent.keyDown(close, { key: "Escape" })
-    expect(screen.queryByRole("dialog", { name: "weather.hourlyForecast" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "weather.detailsTitle" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
   })
 
@@ -747,10 +759,10 @@ describe("MapFeature — Escape key + locale fallback", () => {
     expect(screen.getByRole("listbox")).toBeInTheDocument()
     fireEvent.keyDown(search, { key: "Escape" })
     expect(screen.queryByRole("listbox")).not.toBeInTheDocument()
-    expect(screen.getByRole("dialog", { name: "weather.hourlyForecast" })).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "weather.detailsTitle" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
     fireEvent.keyDown(search, { key: "Escape" })
-    expect(screen.queryByRole("dialog", { name: "weather.hourlyForecast" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "weather.detailsTitle" })).not.toBeInTheDocument()
     expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
     fireEvent.keyDown(search, { key: "Escape" })
     expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
@@ -780,7 +792,7 @@ describe("MapFeature — Escape key + locale fallback", () => {
     expect(close).toHaveFocus()
     fireEvent.keyDown(close, { key: "Escape" })
     expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
-    expect(screen.getByRole("dialog", { name: "weather.hourlyForecast" })).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "weather.detailsTitle" })).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
   })
 
@@ -802,5 +814,188 @@ describe("MapFeature — Escape key + locale fallback", () => {
     await whenMapMounted()
     // Still renders the themed root — getCampusBuildings(language) succeeds.
     expect(container.querySelector(".map-theme")).not.toBeNull()
+  })
+})
+
+describe("MapFeature — fullscreen overlay isolation", () => {
+  let originalFullscreenDescriptor: PropertyDescriptor | undefined
+
+  function setFullscreenElement(element: Element | null) {
+    Object.defineProperty(document, "fullscreenElement", {
+      configurable: true,
+      get: () => element,
+    })
+  }
+
+  function dispatchFullscreenChange(element: Element | null) {
+    setFullscreenElement(element)
+    document.dispatchEvent(new Event("fullscreenchange"))
+  }
+
+  beforeEach(() => {
+    originalFullscreenDescriptor = Object.getOwnPropertyDescriptor(document, "fullscreenElement")
+    setFullscreenElement(null)
+  })
+
+  afterEach(() => {
+    if (originalFullscreenDescriptor) {
+      Object.defineProperty(document, "fullscreenElement", originalFullscreenDescriptor)
+    } else {
+      Reflect.deleteProperty(document, "fullscreenElement")
+    }
+  })
+
+  it("hides an open sidebar and closes shortcuts overlay when entering fullscreen, then restores the sidebar on exit", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    act(() => getSelectBuilding()("ГУК"))
+    act(() => ksOptions.current!.onToggleShortcuts())
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+  })
+
+  it("tracks building selection while blocking shortcuts overlay and search focus during fullscreen, then opens the sidebar on exit", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector<HTMLElement>("[data-map-fullscreen-root]")!
+    viewport.focus()
+    act(() => dispatchFullscreenChange(viewport))
+
+    act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+    act(() => ksOptions.current!.onToggleShortcuts())
+    act(() => ksOptions.current!.onFocusSearch())
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+    expect(screen.getByTestId("search-input")).not.toHaveFocus()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+  })
+
+  it.each(["none", "document body"] as const)(
+    "keeps normal overlay and search behavior when fullscreen element is %s",
+    async (target) => {
+      renderFeature()
+      await whenMapMounted()
+
+      act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+      act(() => ksOptions.current!.onToggleShortcuts())
+      act(() => dispatchFullscreenChange(target === "none" ? null : document.body))
+
+      expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+      expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+
+      act(() => ksOptions.current!.onToggleShortcuts())
+      expect(screen.queryByRole("dialog", { name: "shortcuts.title" })).not.toBeInTheDocument()
+
+      act(() => ksOptions.current!.onFocusSearch())
+      expect(screen.getByTestId("search-input")).toHaveFocus()
+    }
+  )
+
+  it("restores normal overlay and search shortcut behavior after exiting fullscreen", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+    expect(() => act(() => dispatchFullscreenChange(null))).not.toThrow()
+
+    act(() => ksOptions.current!.onFocusSearch())
+    expect(screen.getByTestId("search-input")).toHaveFocus()
+
+    act(() => ksOptions.current!.onSelectBuilding("ГУК"))
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+
+    act(() => ksOptions.current!.onToggleShortcuts())
+    expect(screen.getByRole("dialog", { name: "shortcuts.title" })).toBeInTheDocument()
+  })
+
+  it("tracks room navigation from search during fullscreen and opens the sidebar on exit", async () => {
+    renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    act(() => fireEvent.click(screen.getByTestId("search-room")))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    const floorGroup = screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    expect(within(floorGroup).getByRole("radio", { name: "2" })).toHaveAttribute(
+      "aria-checked",
+      "true"
+    )
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
+    expect(sidebarProps.current?.selectedFloor).toBe(2)
+    expect(sidebarProps.current?.selectedRoom).toBe("ГУК-201")
+  })
+
+  it("tracks building place navigation during fullscreen and opens the sidebar on exit", async () => {
+    const { rerender } = renderFeature()
+    await whenMapMounted()
+
+    const viewport = document.querySelector("[data-map-fullscreen-root]")!
+    act(() => dispatchFullscreenChange(viewport))
+
+    urlState.params = { place: "ГУК" }
+    rerender(
+      <Suspense fallback={null}>
+        <MapFeature />
+      </Suspense>
+    )
+
+    expect(urlState.setParams).toHaveBeenCalledWith({ place: undefined })
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(
+      screen.queryByRole("radiogroup", { name: "floorPlan.selectFloor" })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "sidebar.close" })).not.toBeInTheDocument()
+
+    act(() => dispatchFullscreenChange(null))
+
+    expect(mapProps.current?.selectedBuilding).toBe("ГУК")
+    expect(screen.getByRole("radiogroup", { name: "floorPlan.selectFloor" })).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "sidebar.close" })).toBeInTheDocument()
+    expect(sidebarProps.current?.building?.letter).toBe("ГУК")
   })
 })

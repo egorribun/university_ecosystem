@@ -23,7 +23,10 @@ vi.mock("@tanstack/react-router", () => ({
 vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: state.language }),
 }))
-vi.mock("@/contexts/CampusTimezoneContext", () => ({ useCampusTimezone: () => "UTC" }))
+vi.mock("@/contexts/CampusTimezoneContext", () => ({
+  useCampusTimezone: () => "UTC",
+  useCampusDisplayTimezone: () => "UTC",
+}))
 vi.mock("@/hooks/useMinuteClock", () => ({
   useMinuteClock: () => Date.parse("2026-11-08T09:00:00Z"),
 }))
@@ -99,8 +102,8 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     expect(button).toHaveAccessibleName("Open laboratory")
     expect(button).toHaveAccessibleDescription(
       language === "en"
-        ? "Published on November 08, 2026 at 10:30 10:30 Room 204"
-        : "Опубликовано: 08 ноября 2026 г. в 10:30 10:30 Room 204"
+        ? "Starts on November 08, 2026 at 10:30 10:30 Room 204"
+        : "Начало: 08 ноября 2026 г. в 10:30 10:30 Room 204"
     )
     fireEvent.click(button)
     expect(state.navigate).toHaveBeenCalledWith({ to: "/events/$id", params: { id: "event-1" } })

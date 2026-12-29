@@ -33,7 +33,6 @@ type Config struct {
 	NatsPassword   string
 	NatsAuthToken  string
 	AllowedOrigins []string
-	SentryDSN      string
 	Environment    string
 	// BackendURL is the internal base URL of the Python FastAPI service.
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
@@ -42,14 +41,11 @@ type Config struct {
 	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
 	// is authenticated by a one-time ticket, not by a token.
 	JWKSURL string
-	// TrustedProxies is a list of IP addresses or CIDR ranges that are allowed
-	// to provide the real client IP via X-Forwarded-For.
-	TrustedProxies []string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
 	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
 	TrustedProxiesSet map[string]struct{}
-	// TrustedCIDRs holds parsed CIDR blocks from TrustedProxies entries that
+	// TrustedCIDRs holds parsed CIDR blocks from TRUSTED_PROXIES entries that
 	// contain a "/" (i.e. are CIDR notation).
 	// enables proper multi-hop XFF chain traversal
 	// for CDN → Cloudflare → ingress → pod deployments.
@@ -287,6 +283,10 @@ func LoadConfig() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	sendBufferSize := getEnvInt("WS_SEND_BUFFER_SIZE", 256)
+	if sendBufferSize <= 0 {
+		return nil, fmt.Errorf("WS_SEND_BUFFER_SIZE must be greater than zero")
+	}
 	return &Config{
 		Port:          getEnv("WS_HUB_PORT", "8081"),
 		MetricsAddr:   getEnv("WS_HUB_METRICS_ADDR", "127.0.0.1:9108"),
@@ -294,18 +294,16 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		SentryDSN:     getEnv("SENTRY_DSN", ""),
 		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.
 		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}),
-		TrustedProxies:         trustedProxies,
 		TrustedProxiesSet:      trustedProxiesSet,
 		TrustedCIDRs:           trustedCIDRs,
 		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
 		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
-		SendBufferSize:         getEnvInt("WS_SEND_BUFFER_SIZE", 256),
+		SendBufferSize:         sendBufferSize,
 		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
 		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),
 		InternalSecret:         internalSecret, // no default — empty secret allows HMAC forgery

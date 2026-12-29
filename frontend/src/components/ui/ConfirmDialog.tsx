@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useEffect, useId, useRef } from "react"
 import { cn } from "@/utils/cn"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -44,6 +44,16 @@ export function ConfirmDialog({
     // Handle Escape without releasing containment until the owner closes the dialog.
     escapeDeactivates: false,
   })
+  const wasLoadingRef = useRef(isLoading)
+  useEffect(() => {
+    const wasLoading = wasLoadingRef.current
+    wasLoadingRef.current = isLoading
+    if (!open || isLoading || !wasLoading) return
+    const dialog = dialogRef.current!
+    if (!dialog.contains(document.activeElement)) {
+      dialog.focus({ preventScroll: true })
+    }
+  }, [isLoading, open, dialogRef])
 
   return (
     <BodyPortal>
@@ -79,7 +89,7 @@ export function ConfirmDialog({
               animate={{ scale: 1, opacity: 1, y: 0 }}
               exit={omitWhenReducedMotion(prefersReducedMotion, { scale: 0.9, opacity: 0, y: 20 })}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
+              className="w-full max-w-[28rem] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border border-border-subtle bg-surface text-text-primary shadow-md"
             >
               <div className="flex flex-col gap-4 p-6 sm:p-8">
                 <h3 id={titleId} className="text-xl font-semibold tracking-tight">

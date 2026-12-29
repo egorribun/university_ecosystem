@@ -109,4 +109,53 @@ describe("ScheduleCard lesson types", () => {
     // The lesson meta beside it keeps the row's 14px.
     expectBaseUtility(chip.parentElement!, "font-size", "var(--text-sm)")
   })
+
+  it("displays only the teacher when room is missing", async () => {
+    await i18n.changeLanguage("en")
+    scheduleState.data = [
+      {
+        ...lesson("1", "lecture", "09:00"),
+        room: null,
+        teacher: "Ivanov",
+      },
+    ]
+    render(<ScheduleCard time={NOW} userRole="student" userGroupId="group-1" />)
+    const item = within(screen.getByRole("list")).getByRole("listitem")
+    expect(item).toHaveTextContent("Ivanov")
+    expect(item.textContent).not.toContain(" · ")
+    expect(item.textContent).not.toContain("Room")
+    expect(item.textContent).not.toContain("ауд.")
+  })
+
+  it("displays only the room without a leading separator when teacher is missing", async () => {
+    await i18n.changeLanguage("en")
+    scheduleState.data = [
+      {
+        ...lesson("1", "lecture", "09:00"),
+        teacher: null,
+        room: "305",
+      },
+    ]
+    render(<ScheduleCard time={NOW} userRole="student" userGroupId="group-1" />)
+    const item = within(screen.getByRole("list")).getByRole("listitem")
+    expect(item).toHaveTextContent("Room 305")
+    expect(item.textContent).not.toContain(" · ")
+  })
+
+  it("omits the metadata row when both teacher and room are missing", async () => {
+    await i18n.changeLanguage("en")
+    scheduleState.data = [
+      {
+        ...lesson("1", "lecture", "09:00"),
+        teacher: null,
+        room: null,
+      },
+    ]
+    render(<ScheduleCard time={NOW} userRole="student" userGroupId="group-1" />)
+    const item = within(screen.getByRole("list")).getByRole("listitem")
+    expect(item.querySelector(".opacity-heavy")).toBeNull()
+    expect(item.textContent).not.toContain(" · ")
+    expect(item.textContent).not.toContain("Room")
+    expect(item.textContent).not.toContain("ауд.")
+  })
 })

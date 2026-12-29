@@ -1103,6 +1103,7 @@ const auditNodeSuites = [
   "scripts/news-error-states.test.mjs",
   "scripts/ui-barrel-boundary.test.mjs",
   "scripts/validate-css-token-closure.test.mjs",
+  "scripts/server-csp.test.mjs",
 ]
 
 const auditCoverageStage = [

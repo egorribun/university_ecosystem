@@ -16,6 +16,9 @@ BACKUP_RULES = "infrastructure/observability/alerts/backup.yaml"
 WS_HUB_RULES = "infrastructure/observability/alerts/ws-hub.yaml"
 # The alert rules of the nightly audit chain check, loaded by the same Prometheus.
 AUDIT_RULES = "infrastructure/observability/alerts/audit-chain.yaml"
+# The alert rules of the gateway L1 cache and event image cleanup, loaded by the
+# same Prometheus.
+GATEWAY_RULES = "infrastructure/observability/alerts/gateway.yaml"
 
 # Series of the backup alert cases.
 BACKUP_TARGET = 'instance="10.0.0.2:9103",job="backup-agent"'
@@ -82,12 +85,16 @@ def rules() -> dict[str, object]:
     audit = yaml.safe_load((ROOT / AUDIT_RULES).read_text(encoding="utf-8"))
     if not isinstance(audit["groups"], list) or not audit["groups"]:
         raise ValueError("Expected nonempty audit chain alert groups")
+    gateway = yaml.safe_load((ROOT / GATEWAY_RULES).read_text(encoding="utf-8"))
+    if not isinstance(gateway["groups"], list) or not gateway["groups"]:
+        raise ValueError("Expected nonempty gateway alert groups")
     return {
         "groups": [
             *k8s_groups,
             *backup["groups"],
             *ws_hub["groups"],
             *audit["groups"],
+            *gateway["groups"],
         ]
     }
 
@@ -226,6 +233,46 @@ def audit_cases() -> list[dict[str, object]]:
     ]
 
 
+def gateway_cases() -> list[dict[str, object]]:
+    """High L1 cache eviction rate and refused image cleanup both fire."""
+    evictions = 'gateway_l1_cache_evictions_total{job="gateway"}'
+    hits = 'gateway_l1_cache_hits_total{job="gateway"}'
+    misses = 'gateway_l1_cache_misses_total{job="gateway"}'
+    cleanup_errors = 'periodic_task_event_image_cleanup_errors_total{job="backend"}'
+    return [
+        alert_case(
+            "GatewayL1CacheEfficiencyLow-high",
+            {evictions: "0+3x20", hits: "0+2x20", misses: "0+2x20"},
+            [
+                ("5m", "pending", 1),
+                ("5m", "firing", 0),
+                ("5m30s", "pending", 0),
+                ("5m30s", "firing", 1),
+            ],
+        ),
+        alert_case(
+            "GatewayL1CacheEfficiencyLow-low",
+            {evictions: "0+1x20", hits: "0+2x20", misses: "0+2x20"},
+            [("6m", "pending", 0), ("6m", "firing", 0)],
+        ),
+        alert_case(
+            "EventImageCleanupRefused-high",
+            {cleanup_errors: "0 1+0x36"},
+            [
+                ("15m", "pending", 1),
+                ("15m", "firing", 0),
+                ("15m30s", "pending", 0),
+                ("15m30s", "firing", 1),
+            ],
+        ),
+        alert_case(
+            "EventImageCleanupRefused-low",
+            {cleanup_errors: "5+0x36"},
+            [("16m", "pending", 0), ("16m", "firing", 0)],
+        ),
+    ]
+
+
 def long_cases() -> list[dict[str, object]]:
     """Checks hours and days ahead: how far back the rules still see a sample.
 
@@ -350,7 +397,7 @@ def fixture() -> dict[str, object]:
     return {
         "rule_files": ["rules.json"],
         "evaluation_interval": "30s",
-        "tests": [*tests, *backup_cases(), *audit_cases()],
+        "tests": [*tests, *backup_cases(), *audit_cases(), *gateway_cases()],
     }
 
 

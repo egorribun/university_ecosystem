@@ -229,6 +229,18 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
     assert f"Do not use `SKIP={semgrep_hook['id']}`" in runbook
 
 
+def test_busybox_closure_does_not_claim_the_scan_of_a_later_frontend_image() -> None:
+    runbook = _read_text("docs/DEPENDENCY_COOLDOWN_EMERGENCY.md")
+    start = runbook.index(
+        "Closure, 2026-12-25: this exception is closed. Both releases"
+    )
+    closure = " ".join(runbook[start : runbook.index("\n## ", start)].split())
+    # The cited run scanned the commit before the Node 24.24.0 base image.
+    assert "which has the same two Dockerfiles" not in closure
+    assert "`frontend.Dockerfile` still used `node:24.21.0-alpine`" in closure
+    assert "does not cover a later base image" in closure
+
+
 def test_all_external_production_dependencies_have_upper_bounds() -> None:
     """Prevent future lock refreshes from silently widening major versions."""
 
@@ -349,6 +361,22 @@ def test_opentelemetry_lock_rejects_api_sdk_and_experimental_drift() -> None:
         lock = json.loads(baseline)
         del lock["packages"][f"node_modules/@opentelemetry/{name}"]
         assert _opentelemetry_lock_problems(json.dumps(lock)), name
+
+
+def test_opentelemetry_override_holds_no_package_below_its_declared_core() -> None:
+    """An override below an exact requirement runs that package on an older core."""
+    manifest = json.loads(_read_text("frontend/package.json"))
+    packages = json.loads(_read_text("frontend/package-lock.json"))["packages"]
+    core = packages["node_modules/@opentelemetry/core"]["version"]
+    assert manifest["overrides"]["@opentelemetry/core"] == core
+    exact = {
+        required
+        for record in packages.values()
+        if (required := record.get("dependencies", {}).get("@opentelemetry/core", ""))
+        and required[0].isdigit()
+    }
+    assert exact
+    assert max(map(_version_tuple, exact)) <= _version_tuple(core)
 
 
 def test_opentelemetry_manifest_and_dependabot_preserve_reviewed_generation() -> None:

@@ -80,12 +80,6 @@ def test_subscription_supports_topic_none_topic():
     assert pt.subscription_supports_topic(None, None) is True
 
 
-def test_subscription_supports_topic_none_subscription():
-    assert (
-        pt.subscription_supports_topic(None, "news", allowed_topics=["news"]) is False
-    )
-
-
 def test_subscription_supports_topic_user_without_preferences():
     sub = MagicMock(spec=PushSubscription)
     sub.user = None

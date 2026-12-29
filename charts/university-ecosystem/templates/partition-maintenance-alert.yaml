@@ -15,7 +15,7 @@ spec:
     - name: partition-maintenance
       rules:
         - alert: PartitionMaintenanceJobFailed
-          expr: sum(kube_job_status_failed{namespace={{ .Release.Namespace | quote }}, job_name=~{{ printf "%s-[0-9]+" $cronJobName | quote }}}) > 0
+          expr: sum(kube_job_failed{namespace={{ .Release.Namespace | quote }}, job_name=~{{ printf "%s-[0-9]+" $cronJobName | quote }}, condition="true"}) > 0
           for: 0m
           labels:
             severity: critical

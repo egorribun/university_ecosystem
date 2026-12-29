@@ -169,8 +169,8 @@ func TestRedactAnyHandlesCommonStructuredValues(t *testing.T) {
 	if got := redactReflect(reflect.ValueOf([]byte("nested@example.edu")), 0); got != redactedEmail {
 		t.Fatalf("byte slice was not redacted: %#v", got)
 	}
-	if got := redactReflect(reflect.ValueOf([2]string{"nested@example.edu", "safe"}), 0); got == nil {
-		t.Fatal("array was dropped")
+	if got := redactReflect(reflect.ValueOf([2]string{"nested@example.edu", "safe"}), 0); got == nil || strings.Contains(fmt.Sprint(got), "nested@example.edu") || !strings.Contains(fmt.Sprint(got), redactedEmail) {
+		t.Fatalf("array PII was not redacted: %#v", got)
 	}
 	if got := redactReflect(reflect.ValueOf(time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)), 0); got == nil {
 		t.Fatal("struct value was dropped")
@@ -192,14 +192,14 @@ func TestRedactAnyHandlesCommonStructuredValues(t *testing.T) {
 	if got := redactReflect(reflect.ValueOf(42), 0); got != 42 {
 		t.Fatalf("numeric value changed: %#v", got)
 	}
-	if got := redactReflect(reflect.ValueOf(map[int]string{7: "nested@example.edu"}), 0); got == nil {
-		t.Fatal("numeric-key map was dropped")
+	if got := redactReflect(reflect.ValueOf(map[int]string{7: "nested@example.edu"}), 0); got == nil || strings.Contains(fmt.Sprint(got), "nested@example.edu") || !strings.Contains(fmt.Sprint(got), redactedEmail) {
+		t.Fatalf("numeric-key map PII was not redacted: %#v", got)
 	}
 	if got := redactReflect(reflect.ValueOf(map[string]string{"nested@example.edu": "safe"}), 0); got == nil || strings.Contains(fmt.Sprint(got), "nested@example.edu") {
 		t.Fatalf("map key PII was not redacted: %#v", got)
 	}
-	if got := redactReflect(reflect.ValueOf([]string{"nested@example.edu", "safe"}), 0); got == nil {
-		t.Fatal("string slice was dropped")
+	if got := redactReflect(reflect.ValueOf([]string{"nested@example.edu", "safe"}), 0); got == nil || strings.Contains(fmt.Sprint(got), "nested@example.edu") || !strings.Contains(fmt.Sprint(got), redactedEmail) {
+		t.Fatalf("string slice PII was not redacted: %#v", got)
 	}
 	if got := redactReflect(reflect.ValueOf((*string)(nil)), 0); got != nil {
 		t.Fatalf("nil pointer changed: %#v", got)
@@ -222,8 +222,8 @@ func TestRedactAnyHandlesCommonStructuredValues(t *testing.T) {
 	hiddenMap := struct {
 		value map[hiddenKey]string
 	}{value: map[hiddenKey]string{{Value: "email@example.edu"}: "safe"}}
-	if got := redactReflect(reflect.ValueOf(hiddenMap).Field(0), 0); got == nil {
-		t.Fatal("unexported map was dropped")
+	if got := redactReflect(reflect.ValueOf(hiddenMap).Field(0), 0); got == nil || strings.Contains(fmt.Sprint(got), "email@example.edu") || !strings.Contains(fmt.Sprint(got), "[REDACTED_KEY]") {
+		t.Fatalf("unexported map key PII was not redacted: %#v", got)
 	}
 	hiddenChan := struct {
 		value chan int

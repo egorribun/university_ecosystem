@@ -101,6 +101,7 @@ async def test_non_admin_creator_links_self_on_update(
         schedule_id,
         data,
         actor_id=actor_id,
+        actor_role=role,
         tenant_id=tenant_id,
     )
 
@@ -180,6 +181,7 @@ async def test_non_admin_creator_keeps_current_teacher_link_on_update() -> None:
         schedule_id,
         data,
         actor_id=actor_id,
+        actor_role=UserRole.TEACHER,
         tenant_id=tenant_id,
     )
 
@@ -220,6 +222,7 @@ async def test_non_admin_creator_clears_teacher_link_to_none_on_update() -> None
         schedule_id,
         data,
         actor_id=actor_id,
+        actor_role=UserRole.TEACHER,
         tenant_id=tenant_id,
     )
 
@@ -262,6 +265,7 @@ async def test_non_admin_creator_omits_teacher_link_on_update() -> None:
         schedule_id,
         data,
         actor_id=actor_id,
+        actor_role=UserRole.TEACHER,
         tenant_id=tenant_id,
     )
 
@@ -307,6 +311,7 @@ async def test_admin_links_another_user_on_update(
         schedule_id,
         data,
         actor_id=actor_id,
+        actor_role=UserRole.ADMIN,
         tenant_id=tenant_id,
     )
 

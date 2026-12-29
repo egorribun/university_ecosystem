@@ -154,7 +154,11 @@ const harness = vi.hoisted(() => {
         rawSchedule: updated,
       }
       emit()
-      return updated
+      return {
+        schedule: updated,
+        isCurrent: () => true,
+        invalidate: vi.fn().mockResolvedValue(undefined),
+      }
     },
   }
 })

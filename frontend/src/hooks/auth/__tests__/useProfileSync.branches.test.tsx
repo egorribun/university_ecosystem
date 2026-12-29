@@ -79,6 +79,7 @@ type HarnessOpts = {
   updateSessionSigningKey?: (key: string | null) => void
   ensureSessionSigningKey?: () => Promise<string | null>
   queryClient?: ReturnType<typeof createQueryClient>
+  ssrAuthHint?: Parameters<typeof useProfileSync>[4]
 }
 
 const renderProfileSync = (opts: HarnessOpts = {}) => {
@@ -109,7 +110,8 @@ const renderProfileSync = (opts: HarnessOpts = {}) => {
         updateSessionSigningKey,
         signingKeyRef,
         promiseRef,
-        ensureSessionSigningKey
+        ensureSessionSigningKey,
+        opts.ssrAuthHint
       )
     },
     { wrapper }
@@ -1444,6 +1446,40 @@ describe("useProfileSync — auto-fetch effect", () => {
     expect(result.current.user).toBeNull()
   })
 
+  const refuseProfile = (data: unknown) =>
+    vi.spyOn(api, "get").mockImplementation((url) => {
+      if (url === "/users/me") {
+        return Promise.reject({ isAxiosError: true, response: { status: 403, data } })
+      }
+      throw new Error(`Unexpected url: ${url}`)
+    })
+  const serverRendered = { isAuth: true, user: { role: "teacher" } } as const
+
+  it("signs a server-rendered visit out when a 403 says the session is revoked", async () => {
+    refuseProfile({ type: "https://api.university.edu/probs/session-revoked" })
+
+    const { result, updateSessionSigningKey } = renderProfileSync({
+      ssrAuthHint: serverRendered,
+    })
+
+    await waitFor(() => expect(result.current.user).toBeNull())
+    expect(updateSessionSigningKey).toHaveBeenCalledWith(null)
+  })
+
+  it("keeps a server-rendered visit signed in after an ordinary 403", async () => {
+    refuseProfile({ detail: "forbidden" })
+
+    await withExpectedConsole("error", "Failed to fetch current user", async () => {
+      const { result, updateSessionSigningKey } = renderProfileSync({
+        ssrAuthHint: serverRendered,
+      })
+
+      await waitFor(() => expect(useAuthStore.getState().sessionUnknown).toBe(true))
+      expect(result.current.user?.id).toBe("ssr-stub")
+      expect(updateSessionSigningKey).not.toHaveBeenCalledWith(null)
+    })
+  })
+
   it("logs but does not clear on a non-401 server error (e.g. 500)", async () => {
     resetStrictConsoleDiagnostics()
     vi.spyOn(api, "get").mockImplementation((url) => {
@@ -2171,7 +2207,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     }
   })
 
-  it("a BroadcastChannel 'mfa-pending' message surfaces the pending challenge", async () => {
+  it("keeps its own challenge when another tab announces a sign-in challenge", async () => {
     let inbound: { emit: (data: unknown) => void } | undefined
     class DeterministicBroadcastChannel {
       private listener?: (event: MessageEvent) => void
@@ -2195,13 +2231,21 @@ describe("useProfileSync — cross-tab sync effect", () => {
 
     await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
 
-    const payload = { ticket: "broadcast-ticket", methods: ["totp"] } as any
+    // The challenge of this tab's open step-up dialog.
+    const own = { ticket: "own-ticket", methods: ["totp"], reason: "step-up" } as never
     await act(async () => {
-      inbound?.emit({ type: "mfa-pending", payload })
+      result.current.updatePendingMfa(own, { broadcast: false })
+    })
+    // Someone else's sign-in in another tab, as an older version still sends it.
+    await act(async () => {
+      inbound?.emit({
+        type: "mfa-pending",
+        payload: { ticket: "broadcast-ticket", methods: ["totp"], reason: "login" },
+      })
       await Promise.resolve()
     })
 
-    await waitFor(() => expect(result.current.pendingMfa).toEqual(payload))
+    expect(result.current.pendingMfa).toEqual(own)
   })
 
   it("a BroadcastChannel 'mfa-cleared' message clears the pending challenge", async () => {
@@ -2277,16 +2321,15 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
     await act(async () => {
-      channels[0]!.emit({
-        type: "mfa-pending",
-        payload: { ticket: "remote", methods: [] },
+      view.result.current.updatePendingMfa({ ticket: "own", methods: [] } as never, {
+        broadcast: false,
       })
+    })
+    await act(async () => {
+      channels[0]!.emit({ type: "mfa-cleared" })
       await Promise.resolve()
     })
-    expect(view.result.current.pendingMfa).toEqual({
-      ticket: "remote",
-      methods: [],
-    })
+    expect(view.result.current.pendingMfa).toBeNull()
     expect(channels[0]!.posts).toEqual([])
     view.unmount()
   })
@@ -2310,24 +2353,20 @@ describe("useProfileSync — cross-tab sync effect", () => {
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
 
+    const local = { ticket: "local", methods: [] } as never
     await act(async () => {
-      view.result.current.updatePendingMfa({ ticket: "local", methods: [] } as any, {
-        broadcast: false,
-      })
+      view.result.current.updatePendingMfa(local, { broadcast: false })
+      view.result.current.updatePendingMfa(null, { broadcast: false })
       await Promise.resolve()
     })
-    expect(channels[0]!.posts).toEqual([])
+    expect(channels.flatMap((channel) => channel.posts)).toEqual([])
 
     await act(async () => {
-      view.result.current.updatePendingMfa({
-        ticket: "local",
-        methods: [],
-      } as any)
+      view.result.current.updatePendingMfa(local)
+      view.result.current.updatePendingMfa(null)
       await Promise.resolve()
     })
-    expect(channels.at(-1)?.posts).toEqual([
-      { type: "mfa-pending", payload: { ticket: "local", methods: [] } },
-    ])
+    expect(channels.flatMap((channel) => channel.posts)).toEqual([{ type: "mfa-cleared" }])
     view.unmount()
   })
 
@@ -2359,6 +2398,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
     vi.spyOn(api, "get").mockReturnValue(new Promise<never>(() => undefined) as never)
     const view = renderProfileSync({ signingKey: mockSigningKey })
     await waitFor(() => expect(channels).toHaveLength(1))
+    localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, "other-tab-envelope")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     removeItem.mockClear()
@@ -2369,6 +2409,7 @@ describe("useProfileSync — cross-tab sync effect", () => {
       await Promise.resolve()
     })
     expect(channels[0]!.posts).toEqual([])
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe("other-tab-envelope")
     expect(removeItem).not.toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
     expect(setItem).not.toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY, expect.anything())
     expect(setItem).not.toHaveBeenCalledWith(PROFILE_CACHE_VERSION_KEY, expect.anything())
@@ -2999,6 +3040,11 @@ describe("useProfileSync — cross-tab sync effect", () => {
           expect(result.current.pendingMfa).toMatchObject({
             ticket: "channel-error",
           })
+          // Only the end of a challenge is announced to other tabs.
+          await act(async () => {
+            result.current.updatePendingMfa(null)
+          })
+          expect(result.current.pendingMfa).toBeNull()
           unmount()
         })
       }
@@ -3039,6 +3085,11 @@ describe("useProfileSync — cross-tab sync effect", () => {
     expect(result.current.pendingMfa).toMatchObject({
       ticket: "channel-error",
     })
+    // Only the end of a challenge is announced to other tabs.
+    await act(async () => {
+      result.current.updatePendingMfa(null)
+    })
+    expect(result.current.pendingMfa).toBeNull()
     unmount()
   })
 

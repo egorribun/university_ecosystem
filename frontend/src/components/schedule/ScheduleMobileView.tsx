@@ -87,9 +87,10 @@ export function ScheduleMobileView({
       weekdayBackend.map((_, index) => index).filter((index) => !hiddenWeekdays.includes(index)),
     [weekdayBackend, hiddenWeekdays]
   )
-  const [selectedDayIdx, setActiveDayIdx] = useState(() =>
-    hasToday && todayIdx >= 0 ? todayIdx : 0
-  )
+  const [pickedDayIdx, setActiveDayIdx] = useState<number | null>(null)
+  const selectedDayIdx = pickedDayIdx ?? (hasToday && todayIdx >= 0 ? todayIdx : 0)
+  // A view that opens on another week takes today's tab once this week is shown.
+  if (pickedDayIdx === null && hasToday && todayIdx >= 0) setActiveDayIdx(selectedDayIdx)
   const activeDayIdx = visibleDayIndices.includes(selectedDayIdx)
     ? selectedDayIdx
     : (visibleDayIndices[0] ?? -1)
@@ -125,6 +126,7 @@ export function ScheduleMobileView({
   const scrollToDay = useCallback(
     (idx: number) => {
       if (idx === activeDayIdx) {
+        setActiveDayIdx(idx)
         dayCardRefs.current[idx]?.scrollIntoView({
           behavior: prefersReduced ? "instant" : "smooth",
           block: "start",
@@ -271,8 +273,8 @@ export function ScheduleMobileView({
                   userId={user?.id}
                   conflictedIds={conflictedIds}
                   compact={compactMode}
-                  currentLessonId={currentLesson?.id}
-                  currentProgress={currentProgress}
+                  currentLessonId={hasToday ? currentLesson?.id : undefined}
+                  currentProgress={hasToday ? currentProgress : 0}
                   dayComplete={hasToday && activeDayIdx === todayIdx && todayComplete}
                   onAdd={() => {
                     setAddDay(activeDay)

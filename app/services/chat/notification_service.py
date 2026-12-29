@@ -76,6 +76,7 @@ class ChatNotificationService:
         chat_name: str | None = None,
         *,
         propagate_nats_failure: bool = False,
+        event_id: str | None = None,
     ) -> None:
         """Notify participants about a new message.
 
@@ -116,6 +117,7 @@ class ChatNotificationService:
             },
             propagate_nats_failure=propagate_nats_failure,
             db_session=self.session,
+            event_id=event_id,
         )
 
         # Push Notification
@@ -206,7 +208,6 @@ class ChatNotificationService:
                     **translations,
                     type=CHAT_MESSAGE_NOTIFICATION_TYPE,
                     url=chat_notification_url(message.chat_id),
-                    tag=f"chat:{message.chat_id}",
                     dedupe_key=generic_key,
                     user_ids=other_participants,
                     topic="chat.message.created",
@@ -233,7 +234,6 @@ class ChatNotificationService:
                     **translations,
                     type=CHAT_REPLY_NOTIFICATION_TYPE,
                     url=chat_notification_url(message.chat_id),
-                    tag=f"chat-reply:{replied.id}",
                     dedupe_key=reply_key,
                     user_ids=[replied.sender_id],
                     topic="chat.message.created",

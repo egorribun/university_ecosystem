@@ -208,6 +208,54 @@ describe("Dashboard first-visit cascade", () => {
     expect(window.sessionStorage.getItem(MARKER)).toBeNull()
   })
 
+  it("renders and unmounts without throwing when the sessionStorage getter throws", () => {
+    const originalDescriptor = Object.getOwnPropertyDescriptor(window, "sessionStorage")
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("denied", "SecurityError")
+      },
+    })
+    try {
+      let view: ReturnType<typeof render> | undefined
+      expect(() => {
+        view = render(<Dashboard />)
+      }).not.toThrow()
+      expect(() => view?.unmount()).not.toThrow()
+      expect(controlsLog.calls).toEqual([])
+    } finally {
+      if (originalDescriptor) {
+        Object.defineProperty(window, "sessionStorage", originalDescriptor)
+      } else {
+        Reflect.deleteProperty(window, "sessionStorage")
+      }
+    }
+  })
+
+  it("renders and unmounts without throwing when sessionStorage.getItem throws", () => {
+    vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError")
+    })
+
+    let view: ReturnType<typeof render> | undefined
+    expect(() => {
+      view = render(<Dashboard />)
+    }).not.toThrow()
+    expect(() => view?.unmount()).not.toThrow()
+  })
+
+  it("unmounts without throwing when sessionStorage.removeItem throws", () => {
+    const view = render(<Dashboard />)
+    const removeItem = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+      throw new DOMException("denied", "SecurityError")
+    })
+    try {
+      expect(() => view.unmount()).not.toThrow()
+    } finally {
+      removeItem.mockRestore()
+    }
+  })
+
   it("leaves the entrance off in the Lighthouse audit build", async () => {
     vi.stubEnv("VITE_LHCI", "true")
     vi.resetModules()

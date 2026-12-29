@@ -163,5 +163,5 @@ export const useDashboardStories = () => {
   return useQuery(queryOptions)
 }
 
-export const prefetchDashboardStories = (queryClient: QueryClient, language?: ResolvedLang) =>
-  queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient, language))
+export const prefetchDashboardStories = (queryClient: QueryClient) =>
+  queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient))

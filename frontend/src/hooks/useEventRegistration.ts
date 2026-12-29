@@ -62,8 +62,10 @@ export function useEventRegistration({
 
   // The dashboard widget lists events under its own query key, outside ["events"].
   const refreshEventLists = () => {
-    void queryClient?.invalidateQueries({ queryKey: ["events"] })
-    if (queryClient) void invalidateDashboardEvents(queryClient)
+    if (!queryClient) return
+    void queryClient.invalidateQueries({ queryKey: ["events"] })
+    void queryClient.invalidateQueries({ queryKey: ["activity"] })
+    void invalidateDashboardEvents(queryClient)
   }
   const [isRegistered, setIsRegistered] = useState(initialRegistered ?? false)
   const [participantCount, setParticipantCount] = useState(initialParticipantCount)
@@ -240,10 +242,11 @@ export function useEventRegistration({
             }
           }
 
-          const detail =
-            (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response.data.detail
-              : null) || t("events:card.messages.registerFailure")
+          const serverDetail =
+            isAxiosError(error) && typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail.trim()
+              : ""
+          const detail = serverDetail || t("events:card.messages.registerFailure")
           onNotify?.(detail)
         }
       } finally {
@@ -293,10 +296,11 @@ export function useEventRegistration({
             }
           }
 
-          const detail =
-            (isAxiosError(error) && typeof error.response?.data?.detail === "string"
-              ? error.response.data.detail
-              : null) || t("events:card.messages.unregisterFailure")
+          const serverDetail =
+            isAxiosError(error) && typeof error.response?.data?.detail === "string"
+              ? error.response.data.detail.trim()
+              : ""
+          const detail = serverDetail || t("events:card.messages.unregisterFailure")
           onNotify?.(detail)
         }
       } finally {

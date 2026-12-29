@@ -15,8 +15,9 @@ The `charts/university-ecosystem` Helm chart is the sole canonical producer
 and single canonical deployment artifact for Kubernetes application workloads
 in staging and production. It renders and owns the
 complete first-party workload set: `backend`, `gateway`, `ws-hub`,
-`file-processor`, `frontend`, and `outbox-worker`. Use the chart's reviewed
-values, digest-pinned images, and release gates for those environments.
+`file-processor`, `frontend`, `outbox-worker`, and `notifications-worker`. Use
+the chart's reviewed values, digest-pinned images, and release gates for those
+environments.
 
 The raw `k8s/` tree does not duplicate the Go service Deployments or Services,
 and it holds no `backend`, `frontend` or `outbox-worker` workload either: the
@@ -96,8 +97,10 @@ In `university-ecosystem`, the registry policy allows the exact first-party
 publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
 `frontend`, `gateway`, `ws-hub`, and `file-processor`, plus the exact pinned
 `ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df`
-image, the three owner-approved Docker Hub references above and the existing
-digest-pinned Bitnami dependency patterns. The release
+image, the three owner-approved Docker Hub references above, the two
+digest-pinned Temporal images of the chart values (`temporal.server.image` and
+`temporal.server.adminToolsImage`), the two digest-pinned backup images (`backup.postgresImage` and `backup.s3ClientImage`) and the existing digest-pinned Bitnami
+dependency patterns. The release
 workflow builds `caddy`, but the application chart does not deploy it into this
 namespace. The chart's default `university-*` image names are development/test
 references and are not trusted by this policy. Other custom registry
@@ -167,7 +170,7 @@ If a cluster provider already owns compatible Gateway API CRDs, do not install
 a second Gateway API bundle; follow the upstream provider-managed CRD flow and
 keep one owner for each cluster-scoped CRD. For the currently reviewed pair,
 the read-only preflight accepts Kubernetes 1.33–1.36, Gateway API Standard
-bundle v1.6.1, Envoy Gateway v1.9.5, and the served `ClientTrafficPolicy` and
+bundle v1.6.1, Envoy Gateway v1.9.5, and the served `ClientTrafficPolicy`, `BackendTrafficPolicy`, and
 cert-manager `Certificate` versions required by the chart. The raw-manifest
 wrapper runs this preflight before creating the class:
 
@@ -196,6 +199,6 @@ must use the Helm chart.
 
 ## Environment Requirements
 
-- Kubernetes 1.25+
+- Kubernetes 1.33–1.36 (SPIRE workload attestation requires KubeletFineGrainedAuthz on every kubelet, default-on in v1.36; see [spire/README.md](spire/README.md))
 - PostgreSQL database (external or as StatefulSet)
 - Redis instance (external or as Deployment)

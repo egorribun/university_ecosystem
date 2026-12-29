@@ -146,7 +146,7 @@ describe("DashboardHero closure", () => {
 
   it("refreshes academic-week parity when the clock date changes", () => {
     const { rerender } = render(<DashboardHero {...baseProps} user={null} />)
-    expect(screen.getByRole("status")).toHaveTextContent("dashboard:academicWeek:32")
+    expect(screen.getByRole("banner")).toHaveTextContent("dashboard:academicWeek:32")
     expect(screen.getByText("dashboard:parityEven")).toBeInTheDocument()
 
     rerender(
@@ -158,7 +158,7 @@ describe("DashboardHero closure", () => {
       />
     )
 
-    expect(screen.getByRole("status")).toHaveTextContent("dashboard:academicWeek:33")
+    expect(screen.getByRole("banner")).toHaveTextContent("dashboard:academicWeek:33")
     expect(screen.getByText("dashboard:parityOdd")).toBeInTheDocument()
   })
 
@@ -179,7 +179,7 @@ describe("DashboardHero closure", () => {
           dateStr={time.toISOString().slice(0, 10)}
         />
       )
-      expect(screen.getByRole("status")).toHaveTextContent(`dashboard:academicWeek:${expectedWeek}`)
+      expect(screen.getByRole("banner")).toHaveTextContent(`dashboard:academicWeek:${expectedWeek}`)
       unmount()
     }
   })
@@ -310,9 +310,9 @@ describe("DashboardHero closure", () => {
         </CampusTimezoneProvider>
       )
 
-      const status = screen.getByRole("status")
-      expect(status).toHaveTextContent(`dashboard:academicWeek:${week}`)
-      expect(within(status).getByText(parity)).toBeInTheDocument()
+      const banner = screen.getByRole("banner")
+      expect(banner).toHaveTextContent(`dashboard:academicWeek:${week}`)
+      expect(within(banner).getByText(parity)).toBeInTheDocument()
       expect(paritySpy).toHaveBeenCalledWith(time, timeZone)
       expect(isoWeekSpy).toHaveBeenCalledWith(time, timeZone)
       expect(useGreetingMock).toHaveBeenCalledWith(time, timeZone)

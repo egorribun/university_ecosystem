@@ -18,7 +18,7 @@ description: Use when editing or applying Kubernetes manifests (k8s/), Helm char
 - **No empty tags and no `:latest` tags** anywhere in manifests, Helm values, or Dockerfiles.
 - Keep pinned base image families aligned with `AGENTS.md`:
   - `python:3.14.8-slim-bookworm`
-  - `node:24.21.0-alpine`
+  - `node:24.24.0-alpine3.24`
   - `golang:1.27.5-alpine3.24`
   - `gcr.io/distroless/static-debian12`
   with immutable `@sha256:...` digests in Dockerfiles.

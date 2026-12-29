@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -36,14 +37,24 @@ async def test_cache_version_manager_handles_disabled_fallback_and_empty_value()
         new_callable=AsyncMock,
         return_value=client,
     ):
-        assert await manager.get_version(redis_cache) == "0"
+        missing_version = await manager.get_version(redis_cache)
+        client.set.assert_awaited_once()
+        set_args, set_kwargs = client.set.await_args
+        assert set_args[0] == "events:list:version"
+        assert set_args[1].isdigit() and int(set_args[1]) > 0
+        assert set_kwargs == {"nx": True}
+        assert client.get.await_count == 2
+        assert missing_version != "0"
+        assert re.fullmatch(r"[0-9a-f]{32}", missing_version) is not None
 
     with patch(
         "app.core.cache_versioning.get_cache_client",
         new_callable=AsyncMock,
         side_effect=OSError("read failed"),
     ):
-        assert await manager.get_version(redis_cache) == "0"
+        error_version = await manager.get_version(redis_cache)
+        assert error_version != "0"
+        assert re.fullmatch(r"[0-9a-f]{32}", error_version) is not None
 
 
 @pytest.mark.asyncio

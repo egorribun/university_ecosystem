@@ -50,7 +50,7 @@
         },
         {
           "path": ".github/actions/node-actions-coverage/action.yml",
-          "sha256": "6d7d120a57a344af367c7cc64310350317431c664593394dbc76451a41206cfa"
+          "sha256": "9ef44265b58182ef8d3f48c9a561b779ae4af87624ed9640adceca8a0d4b193c"
         },
         {
           "path": ".github/workflows/dependency-review.yml",
@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "72692823abaad80fa5bed0e52a5f00519dba1790266f6a76d0125e36e70366ac"
+          "sha256": "df3fd8d52ae65a911d3b5abb0e85a447f3648f5b448551b78fd77e5f289c7974"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "f0d56d8e02d8507fb004db5ed4e9098da3501715059f61b6965410d6649763eb"
+          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -350,7 +350,7 @@
         },
         {
           "path": "app/schemas/chat.py",
-          "sha256": "105d373cea53903a6ed647d5d71a733616c692e312b725c12dfaf02a1762447f"
+          "sha256": "f37ef29d7dc0b51ba11b274debc8d9fa278ba0133ea22be2c1211e8ee52934d9"
         },
         {
           "path": "tests/test_chat_reaction_emoji_validation.py",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "367964a54b76e00e5e5a34b97dcb6ebfcb65a26d99644dcbb7a51f915e50e047"
+          "sha256": "cf0a42d0e79e7c36ed6200d17e09a65e0e6593ab259e413744b5aad3835ac875"
         }
       ],
       "expires": "2027-03-15",
@@ -402,7 +402,7 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "7a67bc541261c59d08f7f6670bdadca094df2dfc2234f8ae904212b870ed8501"
+          "sha256": "83c257c4fbd17842bb39f53bb0f93cbbe27db79bb0bc9427796ce74a5cc99d56"
         },
         {
           "path": "app/schemas/users.py",
@@ -479,7 +479,7 @@
         {
           "path": "frontend/package.json",
           "projection": "npm-manifest-sanitizer/v1",
-          "sha256": "b687e3c65f5120440f207d05145b025b7e05e0485326dcf0805919798469598f"
+          "sha256": "a4c0c63a9e5a40f625032fc4429a53763a7a73001eb1501b3d60e2a5f04f48f2"
         },
         {
           "path": "frontend/package-lock.json",

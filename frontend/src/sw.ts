@@ -10,7 +10,7 @@ import {
   purgeLegacyCaches,
   suspendSessionCaches,
 } from "./sw/api"
-import { error, log } from "./sw/logger"
+import { error } from "./sw/logger"
 import { initMediaCaching } from "./sw/media"
 import { initOfflineQueue, processOfflineQueues } from "./sw/offline"
 import { initPrecaching } from "./sw/precaching"
@@ -18,24 +18,6 @@ import { initPushHandlers } from "./sw/push"
 
 import * as offline from "./sw/offline"
 import { handleMediaRequest } from "./sw/media"
-
-// Re-exports for test compatibility
-export const queueStores = {
-  storePendingNavigation: offline.storePendingNavigation,
-  readPendingNavigations: offline.readPendingNavigations,
-  storePendingReport: offline.storePendingReport,
-  readPendingReports: offline.readPendingReports,
-}
-
-export const queueProcessors = {
-  processPendingNavigations: offline.processPendingNavigations,
-  processPendingReports: offline.processPendingReports,
-  processAllQueues: offline.processOfflineQueues,
-}
-
-export const queueSanitizers = {
-  sanitizeReportPayload: offline.sanitizeReportPayload,
-}
 
 export const queueSyncTags = {
   offlineMutations: "sync-offline-mutations",
@@ -63,8 +45,6 @@ async function bootstrap() {
       storePendingReport: offline.storePendingReport,
       readPendingNavigations: offline.readPendingNavigations,
       readPendingReports: offline.readPendingReports,
-      processPendingNavigations: offline.processPendingNavigations,
-      processPendingReports: offline.processPendingReports,
       processAllQueues: offline.processOfflineQueues,
       handleMediaRequest,
     }
@@ -72,10 +52,6 @@ async function bootstrap() {
     // 4. Initial sync
     if (import.meta.env.MODE !== "test") {
       await processOfflineQueues()
-    }
-
-    if (import.meta.env.DEV) {
-      log("Bootstrap complete")
     }
   } catch (err) {
     error("SW bootstrap failed", err)

@@ -6,7 +6,8 @@ from unittest.mock import MagicMock, patch
 import pytest
 from fastapi import HTTPException, UploadFile
 
-from app.core.circuit_breaker import CircuitBreakerOpenError
+from app.core.circuit_breaker import CircuitBreakerOpenError, CircuitBreakerState
+from app.services import file_scanner
 from app.services.file_scanner import (
     FileScannerPayloadTooLarge,
     FileScannerUnavailableError,
@@ -149,3 +150,72 @@ async def test_scan_for_malware_scenarios() -> None:
                 with pytest.raises(HTTPException) as exc_info:
                     await scan_for_malware(b"data")
                 assert exc_info.value.status_code == 503
+
+
+class _FakeReader:
+    def __init__(self, payload: bytes) -> None:
+        self._payload = payload
+        self._sent = False
+
+    async def read(self, _n: int) -> bytes:
+        if self._sent:
+            return b""
+        self._sent = True
+        return self._payload
+
+
+class _FakeWriter:
+    def write(self, _data: bytes) -> None:
+        return None
+
+    async def drain(self) -> None:
+        return None
+
+    def close(self) -> None:
+        return None
+
+    async def wait_closed(self) -> None:
+        return None
+
+
+@pytest.mark.asyncio
+async def test_oversized_upload_does_not_open_clamav_circuit_breaker() -> None:
+    responses = iter([b"", b"", b"", b"stream: OK\0"])
+
+    async def _fake_open_connection(
+        _host: str, _port: int
+    ) -> tuple[_FakeReader, _FakeWriter]:
+        return _FakeReader(next(responses)), _FakeWriter()
+
+    breaker = file_scanner._clamav_circuit_breaker
+    await breaker.reset()
+    try:
+        with (
+            patch("app.services.file_scanner.settings") as mock_settings,
+            patch("asyncio.open_connection", _fake_open_connection),
+        ):
+            mock_settings.event_file_scanner_enabled = True
+            mock_settings.event_file_scanner_backend = "clamd"
+            mock_settings.event_file_scanner_max_size_mb = 1 / 1024
+            mock_settings.event_file_scanner_max_duration_sec = 0.0
+            mock_settings.event_file_scanner_timeout = 5.0
+            mock_settings.event_file_scanner_socket = ""
+            mock_settings.event_file_scanner_host = "127.0.0.1"
+            mock_settings.event_file_scanner_port = 3310
+
+            for _ in range(3):
+                with pytest.raises(HTTPException) as exc_info:
+                    await scan_for_malware(
+                        UploadFile(filename="big.bin", file=io.BytesIO(b"a" * 2048)),
+                        size_bytes=None,
+                    )
+                assert exc_info.value.status_code == 413
+
+            assert breaker.state == CircuitBreakerState.CLOSED
+
+            await scan_for_malware(
+                UploadFile(filename="ok.bin", file=io.BytesIO(b"ok")),
+                size_bytes=None,
+            )
+    finally:
+        await breaker.reset()

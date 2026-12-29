@@ -34,11 +34,65 @@ test("avatar UI validation matches the image API and live acceptance stays owner
   assert.match(uploads, /export const IMAGE_UPLOAD_ACCEPT = IMAGE_UPLOAD_TYPES\.join\(","\)/u)
   assert.match(uploads, /isImageUploadSize = [\s\S]*?file\.size <= MAX_IMAGE_UPLOAD_BYTES/u)
   assert.match(
-    avatarHook,
-    /import \{ isImageUploadSize, isImageUploadType \} from "@\/constants\/uploads"/u
+    uploads,
+    /export const isImageUploadNonEmpty = \(file: File\): boolean => file\.size > 0/u
   )
-  assert.match(avatarHook, /if \(!isImageUploadType\(file\)\)/u)
-  assert.match(avatarHook, /if \(!isImageUploadSize\(file\)\)/u)
+  assert.match(
+    uploads,
+    /isImageUploadType = \(file: File\): boolean =>\s*IMAGE_UPLOAD_TYPES\.includes\(file\.type\.toLowerCase\(\)\)/u
+  )
+  assert.match(
+    uploads,
+    /const hasImageHeader = \(bytes: Uint8Array\): boolean =>[\s\S]*?matchesBytesAt\(bytes, 0, JPEG_SIGNATURE\)[\s\S]*?matchesBytesAt\(bytes, 0, PNG_SIGNATURE\)[\s\S]*?matchesBytesAt\(bytes, 0, WEBP_RIFF\) && matchesBytesAt\(bytes, 8, WEBP_MARK\)/u
+  )
+  assert.match(
+    uploads,
+    /export const readImageUploadHeader = \(file: File\): Promise<boolean> =>[\s\S]*?\.slice\(0, 12\)[\s\S]*?hasImageHeader\(new Uint8Array\(buffer\)\)/u
+  )
+  const checkImageUploadStart = uploads.indexOf(
+    "export const checkImageUpload = async (file: File)"
+  )
+  const checkImageUploadEnd = uploads.indexOf("}", checkImageUploadStart)
+  assert.ok(
+    checkImageUploadStart >= 0 && checkImageUploadEnd > checkImageUploadStart,
+    "uploads helper exports checkImageUpload"
+  )
+  const checkImageUploadBody = uploads.slice(checkImageUploadStart, checkImageUploadEnd + 1)
+  const emptyCheckIndex = checkImageUploadBody.indexOf(
+    'if (!isImageUploadNonEmpty(file)) return "common:errors.emptyFile"'
+  )
+  const typeCheckIndex = checkImageUploadBody.indexOf(
+    'if (!isImageUploadType(file)) return "news:form.validation.imageFormats"'
+  )
+  const headerCheckIndex = checkImageUploadBody.indexOf(
+    'if (!(await readImageUploadHeader(file))) return "news:form.validation.imageFormats"'
+  )
+  const sizeCheckIndex = checkImageUploadBody.indexOf(
+    'if (!isImageUploadSize(file)) return "news:form.validation.imageMaxSize"'
+  )
+  const returnNullIndex = checkImageUploadBody.indexOf("return null")
+  assert.ok(
+    emptyCheckIndex >= 0 &&
+      typeCheckIndex > emptyCheckIndex &&
+      headerCheckIndex > typeCheckIndex &&
+      sizeCheckIndex > headerCheckIndex &&
+      returnNullIndex > sizeCheckIndex,
+    "checkImageUpload checks emptiness, MIME type, magic-byte header, and size in order"
+  )
+  assert.match(avatarHook, /import \{ checkImageUpload \} from "@\/constants\/uploads"/u)
+  const avatarCheckIndex = avatarHook.indexOf("const refusal = await checkImageUpload(file)")
+  const avatarPreviewIndex = avatarHook.indexOf("beginPreview(file)")
+  const avatarPostIndex = avatarHook.indexOf('api.post("/users/me/avatar"')
+  assert.ok(
+    avatarCheckIndex >= 0 &&
+      avatarPreviewIndex > avatarCheckIndex &&
+      avatarPostIndex > avatarPreviewIndex,
+    "avatar upload validates the file before starting the preview or posting"
+  )
+  assert.match(
+    avatarHook.slice(avatarCheckIndex, avatarPreviewIndex),
+    /if \(refusal\)\s*\{\s*setSnackbar\(\{\s*text:\s*refusal === "common:errors\.emptyFile"\s*\?\s*t\("common:errors\.emptyFile"\)\s*:\s*refusal === "news:form\.validation\.imageFormats"\s*\?\s*t\("settings:media\.validation\.supportedFormats"\)\s*:\s*t\("settings:media\.validation\.fileTooLarge"\),\s*severity: "error",\s*\}\)\s*return\s*\}/u
+  )
 
   assert.equal(
     (profileSection.match(/accept=\{IMAGE_UPLOAD_ACCEPT\}/gu) ?? []).length,
@@ -60,8 +114,15 @@ test("avatar UI validation matches the image API and live acceptance stays owner
   assert.match(spec, /crypto\.randomUUID\(\)/u)
   assert.match(spec, /live-avatar-\$\{testInfo\.project\.name\}-\$\{identity\}@university\.dev/u)
   assert.match(spec, /name:\s*"synthetic-avatar\.png"[\s\S]*?mimeType:\s*"image\/png"/u)
+  assert.match(
+    spec,
+    /const PNG_SIGNATURE = Buffer\.from\(\[0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a\]\)/u
+  )
   assert.match(spec, /name:\s*"invalid-content-avatar\.png"[\s\S]*?mimeType:\s*"image\/png"/u)
-  assert.match(spec, /Buffer\.from\("not a valid PNG image"\)/u)
+  assert.match(
+    spec,
+    /Buffer\.concat\(\[PNG_SIGNATURE, Buffer\.from\("not a valid PNG image"\)\]\)/u
+  )
   assert.match(spec, /rejectedImageResponse\.status\(\)[\s\S]*?\.toBe\(415\)/u)
   assert.match(spec, /postsBeforeServerRejectedImage \+ 1/u)
   assert.match(spec, /Couldn't upload avatar/u)
@@ -91,7 +152,10 @@ test("avatar UI validation matches the image API and live acceptance stays owner
   assert.match(spec, /Boolean\(uploadRequestHeaders\["x-csrf-token"\]\)/u)
   assert.match(spec, /avatarPostCount, "unsupported MIME types are rejected before upload"/u)
   assert.match(spec, /avatarPostCount, "oversized files are rejected before upload"/u)
-  assert.match(spec, /Buffer\.alloc\(5 \* 1024 \* 1024 \+ 1\)/u)
+  assert.match(
+    spec,
+    /const oversizedPng = Buffer\.alloc\(5 \* 1024 \* 1024 \+ 1\)\s*PNG_SIGNATURE\.copy\(oversizedPng\)[\s\S]*?name:\s*"oversized-avatar\.png"[\s\S]*?mimeType:\s*"image\/png"[\s\S]*?buffer:\s*oversizedPng/u
+  )
   assert.match(
     spec,
     /expect\(\(await readOwnerProfile\(page\)\)\.avatar_url\)\.toBe\(savedProfile\.avatar_url\)/u

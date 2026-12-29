@@ -214,12 +214,10 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 )
             )
             .options(
-                # contains_eager tells SQLAlchemy
-                # that User.profile is already loaded via the explicit JOIN above.
-                # USER_LIST_LOAD_OPTIONS is intentionally excluded — it contains
-                # joinedload(User.profile) which conflicts with contains_eager on
-                # the same ORM path (raises InvalidRequestError). The JOIN already
-                # replaces the joinedload with zero extra round-trips.
+                # contains_eager tells SQLAlchemy that User.profile is already
+                # loaded via the explicit JOIN above. Using joinedload(User.profile)
+                # here would conflict with contains_eager on the same ORM path
+                # (raises InvalidRequestError), and the JOIN avoids extra round-trips.
                 contains_eager(User.profile),
             )
         )

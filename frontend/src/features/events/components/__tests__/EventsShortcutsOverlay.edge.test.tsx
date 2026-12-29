@@ -38,7 +38,6 @@ describe("EventsShortcutsOverlay edge behavior", () => {
       { key: "J", label: enEvents.keyboard.next },
       { key: "K", label: enEvents.keyboard.prev },
       { key: "Enter", label: enEvents.keyboard.open },
-      { key: "R", label: enEvents.keyboard.register },
       { key: "Esc", label: enEvents.keyboard.deselect },
       { key: "?", label: enEvents.keyboard.toggleHelp },
     ]

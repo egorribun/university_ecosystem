@@ -3,6 +3,7 @@
   "dateUnknown": "Date unavailable",
   "noResults": "No results.",
   "ariaDatePublished": "Published on {{date}}",
+  "ariaDateStarts": "Starts on {{date}}",
   "ariaCurrentTime": "Current time",
   "ariaCurrentLessonProgress": "Progress of the current lesson",
   "active": "Active",
@@ -98,7 +99,8 @@
     "sectionUnavailable": "This section is temporarily unavailable",
     "tooManySessions": "You've reached the limit of active sessions. Sign out on another device and try again.",
     "pdfFontTimeout": "{{label}} PDF font load timed out",
-    "pdfFontLoad": "{{label}} PDF font could not be loaded"
+    "pdfFontLoad": "{{label}} PDF font could not be loaded",
+    "emptyFile": "The selected file is empty."
   },
   "pagination": {
     "rowsPerPage": "Rows per page",

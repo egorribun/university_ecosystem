@@ -15,10 +15,11 @@ from sqlalchemy import select
 from app.api import notifications as api
 from app.models import Group, Notification, Schedule
 from app.services.notifications import delivery as notification_delivery
+from app.services.notifications import schedule_reminders
 from tests.conftest import call_injected
 
 
-def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+def _make_frozen_clock(instant: datetime) -> tuple[type[datetime], SimpleNamespace]:
     class _DatetimeMeta(type):
         def __instancecheck__(cls, value: object) -> bool:
             return isinstance(value, datetime)
@@ -30,10 +31,24 @@ def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
                 return instant.replace(tzinfo=None)
             return instant.astimezone(tz)
 
-    # Delivery stamps created_at through its own module clock.
     clock = SimpleNamespace(**vars(dt))
     clock.datetime = _Clock
-    monkeypatch.setattr(api, "datetime", _Clock)
+    return _Clock, clock
+
+
+def _freeze_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    clock_cls, clock = _make_frozen_clock(instant)
+    # Delivery stamps created_at through its own module clock.
+    monkeypatch.setattr(api, "datetime", clock_cls)
+    monkeypatch.setattr(notification_delivery, "dt", clock)
+    monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
+    monkeypatch.setattr(api.settings, "campus_timezone", "UTC")
+
+
+def _freeze_reminder_clock(monkeypatch: pytest.MonkeyPatch, instant: datetime) -> None:
+    clock_cls, clock = _make_frozen_clock(instant)
+    monkeypatch.setattr(schedule_reminders, "dt", clock)
+    monkeypatch.setattr(schedule_reminders, "datetime", clock_cls)
     monkeypatch.setattr(notification_delivery, "dt", clock)
     monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: False)
     monkeypatch.setattr(api.settings, "campus_timezone", "UTC")
@@ -109,9 +124,11 @@ async def test_check_schedule_creates_two_rows_for_two_same_subject_lessons_in_o
 
     rows = await _load_user_notifications(db_session, user.id)
     assert len(rows) == 2
+    t1 = int(datetime(2026, 1, 5, 9, 0, tzinfo=UTC).timestamp())
+    t2 = int(datetime(2026, 1, 5, 10, 40, tzinfo=UTC).timestamp())
     assert {r.dedupe_key for r in rows} == {
-        f"schedule-reminder:{les1.id}",
-        f"schedule-reminder:{les2.id}",
+        f"schedule-reminder:{les1.id}:{t1}",
+        f"schedule-reminder:{les2.id}:{t2}",
     }
     assert any("101" in (r.body or "") for r in rows)
     assert any("204" in (r.body or "") for r in rows)
@@ -166,6 +183,8 @@ async def test_check_schedule_reminds_second_same_subject_lesson_when_first_exis
     db_session.add_all([les1, les2])
     await db_session.flush()
 
+    t1 = int(datetime(2026, 1, 5, 9, 0, tzinfo=UTC).timestamp())
+    t2 = int(datetime(2026, 1, 5, 10, 40, tzinfo=UTC).timestamp())
     db_session.add(
         Notification(
             user_id=user.id,
@@ -173,7 +192,7 @@ async def test_check_schedule_reminds_second_same_subject_lesson_when_first_exis
             body="Earlier reminder",
             type="schedule.reminder",
             url="/schedule",
-            dedupe_key=f"schedule-reminder:{les1.id}",
+            dedupe_key=f"schedule-reminder:{les1.id}:{t1}",
             created_at=fixed_now - timedelta(minutes=20),
             read=False,
         )
@@ -192,8 +211,8 @@ async def test_check_schedule_reminds_second_same_subject_lesson_when_first_exis
     rows = await _load_user_notifications(db_session, user.id)
     assert len(rows) == 2
     assert {r.dedupe_key for r in rows} == {
-        f"schedule-reminder:{les1.id}",
-        f"schedule-reminder:{les2.id}",
+        f"schedule-reminder:{les1.id}:{t1}",
+        f"schedule-reminder:{les2.id}:{t2}",
     }
 
 
@@ -281,11 +300,13 @@ async def test_check_schedule_locks_user_then_candidate_keys_in_sorted_order_bef
         provides={"AsyncDatabaseSession": db},
     )
 
+    earlier_ts = int(datetime(2026, 1, 5, 9, 0, tzinfo=UTC).timestamp())
+    later_ts = int(datetime(2026, 1, 5, 9, 10, tzinfo=UTC).timestamp())
     assert events == [
         ("execute", "schedule"),
         ("lock", f"schedule-check:{user.id}"),
-        ("lock", f"schedule-reminder:{small_id}"),
-        ("lock", f"schedule-reminder:{large_id}"),
+        ("lock", f"schedule-reminder:{small_id}:{later_ts}"),
+        ("lock", f"schedule-reminder:{large_id}:{earlier_ts}"),
         ("execute", "existing"),
     ]
 
@@ -377,3 +398,193 @@ async def test_check_schedule_falls_back_to_title_dedupe_only_when_lesson_has_no
         f"schedule-check:{user.id}",
         f"schedule-check:{user.id}",
     ]
+
+
+@pytest.mark.asyncio
+async def test_check_schedule_does_not_repeat_reminder_after_one_hour_within_lookahead(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 0, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Linear Algebra Lookahead")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Linear Algebra",
+        lesson_type="lecture",
+        room="105",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 50, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 11, 20, tzinfo=UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    request = _english_request()
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    initial_rows = await _load_user_notifications(db_session, user.id)
+    assert len(initial_rows) == 1
+
+    _freeze_clock(monkeypatch, fixed_now + timedelta(minutes=61))
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+
+    rows_after = await _load_user_notifications(db_session, user.id)
+    assert len(rows_after) == 1
+
+
+@pytest.mark.asyncio
+async def test_schedule_reminder_worker_does_not_repeat_reminder_created_by_check_schedule(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 0, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Discrete Math Overlap")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Discrete Math",
+        lesson_type="lecture",
+        room="210",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 8, 45, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 15, tzinfo=UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        _english_request(),
+        Response(),
+        lookahead_minutes=60,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    initial_rows = await _load_user_notifications(db_session, user.id)
+    assert len(initial_rows) == 1
+
+    _freeze_reminder_clock(monkeypatch, fixed_now + timedelta(minutes=41))
+    created = await schedule_reminders.generate_schedule_reminders(
+        db_session, window_minutes=6
+    )
+
+    assert created == 0
+    rows_after = await _load_user_notifications(db_session, user.id)
+    assert len(rows_after) == 1
+
+
+@pytest.mark.asyncio
+async def test_rescheduled_lesson_within_four_hours_creates_new_reminder_and_dedupes_repeat(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fixed_now = datetime(2026, 1, 5, 8, 50, tzinfo=UTC)
+    _freeze_clock(monkeypatch, fixed_now)
+
+    group = Group(name="Rescheduled Lesson")
+    db_session.add(group)
+    await db_session.flush()
+    user = await user_factory(is_active=True, group_id=group.id)
+
+    t1 = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+    t2 = datetime(2026, 1, 5, 10, 30, tzinfo=UTC)
+    lesson = Schedule(
+        group_id=group.id,
+        subject="Physics",
+        lesson_type="lecture",
+        room="101",
+        weekday="monday",
+        parity="both",
+        start_time=datetime(1970, 1, 5, 9, 0, tzinfo=UTC),
+        end_time=datetime(1970, 1, 5, 10, 30, tzinfo=UTC),
+    )
+    db_session.add(lesson)
+    await db_session.commit()
+
+    (
+        _title,
+        _body,
+        tag,
+        _data,
+        _tt,
+        _bt,
+        dedupe_value,
+    ) = schedule_reminders.build_schedule_reminder_message(
+        lesson, locale="en", occurrence_at=t1
+    )
+    assert tag == f"schedule-reminder:{lesson.id}"
+    assert dedupe_value == f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}"
+
+    request = _english_request()
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    first_rows = await _load_user_notifications(db_session, user.id)
+    assert [row.dedupe_key for row in first_rows] == [
+        f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}"
+    ]
+
+    lesson.start_time = datetime(1970, 1, 5, 10, 30, tzinfo=UTC)
+    lesson.end_time = datetime(1970, 1, 5, 12, 0, tzinfo=UTC)
+    await db_session.commit()
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    rescheduled_rows = await _load_user_notifications(db_session, user.id)
+    expected_keys = {
+        f"schedule-reminder:{lesson.id}:{int(t1.timestamp())}",
+        f"schedule-reminder:{lesson.id}:{int(t2.timestamp())}",
+    }
+    assert {row.dedupe_key for row in rescheduled_rows} == expected_keys
+
+    await call_injected(
+        api.check_schedule_and_generate,
+        request,
+        Response(),
+        lookahead_minutes=120,
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    repeated_rows = await _load_user_notifications(db_session, user.id)
+    assert {row.dedupe_key for row in repeated_rows} == expected_keys
+    assert len(repeated_rows) == 2

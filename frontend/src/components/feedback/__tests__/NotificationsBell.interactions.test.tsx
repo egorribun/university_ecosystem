@@ -73,7 +73,6 @@ function createNotificationsState(overrides: Partial<NotificationsState> = {}): 
     fetchMore: vi.fn(),
     isFetchingMore: false,
     isFetchMoreError: false,
-    fetchMoreError: null,
     ...overrides,
   }
 }

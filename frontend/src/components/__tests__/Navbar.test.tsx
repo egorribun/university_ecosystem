@@ -214,7 +214,7 @@ describe("Navbar", () => {
     const drawer = screen.getByRole("dialog")
     await waitFor(() => expect(drawer).toContainElement(document.activeElement as HTMLElement))
     expect(burger).toHaveAttribute("aria-expanded", "true")
-    expect(document.body.style.overflow).toBe("hidden")
+    await waitFor(() => expect(document.body.style.overflow).toBe("hidden"))
 
     // Focus trap — tabbing forward stays inside the drawer.
     await user.tab()
@@ -241,7 +241,7 @@ describe("Navbar", () => {
     const burger = await screen.findByRole("button", { name: "Open menu" })
     await user.click(burger)
 
-    expect(document.body.style.overflow).toBe("hidden")
+    await waitFor(() => expect(document.body.style.overflow).toBe("hidden"))
 
     const newsLink = await screen.findByRole("link", { name: "News" })
     await user.click(newsLink)

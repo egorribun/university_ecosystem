@@ -215,6 +215,9 @@ func newInternalAPIAuthClient(baseURL, internalAuthToken string, redisClient *re
 		ReadyToTrip: func(counts gobreaker.Counts) bool {
 			return counts.ConsecutiveFailures > 10
 		},
+		IsExcluded: func(err error) bool {
+			return errors.Is(err, context.Canceled)
+		},
 	})
 
 	client := &InternalAPIAuthClient{
@@ -800,6 +803,12 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 
 	// Backend failures deny this request, but are not cacheable decisions.
 	allowed, authErr := c.requestBackendWithRetry(ctx, userID, roomID)
+	if authErr != nil && errors.Is(ctx.Err(), context.Canceled) {
+		c.genMu.Lock()
+		newCall.retired = true
+		c.genMu.Unlock()
+		return false, false, false
+	}
 	newCall.unavailable = authErr != nil
 	allowed, retired = c.publishRoomAuthorization(ctx, userID, key, newCall, allowed, authErr)
 	return allowed, newCall.unavailable, retired
@@ -811,7 +820,7 @@ func (c *InternalAPIAuthClient) requestRoomAuthorization(
 func (c *InternalAPIAuthClient) requestBackendWithRetry(ctx context.Context, userID, roomID string) (bool, error) {
 	allowed, err := c.doRequestWithBreakerResult(ctx, userID, roomID)
 	for _, delay := range c.retryDelays {
-		if err == nil || errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
+		if err == nil || errors.Is(err, context.Canceled) || errors.Is(err, gobreaker.ErrOpenState) || errors.Is(err, gobreaker.ErrTooManyRequests) {
 			break
 		}
 		if waitErr := c.retryWait(ctx, delay); waitErr != nil {

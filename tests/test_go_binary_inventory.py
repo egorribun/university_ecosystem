@@ -8,6 +8,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.test_caddy_build_scan_contract import _command_args
+
 ROOT = Path(__file__).resolve().parents[1]
 
 CADDY_BUILD = ROOT / "services/caddy"
@@ -59,8 +61,9 @@ def test_caddy_build_graph_is_committed_and_read_only_during_the_image_build() -
     # the graph: no xcaddy, no implicit go get/install, no tidy, no latest tags.
     assert "COPY go.mod go.sum main.go ./" in dockerfile
     assert "GOTOOLCHAIN=local" in dockerfile
-    assert "go build" in dockerfile
-    assert "-mod=readonly" in dockerfile
+    build_args = _command_args(dockerfile, ("go", "build"), docker=True)
+    mod_flags = [arg for arg in build_args if arg == "-mod" or arg.startswith("-mod=")]
+    assert mod_flags == ["-mod=readonly"]
     for forbidden in ("xcaddy", "go get", "go install", "go mod tidy", "@latest"):
         assert forbidden not in dockerfile
     assert "\ngo 1.26.10\n" in go_mod

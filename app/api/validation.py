@@ -7,8 +7,7 @@ Each helper raises HTTPException with appropriate status codes and localized mes
 
 from __future__ import annotations
 
-import uuid
-from typing import TYPE_CHECKING, Any, NoReturn, TypeVar
+from typing import TYPE_CHECKING, Any, NoReturn
 
 from fastapi import HTTPException, Request, status
 
@@ -17,8 +16,6 @@ from app.models.enums import UserRole
 
 if TYPE_CHECKING:
     from app.models import User
-
-T = TypeVar("T")
 
 
 def raise_http_error(
@@ -86,7 +83,6 @@ def raise_not_found(
     resource_key: str,
     locale: str,
     *,
-    resource_id: uuid.UUID | int | str | None = None,
     exact_key: str | None = None,
 ) -> NoReturn:
     """
@@ -95,7 +91,6 @@ def raise_not_found(
     Args:
         resource_key: Resource identifier (e.g. "news")
         locale: Current request locale
-        resource_id: Optional ID for logging (unused in detail)
         exact_key: Optional override for the translation key
     """
     key = exact_key or f"errors.{resource_key.lower()}.not_found"

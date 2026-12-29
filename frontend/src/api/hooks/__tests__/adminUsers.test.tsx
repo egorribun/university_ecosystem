@@ -362,6 +362,16 @@ describe("invalidateAllAdminUsers", () => {
     expect(spy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
   })
 
+  it("invalidates cached teacher accounts alongside admin users", async () => {
+    const client = new QueryClient()
+    const spy = vi.spyOn(client, "invalidateQueries")
+
+    await invalidateAllAdminUsers(client)
+
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
+    expect(spy).toHaveBeenCalledWith({ queryKey: ["schedule", "teacher-accounts"] })
+  })
+
   it("returns the underlying invalidateQueries promise (awaitable)", async () => {
     const client = new QueryClient()
     const result = invalidateAllAdminUsers(client)

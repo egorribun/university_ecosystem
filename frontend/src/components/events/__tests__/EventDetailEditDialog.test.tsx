@@ -50,6 +50,8 @@ import { editConflictError } from "@/tests/helpers/editConflictError"
 import * as eventDateTime from "@/utils/eventDateTime"
 import type { Event } from "@/types/Event"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const baseEvent: Event = {
   id: "evt-1",
   title: "React 19 Patterns Workshop",
@@ -483,11 +485,11 @@ describe("EventDetailEditDialog", () => {
     mocks.uploadEventImage.mockResolvedValue("https://cdn.example/new.png")
     const { unmount } = renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
-    const file = new File(["image"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
 
     expect(fileInput).not.toBeNull()
     await user.upload(fileInput!, file)
-    expect(createObjectUrl).toHaveBeenCalledWith(file)
+    await waitFor(() => expect(createObjectUrl).toHaveBeenCalledWith(file))
     expect(screen.getByAltText("events:alt.preview")).toBeInTheDocument()
 
     await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
@@ -525,7 +527,8 @@ describe("EventDetailEditDialog", () => {
     try {
       renderDialog()
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["image"], "pending.png", { type: "image/png" }))
+      await user.upload(input, new File([PNG_BYTES], "pending.png", { type: "image/png" }))
+      await screen.findByAltText("events:alt.preview")
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument())
 
@@ -621,8 +624,11 @@ describe("EventDetailEditDialog", () => {
     vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     renderDialog()
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    await user.upload(fileInput, new File(["image"], "cover.png", { type: "image/png" }))
-    expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:discarded")
+    await user.upload(fileInput, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+    expect(await screen.findByAltText("events:alt.preview")).toHaveAttribute(
+      "src",
+      "blob:discarded"
+    )
 
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
     expect(
@@ -690,7 +696,8 @@ describe("EventDetailEditDialog", () => {
     try {
       renderDialog({ ...baseProps, onError })
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["image"], "failed.png", { type: "image/png" }))
+      await user.upload(input, new File([PNG_BYTES], "failed.png", { type: "image/png" }))
+      await screen.findByAltText("events:alt.preview")
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
 
       await waitFor(() => expect(onError).toHaveBeenCalledWith("events:card.messages.saveFailure"))
@@ -746,7 +753,8 @@ describe("EventDetailEditDialog", () => {
     try {
       const { rerender } = render(renderWith(true))
       const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      await user.upload(input, new File(["img"], "cover.png", { type: "image/png" }))
+      await user.upload(input, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+      await screen.findByAltText("events:alt.preview")
       await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
       await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1))
 

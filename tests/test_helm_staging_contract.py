@@ -73,6 +73,11 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
+        "smtp.host": "smtp.staging.example.org",
+        "smtp.user": "university-mailer",
+        "smtp.from": "no-reply@university.staging.example.org",
+        "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
+        "webPush.subject": "mailto:admin@university.staging.example.org",
     }
     overrides["redis.metrics.passwordFileInitImage.tag"] = overrides["global.imageTag"]
     if gateway_jwks_cidr is not None:
@@ -95,8 +100,11 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         args.extend(("--set-json", f"{key}={encoded_peers}"))
     # --set-json, not --set-string: Helm applies string list indexes after JSON
     # overrides, which would make these fixture CIDRs impossible to replace.
-    key = "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs"
-    args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
+    for key in (
+        "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
+        "smtp.egressCIDRs",
+    ):
+        args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
     return args
 
 
@@ -2543,7 +2551,7 @@ def test_dependency_network_policies_require_explicit_client_labels() -> None:
         "backend": {"redis", "revocation-redis", "nats"},
         "gateway": {"redis", "revocation-redis"},
         "ws-hub": {"redis", "revocation-redis", "nats"},
-        "file-processor": {"nats"},
+        "file-processor": {"revocation-redis"},
         "outbox-worker": {"redis", "nats"},
     }
     workloads = [
@@ -2613,7 +2621,6 @@ def test_dependency_network_policies_require_explicit_client_labels() -> None:
     assert matching_clients["nats"] >= {
         "backend",
         "ws-hub",
-        "file-processor",
         "outbox-worker",
     }
 
@@ -3158,7 +3165,6 @@ def test_file_processor_default_jwks_uses_release_backend_port_and_preserves_dep
     )
 
     expected_dependencies = {
-        "nats": 4222,
         "temporal": 7233,
         "minio": 9000,
         "otel-collector": 4317,
@@ -3772,3 +3778,54 @@ def test_deployment_contract_includes_migration_database_url_key_when_needed() -
     assert "migration-database-url" not in json.loads(
         contract_no_ddl["data"]["connection-secret-keys.json"]
     )
+
+
+@pytest.mark.parametrize(
+    ("values_key", "component"),
+    [
+        ("backend", "backend"),
+        ("outboxWorker", "outbox-worker"),
+        ("notificationsWorker", "notifications-worker"),
+    ],
+)
+def test_workload_env_preserves_scalar_and_template_formatting(
+    tmp_path: Path, values_key: str, component: str
+) -> None:
+    release_name = "env-format-contract"
+    extra_env: dict[str, str | int | float | bool] = {
+        "UPLOAD_MAX_BYTES": 1048576,
+        "ATTACHMENT_MAX_BYTES": 10485760,
+        "SMALL_INT": 42,
+        "DECIMAL_VALUE": 3.14,
+        "BOOL_FLAG": True,
+        "PLAIN_STRING": "hello",
+        "TEMPLATE_STRING": "{{ .Release.Name }}-suffix",
+    }
+    payload: dict[str, Any] = {
+        "global": {"environment": "development"},
+        "outboxWorker": {"enabled": True},
+        "notificationsWorker": {"enabled": True},
+    }
+    payload.setdefault(values_key, {})["env"] = extra_env
+    values_file = tmp_path / "env-values.yaml"
+    values_file.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+    resources = _render_staging("-f", str(values_file), release_name=release_name)
+    deployment = _component_resource(resources, "Deployment", component)
+    env = {
+        item["name"]: item["value"]
+        for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        if "value" in item
+    }
+    expected = {
+        "UPLOAD_MAX_BYTES": "1048576",
+        "ATTACHMENT_MAX_BYTES": "10485760",
+        "SMALL_INT": "42",
+        "DECIMAL_VALUE": "3.14",
+        "BOOL_FLAG": "true",
+        "PLAIN_STRING": "hello",
+        "TEMPLATE_STRING": f"{release_name}-suffix",
+    }
+    for name, expected_value in expected.items():
+        assert type(env[name]) is str
+        assert env[name] == expected_value

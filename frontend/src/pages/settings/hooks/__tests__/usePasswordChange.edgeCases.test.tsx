@@ -256,7 +256,7 @@ describe("usePasswordChange edge cases", () => {
 
     await act(() => result.current.handlePasswordSubmit())
 
-    expect(result.current.passwordError).toBe("Too common")
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenLastCalledWith({
       text: "Too common",
       severity: "error",
@@ -322,7 +322,7 @@ describe("usePasswordChange edge cases", () => {
 
     expect(openStepUpFor).toHaveBeenCalledOnce()
     expect(mocks.post).toHaveBeenCalledTimes(2)
-    expect(result.current.passwordError).toBe(enSettings.security.password.failed)
+    expect(result.current.passwordError).toBeNull()
     expect(setSnackbar).toHaveBeenLastCalledWith({
       text: enSettings.security.password.failed,
       severity: "error",

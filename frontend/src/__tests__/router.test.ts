@@ -12,6 +12,7 @@
  * simulate what server.ts would set at runtime, then assert the factory
  * reads from it.
  */
+import { AxiosError, type AxiosResponse } from "axios"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   dehydrate as dehydrateQueryClient,
@@ -189,9 +190,23 @@ describe("router.getRouter() — SSR auth context", { timeout: 60000 }, () => {
     expect(defaults.queries).toMatchObject({
       staleTime: 5 * 60_000,
       gcTime: 30 * 60_000,
-      retry: 1,
       networkMode: "offlineFirst",
     })
+    expect(typeof defaults.queries?.retry).toBe("function")
+    const shouldRetry = defaults.queries?.retry as (failureCount: number, error: unknown) => boolean
+    const rateLimited = new AxiosError(
+      "Too Many Requests",
+      "ERR_BAD_REQUEST",
+      undefined,
+      undefined,
+      { status: 429 } as AxiosResponse
+    )
+    const serverError = new AxiosError("Server Error", "ERR_BAD_RESPONSE", undefined, undefined, {
+      status: 500,
+    } as AxiosResponse)
+    expect(shouldRetry(0, rateLimited)).toBe(false)
+    expect(shouldRetry(0, serverError)).toBe(true)
+    expect(shouldRetry(1, serverError)).toBe(false)
     expect(defaults.mutations).toMatchObject({
       retry: 0,
       gcTime: 0,

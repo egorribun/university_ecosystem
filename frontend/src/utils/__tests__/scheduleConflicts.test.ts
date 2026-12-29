@@ -1,27 +1,4 @@
-import { describe, expect, it, vi } from "vitest"
-
-const mocks = vi.hoisted(() => ({
-  parseMinutes: vi.fn((s: string | null | undefined): number | null => {
-    if (!s) return null
-    const match = /(\d{2}):(\d{2})/.exec(s)
-    if (match) {
-      const h = Number(match[1])
-      const m = Number(match[2])
-      if (h >= 0 && h <= 23 && m >= 0 && m <= 59) return h * 60 + m
-    }
-    return null
-  }),
-  getTimeStr: vi.fn((lesson: { start_time: string | null }) => {
-    if (!lesson?.start_time) return ""
-    const match = /(\d{2}):(\d{2})/.exec(lesson.start_time)
-    return match ? `${match[1]}:${match[2]}` : ""
-  }),
-}))
-
-vi.mock("@/components/schedule/scheduleUtils", () => ({
-  parseMinutes: mocks.parseMinutes,
-  getTimeStr: mocks.getTimeStr,
-}))
+import { describe, expect, it } from "vitest"
 
 import { detectConflicts } from "@/utils/scheduleConflicts"
 
@@ -150,5 +127,27 @@ describe("scheduleConflicts — detectConflicts", () => {
     ]
     const result = detectConflicts(lessons)
     expect(result.size).toBe(4)
+  })
+
+  it("detects conflicts using the real Date fallback for non-HH:MM time strings", () => {
+    const lessons = [
+      makeLesson({ id: "1", weekday: "Monday", start_time: "09:00", end_time: "10:30" }),
+      makeLesson({
+        id: "2",
+        weekday: "Monday",
+        start_time: "June 1, 2026 9:30",
+        end_time: "June 1, 2026 9:55",
+      }),
+      makeLesson({
+        id: "3",
+        weekday: "Monday",
+        start_time: "June 1, 2026 8:00",
+        end_time: "June 1, 2026 8:45",
+      }),
+    ]
+    const result = detectConflicts(lessons)
+    expect(result.has("1")).toBe(true)
+    expect(result.has("2")).toBe(true)
+    expect(result.has("3")).toBe(false)
   })
 })

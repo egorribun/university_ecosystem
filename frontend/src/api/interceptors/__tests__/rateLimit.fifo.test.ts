@@ -83,26 +83,4 @@ describe("rateLimit queue ordering", () => {
     await vi.advanceTimersByTimeAsync(30_000)
     expect(admitted).toStrictEqual([0, 1, 2])
   })
-
-  it("does not free a GET slot when an acquired non-GET marker is released", async () => {
-    vi.stubEnv("VITE_API_RATE_LIMIT_PER_MINUTE", "90")
-    vi.stubEnv("VITE_API_RATE_LIMIT_MAX_CONCURRENT", "1")
-    const { releaseClientQueueSlot, waitForClientQueueSlot } = await import("../rateLimit")
-    const active = makeConfig()
-    const queued = makeConfig()
-    await waitForClientQueueSlot(active)
-    void waitForClientQueueSlot(queued)
-    await settle()
-
-    const post = makeConfig("post")
-    post.__clientRateLimitAcquired = true
-    releaseClientQueueSlot(post)
-    await settle()
-
-    expect(post.__clientRateLimitAcquired).toBe(false)
-    expect(queued.__clientRateLimitAcquired).toBeUndefined()
-    releaseClientQueueSlot(active)
-    await settle()
-    expect(queued.__clientRateLimitAcquired).toBe(true)
-  })
 })

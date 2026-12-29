@@ -158,6 +158,33 @@ func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration) 
 	}
 }
 
+// ReadinessWithoutFileProcessorHandler answers readiness for a deployment that
+// runs no file processor. The Redis gates in front of the route still apply.
+func ReadinessWithoutFileProcessorHandler() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"status": "ready", "service": "gateway"})
+	}
+}
+
+// ProxyWithoutFileHandler refuses /v1/files/process/sync in a deployment that
+// runs no file processor, so the caller gets an answer instead of waiting for a
+// service that does not exist. Everything else goes to the reverse proxy.
+func ProxyWithoutFileHandler(proxy *httputil.ReverseProxy, internalSecret []byte) gin.HandlerFunc {
+	proxyFn := ProxyHandler(proxy, internalSecret)
+
+	return func(c *gin.Context) {
+		if isFileProcessSync(c) {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "file_processing_disabled"})
+			return
+		}
+		proxyFn(c)
+	}
+}
+
+func isFileProcessSync(c *gin.Context) bool {
+	return c.Request.Method == http.MethodPost && c.Param("path") == "/files/process/sync"
+}
+
 // ProxyOrFileHandler routes /v1/files/process/sync to gRPC file-processor,
 // everything else to the reverse proxy. This avoids gin wildcard route conflict
 // between /v1/files/* and /v1/*path.
@@ -166,8 +193,7 @@ func ProxyOrFileHandler(proxy *httputil.ReverseProxy, internalSecret []byte, grp
 	fileFn := FileProcessSyncHandler(grpcConn, fileClient, logger, capabilitySecrets...)
 
 	return func(c *gin.Context) {
-		path := c.Param("path")
-		if c.Request.Method == http.MethodPost && path == "/files/process/sync" {
+		if isFileProcessSync(c) {
 			fileFn(c)
 			return
 		}

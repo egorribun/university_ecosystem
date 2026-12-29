@@ -26,7 +26,11 @@ func authorizeRoomJoinForTest(h *Hub, ctx context.Context, userID, room string) 
 	lock := h.roomMembershipLock(userID, room)
 	lock.Lock()
 	defer lock.Unlock()
-	return h.authorizeRoomJoinLocked(ctx, userID, room)
+	allowed, refreshed, _ := h.authorizeRoomJoinStatus(ctx, userID, room, h.isRoomRevocationPending(userID, room))
+	if refreshed {
+		h.clearRoomRevocationPending(userID, room)
+	}
+	return allowed
 }
 
 func TestRoomMembershipLockDoesNotSerializeDistinctCollidingKeys(t *testing.T) {

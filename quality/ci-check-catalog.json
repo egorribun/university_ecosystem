@@ -2025,7 +2025,7 @@
       "events": [
         {
           "event": "workflow_dispatch",
-          "guard": "{\"inputs\":{\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"},\"staging-deploy-run-attempt\":{\"default\":\"\",\"description\":\"Exact staging run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"staging-deploy-run-id\":{\"default\":\"\",\"description\":\"Successful staging run of this workflow for this SHA (required for production)\",\"required\":false,\"type\":\"string\"}}}"
+          "guard": "{\"inputs\":{\"check-secrets-only\":{\"default\":false,\"description\":\"Only check that the Secrets hold every key of this release; deploy nothing\",\"required\":false,\"type\":\"boolean\"},\"environment\":{\"default\":\"staging\",\"description\":\"Target environment\",\"options\":[\"staging\",\"production\"],\"required\":true,\"type\":\"choice\"},\"image-build-run-attempt\":{\"description\":\"Exact canonical image producer run attempt\",\"required\":true,\"type\":\"string\"},\"image-build-run-id\":{\"description\":\"Successful canonical six-image producer workflow run ID\",\"required\":true,\"type\":\"string\"},\"quality-run-id\":{\"description\":\"Successful CI run that produced this SHA's quality evidence\",\"required\":true,\"type\":\"string\"},\"release-sha\":{\"description\":\"Exact current main commit to deploy\",\"required\":true,\"type\":\"string\"},\"rotate-mfa-keys\":{\"default\":false,\"description\":\"Reconcile ExternalSecret and restart MFA consumers\",\"required\":true,\"type\":\"boolean\"},\"staging-deploy-run-attempt\":{\"default\":\"\",\"description\":\"Exact staging run attempt (required for production)\",\"required\":false,\"type\":\"string\"},\"staging-deploy-run-id\":{\"default\":\"\",\"description\":\"Successful staging run of this workflow for this SHA (required for production)\",\"required\":false,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -2079,12 +2079,30 @@
             "review_required": false
           }
         },
+        "check-secrets": {
+          "profile": "manual",
+          "check_name_template": "Check the Secrets of ${{ inputs.environment }}",
+          "expected_timeout_minutes": 15,
+          "expected_duration_seconds": 900,
+          "guard": "${{ inputs.check-secrets-only }}",
+          "needs": [
+            "prepare",
+            "resolve-images"
+          ],
+          "artifacts": [],
+          "retry_policy": {
+            "mode": "none",
+            "first_failure_preserved": true,
+            "classifier": "not_applicable",
+            "review_required": false
+          }
+        },
         "deploy": {
           "profile": "manual",
           "check_name_template": "Deploy to ${{ inputs.environment }}",
           "expected_timeout_minutes": 120,
           "expected_duration_seconds": 7200,
-          "guard": "workflow trigger",
+          "guard": "${{ !inputs.check-secrets-only }}",
           "needs": [
             "prepare",
             "resolve-images"
@@ -4003,7 +4021,7 @@
       "events": [
         {
           "event": "workflow_call",
-          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24.21.0\",\"description\":\"Node.js version for npm audit\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version for pip-audit\",\"required\":false,\"type\":\"string\"},\"run-npm-audit\":{\"default\":true,\"description\":\"Run npm audit for Node.js dependencies\",\"required\":false,\"type\":\"boolean\"},\"run-pip-audit\":{\"default\":true,\"description\":\"Run pip-audit for Python dependencies\",\"required\":false,\"type\":\"boolean\"}}}"
+          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24.24.0\",\"description\":\"Node.js version for npm audit\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version for pip-audit\",\"required\":false,\"type\":\"string\"},\"run-npm-audit\":{\"default\":true,\"description\":\"Run npm audit for Node.js dependencies\",\"required\":false,\"type\":\"boolean\"},\"run-pip-audit\":{\"default\":true,\"description\":\"Run pip-audit for Python dependencies\",\"required\":false,\"type\":\"boolean\"}}}"
         }
       ],
       "jobs": {

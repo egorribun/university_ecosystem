@@ -45,6 +45,8 @@ vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const makeData = (overrides: Partial<NewsEditData> = {}): NewsEditData => ({
   title: "Открыт набор в студенческий совет",
   content: "Подавайте заявки до конца месяца.",
@@ -192,7 +194,7 @@ describe("NewsCardEditDialog mutation contracts", () => {
     try {
       view = render(<NewsCardEditDialog {...makeProps()} />)
       const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-      const file = new File(["image"], "cover.png", { type: "image/png" })
+      const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
 
       fireEvent.change(fileInput, { target: { files: [file] } })
       await waitFor(() => expect(createObjectURL).toHaveBeenCalledWith(file))
@@ -300,7 +302,7 @@ describe("NewsCardEditDialog mutation contracts", () => {
     const photoButton = screen.getByRole("button", { name: "news:form.changePhoto" })
     const cancelButton = screen.getByRole("button", { name: "common:buttons.cancel" })
     const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
-    const file = new File(["image"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
     expect(photoButton).not.toHaveAttribute("aria-disabled", "true")
 
     fireEvent.change(fileInput, { target: { files: [file] } })
@@ -371,7 +373,7 @@ describe("NewsCardEditDialog mutation contracts", () => {
     apiMocks.post.mockResolvedValue({ data: { url: "https://cdn.example.test/kept.png" } })
     render(<NewsCardEditDialog {...makeProps()} />)
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    const file = new File(["image"], "cover.png", { type: "image/png" })
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
 
     fireEvent.change(fileInput, { target: { files: [file] } })
     await act(async () => {
@@ -399,7 +401,7 @@ describe("NewsCardEditDialog mutation contracts", () => {
     const view = render(<NewsCardEditDialog {...props} />)
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
     fireEvent.change(fileInput, {
-      target: { files: [new File(["image"], "cover.png", { type: "image/png" })] },
+      target: { files: [new File([PNG_BYTES], "cover.png", { type: "image/png" })] },
     })
     await waitFor(() =>
       expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(

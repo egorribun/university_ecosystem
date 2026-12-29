@@ -3,6 +3,7 @@
   "dateUnknown": "Дата недоступна",
   "noResults": "Ничего не найдено.",
   "ariaDatePublished": "Опубликовано: {{date}}",
+  "ariaDateStarts": "Начало: {{date}}",
   "ariaCurrentTime": "Текущее время",
   "ariaCurrentLessonProgress": "Прогресс текущего занятия",
   "active": "Активен",
@@ -95,7 +96,7 @@
   "statuses": {
     "loading": "Загрузка…",
     "saving": "Сохранение…",
-    "uploading": "Выгрузка…",
+    "uploading": "Загрузка…",
     "publishing": "Публикация…",
     "error": "Что-то пошло не так",
     "noConnection": "Нет соединения",
@@ -109,7 +110,8 @@
     "sectionUnavailable": "Раздел временно недоступен",
     "tooManySessions": "Достигнут лимит активных сессий. Выйдите из аккаунта на другом устройстве и попробуйте снова.",
     "pdfFontTimeout": "Истекло время загрузки шрифта PDF: {{label}}",
-    "pdfFontLoad": "Не удалось загрузить шрифт PDF: {{label}}"
+    "pdfFontLoad": "Не удалось загрузить шрифт PDF: {{label}}",
+    "emptyFile": "Выбранный файл пустой."
   },
   "aria": {
     "like": "Нравится",

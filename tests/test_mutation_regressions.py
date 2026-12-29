@@ -13,7 +13,6 @@ import pytest
 
 import app.auth.security as security
 import app.core.database as database
-import app.services.nats_messaging as nats_messaging
 import app.workers.outbox as outbox
 from app.core.nats_broker import NatsTaskBroker
 from app.services.schedule_optimizer import (
@@ -91,30 +90,6 @@ async def test_nats_connect_preserves_unlimited_reconnect_policy() -> None:
     kwargs = mock_nc.connect.await_args.kwargs
     assert kwargs["max_reconnect_attempts"] == -1
     assert kwargs["connect_timeout"] == 2
-
-
-def test_get_nats_service_uses_configured_server_and_token(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(nats_messaging, "_nats_service", None)
-    settings = SimpleNamespace(
-        nats_url="nats://configured.example:4222",
-        nats_auth_token="configured-token",
-    )
-    instance = MagicMock()
-
-    with (
-        patch("app.core.config.settings", settings),
-        patch.object(
-            nats_messaging, "NatsService", return_value=instance
-        ) as constructor,
-    ):
-        assert nats_messaging.get_nats_service() is instance
-
-    constructor.assert_called_once_with(
-        servers="nats://configured.example:4222",
-        auth_token="configured-token",
-    )
 
 
 def test_unsupported_password_hash_warning_keeps_security_contract() -> None:
@@ -200,6 +175,88 @@ async def test_outbox_main_passes_runtime_heartbeat_path_to_worker(
         heartbeat_path=runtime_dir / "worker.heartbeat",
     )
     worker.run_forever.assert_awaited_once()
+    worker.stop.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_outbox_main_lets_the_dispatch_in_hand_finish_before_it_stops(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", AsyncMock())
+    monkeypatch.setattr("app.core.events.register_event_listeners", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+
+    async def stop_on_signal(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_on_signal)
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path / "runtime"))
+    stopping = asyncio.Event()
+    committed: list[bool] = []
+
+    async def run_forever() -> None:
+        await stopping.wait()
+        await asyncio.sleep(0)
+        committed.append(True)
+
+    async def stop() -> None:
+        stopping.set()
+
+    worker = SimpleNamespace(run_forever=run_forever, stop=stop)
+
+    with (
+        patch.object(outbox, "OutboxWorker", return_value=worker),
+        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+    ):
+        await outbox.main()
+
+    assert committed == [True]
+
+
+@pytest.mark.asyncio
+async def test_outbox_main_cancels_a_dispatch_that_outlasts_the_drain_limit(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", AsyncMock())
+    monkeypatch.setattr("app.core.events.register_event_listeners", AsyncMock())
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+
+    async def stop_on_signal(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_on_signal)
+    monkeypatch.setattr(outbox, "_SHUTDOWN_DRAIN_SECONDS", 0)
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path / "runtime"))
+    ended: list[str] = []
+
+    async def run_forever() -> None:
+        # A dispatch that outlasts the limit. It gives up after a number of
+        # loop turns, so that a missing limit or cancel fails and cannot hang.
+        try:
+            for _ in range(1000):
+                await asyncio.sleep(0)
+        except asyncio.CancelledError:
+            ended.append("cancelled")
+            raise
+        ended.append("finished")
+
+    worker = SimpleNamespace(run_forever=run_forever, stop=AsyncMock())
+
+    with (
+        patch.object(outbox, "OutboxWorker", return_value=worker),
+        patch("app.core.nats_broker.broker.connect", new_callable=AsyncMock),
+        patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
+    ):
+        await outbox.main()
+
+    assert ended == ["cancelled"]
     worker.stop.assert_awaited_once()
 
 

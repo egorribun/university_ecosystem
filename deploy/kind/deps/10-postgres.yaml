@@ -1,6 +1,6 @@
 # PostgreSQL 17 with pgvector, the image of docker-compose.yml. The chart expects
 # pods labelled app.kubernetes.io/name=postgresql on port 5432 (its egress rules
-# for the backend, the outbox worker, the migration Job and partition maintenance).
+# for the backend, both workers, the migration Job and partition maintenance).
 # The pgbouncer of the Compose stack is not deployed: this profile connects
 # directly, so ADR-011 transaction pooling is not exercised.
 apiVersion: v1
@@ -163,6 +163,7 @@ spec:
                 values:
                   - backend
                   - outbox-worker
+                  - notifications-worker
                   - partition-maintenance
                   - migration
         - podSelector:

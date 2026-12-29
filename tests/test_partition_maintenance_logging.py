@@ -75,8 +75,8 @@ async def test_creation_failure_logs_safe_diagnostics(
         ["notifications", "notification_deliveries"]
         if default
         else [
-            "notifications",
             "notification_deliveries",
+            "notifications",
             "data_access_logs",
             "failed_login_attempts",
         ]

@@ -105,6 +105,7 @@ HELM_GUARD_ONLY_PATHS = frozenset(
 REVIEWED_UNIGNORED_MTS_TARGETS = frozenset(
     {
         "frontend/scripts/contentTypes.d.mts",
+        "frontend/scripts/contract-ast.d.mts",
         "frontend/scripts/live-audit-case-selection.d.mts",
         "frontend/scripts/live-e2e-credentials.d.mts",
         "frontend/scripts/live-e2e-output-dir.d.mts",
@@ -3529,9 +3530,9 @@ def _chart_template_sources(source_root: Path) -> set[str]:
                 + relative.as_posix()
             )
         found.add(relative.as_posix())
-    if len(found) != 40:
+    if len(found) != 42:
         raise SemgrepGateError(
-            f"staged Helm template inventory must contain exactly 40 YAML files; found {len(found)}"
+            f"staged Helm template inventory must contain exactly 42 YAML files; found {len(found)}"
         )
     return found
 
@@ -3575,9 +3576,9 @@ def _validate_overlay_provenance(
             "Helm provenance does not match the verified pinned binary"
         )
     template_sources = provenance.get("template_sources")
-    if not isinstance(template_sources, list) or len(template_sources) != 40:
+    if not isinstance(template_sources, list) or len(template_sources) != 42:
         raise SemgrepGateError(
-            "Helm provenance must contain exactly 40 template sources"
+            "Helm provenance must contain exactly 42 template sources"
         )
     discovered = _chart_template_sources(source_root)
     declared_templates: dict[str, dict[str, Any]] = {}

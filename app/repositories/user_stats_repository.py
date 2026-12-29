@@ -32,7 +32,6 @@ from app.schemas.dtos.analytics import ParticipationStatsDTO
 class UserAttendanceRow:
     starts_at: datetime
     title: str | None
-    registered_at: datetime | None
     is_registered: bool
 
 
@@ -70,9 +69,6 @@ def _attendance_statement(
         select(
             models.Event.starts_at.label("starts_at"),
             case((registered_current, models.Event.title), else_=None).label("title"),
-            case((registered_current, attendance.registered_at), else_=None).label(
-                "registered_at"
-            ),
             attendance.id.isnot(None).label("is_registered"),
         )
         .select_from(models.Event)
@@ -93,7 +89,6 @@ def _attendance_statement(
         select(
             models.Event.starts_at.label("starts_at"),
             literal(None, type_=models.Event.title.type).label("title"),
-            literal(None, type_=attendance.registered_at.type).label("registered_at"),
             literal(True).label("is_registered"),
         )
         .select_from(attendance)
@@ -243,7 +238,6 @@ class UserStatsRepository(ReadOnlyRepository[models.User, UserDTO]):
                     literal("attendance").label("kind"),
                     attendance.c.starts_at.label("starts_at"),
                     attendance.c.title.label("title"),
-                    attendance.c.registered_at.label("registered_at"),
                     attendance.c.is_registered.label("is_registered"),
                     no_float.label("score"),
                     no_uuid.label("event_id"),
@@ -259,7 +253,6 @@ class UserStatsRepository(ReadOnlyRepository[models.User, UserDTO]):
                     literal("grades").label("kind"),
                     models.Grade.created_at.label("starts_at"),
                     models.Grade.subject.label("title"),
-                    no_date.label("registered_at"),
                     no_bool.label("is_registered"),
                     models.Grade.score.label("score"),
                     no_uuid.label("event_id"),
@@ -276,7 +269,6 @@ class UserStatsRepository(ReadOnlyRepository[models.User, UserDTO]):
                     literal("participation").label("kind"),
                     models.Event.starts_at.label("starts_at"),
                     models.Event.title.label("title"),
-                    no_date.label("registered_at"),
                     no_bool.label("is_registered"),
                     no_float.label("score"),
                     models.Event.id.label("event_id"),
@@ -297,12 +289,10 @@ class UserStatsRepository(ReadOnlyRepository[models.User, UserDTO]):
         for row in result.mappings():
             starts_at = _as_utc(cast(datetime, row["starts_at"]))
             if row["kind"] == "attendance":
-                registered_at = cast(datetime | None, row["registered_at"])
                 rows.attendance.append(
                     UserAttendanceRow(
                         starts_at=starts_at,
                         title=cast(str | None, row["title"]),
-                        registered_at=_as_utc(registered_at) if registered_at else None,
                         is_registered=bool(row["is_registered"]),
                     )
                 )

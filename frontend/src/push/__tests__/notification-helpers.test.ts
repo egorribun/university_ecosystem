@@ -127,7 +127,7 @@ describe("buildNotificationDetails", () => {
     expect(result.data.url).toBe("/")
   })
 
-  it("maps payload data and returns payload type", () => {
+  it("maps payload data into the notification title, options and data", () => {
     const result = buildNotificationDetails({
       title: "Custom",
       body: "Message",
@@ -149,7 +149,6 @@ describe("buildNotificationDetails", () => {
     expect(result.options.timestamp).toBe(123)
     expect(result.options.renotify).toBe(true)
     expect(result.options.data).toMatchObject({ foo: "bar", type: " system  " })
-    expect(result.payloadType).toBe("system")
     expect(result.data.url).toBe("/path")
   })
 
@@ -192,7 +191,6 @@ describe("buildNotificationDetails", () => {
       expect(result.options.timestamp).toBe(0)
       expect(result.options.actions).toEqual([{ action: "save", title: "Save" }])
       expect(result.data.url).toBe("/")
-      expect(result.payloadType).toBeUndefined()
     } finally {
       Object.defineProperty(navigator, "language", { configurable: true, value: originalLanguage })
     }
@@ -201,7 +199,7 @@ describe("buildNotificationDetails", () => {
   it("uses English defaults when navigator is unavailable", () => {
     vi.stubGlobal("navigator", undefined)
 
-    expect(getDefaultNotificationTitle()).toBe("University Ecosystem")
+    expect(getDefaultNotificationTitle()).toBe("New notification")
     expect(getDefaultNotificationBody()).toBe("You have a new notification.")
   })
 

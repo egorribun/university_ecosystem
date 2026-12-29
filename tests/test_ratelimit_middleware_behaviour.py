@@ -114,6 +114,18 @@ class _RecordingStrategy:
         return self._result
 
 
+class _SpyMemoryStrategy(memory_strategy.MemorySlidingWindowStrategy):
+    def __init__(self, namespace: str) -> None:
+        super().__init__(namespace)
+        self.calls: list[tuple[str, int, int]] = []
+
+    async def check(
+        self, key: str, limit: int, window_seconds: int, *, record: bool = True
+    ) -> RateLimitInfo:
+        self.calls.append((key, limit, window_seconds))
+        return await super().check(key, limit, window_seconds, record=record)
+
+
 class _FailingStrategy:
     def __init__(self, error: Exception) -> None:
         self._error = error
@@ -276,6 +288,29 @@ async def test_health_paths_skip_limiting_and_forward_receive(path: str) -> None
         assert status == 200
         assert body == b"ping"
         assert b"x-ratelimit-limit" not in headers
+
+
+@pytest.mark.asyncio
+async def test_health_probes_bypass_rate_limiting() -> None:
+    middleware = RateLimitMiddleware(
+        _ok_app, storage_backend="memory", limit=1, window_seconds=60
+    )
+    spy = _SpyMemoryStrategy(middleware._namespace)
+    middleware._strategy = spy
+
+    statuses: list[int] = []
+    all_headers: list[dict[bytes, bytes]] = []
+    for path in ("/health/live", "/health/ready"):
+        for _ in range(3):
+            status, headers, _body = await _call_middleware(
+                middleware, _http_scope(path=path)
+            )
+            statuses.append(status)
+            all_headers.append(headers)
+
+    assert statuses == [200] * 6
+    assert spy.calls == []
+    assert all(b"x-ratelimit-limit" not in headers for headers in all_headers)
 
 
 @pytest.mark.asyncio

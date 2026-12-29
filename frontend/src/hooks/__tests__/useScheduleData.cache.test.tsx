@@ -12,6 +12,7 @@ import {
   scheduleGroupsQueryOptions,
   pageScheduleQueryOptions,
 } from "@/api/hooks/schedule"
+import { OWN_LESSONS_QUERY_KEY } from "@/api/hooks/teacherSchedule"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import type { ScheduleGroup, Lesson } from "@/components/schedule/scheduleUtils"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -166,12 +167,20 @@ describe("useScheduleData (factory integration)", () => {
       await waitFor(() => expect(view.result.current.rawSchedule).toEqual([oldLesson]))
       const oldUpdate = view.result.current.applyScheduleUpdate
       const oldRefresh = view.result.current.refresh
+      let oldReceipt: ReturnType<typeof oldUpdate>
+      act(() => {
+        oldReceipt = oldUpdate((rows) => rows)
+      })
+      expect(oldReceipt).toBeDefined()
       const invalidate = vi.spyOn(client, "invalidateQueries")
       act(() => {
         setAuthFixture(second)
         expect(getQueryCacheIdentity()).toBe("owner-b")
         expect(oldUpdate(() => [oldLesson])).toBeUndefined()
         oldRefresh()
+      })
+      await act(async () => {
+        await oldReceipt?.invalidate()
       })
       expect(client.getQueryData(oldKey)).toBeUndefined()
       expect(invalidate).not.toHaveBeenCalled()
@@ -1096,6 +1105,7 @@ describe("useScheduleData (factory integration)", () => {
       queryKey: scheduleKeys[0],
       exact: true,
     })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: OWN_LESSONS_QUERY_KEY })
     expect(client.getQueryState(scheduleKeys[1]!)?.isInvalidated).toBe(false)
     expect(unsubscriptions).toHaveLength(2)
     expect(unsubscriptions[0]).toHaveBeenCalledOnce()
@@ -1116,11 +1126,13 @@ describe("useScheduleData (factory integration)", () => {
     expect(secondReceipt?.isCurrent()).toBe(true)
     unmount()
     expect(secondReceipt?.isCurrent()).toBe(false)
+    invalidateQueries.mockClear()
     await act(async () => secondReceipt?.invalidate())
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: scheduleKeys[1],
       exact: true,
     })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: OWN_LESSONS_QUERY_KEY })
     expect(unsubscriptions[1]).toHaveBeenCalledOnce()
   })
 

@@ -201,9 +201,12 @@ describe("NewsTableOfContents", () => {
     target.tabIndex = 0
     target.scrollIntoView = vi.fn()
     document.body.appendChild(target)
+    const focus = vi.spyOn(target, "focus")
     const user = userEvent.setup()
     render(<NewsTableOfContents headings={HEADINGS} />)
     await user.click(screen.getByRole("button", { name: "Background" }))
+    // Focus must not jump ahead of the smooth scroll that follows.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true })
     expect(target.scrollIntoView).toHaveBeenCalledWith({ behavior: "smooth", block: "start" })
     expect(target).toHaveFocus()
     expect(target).toHaveAttribute("tabindex", "0")
@@ -261,9 +264,12 @@ describe("NewsTableOfContents", () => {
       expect(screen.getByRole("button", { name: "Background" })).toHaveClass("font-medium")
       expect(screen.getByRole("button", { name: "Methodology" })).not.toHaveClass("font-medium")
 
+      // A heading that only leaves the reading area does not become the active one.
+      const leaving = document.createElement("h2")
+      leaving.id = "methodology"
       act(() => {
         observerState.callbacks[0]?.(
-          [makeObserverEntry(firstTarget, false)],
+          [makeObserverEntry(leaving, false)],
           {} as IntersectionObserver
         )
       })

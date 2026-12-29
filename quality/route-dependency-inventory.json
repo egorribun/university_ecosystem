@@ -1294,6 +1294,18 @@
       "ownership": "canonical_dishka"
     },
     {
+      "dishka_dependencies": [
+        "app.api.deps.auth.get_current_admin_user_from_dishka"
+      ],
+      "dishka_signals": [
+        "FromDishka[StoryService]",
+        "inject"
+      ],
+      "id": "app.api.stories:list_all_stories:GET:/all",
+      "legacy_dependencies": [],
+      "ownership": "canonical_dishka"
+    },
+    {
       "dishka_dependencies": [],
       "dishka_signals": [
         "Annotated[StoryService, FromComponent(READ_COMPONENT)]",
@@ -1638,7 +1650,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 125,
+    "canonical_dishka": 126,
     "public_no_db": 10,
     "worker_internal": 3
   }

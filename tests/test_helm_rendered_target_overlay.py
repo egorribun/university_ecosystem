@@ -84,7 +84,7 @@ def _synthetic_tool_fixture(
 
 TEST_REGISTRY_BYTES, TEST_HELM_ARCHIVE = _synthetic_tool_fixture()
 assert _sha(REGISTRY_PATH.read_bytes()) == (
-    "6536cc971f493f737ef49fad637351b7857c11fff932b313fac2fb87bdb95345"
+    "951f2a5f0f786c3323d59c8b154cf4d0e95a1fda67a65def638982cd2c007019"
 )
 helm_overlay.EXPECTED_PROFILE_REGISTRY_SHA256 = _sha(TEST_REGISTRY_BYTES)
 
@@ -137,7 +137,12 @@ def _profile_sources(registry: Mapping[str, Any]) -> dict[str, list[str]]:
         if path.endswith("gateway-api.yaml"):
             profile = "gateway-api-isolated-synthetic-apis"
         elif path.endswith("backup-cronjob.yaml") or path.endswith(
-            ("keda-scaledobjects.yaml", "keda-trigger-auth.yaml")
+            (
+                "keda-scaledobjects.yaml",
+                "keda-trigger-auth.yaml",
+                "temporal-schema-job.yaml",
+                "temporal-server.yaml",
+            )
         ):
             profile = "university-feature-enabled-development"
         elif path.endswith("secrets.yaml"):
@@ -313,7 +318,7 @@ def test_prepare_overlay_keeps_stage_bytes_and_excludes_guard_templates(
     assert proof["report_scope"] == "renderer-only"
     assert proof["scanner_invoked"] is False
     assert proof["cluster_or_cni_claim"] is False
-    assert len(proof["template_sources"]) == 40
+    assert len(proof["template_sources"]) == 42
     assert len(proof["guard_only_sources"]) == 4
     assert proof["rendered_object_count"] > 0
     assert {row["name"] for row in proof["profiles"]} == set(helm_overlay.PROFILE_NAMES)

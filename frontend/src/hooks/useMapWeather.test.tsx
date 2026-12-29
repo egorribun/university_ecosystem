@@ -554,8 +554,8 @@ describe("useMapWeather — defensive API handling", () => {
       json: async () => ({
         current: FIXTURE_API_RESPONSE.current,
         hourly: {
-          time: ["", "2026-05-15T14:00"],
-          temperature_2m: [],
+          time: ["", "2026-05-15T14:00", "2026-05-15T15:00"],
+          temperature_2m: [10, 12],
           weather_code: [],
         },
       }),
@@ -566,7 +566,7 @@ describe("useMapWeather — defensive API handling", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.data?.hourlyForecast).toEqual([
-      { hour: 14, temperature: 0, condition: "clear" },
+      { hour: 14, temperature: 12, condition: "clear" },
     ])
   })
 
@@ -613,5 +613,83 @@ describe("useMapWeather — provider wall-clock seconds", () => {
       { hour: 13, temperature: 15, condition: "clear" },
       { hour: 14, temperature: 16, condition: "cloudy" },
     ])
+  })
+})
+
+describe("useMapWeather — invalid current temperature", () => {
+  it.each([
+    ["null", null],
+    ["a non-numeric string", "bad"],
+  ])("surfaces an error when current temperature_2m is %s", async (_label, temperature) => {
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        current: { temperature_2m: temperature, weather_code: 0, is_day: 1 },
+      }),
+    } as Response)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapWeather(), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isError).toBe(true))
+    expect(result.current.data).toBeUndefined()
+  })
+})
+
+describe("useMapWeather — nullable optional provider fields", () => {
+  it("falls back to defaults when optional current and hourly values are null", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        current: {
+          temperature_2m: 12,
+          weather_code: 0,
+          is_day: 1,
+          apparent_temperature: null,
+          wind_speed_10m: null,
+          relative_humidity_2m: null,
+          uv_index: null,
+        },
+        hourly: {
+          time: ["2026-05-15T13:00", "2026-05-15T14:00", "2026-05-15T15:00"],
+          temperature_2m: [null, 0, 14.6],
+          weather_code: [1, null, 2],
+        },
+      }),
+    } as Response)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapWeather(), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data).toMatchObject({
+      feelsLike: 12,
+      windSpeed: 0,
+      humidity: 0,
+      uvIndex: 0,
+      hourlyForecast: [
+        { hour: 14, temperature: 0, condition: "clear" },
+        { hour: 15, temperature: 15, condition: "cloudy" },
+      ],
+    })
+  })
+
+  it("returns an empty hourly forecast when hourly is null", async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        current: { temperature_2m: 12, weather_code: 0, is_day: 1 },
+        hourly: null,
+      }),
+    } as Response)
+
+    const client = newClient()
+    const { result } = renderHook(() => useMapWeather(), { wrapper: wrapper(client) })
+
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+    expect(result.current.data?.hourlyForecast).toEqual([])
   })
 })

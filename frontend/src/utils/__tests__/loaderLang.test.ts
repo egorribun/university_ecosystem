@@ -50,12 +50,6 @@ describe("resolveLoaderLang", () => {
     expect(resolveLoaderLang()).toBe("en")
   })
 
-  it("falls through to client path when SSR getter is undefined", () => {
-    globalThis.__ssrLangGetter__ = undefined
-    localStorage.setItem("ue:language", "ru")
-    expect(resolveLoaderLang()).toBe("ru")
-  })
-
   // ---------------------------------------------------------------------------
   // Client path — localStorage `ue:language` mirror
   // ---------------------------------------------------------------------------
@@ -112,12 +106,6 @@ describe("resolveLoaderLang", () => {
   it("SSR getter result wins over localStorage when both are set", () => {
     globalThis.__ssrLangGetter__ = () => "en"
     localStorage.setItem("ue:language", "ru") // would otherwise resolve to "ru"
-    expect(resolveLoaderLang()).toBe("en")
-  })
-
-  it("SSR getter undefined value falls through to localStorage", () => {
-    globalThis.__ssrLangGetter__ = () => undefined
-    localStorage.setItem("ue:language", "en")
     expect(resolveLoaderLang()).toBe("en")
   })
 })

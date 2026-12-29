@@ -20,8 +20,6 @@ import (
 	"github.com/university-ecosystem/services/pkg/spiffe"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
-	"google.golang.org/grpc/credentials/insecure"
 )
 
 // TestMain_InvalidPortExitsCleanly tests that running main() with an invalid port
@@ -184,44 +182,18 @@ func TestInitGRPC_Insecure(t *testing.T) {
 	}
 }
 
-func TestInitGRPC_SpiffeRequiresClient(t *testing.T) {
+// SPIFFE_ENABLED concerns the backend hops: the file processor is dialled with
+// the conventional certificate files all the same.
+func TestInitGRPC_SpiffeSwitchKeepsTheConventionalTransport(t *testing.T) {
 	conn, fileClient, err := initGRPC(&config.Config{
 		FileProcessorAddr: "localhost:50051",
 		SpiffeEnabled:     true,
+		GrpcUseTLS:        true,
+		GRPCCAFile:        filepath.Join(t.TempDir(), "missing-ca.crt"),
 	}, initLogger())
 	assert.Nil(t, conn)
 	assert.Nil(t, fileClient)
-	assert.ErrorIs(t, err, http.ErrServerClosed)
-}
-
-func TestInitGRPC_SpiffeClientCredentialFailure(t *testing.T) {
-	conn, fileClient, err := initGRPC(&config.Config{
-		FileProcessorAddr:     "localhost:50051",
-		SpiffeEnabled:         true,
-		FileProcessorSpiffeID: "spiffe://university.ecosystem/ns/services/sa/file-processor",
-	}, initLogger(), &spiffe.Client{})
-
-	assert.Nil(t, conn)
-	assert.Nil(t, fileClient)
-	assert.Error(t, err)
-	assert.Contains(t, err.Error(), "uninitialized")
-}
-
-func TestInitGRPC_SpiffeClientCredentialSuccess(t *testing.T) {
-	oldCredentials := newSpiffeGRPCCredentialsFunc
-	t.Cleanup(func() { newSpiffeGRPCCredentialsFunc = oldCredentials })
-	newSpiffeGRPCCredentialsFunc = func(*spiffe.Client, string) (credentials.TransportCredentials, error) {
-		return insecure.NewCredentials(), nil
-	}
-
-	conn, fileClient, err := initGRPC(&config.Config{
-		FileProcessorAddr: "localhost:50051",
-		SpiffeEnabled:     true,
-	}, initLogger(), &spiffe.Client{})
-	require.NoError(t, err)
-	require.NotNil(t, conn)
-	require.NotNil(t, fileClient)
-	require.NoError(t, conn.Close())
+	require.ErrorContains(t, err, "read gRPC client CA")
 }
 
 func TestInitGRPC_InvalidTargetReturnsError(t *testing.T) {
@@ -352,7 +324,7 @@ func TestRun_TracerFailureStillPropagatesGRPCFailure(t *testing.T) {
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
 		return nil, errors.New("synthetic tracer failure")
 	}
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return nil, nil, errors.New("synthetic gRPC failure")
 	}
 
@@ -390,7 +362,7 @@ func TestRun_SpiffeCloseErrorDoesNotMaskStartupFailure(t *testing.T) {
 		return &spiffe.Client{}, nil
 	}
 	closeSpiffeClientFunc = func(*spiffe.Client) error { return errors.New("synthetic close failure") }
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return nil, nil, errors.New("synthetic startup failure")
 	}
 
@@ -419,7 +391,7 @@ func TestRun_LogsTracerShutdownFailure(t *testing.T) {
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
 		return sdktrace.NewTracerProvider(sdktrace.WithSyncer(failingSpanExporter{})), nil
 	}
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return nil, nil, errors.New("synthetic startup failure")
 	}
 

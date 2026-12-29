@@ -14,6 +14,7 @@ import type { ComponentType, ReactNode } from "react"
 
 let Route: (typeof import("../__root"))["Route"]
 let ActivityRootSeoFallback: (typeof import("../__root"))["ActivityRootSeoFallback"]
+let RootNotFoundComponent: (typeof import("../__root"))["RootNotFoundComponent"]
 let RootSeoGapFallback: (typeof import("../__root"))["RootSeoGapFallback"]
 const mockedScripts = vi.hoisted(() => vi.fn((): any => null))
 const mockedFetchCampusTimezone = vi.hoisted(() =>
@@ -39,6 +40,21 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
   return {
     ...actual,
     HeadContent: () => null,
+    Link: function MockLink({
+      to,
+      children,
+      ...props
+    }: {
+      to?: string
+      children?: ReactNode
+      className?: string
+    }) {
+      return (
+        <a href={to} {...props}>
+          {children}
+        </a>
+      )
+    },
     Scripts: mockedScripts,
     Outlet: () => <div data-testid="outlet">Outlet Content</div>,
     useHydrated: mockedUseHydrated,
@@ -157,7 +173,8 @@ describe("__root.tsx components", () => {
 
   beforeEach(async () => {
     vi.resetModules()
-    ;({ Route, ActivityRootSeoFallback, RootSeoGapFallback } = await import("../__root"))
+    ;({ Route, ActivityRootSeoFallback, RootNotFoundComponent, RootSeoGapFallback } =
+      await import("../__root"))
     originalSSR = import.meta.env.SSR
     originalDocumentClass = document.documentElement.className
     originalDocumentLang = document.documentElement.getAttribute("lang")
@@ -311,6 +328,65 @@ describe("__root.tsx components", () => {
     // An unsupported document language falls back to Russian.
     document.documentElement.lang = "fr"
     expect(localeOf()).toBe("ru_RU")
+  })
+
+  it("selects the localized web app manifest link for the active language", () => {
+    const head = Reflect.get(Route.options, "head") as unknown as (context: { matches: [] }) => {
+      links: Array<{ rel?: string; href?: string; crossOrigin?: string }>
+    }
+    expect(head).toBeDefined()
+    const previousLangGetter = globalThis.__ssrLangGetter__
+
+    try {
+      globalThis.__ssrLangGetter__ = () => "en"
+      expect(head({ matches: [] }).links).toContainEqual({
+        rel: "manifest",
+        href: "/manifest.en.webmanifest",
+        crossOrigin: "use-credentials",
+      })
+
+      globalThis.__ssrLangGetter__ = () => "ru"
+      expect(head({ matches: [] }).links).toContainEqual({
+        rel: "manifest",
+        href: "/manifest.webmanifest",
+        crossOrigin: "use-credentials",
+      })
+    } finally {
+      globalThis.__ssrLangGetter__ = previousLangGetter
+    }
+  })
+
+  it("omits the root og:url tag when a matched route owns page metadata", () => {
+    const head = Reflect.get(Route.options, "head") as unknown as (context: {
+      matches: Array<{ routeId: string; status: string }>
+    }) => {
+      meta: Array<{ property?: string; content?: string }>
+    }
+    expect(head).toBeDefined()
+
+    const matchedHead = head({
+      matches: [{ routeId: "/_auth/dashboard", status: "success" }],
+    })
+    expect(matchedHead.meta).not.toContainEqual({ property: "og:url", content: "/" })
+
+    const unmatchedHead = head({ matches: [] })
+    expect(unmatchedHead.meta).toContainEqual({ property: "og:url", content: "/" })
+  })
+
+  it("defines a root not-found component", () => {
+    expect(typeof Route.options.notFoundComponent).toBe("function")
+  })
+
+  it("renders the localized root not-found view with a link home", () => {
+    render(<RootNotFoundComponent />)
+
+    expect(
+      screen.getByRole("heading", { level: 1, name: "Страница не найдена" })
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText("Похоже, такой страницы нет. Вернитесь на главную.")
+    ).toBeInTheDocument()
+    expect(screen.getByRole("link", { name: "На главную" })).toHaveAttribute("href", "/")
   })
 
   describe("RootShell component", () => {

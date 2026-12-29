@@ -56,7 +56,7 @@ def test_set_headers_and_period_resolution(monkeypatch):
         "authorization",
     }
     assert response.headers["Content-Language"] == "ru"
-    assert response.headers["Cache-Control"] == "private, max-age=42"
+    assert response.headers["Cache-Control"] == "private, max-age=0, must-revalidate"
     assert response.headers["ETag"] == "formatted:abc"
 
     no_etag = Response()
@@ -89,6 +89,8 @@ async def test_handle_stats_query_valid_invalid_and_not_modified(monkeypatch):
     )
     assert payload == {"value": 1}
     assert response.headers["Content-Language"] == "ru"
+    assert response.headers["Cache-Control"] == "private, max-age=0, must-revalidate"
+    assert response.headers["ETag"] == stats.format_etag("v1")
     assert handler.queries[0].kind == "grades"
     assert handler.queries[0].period_days == 90
     assert handler.queries[0].skip_cache is False
@@ -105,6 +107,10 @@ async def test_handle_stats_query_valid_invalid_and_not_modified(monkeypatch):
     assert isinstance(not_modified, Response)
     assert not_modified.status_code == status.HTTP_304_NOT_MODIFIED
     assert not_modified.headers["Vary"] == response.headers["Vary"]
+    assert (
+        not_modified.headers["Cache-Control"] == "private, max-age=0, must-revalidate"
+    )
+    assert not_modified.headers["ETag"] == stats.format_etag("v2")
     assert handler.queries[1].kind == "attendance"
     assert handler.queries[1].period_days == 30
 

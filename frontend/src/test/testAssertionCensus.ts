@@ -10,7 +10,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs"
 import { join, relative, resolve } from "node:path"
 import ts from "typescript"
 
-export const CENSUS_ROOTS = ["src", "tests", "scripts"] as const
+const CENSUS_ROOTS = ["src", "tests", "scripts"] as const
 const TEST_FILE = /\.(?:test|spec)\.(?:ts|tsx|mjs|js)$/u
 export const ASSERTION_ROOTS: ReadonlySet<string> = new Set([
   "expect",

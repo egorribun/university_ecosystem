@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest"
 import PageFadeIn from "@/components/motion/PageFadeIn"
 
 describe("PageFadeIn", () => {
-  it("renders ready content with the default delay", () => {
+  it("renders ready content", () => {
     render(
       <PageFadeIn>
         <span>content</span>
@@ -15,7 +15,7 @@ describe("PageFadeIn", () => {
     expect(root).toHaveAttribute("data-page-fade")
     expect(root).toHaveAttribute("data-ready", "true")
     expect(root).not.toHaveAttribute("data-effect")
-    expect(root).toHaveStyle({ "--page-fade-delay": "100ms" })
+    expect(root).toHaveClass("relative", "min-h-full")
   })
 
   it("does not install production scheduling in test mode", () => {

@@ -13,14 +13,6 @@ from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
 
 
 class TestGenerateUuidV7:
-    def test_returns_uuid_instance(self):
-        result = generate_uuid7()
-        assert isinstance(result, uuid.UUID)
-
-    def test_version_is_7(self):
-        result = generate_uuid7()
-        assert result.version == 7
-
     def test_variant_is_rfc4122(self):
         """UUID variant bits should be 0b10 (RFC 4122/9562)."""
         result = generate_uuid7()

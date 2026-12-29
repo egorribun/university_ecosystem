@@ -1,9 +1,38 @@
-import { useEffect, useState } from "react"
+import { useEffect, useState, useSyncExternalStore } from "react"
 import { createPortal } from "react-dom"
 import { WifiOff, Wifi } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
 import { TIMEOUTS } from "@/config/timeouts"
+
+let layoutOfflineBannerCount = 0
+const layoutOfflineBannerListeners = new Set<() => void>()
+
+function notifyLayoutOfflineBannerListeners(): void {
+  for (const listener of layoutOfflineBannerListeners) {
+    listener()
+  }
+}
+
+export function registerLayoutOfflineBanner(): () => void {
+  layoutOfflineBannerCount += 1
+  notifyLayoutOfflineBannerListeners()
+  return () => {
+    layoutOfflineBannerCount = Math.max(0, layoutOfflineBannerCount - 1)
+    notifyLayoutOfflineBannerListeners()
+  }
+}
+
+function subscribeLayoutOfflineBanner(listener: () => void): () => void {
+  layoutOfflineBannerListeners.add(listener)
+  return () => {
+    layoutOfflineBannerListeners.delete(listener)
+  }
+}
+
+function getLayoutOfflineBannerSnapshot(): boolean {
+  return layoutOfflineBannerCount > 0
+}
 
 /**
  * Displays a toast notification when the user goes offline.
@@ -16,6 +45,11 @@ export function OfflineIndicator() {
   // Keep the initial browser render deterministic for hydration while making
   // the initial connection state the source of truth for visibility.
   const [show, setShow] = useState(isOffline)
+  const hasLayoutOfflineBanner = useSyncExternalStore(
+    subscribeLayoutOfflineBanner,
+    getLayoutOfflineBannerSnapshot,
+    getLayoutOfflineBannerSnapshot
+  )
   const { t } = useTranslation("system")
 
   useEffect(() => {
@@ -66,8 +100,7 @@ export function OfflineIndicator() {
   // Avoid rendering a duplicate offline toast when Layout's top offline banner
   // is already active in the document; always show the "back online" recovery
   // toast and standalone renders (e.g. routes without Layout).
-  const layoutBannerPresent =
-    isOffline && Boolean(document.querySelector('[data-testid="offline-banner"]'))
+  const layoutBannerPresent = isOffline && hasLayoutOfflineBanner
 
   return createPortal(
     <div role="status" aria-live="polite" aria-atomic="true">

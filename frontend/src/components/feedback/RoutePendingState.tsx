@@ -19,7 +19,7 @@ export function RoutePendingState() {
       className="flex min-h-dvh w-full items-center justify-center bg-page px-4 text-text-secondary"
     >
       <span className="inline-flex items-center gap-3 text-sm font-medium">
-        <Spinner size="md" className="text-brand motion-reduce:animate-none" />
+        <Spinner className="text-brand motion-reduce:animate-none" />
         {t("routePending.label")}
       </span>
     </div>

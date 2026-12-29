@@ -74,20 +74,18 @@ async def test_connect_registers_streams_and_lifecycle_callbacks() -> None:
         await kwargs["reconnected_cb"]()
         await kwargs["disconnected_cb"]()
 
-    assert mock_js.add_stream.await_count == 6
+    assert mock_js.add_stream.await_count == 5
     configs = [c.kwargs["config"] for c in mock_js.add_stream.await_args_list]
     assert configs[0].name == "TASK_QUEUE"
     assert configs[0].subjects == ["tasks.>"]
-    assert configs[1].name == "FILES_PROCESS"
-    assert configs[1].subjects == ["files.process"]
-    assert configs[2].name == "CHAT_EVENTS"
-    assert configs[2].subjects == ["chat.*"]
-    assert configs[3].name == "NOTIFICATIONS_EVENTS"
-    assert configs[3].subjects == ["notifications.*"]
-    assert configs[4].name == "OUTBOX_EVENTS"
-    assert configs[4].subjects == ["outbox.*"]
-    assert configs[5].name == "CACHE_INVALIDATIONS"
-    assert configs[5].subjects == ["cache.invalidate", "cache.revoke"]
+    assert configs[1].name == "CHAT_EVENTS"
+    assert configs[1].subjects == ["chat.*"]
+    assert configs[2].name == "NOTIFICATIONS_EVENTS"
+    assert configs[2].subjects == ["notifications.*"]
+    assert configs[3].name == "OUTBOX_EVENTS"
+    assert configs[3].subjects == ["outbox.*"]
+    assert configs[4].name == "CACHE_INVALIDATIONS"
+    assert configs[4].subjects == ["cache.invalidate", "cache.revoke"]
 
 
 async def test_concurrent_connects_share_one_initialization() -> None:
@@ -122,7 +120,7 @@ async def test_concurrent_connects_share_one_initialization() -> None:
             await asyncio.wait_for(asyncio.gather(first, second), timeout=1)
             assert client_factory.call_count + legacy_connect.await_count == 1
             assert mock_nc.connect.await_count + legacy_connect.await_count == 1
-            assert mock_js.add_stream.await_count == 6
+            assert mock_js.add_stream.await_count == 5
     finally:
         release.set()
         tasks = [task for task in (first, second) if task is not None]
@@ -1112,7 +1110,6 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
     configs = [call.kwargs["config"] for call in js.add_stream.await_args_list]
     assert [(config.name, config.subjects) for config in configs] == [
         ("TASK_QUEUE", ["tasks.>"]),
-        ("FILES_PROCESS", ["files.process"]),
         ("CHAT_EVENTS", ["chat.*"]),
         ("NOTIFICATIONS_EVENTS", ["notifications.*"]),
         ("OUTBOX_EVENTS", ["outbox.*"]),
@@ -1124,7 +1121,7 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
         assert config.max_age == 7 * 24 * 60 * 60
 
     assert [(event["event"], event["log_level"]) for event in events] == [
-        ("Connected to NATS JetStream (6 file-backed streams provisioned)", "info"),
+        ("Connected to NATS JetStream (5 file-backed streams provisioned)", "info"),
         ("NATS reconnected to server", "warning"),
         ("NATS disconnected from server", "warning"),
         ("NATS connection event: %s", "warning"),
@@ -1139,7 +1136,7 @@ async def test_connect_uses_the_configured_server_and_durable_file_streams(
 async def test_connect_updates_an_existing_stream_and_keeps_its_messages() -> None:
     broker = NatsTaskBroker()
     js = AsyncMock()
-    js.add_stream.side_effect = [BadRequestError(err_code=10058), *([None] * 5)]
+    js.add_stream.side_effect = [BadRequestError(err_code=10058), *([None] * 4)]
 
     with (
         patch.object(nats_broker_module, "NATS", return_value=_client(js)),

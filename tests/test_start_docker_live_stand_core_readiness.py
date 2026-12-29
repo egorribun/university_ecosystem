@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers.comment_stripping import strip_powershell_comments
+
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "start-docker.ps1"
 POWERSHELL = shutil.which("pwsh")
@@ -62,7 +64,6 @@ FULL_READINESS_KEYS = (
     "outbox",
     "postgres",
     "prometheus",
-    "pyroscope",
     "redis",
     "redisexporter",
     "site",
@@ -89,7 +90,6 @@ FULL_READINESS_SERVICES = (
     "outbox-worker",
     "postgres",
     "prometheus",
-    "pyroscope",
     "redis",
     "redis-exporter",
     "spicedb",
@@ -655,15 +655,19 @@ def test_live_selection_mismatch_fails_before_build_or_up(tmp_path: Path) -> Non
     assert result["dockerCalls"] == 0
 
 
-def test_trusted_proxy_refresh_wait_is_bounded() -> None:
-    source = LAUNCHER.read_text(encoding="utf-8")
+def _assert_trusted_proxy_refresh_wait_is_bounded(source: str) -> None:
+    active_source = strip_powershell_comments(source)
     refresh_command = (
         "docker compose @ComposeArgs --env-file $EnvFile "
         "up --wait --wait-timeout 120 -d --no-deps @refreshServices"
     )
 
-    assert source.count(refresh_command) == 1
-    assert "up -d --no-deps @refreshServices" not in source
+    assert active_source.count(refresh_command) == 1
+    assert "up -d --no-deps @refreshServices" not in active_source
+
+
+def test_trusted_proxy_refresh_wait_is_bounded() -> None:
+    _assert_trusted_proxy_refresh_wait_is_bounded(LAUNCHER.read_text(encoding="utf-8"))
 
 
 @pytest.mark.parametrize(

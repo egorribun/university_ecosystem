@@ -138,7 +138,7 @@ export function ScheduleHeader({
       }
     >
       {/* ── Status card: Current / Next / Stats ─────── */}
-      <FadeSection delay="120ms">
+      <FadeSection>
         <div className={cn("no-print", !isMobile && "max-w-4xl")}>
           {currentLesson ? (
             /* ── CURRENT LESSON — premium card with progress ring ── */
@@ -250,7 +250,7 @@ export function ScheduleHeader({
 
       {/* ── Group selector (teacher/admin only) ─────────── */}
       {(user?.role === "teacher" || user?.role === "admin") && (
-        <FadeSection delay="var(--motion-duration-base)" className="mt-6 max-w-[24rem]">
+        <FadeSection className="mt-6 max-w-[24rem]">
           <label
             id="schedule-group-selector-label"
             className="mb-2 block text-sm font-medium"

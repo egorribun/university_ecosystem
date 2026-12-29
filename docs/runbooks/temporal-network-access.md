@@ -21,6 +21,10 @@ the `NoopClaimMapper` and must remain loopback-only; do not publish its ports or
 change its bind address. The entrypoint also enforces the fixed single-container
 service list and requires HTTPS for JWKS retrieval.
 
+Temporal does not start by default: it and the file processor, which only it
+uses, carry the Compose profile `temporal`. `./start-docker.ps1 -Temporal` starts
+them; a manual Compose command takes `--profile temporal`.
+
 ## Host publications and Compose peers
 
 The normal Compose profile publishes gRPC 7233 on host loopback. Full Compose
@@ -31,11 +35,12 @@ define the peer-reachability boundary.
 
 ## Starting the managed namespace bootstrap
 
-Use the PowerShell 7 launcher for the normal full stack, following the
-[Ignition instructions in the README](../../README.md#2-ignition):
+Use the PowerShell 7 launcher for the full stack, following the
+[Ignition instructions in the README](../../README.md#2-ignition), with the
+Temporal switch:
 
 ```powershell
-.\start-docker.ps1 -Build
+.\start-docker.ps1 -Build -Temporal
 ```
 
 Before namespace initialization, the launcher issues a short-lived
@@ -90,3 +95,61 @@ such a change.
 - [Temporal entrypoint and fixed service list](../../services/temporal/entrypoint.sh)
 - [Normal Compose profile](../../docker-compose.yml)
 - [Full Compose profile](../../docker-compose.full.yml)
+
+## Tokens and restarts in the Helm chart
+
+This section applies to `temporal.server.enabled=true` in
+`charts/university-ecosystem`.
+
+Both tokens are RS256 JSON Web Tokens signed with the backend's signing key, with
+the `kid` of that key (`primary` unless changed; see `/.well-known/jwks.json`) and
+audience `temporal`. That key also signs user sessions, so whoever holds it is a
+Temporal administrator. Mint on a trusted machine that holds the key, and put the
+results only into the secret store.
+
+```bash
+b64u() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+jwt() { # <subject> <permission> <lifetime in seconds> <private key file> [kid]
+  now=$(date +%s)
+  h=$(printf '{"alg":"RS256","typ":"JWT","kid":"%s"}' "${5:-primary}" | b64u)
+  p=$(printf '{"sub":"%s","aud":"temporal","iat":%s,"exp":%s,"permissions":["%s"]}' \
+    "$1" "$now" "$((now + $3))" "$2" | b64u)
+  printf '%s.%s.%s' "$h" "$p" "$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$4" -binary | b64u)"
+}
+
+# File processor: property temporal-api-key of the application Secret.
+jwt file-processor default:write 31536000 jwt.pem
+
+# First start only: property profile.toml of the Temporal admin Secret.
+printf "[profile.default]\naddress = '127.0.0.1:7233'\nnamespace = 'default'\napi_key = '%s'\n" \
+  "$(jwt temporal-namespace-bootstrap default:admin 300 jwt.pem)" > profile.toml
+```
+
+- **First install.** The admin token lives five minutes, and that time covers the
+  secret synchronisation, the schema Job, image pulls, the server start and the
+  initial JWKS fetch. If
+  the pod stays not Ready and `namespace-init` restarts, mint a new
+  `profile.toml`, write it to the store and wait about two minutes for the
+  Secret to reach the pod; the sidecar then creates the namespace. No reinstall
+  is needed.
+- **Admin token after that.** An expired `profile.toml` may stay in the store: a
+  restart verifies the namespace with the worker token.
+- **Worker token expiry.** Mint a new one before `exp`, then restart the file
+  processor, which reads it only at start
+  (`kubectl rollout restart deployment/<release>-...-file-processor`). The
+  Temporal deployment does not need a restart: its sidecar deletes its
+  temporary profile on exit and kubelet refreshes the mounted Secret in place
+  for future restarts.
+- **Backend signing key rotation.** Keep the old public key in the JWKS until
+  every token signed with it is replaced: publish the new key, wait for
+  Temporal's `1m` JWKS refresh, mint a new worker token with the new key and
+  `kid`, restart the file processor, then retire the old key. Removing it
+  earlier cuts the file processor off.
+- **Frontend certificate, database password or CA renewal.** The pods are not
+  restarted by a Secret change (the checksum annotation covers the ConfigMap
+  only), so restart the Temporal deployment; after a CA change restart the file
+  processor as well.
+- **Upgrades and drains.** The server runs one replica, so each restart
+  interrupts file processing for the time the server needs to start. Workflow
+  state stays in PostgreSQL and the work resumes.
+

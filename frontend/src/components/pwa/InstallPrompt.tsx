@@ -12,6 +12,7 @@ import {
 } from "@/app/pwaEvents"
 import { useTranslation } from "react-i18next"
 import { cn } from "@/utils/cn"
+import { pushEducationDismissKey } from "@/utils/accountLocalData"
 import { Button } from "@/components/settings/SettingsUI"
 import { Card } from "@/components/ui/Card"
 import { useAuthUser } from "@/stores/useAuthStore"
@@ -29,8 +30,6 @@ type NavigatorStandalone = Navigator & { standalone?: boolean }
 
 const DISMISS_TTL = 7 * 24 * 60 * 60 * 1000 // 7 days
 const PWA_DISMISS_STORAGE_KEY = "ecosystem.pwa.install.dismissedAt"
-const PUSH_DISMISS_STORAGE_KEY = "ecosystem.push.education.dismissedAt"
-const pushDismissKey = (userId: string | number) => `${PUSH_DISMISS_STORAGE_KEY}:${userId}`
 
 // Pure-opacity entrance variants. Framer Motion's
 // JS-driven inline-style mutations of `transform` DO count toward Chromium's
@@ -222,7 +221,7 @@ export default function InstallPrompt() {
         pushSuppressUntilRef.current?.userId === String(userId)
           ? pushSuppressUntilRef.current.until
           : 0,
-        readInstallPromptDismissedAt(pushDismissKey(userId)) + DISMISS_TTL
+        readInstallPromptDismissedAt(pushEducationDismissKey(userId)) + DISMISS_TTL
       )
       if (isInstallPromptSuppressed(now, suppressUntil)) return
       setPushVisibleForUserId(String(userId))
@@ -272,7 +271,7 @@ export default function InstallPrompt() {
     // The close action is mounted only when showPushPanel includes Boolean(userId).
     // Its callback retains that authenticated render's user ID.
     pushSuppressUntilRef.current = { userId: String(userId), until: Date.now() + DISMISS_TTL }
-    rememberDismiss(pushDismissKey(String(userId)))
+    rememberDismiss(pushEducationDismissKey(String(userId)))
     setPushVisibleForUserId(null)
   }, [userId])
 

@@ -49,14 +49,12 @@ export const useEventTicketQuery = (eventId: string, { enabled }: { enabled: boo
   const generation = getBrowserSessionGeneration()
   const isCurrentSession = captureSessionEpoch(epoch)
   const ownsSession = () =>
-    typeof window !== "undefined" &&
-    owner !== null &&
-    isCurrentSession() &&
-    getConfirmedUserId(useAuthStore.getState()) === owner
+    owner !== null && isCurrentSession() && getConfirmedUserId(useAuthStore.getState()) === owner
 
   return useQuery({
     queryKey: ["events", "ticket", { eventId, owner, epoch, generation }] as const,
-    enabled: typeof window !== "undefined" && owner !== null && enabled && eventId !== "",
+    // The server renders with the store's initial state, so it never has an owner.
+    enabled: owner !== null && enabled && eventId !== "",
     queryFn: async ({ signal }): Promise<EventTicket> => {
       if (!ownsSession()) throw new DOMException("Session changed", "AbortError")
       const response = await getMyEventTicketApiV1EventsEventIdTicketGet({

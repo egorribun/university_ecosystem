@@ -129,13 +129,6 @@ const ReadSchema = v.object({
   read_at: v.nullable(v.string()),
 })
 
-// Legacy backend admin presence response.  Keep it in the current catalog so
-// parseWsMessage does not drop a valid frame emitted by MessageDispatcher.
-const OnlineListSchema = v.object({
-  type: v.literal("online_list"),
-  users: v.array(UuidString),
-})
-
 const PresenceSchema = v.object({
   type: v.literal("presence"),
   user_id: UuidString,
@@ -219,7 +212,6 @@ export const WsServerMessageSchema = v.variant("type", [
   NewMessageSchema,
   TypingSchema,
   ReadSchema,
-  OnlineListSchema,
   PresenceSchema,
   MessageEditedSchema,
   MessageDeletedSchema,
@@ -269,7 +261,6 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
   // safe boxed values; this keeps the `in` check total without a compound
   // type/null conditional that can drift under mutation testing.
   const envelopeRecord = Object(parsed) as Record<string, unknown>
-  const parsedRecord = envelopeRecord
   const hasEnvelopePayload =
     "payload" in envelopeRecord &&
     typeof envelopeRecord.payload === "object" &&
@@ -283,30 +274,30 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
   // Admission is a direct control frame, never a broadcast or replay envelope.
   if (
     result.output.type === "room_admitted" &&
-    ("payload" in parsedRecord ||
-      "seq" in parsedRecord ||
-      "replayed" in parsedRecord ||
-      "resume_token" in parsedRecord)
+    ("payload" in envelopeRecord ||
+      "seq" in envelopeRecord ||
+      "replayed" in envelopeRecord ||
+      "resume_token" in envelopeRecord)
   )
     return null
 
   let streamMetadata: { sequence: number; source: Record<string, unknown> } | undefined
   let replayed: boolean | undefined
   let resumeToken: string | undefined
-  if (parsedRecord && "seq" in parsedRecord) {
-    const sequenceResult = v.safeParse(StreamSequenceSchema, parsedRecord.seq)
+  if ("seq" in envelopeRecord) {
+    const sequenceResult = v.safeParse(StreamSequenceSchema, envelopeRecord.seq)
     if (!sequenceResult.success) return null
-    streamMetadata = { sequence: sequenceResult.output, source: parsedRecord }
+    streamMetadata = { sequence: sequenceResult.output, source: envelopeRecord }
   }
-  if (parsedRecord && "replayed" in parsedRecord) {
-    const replayedResult = v.safeParse(v.boolean(), parsedRecord.replayed)
+  if ("replayed" in envelopeRecord) {
+    const replayedResult = v.safeParse(v.boolean(), envelopeRecord.replayed)
     if (!replayedResult.success) return null
     replayed = replayedResult.output
   }
-  if (parsedRecord && "resume_token" in parsedRecord) {
+  if ("resume_token" in envelopeRecord) {
     const tokenResult = v.safeParse(
       v.pipe(v.string(), v.minLength(1), v.maxLength(4096)),
-      parsedRecord.resume_token
+      envelopeRecord.resume_token
     )
     if (!tokenResult.success) return null
     resumeToken = tokenResult.output
@@ -317,9 +308,8 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
   if ((streamMetadata === undefined) !== (resumeToken === undefined)) return null
 
   if (streamMetadata !== undefined) {
-    const payloadChatId =
-      "chat_id" in result.output ? result.output.chat_id : streamMetadata.source.room
     if (!("chat_id" in result.output)) return null
+    const payloadChatId = result.output.chat_id
     // The guard above already rejects sequenced flat frames, so a sequenced
     // result is necessarily an envelope and its room must bind to chat_id.
     const roomResult = v.safeParse(UuidString, streamMetadata.source.room)

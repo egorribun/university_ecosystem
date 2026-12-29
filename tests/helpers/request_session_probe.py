@@ -33,8 +33,6 @@ class SessionObservation:
     session_ids: dict[str, int] = field(default_factory=dict)
     checkouts: int = 0
     checkins: int = 0
-    begins: int = 0
-    commits: int = 0
     rollbacks: int = 0
     exits: int = 0
 
@@ -80,8 +78,6 @@ class RequestSessionProbe:
             for event_name, callback in (
                 ("checkout", self._on_checkout),
                 ("checkin", self._on_checkin),
-                ("begin", self._on_begin),
-                ("commit", self._on_commit),
                 ("rollback", self._on_rollback),
             ):
                 event.listen(sync_engine, event_name, callback)
@@ -92,12 +88,6 @@ class RequestSessionProbe:
 
     def _on_checkin(self, *_args: object) -> None:
         self.observation.checkins += 1
-
-    def _on_begin(self, *_args: object) -> None:
-        self.observation.begins += 1
-
-    def _on_commit(self, *_args: object) -> None:
-        self.observation.commits += 1
 
     def _on_rollback(self, *_args: object) -> None:
         self.observation.rollbacks += 1

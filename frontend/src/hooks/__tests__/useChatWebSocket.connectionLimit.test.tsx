@@ -139,7 +139,7 @@ afterEach(() => {
 })
 
 describe("per-user connection limit handling", () => {
-  it("stops reconnecting after 10 retries on immediate 1008 closes for another reason", async () => {
+  it("keeps reconnecting at the longest delay on immediate 1008 closes", async () => {
     const { result } = setupHook()
     await flush()
 
@@ -171,16 +171,34 @@ describe("per-user connection limit handling", () => {
 
     expect(ScriptedWebSocket.instances).toHaveLength(11)
     expect(mocks.apiPost).toHaveBeenCalledTimes(11)
-    expect(mocks.logError).toHaveBeenLastCalledWith(
-      "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
-      { attempts: 10, lastCode: POLICY_VIOLATION_CLOSE_CODE }
-    )
-    expect(vi.getTimerCount()).toBe(0)
-
-    await act(() => vi.advanceTimersByTimeAsync(600_000))
-    expect(ScriptedWebSocket.instances).toHaveLength(11)
-    expect(mocks.apiPost).toHaveBeenCalledTimes(11)
+    expect(result.current.tooManyTabs).toBe(false)
     expect(result.current.isConnected).toBe(false)
+    expect(mocks.logError).not.toHaveBeenCalledWith(
+      "[ws] Max reconnect attempts reached; giving up. Manual reconnect required.",
+      expect.anything()
+    )
+
+    for (let extraAttempt = 0; extraAttempt < 2; extraAttempt += 1) {
+      const expectedCount = 11 + extraAttempt
+      await act(() => vi.advanceTimersByTimeAsync(14_999))
+      expect(ScriptedWebSocket.instances).toHaveLength(expectedCount)
+      expect(mocks.apiPost).toHaveBeenCalledTimes(expectedCount)
+
+      await act(() => vi.advanceTimersByTimeAsync(1))
+      await flush()
+      expect(ScriptedWebSocket.instances).toHaveLength(expectedCount + 1)
+      expect(mocks.apiPost).toHaveBeenCalledTimes(expectedCount + 1)
+
+      const socket = ScriptedWebSocket.instances[expectedCount]!
+      expect(new URL(socket.url).searchParams.get("ticket")).toBe(`ticket-${expectedCount + 1}`)
+      act(() => socket.onopen?.())
+      expect(result.current.isConnected).toBe(true)
+      act(() => socket.close(POLICY_VIOLATION_CLOSE_CODE, OTHER_POLICY_REASON))
+      expect(result.current.isConnected).toBe(false)
+      expect(result.current.tooManyTabs).toBe(false)
+    }
+
+    expect(mocks.logError).not.toHaveBeenCalled()
   })
 
   it("resets retry backoff only after a stable heartbeat pong before 1008 for another reason", async () => {

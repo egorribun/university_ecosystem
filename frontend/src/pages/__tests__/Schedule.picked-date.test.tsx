@@ -34,7 +34,6 @@ const auth = vi.hoisted(() => ({
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => auth.value }))
 vi.mock("@/contexts/AuthBootstrapContext", () => ({ useAuthBootstrapPending: () => false }))
 vi.mock("@/api/client", () => ({ default: { get: vi.fn(), delete: vi.fn() } }))
-vi.mock("@/hooks/useLessonNotes", () => ({ useLessonNotesMap: () => new Map() }))
 vi.mock("@/hooks/useScheduleURLSync", () => ({ useScheduleURLSync: vi.fn() }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,

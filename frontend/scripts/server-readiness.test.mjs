@@ -697,6 +697,27 @@ test(
         { nonce: notFoundNonce, src: "/not-found-i18n.js", body: "" },
         { nonce: null, src: null, body: "raw()" },
       ])
+      assert.equal(notFound.headers["content-language"], "ru")
+
+      for (const cookie of ["ue:language=en", "ue:language=%65n"]) {
+        const res = await requestRaw(`${origin}/missing-page`, { accept: "text/html", cookie })
+        assert.equal(res.status, 404, `expected 404 for cookie ${cookie}`)
+        assert.equal(
+          res.headers["content-language"],
+          "en",
+          `expected en content-language for cookie ${cookie}`
+        )
+      }
+
+      for (const cookie of ["ue:language=fr", "ue:language=%", "other=en"]) {
+        const res = await requestRaw(`${origin}/missing-page`, { accept: "text/html", cookie })
+        assert.equal(res.status, 404, `expected 404 for cookie ${cookie}`)
+        assert.equal(
+          res.headers["content-language"],
+          "ru",
+          `expected ru content-language for cookie ${cookie}`
+        )
+      }
 
       const json = await requestRaw(`${origin}/api-data`)
       assert.equal(json.headers["content-security-policy"], undefined)

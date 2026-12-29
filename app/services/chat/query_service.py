@@ -18,14 +18,6 @@ from typing import TYPE_CHECKING, Any
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession
     from app.models import User
-    from app.schemas.chat import (
-        ChatParticipant,
-        ChatResponse,
-        ChatsListOut,
-        MessageResponse,
-        MessageSenderInfo,
-        MessagesListOut,
-    )
     from app.schemas.dtos.chat import MessageDTO, MessageReactionDTO
 
 from app.api.validation import ensure_exists, raise_forbidden, raise_not_found

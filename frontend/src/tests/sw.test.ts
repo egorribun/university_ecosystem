@@ -64,7 +64,11 @@ vi.mock("workbox-expiration", () => {
   }
 
   return {
-    ExpirationPlugin: class ExpirationPluginMock {},
+    ExpirationPlugin: class ExpirationPluginMock {
+      async cachedResponseWillBeUsed({ cachedResponse }: { cachedResponse?: Response | null }) {
+        return cachedResponse ?? null
+      }
+    },
     CacheExpiration,
   }
 })
@@ -163,8 +167,6 @@ type ServiceWorkerTestingApi = {
   storePendingReport: (record: PendingReport) => Promise<void>
   readPendingNavigations: () => Promise<PendingNavigation[]>
   readPendingReports: () => Promise<PendingReport[]>
-  processPendingNavigations: () => Promise<void>
-  processPendingReports: () => Promise<void>
   processAllQueues: () => Promise<void>
   handleMediaRequest: (input: RequestInfo | URL, event?: Event) => Promise<Response>
 }
@@ -260,6 +262,7 @@ const loadServiceWorker = async () => {
 
 let listeners: Map<string, ((event: Event) => void)[]>
 let swModule: SwModule | undefined
+let offlineModule: typeof import("@/sw/offline") | undefined
 const pendingEvents: Promise<unknown>[] = []
 const eventErrors: unknown[] = []
 
@@ -283,6 +286,7 @@ beforeEach(async () => {
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
   swModule = await import("@/sw")
+  offlineModule = await import("@/sw/offline")
   // Bootstrap starts asynchronously on import. Its testing API is installed
   // only after both cache cleanup and IndexedDB initialization have finished.
   await vi.waitFor(() => expect(created.scope.__SW_TESTING__).toBeDefined())
@@ -301,6 +305,7 @@ afterEach(async () => {
     routing.registeredRoutes.length = 0
     routing.navigationRoute = undefined
     swModule = undefined
+    offlineModule = undefined
   }
 })
 
@@ -321,10 +326,22 @@ const getSwModule = () => {
 
 const getQueueModules = () => {
   const module = getSwModule()
+  if (!offlineModule) {
+    throw new Error("SW offline module was not loaded")
+  }
   return {
-    stores: module.queueStores,
-    processors: module.queueProcessors,
-    sanitizers: module.queueSanitizers,
+    stores: {
+      storePendingNavigation: offlineModule.storePendingNavigation,
+      readPendingNavigations: offlineModule.readPendingNavigations,
+      storePendingReport: offlineModule.storePendingReport,
+      readPendingReports: offlineModule.readPendingReports,
+    },
+    processors: {
+      processAllQueues: offlineModule.processOfflineQueues,
+    },
+    sanitizers: {
+      sanitizeReportPayload: offlineModule.sanitizeReportPayload,
+    },
     syncTags: module.queueSyncTags,
   }
 }
@@ -395,11 +412,11 @@ describe("queue helper module exports", () => {
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 
-    await processors.processPendingReports()
+    await processors.processAllQueues()
     expect(fetchMock).not.toHaveBeenCalled()
 
     scope.navigator.setOnline(true)
-    await processors.processPendingReports()
+    await processors.processAllQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
     expect(await stores.readPendingReports()).toEqual([
@@ -483,8 +500,7 @@ describe("service worker offline queues", () => {
 
     const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
 
-    await sw.processPendingNavigations()
-    await sw.processPendingReports()
+    await sw.processAllQueues()
 
     expect(await sw.readPendingNavigations()).toEqual([
       expect.objectContaining({ url: "https://example.com/dashboard", timestamp }),
@@ -771,7 +787,9 @@ describe("service worker media cache controls", () => {
 
     const first = await sw.handleMediaRequest(mediaUrl)
     await expect(first.text()).resolves.toBe("public-response")
-    expect(scope.caches.__store.has("media-public:v2")).toBe(true)
+    const publicCache = await scope.caches.open("media-public:v2")
+    const cachedPublic = await publicCache.match(mediaUrl)
+    expect(await cachedPublic?.clone().text()).toBe("public-response")
 
     const second = await sw.handleMediaRequest(mediaUrl)
     await expect(second.text()).resolves.toBe("public-response")
@@ -797,10 +815,13 @@ describe("service worker media cache controls", () => {
 
     const first = await sw.handleMediaRequest(mediaUrl)
     await expect(first.text()).resolves.toBe("signed-media")
-    expect(scope.caches.__store.has("media-public:v2")).toBe(true)
-    expect(
-      [...scope.caches.__store.keys()].some((name) => name.startsWith("media-private:gamma:"))
-    ).toBe(true)
+    const publicCache = await scope.caches.open("media-public:v2")
+    await expect(publicCache.match(mediaUrl)).resolves.toBeUndefined()
+    const privateScope = (await import("@/sw/api")).getSessionCacheScope()
+    expect(privateScope?.startsWith("gamma:")).toBe(true)
+    const privateCache = await scope.caches.open(`media-private:${privateScope}`)
+    const cachedPrivate = await privateCache.match(mediaUrl)
+    expect(await cachedPrivate?.clone().text()).toBe("signed-media")
 
     server.use(
       http.get(mediaUrl, () => {
@@ -1015,8 +1036,6 @@ describe("service worker media cache controls", () => {
 
     // Verify they do not throw and return early/do nothing when navigator.onLine is false
     await expect(offline.processOfflineQueues()).resolves.toBeUndefined()
-    await expect(offline.processPendingNavigations()).resolves.toBeUndefined()
-    await expect(offline.processPendingReports()).resolves.toBeUndefined()
   })
 
   test("storePendingReport keeps its default method and the worker holds an unbound GET report", async () => {

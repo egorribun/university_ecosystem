@@ -54,10 +54,6 @@ services:
     ports: !override
       - "127.0.0.1:${LIVE_HOST_PORT_ALLOY:?set by scripts/live_stand.py}:12345"
 
-  pyroscope:
-    ports: !override
-      - "127.0.0.1:${LIVE_HOST_PORT_PYROSCOPE:?set by scripts/live_stand.py}:4040"
-
   caddy:
     ports: !override
       - "127.0.0.1:${LIVE_HOST_PORT_CADDY_HTTP:?set by scripts/live_stand.py}:80"

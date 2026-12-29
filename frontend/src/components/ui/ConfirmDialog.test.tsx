@@ -64,6 +64,13 @@ describe("ConfirmDialog — narrow screens", () => {
     expect(row).toContainElement(screen.getByRole("button", { name: "Delete" }))
     expect(row).toHaveClass("flex-wrap", "justify-end")
   })
+
+  it("caps dialog height to the viewport and scrolls vertically when content is tall", () => {
+    render(<ConfirmDialog {...baseProps} />)
+    const dialog = screen.getByRole("alertdialog")
+    expect(dialog).toHaveClass("max-h-[calc(100dvh-2rem)]", "overflow-y-auto")
+    expect(dialog).not.toHaveClass("overflow-hidden")
+  })
 })
 
 describe("ConfirmDialog — ARIA shape", () => {

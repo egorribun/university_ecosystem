@@ -140,7 +140,8 @@ The frontend tells this refusal from a lost connection by the code and the
 reason together (`useChatWebSocket.ts`), so change neither without the other. A
 refused tab says that too many tabs are open and keeps retrying at the capped
 backoff delay until a ping is answered, which also makes it "connected" again.
-Every other immediate close still stops after 10 retries (11 attempts), because
-the frontend does not reset the backoff on `onopen`; only a stable
+Every other immediate close also backs off exponentially up to a 30 s cap and
+keeps retrying at that capped delay until the socket stays usable or auth fails,
+because the frontend does not reset the backoff on `onopen`; only a stable
 `heartbeat_pong` at >= 30 s, an account switch, an online event without replay
-rejection, or the end of a refusal resets the budget.
+rejection, or the end of a refusal resets the backoff.

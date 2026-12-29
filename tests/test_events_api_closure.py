@@ -320,10 +320,30 @@ async def test_unregister_event_delegates() -> None:
     data = schemas.EventAttendanceCreate(event_id=uuid.uuid4())
     service = MagicMock()
     service.unregister_attendance = AsyncMock(return_value={"ok": True})
-    assert await call_injected(
-        api.unregister_event, data=data, user=user, provides={"EventService": service}
-    ) == {"ok": True}
+    with patch.object(api, "resolve_locale", return_value="en"):
+        assert await call_injected(
+            api.unregister_event,
+            data=data,
+            request=_request(),
+            user=user,
+            provides={"EventService": service},
+        ) == {"ok": True}
     service.unregister_attendance.assert_awaited_once_with(data, user_id=user.id)
+
+    service.unregister_attendance = AsyncMock(
+        side_effect=ValueError("unregister_closed")
+    )
+    with patch.object(api, "resolve_locale", return_value="en"):
+        with pytest.raises(HTTPException) as exc:
+            await call_injected(
+                api.unregister_event,
+                data=data,
+                request=_request(),
+                user=user,
+                provides={"EventService": service},
+            )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == translate("errors.events.unregister_closed", locale="en")
 
 
 @pytest.mark.asyncio

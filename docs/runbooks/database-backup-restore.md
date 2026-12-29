@@ -180,18 +180,18 @@ covers every upload. The `static-data` volume is not used for uploads in
 production, and a first production start needs no copy from it.
 
 1. Quiesce the writers and keep the two stores running, with the same files and
-   profile as the deployment:
+   profiles as the deployment (a host that runs Temporal also passes `--profile temporal` here and in step 3, and adds `file-processor` to the `stop` service list):
 
    ```bash
    docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml \
-     stop caddy frontend gateway ws-hub file-processor backend outbox-worker notifications-worker
+     stop caddy frontend gateway ws-hub backend outbox-worker notifications-worker
    ```
 
    Pause operator scripts and external clients as described above; the command does
    not prove that no other writer exists.
 2. Run the CLI from a host that reaches both stores, for example with the loopback
    publications of `docker-compose.infra.yml` or through an SSH tunnel; `minio` publishes no host port in the production stack otherwise (`postgres`
-   publishes `127.0.0.1:15432`). Supply, in the
+   publishes `127.0.0.1:15432` when running `docker-compose.yml` + `docker-compose.prod.yml` without `docker-compose.infra.yml`, and `127.0.0.1:54321` when `docker-compose.infra.yml` is also layered via `ports: !override`). Supply, in the
    process environment, `DATABASE_URL` with the `ue_migrator` login (the value of
    `MIGRATION_DATABASE_URL_SOURCE_FILE`, host replaced by the reachable address),
    `STORAGE_BACKEND=minio`, `STORAGE_S3_BUCKET=uploads`,
@@ -252,8 +252,12 @@ In the commands below, `compose` stands for the production command:
 
 ```bash
 FILES="-f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml"
-compose() { docker compose --profile prod $FILES "$@"; }
+PROFILES="--profile prod"
+compose() { docker compose $PROFILES $FILES "$@"; }
 ```
+
+On a host that runs Temporal, set `PROFILES="--profile prod --profile temporal"`:
+without the second profile `stop` and `up` pass over the Temporal services.
 
 ### What runs
 
@@ -589,7 +593,8 @@ name.
 
 2. **Stop everything that writes, then start only the stores.** `up` creates the
    databases, roles and the empty bucket on a new server; neither SpiceDB nor the
-   application starts.
+   application starts. A Temporal server left running holds its two databases and
+   step 5 cannot rename them: check `PROFILES` above.
 
    ```bash
    compose stop
@@ -801,7 +806,9 @@ isolated restored database, the command checks the exact Alembic revision and
 the current schema's allowlisted storage reference columns before updating any
 rows. It maps exact source-base/source-key pairs in `user_profiles.avatar_url`,
 `stories.cover_url`, `events.image_url`,
-`event_files.file_url`, `news.image_url`, and `attachments.url` to the same
+`event_files.file_url`, `news.image_url`, `news_media_assets.storage_url`, and
+`attachments.url` (plus legacy dropped `user_profiles.cover_url` in pre-drop
+snapshots) to the same
 target bucket keys and target public base. External URLs remain unchanged. A
 source-base reference missing from the manifest, incompatible schema, or
 target URL exceeding a finite database column limit fails closed. Unprocessed

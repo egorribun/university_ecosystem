@@ -165,7 +165,6 @@ describe("NotificationsBell", () => {
     fetchMore: vi.fn(),
     isFetchingMore: false,
     isFetchMoreError: false,
-    fetchMoreError: null,
   })
 
   beforeEach(() => {

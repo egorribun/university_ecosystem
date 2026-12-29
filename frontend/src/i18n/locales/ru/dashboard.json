@@ -43,8 +43,7 @@
       "unknown": "Погода недоступна"
     },
     "aria": {
-      "status": "{{label}}. {{condition}}. Температура {{temperature}}°C.",
-      "statusNoTemp": "{{label}}. {{condition}}. Температура недоступна."
+      "status": "{{label}}. {{condition}}. Температура {{temperature}}°C."
     }
   },
   "fullSchedule": "Полное расписание",
@@ -53,6 +52,7 @@
   "noClasses": "Сегодня занятий не запланировано",
   "scheduleInFullView": "Ваши занятия — в полном расписании",
   "lessonMeta": "{{teacher}} · ауд. {{room}}",
+  "lessonRoom": "ауд. {{room}}",
   "news": {
     "heading": "Новости",
     "empty": "Пока нет новостей"

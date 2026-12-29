@@ -91,6 +91,12 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
     "networkPolicy.gatewayJWKS.egressCIDRs[0]": "192.0.2.0/24",
     "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
+    "smtp.host": "smtp.staging.example.org",
+    "smtp.user": "university-mailer",
+    "smtp.from": "no-reply@university.staging.example.org",
+    "smtp.egressCIDRs[0]": "192.0.2.0/24",
+    "webPush.publicKey": "BStagingContractPublicPoint".ljust(87, "A"),
+    "webPush.subject": "mailto:admin@university.staging.example.org",
 }
 
 REVOCATION_RELEASE = "checkov-revocation"

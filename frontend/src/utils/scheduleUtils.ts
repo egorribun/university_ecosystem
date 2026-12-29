@@ -67,3 +67,23 @@ export const nowParity = (date: Date = new Date(), timeZone?: string | null) =>
 /** ISO parity of a calendar date given as year, 0-based month and day, in any host zone. */
 export const calendarDateParity = (year: number, month: number, day: number) =>
   weekParity(isoWeekOfCalendarDate(year, month, day))
+
+/** ISO parity of a UTC-midnight week start returned by `calendarWeekStart` or `offsetWeekStart`. */
+export const weekStartParity = (weekStart: number) => {
+  const monday = new Date(weekStart)
+  return calendarDateParity(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate())
+}
+
+/** Whether `offset` weeks from today is a representable calendar week. */
+export const isValidWeekOffset = (offset: number): boolean => {
+  if (!Number.isSafeInteger(offset)) return false
+  const weekStart = offsetWeekStart(new Date(), offset)
+  const monday = new Date(weekStart)
+  const sunday = new Date(weekStart + 6 * DAY_MS)
+  return (
+    !Number.isNaN(sunday.getTime()) &&
+    Number.isFinite(
+      isoWeekOfCalendarDate(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate())
+    )
+  )
+}

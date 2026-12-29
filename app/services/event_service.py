@@ -1,4 +1,5 @@
 import base64
+import datetime as dt_module
 import hashlib
 import json
 import re
@@ -17,6 +18,7 @@ from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import normalize_locale, translate
 from app.core.log_reference import log_reference
 from app.core.logging import get_logger
+from app.deps.cache import get_cache
 from app.models import Event
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
@@ -545,6 +547,15 @@ class EventService:
             event = await self.repo.create(obj_data, locale=locale)
         async with self.uow:
             await self.uow.commit()
+        starts_at = (
+            event.starts_at.replace(tzinfo=UTC)
+            if event.starts_at.tzinfo is None
+            else event.starts_at.astimezone(UTC)
+        )
+        if event.is_active and starts_at <= datetime.now(UTC):
+            cache = get_cache()
+            if cache.enabled:
+                await cache.invalidate("stats:attendance:*")
         # Best effort: the event is committed, so a SpiceDB failure only logs.
         await sync_event_creator(event.id, user_id)
         return event
@@ -578,24 +589,41 @@ class EventService:
             updated_event = await self.repo.update(event_id, updates)
             assert updated_event is not None  # noqa: S101
             await self.uow.commit()
+        stats_patterns: list[str] = []
+        if updates.keys() & {"is_active", "starts_at", "title"}:
+            stats_patterns.append("stats:attendance:*")
+        if updates.keys() & {
+            "is_active",
+            "starts_at",
+            "ends_at",
+            "title",
+            "event_type",
+        }:
+            stats_patterns.append("stats:participation:*")
+        if stats_patterns:
+            cache = get_cache()
+            if cache.enabled:
+                await cache.invalidate(*stats_patterns)
         return updated_event
 
     async def delete_event(self, event_id: uuid.UUID | int) -> bool:
-        event = await self.repo.get(event_id)
-        if not event:
-            return False
-
-        # Get file URLs via repo before deletion
-        file_urls = await self.repo.get_event_file_urls(event_id)
-        image_url = event.image_url
-
-        # Delete DB records first, then clean up storage after a
-        # successful commit. This prevents orphaned DB rows when the commit
-        # fails; a failed storage delete is non-fatal (logged only).
-        await self.repo.delete_event_files(event_id)
-        await self.repo.delete(event_id)
         async with self.uow:
+            event = await self.repo.get_for_edit(event_id)
+            if event is None:
+                return False
+            image_url = event.image_url
+
+            # Delete DB records first, then clean up storage after a
+            # successful commit. This prevents orphaned DB rows when the commit
+            # fails; a failed storage delete is non-fatal (logged only).
+            deleted_urls = await self.repo.delete_event_files(event_id)
+            file_urls = list(dict.fromkeys(deleted_urls))
+            await self.repo.delete(event_id)
             await self.uow.commit()
+
+        cache = get_cache()
+        if cache.enabled:
+            await cache.invalidate("stats:attendance:*", "stats:participation:*")
 
         from app.utils.files import delete_static_file
 
@@ -736,6 +764,18 @@ class EventService:
     async def unregister_attendance(
         self, data: schemas.EventAttendanceCreate, user_id: uuid.UUID | int
     ) -> dict[str, bool]:
+        event_locked = await self.repo.get_for_registration(data.event_id)
+        if event_locked is not None:
+            ends_at = event_locked.ends_at
+            if isinstance(ends_at, dt_module.datetime):
+                now_utc = datetime.now(UTC)
+                if ends_at.tzinfo is None:
+                    ends_at = ends_at.replace(tzinfo=UTC)
+                else:
+                    ends_at = ends_at.astimezone(UTC)
+                if ends_at <= now_utc:
+                    raise ValueError("unregister_closed")
+
         ok = await self.repo.delete_attendance(data.event_id, user_id)
         if ok:
             async with self.uow:

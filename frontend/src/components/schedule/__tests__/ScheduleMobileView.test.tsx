@@ -291,6 +291,9 @@ describe("ScheduleMobileView", () => {
       fireEvent.click(screen.getByRole("tab", { selected: true }))
 
       expect(screen.getByRole("heading", { name: "monday" })).toBeInTheDocument()
+      const card = document.getElementById(`lesson-card-${LESSONS[0]!.id}`)
+      expect(card).toBeInTheDocument()
+      expect(card).not.toHaveAttribute("aria-current", "time")
       expect(scrollIntoView).toHaveBeenCalledExactlyOnceWith({ behavior, block: "start" })
     }
   )

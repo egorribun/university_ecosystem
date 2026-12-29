@@ -110,7 +110,7 @@ def harden_openapi_schema(schema: dict[str, Any]) -> dict[str, Any]:
                         if status_code in responses:
                             responses[status_code]["links"] = {
                                 "GetCurrentUser": {
-                                    "operationId": "get_me_api_v1_users_me_get",
+                                    "operationId": "me_api_v1_users_me_get",
                                     "description": "Get current user profile after login",
                                 }
                             }

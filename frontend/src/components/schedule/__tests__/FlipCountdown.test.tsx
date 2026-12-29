@@ -126,17 +126,17 @@ describe("FlipCountdown", () => {
     })
     // now 4s → units digit "4", flip flap shows previous "5"
     expect(screen.getByLabelText("4 schedule:countdown.unitSeconds")).toBeInTheDocument()
-    expect(container.querySelector(".sched-flip-active")).toBeInTheDocument()
+    expect(container.querySelector(".sched-flip-top-flap")).toBeInTheDocument()
     expect(container.querySelector(".sched-flip-top-flap span")).toHaveTextContent("5")
     expect(container.querySelector(".sched-flip-bottom-flap span")).toHaveTextContent("4")
     act(() => {
       vi.advanceTimersByTime(749)
     })
-    expect(container.querySelector(".sched-flip-active")).toBeInTheDocument()
+    expect(container.querySelector(".sched-flip-top-flap")).toBeInTheDocument()
     act(() => {
       vi.advanceTimersByTime(1)
     })
-    expect(container.querySelector(".sched-flip-active")).not.toBeInTheDocument()
+    expect(container.querySelector(".sched-flip-top-flap")).not.toBeInTheDocument()
   })
 
   it("cancels a stale digit animation timer when the digit changes again", () => {

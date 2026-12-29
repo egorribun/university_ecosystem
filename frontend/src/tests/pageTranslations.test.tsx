@@ -246,7 +246,6 @@ const {
           has_more: false,
         },
       })
-    if (url === "/events/my") return Promise.resolve({ data: [] })
     if (url === "/stories" || url === "/api/v1/stories") {
       return Promise.resolve({ data: storiesItems, status: 200 })
     }

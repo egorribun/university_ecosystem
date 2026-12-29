@@ -24,6 +24,10 @@ from app.workers import outbox
 
 @pytest.fixture
 async def schedule_notification_case(db_session, user_factory, monkeypatch):
+    # A push request is queued only when Web Push keys exist.
+    monkeypatch.setattr(
+        "app.services.notifications.delivery._is_push_configured", lambda: True
+    )
     group = models.Group(name="NOTIFICATION-EVENT-IDENTITY")
     db_session.add(group)
     await db_session.commit()

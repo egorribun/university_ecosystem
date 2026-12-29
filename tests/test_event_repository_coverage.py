@@ -99,14 +99,15 @@ async def test_event_repository_files(db_session, user_factory):
     db_session.add(file_rec)
     await db_session.commit()
 
-    # 1. Get file URLs
-    urls = await repo.get_event_file_urls(event.id)
-    assert urls == ["https://example.com/file.pdf"]
+    # 1. Get event files
+    assert [f.file_url for f in await repo.get_event_files(event.id)] == [
+        "https://example.com/file.pdf"
+    ]
 
     # 2. Delete event files
-    await repo.delete_event_files(event.id)
-    urls_after = await repo.get_event_file_urls(event.id)
-    assert urls_after == []
+    deleted_urls = await repo.delete_event_files(event.id)
+    assert deleted_urls == ["https://example.com/file.pdf"]
+    assert await repo.get_event_files(event.id) == []
 
 
 @pytest.mark.asyncio

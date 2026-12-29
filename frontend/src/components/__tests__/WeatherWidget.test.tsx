@@ -12,7 +12,6 @@ const translations: Record<string, string> = {
   "dashboard:weather.conditions.clear": "Clear sky",
   "dashboard:weather.conditions.unknown": "Weather unavailable",
   "dashboard:weather.aria.status": "{{label}}. {{condition}}. Temperature {{temperature}}°C.",
-  "dashboard:weather.aria.statusNoTemp": "{{label}}. {{condition}}. Temperature unavailable.",
 }
 
 let mockLanguage: "en" | "ru" = "en"

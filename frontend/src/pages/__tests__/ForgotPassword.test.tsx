@@ -216,6 +216,36 @@ describe("ForgotPassword page", () => {
     expect(requestCount).toBe(2)
   })
 
+  it("reports a rate limit at once, with the wait, instead of waiting silently", async () => {
+    let requestCount = 0
+    server.use(
+      http.post("*/password/forgot", () => {
+        requestCount += 1
+        return HttpResponse.json(
+          { detail: "rate limited" },
+          { status: 429, headers: { "Retry-After": "30" } }
+        )
+      })
+    )
+    const user = userEvent.setup()
+    await renderForgot()
+
+    const emailInput = screen.getByLabelText(startsWithText(tAuth("fields.email")))
+    await user.type(emailInput, "user@example.com")
+    const sendButton = screen.getByRole("button", { name: tAuth("forgot.sendLink") })
+    await user.click(sendButton)
+
+    // The same words for every address: nothing says whether an account exists.
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      tAuth("messages.rateLimitedRetry", {
+        duration: tAuth("login.duration.seconds", { count: 30 }),
+      })
+    )
+    expect(sendButton).toBeEnabled()
+    // The client does not retry the 429 behind the Retry-After window.
+    expect(requestCount).toBe(1)
+  })
+
   it("resets the request form after the resend cooldown expires", async () => {
     vi.useFakeTimers()
     try {
@@ -410,6 +440,37 @@ describe("ForgotPassword behaviour details", () => {
     await waitFor(() => expect(emailInput()).toBeDisabled())
     await act(async () => finish())
     expect(await screen.findByText(tAuth("forgot.successSent"))).toBeInTheDocument()
+  })
+
+  it("keeps the offered correction out of reach while the request is in flight", async () => {
+    let finish!: () => void
+    server.use(
+      http.post(
+        "*/password/forgot",
+        () =>
+          new Promise<Response>((resolve) => {
+            finish = () => resolve(HttpResponse.json({ ok: true }))
+          })
+      )
+    )
+    const user = userEvent.setup()
+    await renderForgot()
+
+    await user.type(emailInput(), "user@gmial.com")
+    await user.tab()
+    const correction = await screen.findByRole("button", {
+      name: suggestionText("user@gmail.com"),
+    })
+    expect(correction).toBeEnabled()
+    await user.click(sendButton())
+
+    await waitFor(() => expect(emailInput()).toBeDisabled())
+    expect(correction).toBeDisabled()
+    await user.click(correction)
+    await act(async () => finish())
+
+    // The confirmation names the address the link was asked for.
+    expect(await screen.findByText("user@gmial.com")).toBeInTheDocument()
   })
 
   it("confirms the request with the highlighted address and a way back to sign in", async () => {

@@ -25,14 +25,14 @@ const ACCENT_MAP = new Map<string, string>([
 ])
 
 export function getLessonAccentClass(lessonType?: string | null): string {
-  if (!lessonType) return "sched-accent-default"
+  if (!lessonType) return ""
   const key = lessonType.toLowerCase()
   const direct = ACCENT_MAP.get(key)
   if (direct) return direct
   for (const [k, cls] of ACCENT_MAP) {
     if (key.includes(k)) return cls
   }
-  return "sched-accent-default"
+  return ""
 }
 
 /** Subjects come from the Russian timetable whatever the UI language is. */
@@ -103,7 +103,7 @@ export const LessonCard = memo(function LessonCard({
               .join(", ")
       }
       className={cn(
-        "sched-card-item sched-lesson-card group relative flex min-w-0 flex-col rounded-lg border border-border-subtle bg-surface transition-colors duration-fast hover:border-border-strong print:break-inside-avoid",
+        "sched-card-item group relative flex min-w-0 flex-col rounded-lg border border-border-subtle bg-surface transition-colors duration-fast hover:border-border-strong print:break-inside-avoid",
         onOpen && "cursor-pointer",
         accentClass,
         compact ? "gap-1 p-2.5" : "gap-1.5 p-3",
@@ -196,7 +196,7 @@ export const LessonCard = memo(function LessonCard({
             </span>
           )}
           {lesson.room && (
-            <span className="sched-grid-room inline-flex items-center gap-1">
+            <span className="inline-flex items-center gap-1">
               {buildingInfo ? (
                 <>
                   <span

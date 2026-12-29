@@ -87,13 +87,6 @@ test.describe("Profile Settings — ", () => {
     await expect(password).toBeEnabled()
   })
 
-  test("settings page body has rendered content", async ({ page }) => {
-    await page.goto("/settings")
-    await expect(page.locator("body")).toBeVisible()
-    const text = await page.locator("body").innerText()
-    expect(text.trim().length).toBeGreaterThan(0)
-  })
-
   test("profile route resolves without uncaught errors", async ({ page }) => {
     const errors: string[] = []
     page.on("pageerror", (err) => {

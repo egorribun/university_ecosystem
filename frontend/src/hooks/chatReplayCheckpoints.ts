@@ -11,7 +11,7 @@ export type ReplayCheckpoint = { sequence: number; resumeToken: string }
 
 const REPLAY_CHECKPOINT_PREFIX = "university.chat.replay.v2:"
 export const REPLAY_CHECKPOINT_LIMIT = 256
-export const REPLAY_CHECKPOINT_USER_LIMIT = 16
+const REPLAY_CHECKPOINT_USER_LIMIT = 16
 export const REPLAY_CHECKPOINT_STORAGE_LIMIT = 65_536
 const CHAT_ID_MAX_LENGTH = 512
 const RESUME_TOKEN_MAX_LENGTH = 4096
@@ -23,7 +23,7 @@ const replayCheckpointMemory = new Map<string | undefined, Map<string, ReplayChe
 const replayCheckpointMounts = new Map<string | undefined, number>()
 const protectedRooms = new WeakMap<Map<string, ReplayCheckpoint>, string>()
 
-export function replayCheckpointKey(userId: string): string {
+function replayCheckpointKey(userId: string): string {
   return `${REPLAY_CHECKPOINT_PREFIX}${encodeURIComponent(userId)}`
 }
 

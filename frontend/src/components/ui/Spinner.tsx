@@ -2,7 +2,6 @@ import { cn } from "@/utils/cn"
 
 interface SpinnerProps {
   className?: string
-  size?: "md"
 }
 
 export const Spinner = ({ className }: SpinnerProps) => {

@@ -44,7 +44,6 @@ def test_observability_override_bounds_every_service_it_introduces() -> None:
         "loki",
         "loki-healthprobe",
         "alloy",
-        "pyroscope",
         "grafana",
         "prometheus",
         "redis-exporter",

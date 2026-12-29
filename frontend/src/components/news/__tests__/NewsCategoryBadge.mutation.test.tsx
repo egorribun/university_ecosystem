@@ -51,7 +51,6 @@ describe("NewsCategoryBadge mutation contracts", () => {
     )
     expect(badge).not.toHaveClass("news-badge-matte")
     expect(badge).not.toHaveClass("uppercase")
-    expectInlineStyle(badge, { "--_badge-accent": "var(--cat-emerald-text)" })
 
     const dot = badge?.querySelector('span[aria-hidden="true"]')
     expect(dot).toHaveClass("mr-1", "inline-block", "h-1.5", "w-1.5", "rounded-full")

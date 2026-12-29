@@ -54,9 +54,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
     return false
   },
 }))
-vi.mock("@/hooks/useFocusTrap", () => ({
-  default: () => ({ current: null }),
-}))
 vi.mock("@/hooks/useScrollRestoration", () => ({
   default: () => ({
     scrollToTop: mocks.scrollToTop,

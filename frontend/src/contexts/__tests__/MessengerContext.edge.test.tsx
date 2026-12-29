@@ -36,7 +36,6 @@ const mocks = vi.hoisted(() => ({
     (options: UseChatWebSocketOptions) => {
       isConnected: boolean
       tooManyTabs?: boolean
-      admittedRoom: string | null
       sendTyping: ReturnType<typeof vi.fn>
       sendJoin: ReturnType<typeof vi.fn>
       sendLeave: ReturnType<typeof vi.fn>
@@ -123,7 +122,6 @@ describe("MessengerContext edge contracts", () => {
     mocks.useAuth.mockReturnValue({ isAuth: true, user: { id: "user-a" } })
     mocks.useChatWebSocket.mockReturnValue({
       isConnected: true,
-      admittedRoom: null,
       sendTyping: vi.fn(),
       sendJoin: vi.fn(),
       sendLeave: vi.fn(),
@@ -679,10 +677,9 @@ describe("MessengerContext edge contracts", () => {
             {
               id: "c-cap",
               participants: [{ id: "cap-0" }],
-              unread_count: 0,
+              unread_count: 1,
               presence: {
                 "cap-0": { active: false, last_seen_at: "http-stale" },
-                "http-marker": { active: true, last_seen_at: "http-applied" },
               },
             },
           ],
@@ -691,12 +688,8 @@ describe("MessengerContext edge contracts", () => {
         })
       })
 
-      await waitFor(() =>
-        expect(result.current.presenceMap["http-marker"]).toEqual({
-          active: true,
-          last_seen_at: "http-applied",
-        })
-      )
+      await waitFor(() => expect(result.current.unreadCount).toBe(1))
+      expect(Object.keys(result.current.presenceMap)).toHaveLength(500)
       expect(result.current.presenceMap["cap-0"]).toEqual({
         active: true,
         last_seen_at: "ws-live",
@@ -907,7 +900,6 @@ describe("MessengerContext edge contracts", () => {
     it("passes a refusal on when nothing else changed", () => {
       const socket = {
         isConnected: false,
-        admittedRoom: null,
         sendTyping: vi.fn(),
         sendJoin: vi.fn(),
         sendLeave: vi.fn(),

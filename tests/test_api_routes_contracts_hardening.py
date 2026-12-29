@@ -387,8 +387,14 @@ async def test_api_027_push_429_includes_retry_after_header(
 async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.api import notifications as notif_api
+    from zoneinfo import ZoneInfo
 
+    from app.api import notifications as notif_api
+    from app.services.notifications.schedule_reminders import (
+        schedule_occurrences_in_window,
+    )
+
+    before = dt.datetime.now(dt.UTC)
     lessons = [
         lesson_starting_in(
             5 + i,
@@ -446,11 +452,20 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
     )
     # 1 schedule query + 1 batched existing-notifications query (NOT 1 + 4 N+1 queries)
     assert len(execute_calls) == 2
+    occurrences = schedule_occurrences_in_window(
+        lessons,
+        now_utc=before,
+        window_end_utc=before + dt.timedelta(minutes=30),
+        campus_timezone=ZoneInfo(notif_api.settings.campus_timezone),
+    )
     expected_locks = [
         (db, f"schedule-check:{user.id}"),
         *(
             (db, key)
-            for key in sorted(f"schedule-reminder:{les.id}" for les in lessons)
+            for key in sorted(
+                f"schedule-reminder:{les.id}:{int(occurrence.timestamp())}"
+                for les, occurrence in occurrences
+            )
         ),
     ]
     assert [item.args for item in lock_mock.await_args_list] == expected_locks

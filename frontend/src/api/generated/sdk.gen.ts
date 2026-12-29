@@ -215,6 +215,9 @@ import type {
   LikeNewsApiV1NewsIdLikePostData,
   LikeNewsApiV1NewsIdLikePostErrors,
   LikeNewsApiV1NewsIdLikePostResponses,
+  ListAllStoriesApiV1StoriesAllGetData,
+  ListAllStoriesApiV1StoriesAllGetErrors,
+  ListAllStoriesApiV1StoriesAllGetResponses,
   ListAuditLogsApiV1AdminAuditGetData,
   ListAuditLogsApiV1AdminAuditGetErrors,
   ListAuditLogsApiV1AdminAuditGetResponses,
@@ -723,6 +726,8 @@ export const requestStepUpApiV1AuthMfaStepUpPost = <ThrowOnError extends boolean
  * List Totp Enrollments
  *
  * List Totp Enrollments
+ *
+ * @deprecated
  */
 export const listTotpEnrollmentsApiV1AuthMfaTotpGet = <ThrowOnError extends boolean = false>(
   options?: Options<ListTotpEnrollmentsApiV1AuthMfaTotpGetData, ThrowOnError>
@@ -3106,6 +3111,29 @@ export const createStoryApiV1StoriesPost = <ThrowOnError extends boolean = false
       "Content-Type": "application/json",
       ...options.headers,
     },
+  })
+
+/**
+ * List All Stories
+ *
+ * List All Stories
+ */
+export const listAllStoriesApiV1StoriesAllGet = <ThrowOnError extends boolean = false>(
+  options?: Options<ListAllStoriesApiV1StoriesAllGetData, ThrowOnError>
+): RequestResult<
+  ListAllStoriesApiV1StoriesAllGetResponses,
+  ListAllStoriesApiV1StoriesAllGetErrors,
+  ThrowOnError
+> =>
+  (options?.client ?? client).get<
+    ListAllStoriesApiV1StoriesAllGetResponses,
+    ListAllStoriesApiV1StoriesAllGetErrors,
+    ThrowOnError
+  >({
+    responseType: "json",
+    security: [{ scheme: "bearer", type: "http" }],
+    url: "/api/v1/stories/all",
+    ...options,
   })
 
 /**

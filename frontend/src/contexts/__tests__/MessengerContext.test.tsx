@@ -110,6 +110,11 @@ describe("MessengerContext", () => {
         getTypingUsersForChat: expect.any(Function),
       })
     })
+
+    it("does not expose admittedRoom on the messenger context value", () => {
+      const { result } = renderHook(() => useMessenger(), { wrapper })
+      expect("admittedRoom" in result.current).toBe(false)
+    })
   })
 
   describe("unreadCount aggregation", () => {

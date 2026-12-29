@@ -31,19 +31,24 @@ async def test_get_events_list_version_redis():
         version = await events_cache_version.get_version(mock_cache)
         assert version == "5"
 
-        # Case 2: Value miss (returns None)
-        mock_client.get.return_value = None
-        version = await events_cache_version.get_version(mock_cache)
-        assert version == "0"
+        # Case 2: a missing key is seeded, and the next reader gets the same version
+        stored: dict[str, bytes] = {}
+        mock_client.get.side_effect = stored.get
+        mock_client.set.side_effect = lambda key, value, nx: stored.setdefault(
+            key, value.encode()
+        )
+        seeded = await events_cache_version.get_version(mock_cache)
+        assert seeded == stored["events:list:version"].decode()
+        assert await events_cache_version.get_version(mock_cache) == seeded
 
-    # Case 3: Redis Error
+    # Case 3: a Redis error gives every reader its own version, never "0"
     with patch(
         "app.core.cache_versioning.get_cache_client",
         new_callable=AsyncMock,
         side_effect=OSError("Connection failed"),
     ):
         version = await events_cache_version.get_version(mock_cache)
-        assert version == "0"
+        assert version not in {"0", await events_cache_version.get_version(mock_cache)}
 
 
 @pytest.mark.asyncio

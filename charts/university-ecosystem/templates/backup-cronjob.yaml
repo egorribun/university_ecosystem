@@ -15,6 +15,7 @@ spec:
   failedJobsHistoryLimit: {{ .Values.backup.failedJobsHistoryLimit }}
   jobTemplate:
     spec:
+      activeDeadlineSeconds: 3600
       backoffLimit: 3
       ttlSecondsAfterFinished: {{ .Values.backup.ttlSecondsAfterFinished }}
       template:

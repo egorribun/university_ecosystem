@@ -5,7 +5,7 @@
  * null render, open/close toggle, Escape + outside-pointerdown close,
  * item click → go() + close, active styling.
  */
-import { fireEvent, screen, waitFor } from "@testing-library/react"
+import { act, createEvent, fireEvent, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, expect, it, vi } from "vitest"
 import { Home } from "lucide-react"
@@ -30,7 +30,6 @@ const renderMenu = async (overrides: Partial<Parameters<typeof NavbarOverflowMen
     isActive: () => false,
     go: vi.fn(),
     prefersReducedMotion: true,
-    isCompact: false,
     ...overrides,
   }
   await renderWithRouter({
@@ -120,6 +119,26 @@ describe("NavbarOverflowMenu", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument()
   })
 
+  it("prevents trigger mousedown blur and keeps the menu closed after blur before click", async () => {
+    await renderMenu()
+    const trigger = screen.getByRole("button")
+    await userEvent.click(trigger)
+    const firstItem = screen.getByRole("menuitem", { name: "News" })
+    expect(firstItem).toHaveFocus()
+
+    const down = createEvent.mouseDown(trigger, { cancelable: true })
+    fireEvent(trigger, down)
+    if (!down.defaultPrevented) {
+      fireEvent.blur(firstItem, { relatedTarget: null })
+    }
+    fireEvent.click(trigger)
+
+    expect(down.defaultPrevented).toBe(true)
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    expect(trigger).toHaveFocus()
+  })
+
   it("invokes go() and closes when an item is clicked", async () => {
     const props = await renderMenu()
     await userEvent.click(screen.getByRole("button"))
@@ -159,10 +178,39 @@ describe("NavbarOverflowMenu", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
   })
 
+  it("closes when focus leaves the menu container", async () => {
+    const user = userEvent.setup()
+    await renderWithRouter({
+      ui: () => (
+        <nav>
+          <NavbarOverflowMenu
+            items={items}
+            isActive={() => false}
+            go={vi.fn()}
+            prefersReducedMotion={true}
+          />
+          <button type="button">Outside</button>
+        </nav>
+      ),
+      extraRoutes,
+      authProvider: false,
+    })
+    const trigger = screen.getByRole("button", { name: "More navigation" })
+    const outside = screen.getByRole("button", { name: "Outside" })
+    await user.click(trigger)
+    expect(screen.getByRole("menuitem", { name: "News" })).toHaveFocus()
+
+    act(() => outside.focus())
+
+    expect(outside).toHaveFocus()
+    expect(trigger).toHaveAttribute("aria-expanded", "false")
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
   it("marks active items via data-active and highlights the trigger", async () => {
     await renderMenu({ isActive: (to: string) => to === "/news" })
     const trigger = screen.getByRole("button")
-    expect(trigger.className).toContain("nav-active")
+    expect(trigger.className).toContain("text-(--nav-active-color)")
 
     await userEvent.click(trigger)
     const newsLink = screen.getByText("News").closest("a")
@@ -171,8 +219,8 @@ describe("NavbarOverflowMenu", () => {
     expect(eventsLink).not.toHaveAttribute("data-active")
   })
 
-  it("respects compact sizing and non-reduced motion props", async () => {
-    await renderMenu({ isCompact: true, prefersReducedMotion: false })
+  it("renders 44px trigger sizing with non-reduced motion", async () => {
+    await renderMenu({ prefersReducedMotion: false })
     const trigger = screen.getByRole("button")
     expect(trigger.className).toContain("size-11")
     await userEvent.click(trigger)
@@ -204,5 +252,37 @@ describe("NavbarOverflowMenu", () => {
     await user.click(screen.getByRole("button"))
     expect(fireEvent.keyDown(document, { key: "Escape" })).toBe(false)
     await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument())
+  })
+
+  it.each([
+    ["ctrl", { ctrlKey: true }],
+    ["meta", { metaKey: true }],
+    ["shift", { shiftKey: true }],
+    ["alt", { altKey: true }],
+    ["non-primary button", { button: 1 }],
+  ])("leaves %s menuitem clicks to the browser", async (_label, init) => {
+    const user = userEvent.setup()
+    const props = await renderMenu()
+    await user.click(screen.getByRole("button"))
+    const link = screen.getByRole("menuitem", { name: "Events" })
+
+    const event = createEvent.click(link, { ...init, cancelable: true })
+    fireEvent(link, event)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(props.go).not.toHaveBeenCalled()
+  })
+
+  it("ignores already-prevented menuitem clicks", async () => {
+    const user = userEvent.setup()
+    const props = await renderMenu()
+    await user.click(screen.getByRole("button"))
+    const link = screen.getByRole("menuitem", { name: "Events" })
+
+    const event = createEvent.click(link, { cancelable: true })
+    event.preventDefault()
+    fireEvent(link, event)
+
+    expect(props.go).not.toHaveBeenCalled()
   })
 })

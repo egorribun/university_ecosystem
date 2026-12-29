@@ -57,11 +57,15 @@ type Config struct {
 	// enable RS256 support without a round-trip to the Python JWKS endpoint at startup.
 	JWKSPublicKeyPEM  string
 	FileProcessorAddr string
-	RateLimitRPS      int
-	RateLimitBurst    int
-	AllowedOrigins    []string
-	SentryDSN         string
-	Environment       string
+	// FileProcessingDisabled is set by FILE_PROCESSING_ENABLED=false for a
+	// deployment that runs no file processor (it needs Temporal): nothing is
+	// dialled, readiness does not wait for it and the sync route refuses.
+	FileProcessingDisabled bool
+	RateLimitRPS           int
+	RateLimitBurst         int
+	AllowedOrigins         []string
+	SentryDSN              string
+	Environment            string
 	// Externalize hardcoded telemetry endpoints.
 	OtelEndpoint string
 	AppVersion   string
@@ -91,16 +95,15 @@ type Config struct {
 	// Default 1.0 (100%) for dev; recommend 0.1 (10%) for production.
 	SentryTracesSampleRate float64
 	// SPIFFE Workload API & mTLS configuration
-	SpiffeEnabled         bool
-	SpiffeEndpointSocket  string
-	SpiffeTrustDomain     string
-	SpiffeMyID            string
-	FileProcessorSpiffeID string
-	BackendSpiffeID       string
-	WsHubSpiffeID         string
+	SpiffeEnabled        bool
+	SpiffeEndpointSocket string
+	SpiffeTrustDomain    string
+	SpiffeMyID           string
+	BackendSpiffeID      string
+	WsHubSpiffeID        string
 	// InternalHTTPMTLSEnabled (INTERNAL_HTTP_MTLS_ENABLED) turns on SPIFFE mTLS for
 	// the token-bearing backend HTTP hops. It is deliberately separate
-	// from SPIFFE_ENABLED, which also switches the file-processor gRPC transport.
+	// from SPIFFE_ENABLED, which also switches the ws-hub hop.
 	InternalHTTPMTLSEnabled bool
 
 	WsHubURL string // WSHUB_URL (default: "http://ws-hub:8081")
@@ -134,6 +137,7 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	redisURL = strings.TrimSpace(redisURL)
 	if !redisURLSet || redisURL == "" {
 		redisURL = "redis://redis:6379/3"
 	}
@@ -166,6 +170,10 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	fileProcessingEnabled, err := parseFileProcessingEnabled(os.Getenv("FILE_PROCESSING_ENABLED"))
+	if err != nil {
+		return nil, err
+	}
 
 	return &Config{
 		Port:               getEnv("GATEWAY_PORT", "8080"),
@@ -179,13 +187,15 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		jwtIssuerExplicit:  issuerSet,
 		JWKSPublicKeyPEM:   os.Getenv("JWKS_PUBLIC_KEY_PEM"), // Optional RS256 public key
 		FileProcessorAddr:  getEnv("FILE_PROCESSOR_ADDR", "file-processor:50051"),
-		RateLimitRPS:       getEnvInt("RATE_LIMIT_RPS", 100),
-		RateLimitBurst:     getEnvInt("RATE_LIMIT_BURST", 200),
-		AllowedOrigins:     getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:5173"}),
-		SentryDSN:          getEnv("SENTRY_DSN", ""),
-		Environment:        environment,
-		OtelEndpoint:       getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "tempo:4317"),
-		AppVersion:         getEnv("APP_VERSION", "unknown"),
+		// Enabled unless a deployment says otherwise.
+		FileProcessingDisabled: !fileProcessingEnabled,
+		RateLimitRPS:           getEnvInt("RATE_LIMIT_RPS", 100),
+		RateLimitBurst:         getEnvInt("RATE_LIMIT_BURST", 200),
+		AllowedOrigins:         getEnvSlice("ALLOWED_ORIGINS", []string{"http://localhost:3000", "http://localhost:5173"}),
+		SentryDSN:              getEnv("SENTRY_DSN", ""),
+		Environment:            environment,
+		OtelEndpoint:           getEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "tempo:4317"),
+		AppVersion:             getEnv("APP_VERSION", "unknown"),
 		// Fail-closed — TLS on by default. Set GRPC_USE_TLS=false
 		// ONLY for local dev (docker-compose.yml). Production/K8s inherit TLS=true.
 		GrpcUseTLS:            os.Getenv("GRPC_USE_TLS") != "false",
@@ -207,7 +217,6 @@ func loadFromEnvironmentChecked() (*Config, error) {
 		SpiffeEndpointSocket:    getEnv("SPIFFE_ENDPOINT_SOCKET", "unix:///run/spire/sockets/agent.sock"),
 		SpiffeTrustDomain:       getEnv("SPIFFE_TRUST_DOMAIN", "university.ecosystem"),
 		SpiffeMyID:              getEnv("SPIFFE_MY_ID", "spiffe://university.ecosystem/ns/default/sa/gateway"),
-		FileProcessorSpiffeID:   getEnv("FILE_PROCESSOR_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/file-processor"),
 		BackendSpiffeID:         getEnv("BACKEND_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/app"),
 		WsHubSpiffeID:           getEnv("WSHUB_SPIFFE_ID", "spiffe://university.ecosystem/ns/default/sa/ws-hub"),
 		InternalHTTPMTLSEnabled: internalHTTPMTLSEnabled,
@@ -240,7 +249,8 @@ func validateConfig(cfg *Config) error {
 		if !cfg.GrpcUseTLS {
 			return fmt.Errorf("GRPC_USE_TLS=true is required in %s", environment)
 		}
-		if !cfg.SpiffeEnabled {
+		// Without the file processor no gRPC connection is opened.
+		if !cfg.FileProcessingDisabled {
 			if err := validateConventionalGRPCConfig(cfg, environment); err != nil {
 				return err
 			}
@@ -401,6 +411,21 @@ func ValidateGRPCClientIdentityURI(value string) error {
 		return fmt.Errorf("GRPC_CLIENT_IDENTITY_URI must be one canonical SPIFFE URI")
 	}
 	return nil
+}
+
+// parseFileProcessingEnabled rejects anything but the standard boolean
+// spellings, so a typo cannot leave the gateway waiting for a file processor
+// that was switched off.
+func parseFileProcessingEnabled(raw string) (bool, error) {
+	value := strings.TrimSpace(raw)
+	if value == "" {
+		return true, nil
+	}
+	enabled, err := strconv.ParseBool(value)
+	if err != nil {
+		return false, fmt.Errorf("FILE_PROCESSING_ENABLED must be a boolean, got %q", value)
+	}
+	return enabled, nil
 }
 
 // parseInternalHTTPMTLSEnabled accepts the standard boolean spellings and rejects

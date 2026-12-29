@@ -34,3 +34,11 @@ describe.each([
     await expect(options.queryFn(context)).resolves.toEqual([])
   })
 })
+
+it.each([teacherAccountsQueryOptions("user-1"), unlinkedTeachersQueryOptions("user-1")])(
+  "keeps the account addresses of $queryKey.1 out of the persisted cache",
+  (options) => {
+    // The persister drops every query that says so.
+    expect(options.meta).toEqual({ persist: false })
+  }
+)

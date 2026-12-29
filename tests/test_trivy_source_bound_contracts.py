@@ -247,7 +247,14 @@ def test_prepare_profiles_binds_only_chart_values_to_verified_backend(
         "pullPolicy": "Always",
     }
 
-    assert set(university) == {"global", "backend", "outboxWorker", "redis"}
+    assert set(university) == {
+        "global",
+        "backend",
+        "outboxWorker",
+        "redis",
+        "fileProcessor",
+    }
+    assert university["fileProcessor"] == {"enabled": True}
     assert university["global"] == {"backendImageDigest": manifest_digest}
     assert university["backend"]["image"] == expected_image
     assert university["outboxWorker"]["image"] == expected_image

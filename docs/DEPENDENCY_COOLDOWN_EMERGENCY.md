@@ -1195,6 +1195,22 @@ Closure procedure:
    frontend and Caddy Trivy image scans report no CVE-2025-60876, CVE-2026-124747,
    CVE-2026-38755, CVE-2026-38753 or CVE-2026-38754 finding.
 
+Closure, 2026-12-25: this exception is closed. Both releases completed the
+ordinary seven-day maturity period on 2026-12-24: frontend `1.37.0-r35` at
+`16:15:48 UTC` and Caddy `1.37.0-r34` at `16:23:36 UTC`. The exact `busybox`,
+`busybox-binsh` and `ssl_client` pins remain in `services/caddy/Dockerfile` and
+`frontend.Dockerfile` as ordinary reproducibility pins; no source change is
+required. The blocking image scans "Trivy Image Scan - caddy" and "Trivy Image
+Scan - frontend" of run
+[51518504997](https://github.com/egorribun/university_ecosystem/actions/runs/51518504997)
+passed for `main` `7ccedbcde` on 2026-12-24. They report only CRITICAL and HIGH
+findings, so they say nothing about a CVE of a lower severity. That commit has
+the same three pins and the same `services/caddy/Dockerfile`. Its
+`frontend.Dockerfile` still used `node:24.21.0-alpine`, so the frontend result
+does not cover a later base image: the same blocking scan judges that image on
+the pull request that changes it. This entry is history, not an active
+permission.
+
 ## Exact Alpine apk-tools 3.0.13 replacement exception, 2026-12-18
 
 On 2026-12-18 Alpine replaced `apk-tools` and `libapk` `3.0.12-r0` with
@@ -1271,6 +1287,16 @@ Closure procedure:
    2026-12-11 exception, and update the early-exception tracking in
    `docs/superpowers/plans/STATUS.md`. Confirm on the then-current source that the
    Caddy Trivy image scan reports no finding for `apk-tools` or `libapk`.
+
+Closure, 2026-12-25: this exception is closed. `3.0.13-r0` completed the
+ordinary seven-day maturity period at `14:01:53 UTC`. The exact `libapk` and
+`apk-tools` pins remain in `services/caddy/Dockerfile` as ordinary
+reproducibility pins; no source change is required. The blocking image scan
+"Trivy Image Scan - caddy" of run
+[51518504997](https://github.com/egorribun/university_ecosystem/actions/runs/51518504997)
+passed for `main` `7ccedbcde`, which has the same Dockerfile, on 2026-12-24. It
+reports only CRITICAL and HIGH findings, so it says nothing about a finding of a
+lower severity. This entry is history, not an active permission.
 
 ## Alpine package withdrawal: verified mirror, 2026-12-19
 

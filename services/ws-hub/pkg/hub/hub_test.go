@@ -245,13 +245,13 @@ func TestHub_AuthorizeRoomJoinLocked(t *testing.T) {
 
 	// mockAuthClient always returns true
 	if !authorizeRoomJoinForTest(h, ctx, "user1", "room1") {
-		t.Errorf("Expected authorizeRoomJoinLocked to return true")
+		t.Errorf("Expected authorizeRoomJoinForTest to return true")
 	}
 
 	// test with nil auth client
 	h.authClient = nil
 	if authorizeRoomJoinForTest(h, ctx, "user1", "room1") {
-		t.Errorf("Expected authorizeRoomJoinLocked to return false when authClient is nil")
+		t.Errorf("Expected authorizeRoomJoinForTest to return false when authClient is nil")
 	}
 }
 
@@ -348,7 +348,7 @@ func TestHandleWebSocket_Errors(t *testing.T) {
 		validTicket := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" // pragma: allowlist secret
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ws?ticket="+validTicket, nil)
-		h.redisClient = nil
+		h.revocationRedisClient = nil
 		h.HandleWebSocket(rec, req, cfg)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})

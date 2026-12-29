@@ -790,9 +790,9 @@ async function captureStoryMemoryRegions(page: Page): Promise<StoryMemoryRegionC
         return {
           connectedDocumentNodes: countTree(document),
           mainNodes: countMatches("main"),
-          scheduleNodes: countMatches(".dash-panel-schedule"),
-          newsNodes: countMatches(".dash-panel-news"),
-          eventsNodes: countMatches(".dash-panel-events"),
+          scheduleNodes: countMatches(".vt-dash-schedule"),
+          newsNodes: countMatches(".vt-dash-news"),
+          eventsNodes: countMatches(".vt-dash-events"),
           navNodes: countMatches("nav"),
           dialogNodes: countMatches('[role="dialog"]'),
           statusNodes: countMatches('[role="status"]'),

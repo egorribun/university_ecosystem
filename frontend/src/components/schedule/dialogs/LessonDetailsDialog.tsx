@@ -40,7 +40,6 @@ export function LessonDetailsDialog({
       open={isOpen}
       onClose={closeDialog}
       maxWidth="sm"
-      fullWidth
       ariaLabelledBy={dialogTitleId}
       ariaDescribedBy={dialogDescriptionId}
     >

@@ -138,7 +138,7 @@ test("live password-settings acceptance proves invalid-change rollback and persi
 test("password rollback ignores the persistent global live region without ignoring form errors", async () => {
   const spec = await readFile(specUrl, "utf8")
   const liveRegion = await read("frontend/src/components/ui/LiveRegionProvider.tsx")
-  assert.match(liveRegion, /role="alert"[^>]*>[\s\S]*?\{assertiveMessage\}/u)
+  assert.match(liveRegion, /role="alert"[^>]*>[\s\S]*?\{assertiveMessage\.text/u)
   assert.doesNotMatch(spec, /page\.getByRole\("alert"\)\.count\(\)/u)
   assert.match(spec, /passwordSection\.getByRole\("alert"\)\.count\(\)/u)
   assert.match(

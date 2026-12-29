@@ -173,12 +173,16 @@ def _render_network_policy_template_isolated(
         )
 
 
-def _conditional_bodies(template: str, expression: str) -> list[str]:
-    """Extract balanced Go-template if bodies, including nested range blocks."""
+def _conditional_bodies(template: str, *expressions: str) -> list[str]:
+    """Extract balanced Go-template if bodies, including nested range blocks.
+
+    Bodies of any of the given conditions are returned in template order.
+    """
+    conditions = {f"if {expression}" for expression in expressions}
     actions = list(re.finditer(r"\{\{-?\s*(.*?)\s*-?\}\}", template, re.DOTALL))
     bodies: list[str] = []
     for index, opening in enumerate(actions):
-        if opening.group(1).strip() != f"if {expression}":
+        if opening.group(1).strip() not in conditions:
             continue
         depth = 1
         body_start = opening.end()
@@ -595,10 +599,17 @@ def test_gateway_api_network_policy_changes_keep_default_deny_and_narrow_peers()
     network_policy_template = (CHART / "templates" / "network-policy.yaml").read_text(
         encoding="utf-8"
     )
+    # Only the backend also stays closed to the data plane under internal mTLS.
+    without_mtls = (
+        "and .Values.gatewayApi.enabled (not .Values.internalHttpMTLS.enabled)"
+    )
     envoy_ingress_blocks = _conditional_bodies(
-        network_policy_template, ".Values.gatewayApi.enabled"
+        network_policy_template, ".Values.gatewayApi.enabled", without_mtls
     )
     assert len(envoy_ingress_blocks) == 4
+    assert _conditional_bodies(network_policy_template, without_mtls) == [
+        envoy_ingress_blocks[2]
+    ]
     # The backend port is None here: a template substring cannot prove the
     # rendered value, so test_gateway_api_backend_port_is_rendered checks it.
     expected_port_templates: tuple[str | None, ...] = (
@@ -621,6 +632,58 @@ def test_gateway_api_network_policy_changes_keep_default_deny_and_narrow_peers()
         if expected_port is not None:
             assert expected_port in block
         assert "to:" not in block
+
+
+@pytest.mark.skipif(HELM is None, reason="Helm is not installed")
+@pytest.mark.parametrize("mtls", ["false", "true"])
+@pytest.mark.parametrize(
+    ("exposure", "namespace"),
+    [("ingress", "ingress-nginx"), ("gatewayApi", "envoy-gateway-system")],
+)
+def test_network_policies_admit_only_named_pods_with_and_without_internal_mtls(
+    exposure: str, namespace: str, mtls: str
+) -> None:
+    result = _render_network_policy_template_isolated(
+        "--set",
+        f"ingress.enabled={str(exposure == 'ingress').lower()}",
+        "--set",
+        f"gatewayApi.enabled={str(exposure == 'gatewayApi').lower()}",
+        "--set",
+        f"internalHttpMTLS.enabled={mtls}",
+        "--set-string",
+        r"gatewayApi.networkPolicy.namespaceSelector.kubernetes\.io/metadata\.name=envoy-gateway-system",
+        "--set-string",
+        r"gatewayApi.networkPolicy.podSelector.app\.kubernetes\.io/name=envoyproxy",
+    )
+    assert result.returncode == 0, result.stderr
+    policies = {
+        resource["metadata"]["name"]: resource["spec"]
+        for resource in yaml.safe_load_all(result.stdout)
+        if isinstance(resource, dict) and resource.get("kind") == "NetworkPolicy"
+    }
+    default_deny = policies["gateway-contract-default-deny"]
+    assert set(default_deny["policyTypes"]) == {"Ingress", "Egress"}
+    assert not default_deny.get("ingress")
+    assert not default_deny.get("egress")
+
+    admitted_from_edge: list[str] = []
+    for name, spec in policies.items():
+        for rule in spec.get("ingress") or []:
+            # No open rule: every one names its ports and the pods it admits.
+            assert rule.get("from"), name
+            assert rule.get("ports"), name
+            for peer in rule["from"]:
+                assert peer.get("podSelector", {}).get("matchLabels"), (name, rule)
+                labels = peer.get("namespaceSelector", {}).get("matchLabels", {})
+                if labels.get("kubernetes.io/metadata.name") == namespace:
+                    admitted_from_edge.append(name)
+
+    components = ["gateway", "ws-hub", "frontend"]
+    if mtls == "false":
+        components.append("backend")
+    assert sorted(admitted_from_edge) == sorted(
+        f"gateway-contract-{component}-policy" for component in components
+    )
 
 
 @pytest.mark.skipif(HELM is None, reason="Helm is not installed")

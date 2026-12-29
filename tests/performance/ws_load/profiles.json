@@ -24,7 +24,7 @@
     "reconnect_base_delay_ms": 1000,
     "reconnect_max_delay_ms": 30000,
     "reconnect_max_attempts": 10,
-    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart"
+    "ref": "frontend/src/hooks/useChatWebSocket.ts calculateReconnectDelay (full-jitter exponential backoff); the script resets the attempt counter when a socket is admitted, the frontend after RECONNECT_STABLE_RESET_MS of stable connection, which does not matter for one hub restart. The reconnect_max_attempts cap belongs to the load tool, not to the browser, because a virtual client that needs more attempts counts as a failure of the run."
   },
   "timeline": {
     "admit_grace_s": 10,

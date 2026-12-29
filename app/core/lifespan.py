@@ -20,7 +20,6 @@ from app.services.partition_manager import (
     ensure_partitions_exist,
     start_partition_management_scheduler,
 )
-from app.workers.cdc_outbox import CdcOutboxWorker, require_supported_cdc_transport
 from app.workers.outbox import OutboxWorker
 
 _logger = get_logger(__name__)
@@ -219,9 +218,6 @@ def _start_quarantine_retention_worker(
 
 async def _startup_background_workers(app: FastAPI) -> None:
     """Stage 5: Pub/Sub workers, Outbox, and NATS task processors."""
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     from app.core.nats_broker import NatsTaskBroker
 
     if not hasattr(app.state, "background_tasks"):
@@ -244,23 +240,7 @@ async def _startup_background_workers(app: FastAPI) -> None:
 
     # Boot components from DI container
     if not _is_testing_environment():
-        # CDC and polling are two implementations of the same outbox
-        # delivery, so exactly one may run. CDC wins when enabled because it is
-        # the explicit opt-in; the polling default would otherwise silently
-        # double-publish every DomainEvent.
-        if settings.embedded_cdc_outbox_worker_enabled:
-            cdc_broker = await app.state.dishka_container.get(NatsTaskBroker)
-            cdc_outbox_worker = CdcOutboxWorker(nats_broker=cdc_broker)
-            app.state.cdc_outbox_worker = cdc_outbox_worker
-            app.state.background_tasks.add(
-                asyncio.create_task(
-                    cdc_outbox_worker.run_forever(), name="cdc_outbox_worker"
-                )
-            )
-            _logger.info(
-                "Embedded CdcOutboxWorker enabled; polling OutboxWorker suppressed"
-            )
-        elif settings.embedded_outbox_worker_enabled:
+        if settings.embedded_outbox_worker_enabled:
             outbox_worker = await app.state.dishka_container.get(OutboxWorker)
             outbox_task = asyncio.create_task(
                 outbox_worker.run_forever(), name="outbox_worker"
@@ -277,13 +257,6 @@ async def _startup_background_workers(app: FastAPI) -> None:
         app.state.background_tasks.add(
             asyncio.create_task(nats_broker.run_worker(), name="nats_worker")
         )
-
-        # Handler failures of non-durable events were logged and dropped because
-        # the bus had no dead-letter sink; record them so /admin/dlq can replay.
-        from app.core.event_dlq import dead_letter_queue
-        from app.core.events import event_bus
-
-        event_bus.set_dlq(dead_letter_queue)
 
         # ADR-020: push SpiceDB relationship changes into the local permission
         # cache so revocations apply immediately instead of after the grace TTL.
@@ -333,6 +306,7 @@ async def _periodic_scheduler_loop() -> None:
       can signal termination and the task exits in under 1 s instead of
       blocking for up to 3600 s.
     """
+    from app.core.nats_broker import _SCHEDULED_MSG_ID
     from app.tasks.cleanups import (
         cleanup_email_change_tokens_task,
         cleanup_event_images_task,
@@ -344,18 +318,21 @@ async def _periodic_scheduler_loop() -> None:
         cleanup_stories_task,
     )
 
-    async def _kick(task: Any) -> None:
+    async def _kick(task: Any, slot: str) -> None:
+        task_name = getattr(task, "__name__", type(task).__name__)
+        token = _SCHEDULED_MSG_ID.set(f"periodic:{task_name}:{slot}")
         try:
             async with asyncio.timeout(300):
                 await task.kick()
         except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
             # A broker task is a wrapper function: its type is just "function".
-            task_name = getattr(task, "__name__", type(task).__name__)
             _logger.exception("Cleanup failed for %s", task_name)
             # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
 
             record_background_task_error(task_name)
+        finally:
+            _SCHEDULED_MSG_ID.reset(token)
 
     async def _sleep_or_stop(seconds: float) -> bool:
         """Sleep for *seconds* or return True immediately if stop is signalled."""
@@ -410,9 +387,10 @@ async def _periodic_scheduler_loop() -> None:
             # will never see a propagating exception here; this change is
             # forward-safe for any future _kick() refactor that drops the
             # bare-except.  Python 3.11+ required (available since py3.12 env).
+            slot = f"{now_utc.year}-{current_key[0]}-{current_key[1]}"
             async with asyncio.TaskGroup() as tg:
                 for task in tasks:
-                    tg.create_task(_kick(task))
+                    tg.create_task(_kick(task, slot))
             _last_ran = current_key
 
         if await _sleep_or_stop(3600):
@@ -485,11 +463,6 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Granular startup and shutdown orchestration (decomposition)."""
-    # Reject unsupported transport selection before opening resources or
-    # displacing polling. This applies in testing as well as production.
-    if settings.embedded_cdc_outbox_worker_enabled:
-        require_supported_cdc_transport()
-
     # API startup owns this requirement; shared Settings also serve migrations.
     # A worker role label must not bypass validation of an actual API process.
     validate_api_smtp_configuration(
@@ -589,13 +562,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     # Signal the periodic scheduler to stop before cancelling tasks,
     # so it exits its current sleep immediately via asyncio.Event.
     _SCHEDULER_STOP.set()
-
-    # Ask the CDC worker to stop before cancelling, so it closes its
-    # logical-replication connection and fallback worker itself. A bare cancel
-    # would leave the replication slot held open by a detached connection.
-    cdc_outbox_worker = getattr(app.state, "cdc_outbox_worker", None)
-    if cdc_outbox_worker is not None:
-        await cdc_outbox_worker.stop()
 
     # Cancel background noise first
     background_tasks_set = getattr(app.state, "background_tasks", None)

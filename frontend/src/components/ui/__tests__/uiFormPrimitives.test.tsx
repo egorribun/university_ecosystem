@@ -415,7 +415,7 @@ const SELECT_OPTIONS = [
 ]
 
 describe("Select", () => {
-  it("shows the placeholder, opens on click, and selects via mouseDown", () => {
+  it("shows the placeholder, opens on click, and selects on click", () => {
     const onValueChange = vi.fn()
     renderMotion(
       <>
@@ -435,7 +435,7 @@ describe("Select", () => {
     fireEvent.click(trigger)
     expect(trigger).toHaveAttribute("aria-expanded", "true")
 
-    fireEvent.mouseDown(screen.getByRole("option", { name: "Banana" }))
+    fireEvent.click(screen.getByRole("option", { name: "Banana" }))
     expect(onValueChange).toHaveBeenCalledWith("b")
     expect(trigger).toHaveAttribute("aria-expanded", "false") // closed after select
   })

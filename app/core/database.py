@@ -656,16 +656,6 @@ def init_database(current_settings: Settings | None = None) -> None:
                 sync_replaced.dispose()
 
 
-def get_read_engine() -> AsyncEngine:
-    """Get the engine for read operations (replica if available, otherwise primary)."""
-    if _read_replica_engine is None and _engine is None:
-        init_database()
-    resolved = _read_replica_engine if _read_replica_engine is not None else _engine
-    if resolved is None:
-        raise RuntimeError("Database engine could not be initialized.")
-    return resolved
-
-
 async def dispose_database() -> None:
     """Dispose initialized database engines and reset factories for clean shutdown."""
     global _engine, _async_session, _read_replica_engine, _read_session_factory

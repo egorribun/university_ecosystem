@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest"
+import { describe, expect, it } from "vitest"
 import { isOpenNow } from "../buildingHours"
 import type { BuildingHours } from "@/data/campusBuildings"
 
@@ -9,19 +9,11 @@ describe("buildingHours utils", () => {
     sunday: "closed",
   }
 
-  beforeEach(() => {
-    vi.useFakeTimers()
-  })
-
-  afterEach(() => {
-    vi.useRealTimers()
-  })
-
   describe("isOpenNow", () => {
     it("uses the supplied current time when checking opening hours", () => {
-      expect(isOpenNow(sampleHours, new Date(2026, 6, 6, 7, 59))).toBe(false)
-      expect(isOpenNow(sampleHours, new Date(2026, 6, 6, 8, 0))).toBe(true)
-      expect(isOpenNow(sampleHours, new Date(2026, 6, 6, 22, 0))).toBe(false)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T07:59:00Z"), "UTC")).toBe(false)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T08:00:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T22:00:00Z"), "UTC")).toBe(false)
     })
 
     it("returns false if todayHours is falsy", () => {
@@ -30,8 +22,7 @@ describe("buildingHours utils", () => {
         saturday: "",
         sunday: "",
       }
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(emptyHours)).toBe(false)
+      expect(isOpenNow(emptyHours, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(false)
     })
 
     it("returns true for 24/7", () => {
@@ -40,11 +31,8 @@ describe("buildingHours utils", () => {
         saturday: "24/7",
         sunday: "24/7",
       }
-      vi.setSystemTime(new Date("2026-07-06T03:00:00"))
-      expect(isOpenNow(h)).toBe(true)
-
-      vi.setSystemTime(new Date("2026-07-05T03:00:00"))
-      expect(isOpenNow(h)).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-06T03:00:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-05T03:00:00Z"), "UTC")).toBe(true)
     })
 
     it("returns false for closed or закрыто", () => {
@@ -53,11 +41,8 @@ describe("buildingHours utils", () => {
         saturday: "закрыто",
         sunday: "closed",
       }
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(h)).toBe(false)
-
-      vi.setSystemTime(new Date("2026-07-04T12:00:00"))
-      expect(isOpenNow(h)).toBe(false)
+      expect(isOpenNow(h, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(false)
+      expect(isOpenNow(h, new Date("2026-07-04T12:00:00Z"), "UTC")).toBe(false)
     })
 
     it("returns false for malformed hour format", () => {
@@ -66,27 +51,22 @@ describe("buildingHours utils", () => {
         saturday: "",
         sunday: "",
       }
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(h)).toBe(false)
+      expect(isOpenNow(h, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(false)
     })
 
     it("handles regular hours (openMinutes < closeMinutes)", () => {
       // weekday: "08:00-22:00"
       // Before open
-      vi.setSystemTime(new Date("2026-07-06T07:59:00"))
-      expect(isOpenNow(sampleHours)).toBe(false)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T07:59:00Z"), "UTC")).toBe(false)
 
       // Exactly open
-      vi.setSystemTime(new Date("2026-07-06T08:00:00"))
-      expect(isOpenNow(sampleHours)).toBe(true)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T08:00:00Z"), "UTC")).toBe(true)
 
       // During
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(sampleHours)).toBe(true)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(true)
 
       // Exactly close (exclusive)
-      vi.setSystemTime(new Date("2026-07-06T22:00:00"))
-      expect(isOpenNow(sampleHours)).toBe(false)
+      expect(isOpenNow(sampleHours, new Date("2026-07-06T22:00:00Z"), "UTC")).toBe(false)
     })
 
     it("handles midnight wraparound hours (closeMinutes <= openMinutes)", () => {
@@ -97,26 +77,23 @@ describe("buildingHours utils", () => {
       }
 
       // During wrap-around (before midnight)
-      vi.setSystemTime(new Date("2026-07-06T23:00:00"))
-      expect(isOpenNow(wrapHours)).toBe(true)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T23:00:00Z"), "UTC")).toBe(true)
 
       // During wrap-around (after midnight)
-      vi.setSystemTime(new Date("2026-07-06T01:00:00"))
-      expect(isOpenNow(wrapHours)).toBe(true)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T01:00:00Z"), "UTC")).toBe(true)
 
       // Outside wrap-around
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(wrapHours)).toBe(false)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(false)
     })
 
     it("reads the Sunday and Saturday schedules on weekend days", () => {
       const h: BuildingHours = { weekday: "closed", saturday: "10:00-18:00", sunday: "24/7" }
 
-      vi.setSystemTime(new Date("2026-07-05T12:00:00")) // Sunday
-      expect(isOpenNow(h)).toBe(true)
+      // Sunday
+      expect(isOpenNow(h, new Date("2026-07-05T12:00:00Z"), "UTC")).toBe(true)
 
-      vi.setSystemTime(new Date("2026-07-04T12:00:00")) // Saturday
-      expect(isOpenNow(h)).toBe(true)
+      // Saturday
+      expect(isOpenNow(h, new Date("2026-07-04T12:00:00Z"), "UTC")).toBe(true)
     })
 
     it("treats a day without published hours as closed", () => {
@@ -124,53 +101,42 @@ describe("buildingHours utils", () => {
         weekday: "08:00-22:00",
         saturday: "08:00-22:00",
       } as unknown as BuildingHours
-      vi.setSystemTime(new Date("2026-07-05T12:00:00")) // Sunday
-      expect(isOpenNow(partial)).toBe(false)
+      // Sunday
+      expect(isOpenNow(partial, new Date("2026-07-05T12:00:00Z"), "UTC")).toBe(false)
     })
 
     it("accepts whitespace around the range separator", () => {
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow({ weekday: "08:00 - 22:00", saturday: "", sunday: "" })).toBe(true)
-      expect(isOpenNow({ weekday: "08:00 – 22:00", saturday: "", sunday: "" })).toBe(true)
+      const now = new Date("2026-07-06T12:00:00Z")
+      expect(isOpenNow({ weekday: "08:00 - 22:00", saturday: "", sunday: "" }, now, "UTC")).toBe(
+        true
+      )
+      expect(isOpenNow({ weekday: "08:00 – 22:00", saturday: "", sunday: "" }, now, "UTC")).toBe(
+        true
+      )
     })
 
     it("counts the minutes of the opening, closing and current time", () => {
       const h: BuildingHours = { weekday: "08:30-22:30", saturday: "", sunday: "" }
 
-      vi.setSystemTime(new Date("2026-07-06T08:15:00"))
-      expect(isOpenNow(h)).toBe(false)
-
-      vi.setSystemTime(new Date("2026-07-06T08:45:00"))
-      expect(isOpenNow(h)).toBe(true)
-
-      vi.setSystemTime(new Date("2026-07-06T22:15:00"))
-      expect(isOpenNow(h)).toBe(true)
-
-      vi.setSystemTime(new Date("2026-07-06T22:30:00"))
-      expect(isOpenNow(h)).toBe(false)
+      expect(isOpenNow(h, new Date("2026-07-06T08:15:00Z"), "UTC")).toBe(false)
+      expect(isOpenNow(h, new Date("2026-07-06T08:45:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-06T22:15:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-06T22:30:00Z"), "UTC")).toBe(false)
     })
 
     it("treats identical opening and closing times as open around the clock", () => {
       const h: BuildingHours = { weekday: "08:00-08:00", saturday: "", sunday: "" }
 
-      vi.setSystemTime(new Date("2026-07-06T12:00:00"))
-      expect(isOpenNow(h)).toBe(true)
-
-      vi.setSystemTime(new Date("2026-07-06T03:00:00"))
-      expect(isOpenNow(h)).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-06T12:00:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(h, new Date("2026-07-06T03:00:00Z"), "UTC")).toBe(true)
     })
 
     it("opens exactly at the opening time and closes exactly at the closing time across midnight", () => {
       const wrapHours: BuildingHours = { weekday: "22:00-02:00", saturday: "", sunday: "" }
 
-      vi.setSystemTime(new Date("2026-07-06T22:00:00"))
-      expect(isOpenNow(wrapHours)).toBe(true)
-
-      vi.setSystemTime(new Date("2026-07-06T02:00:00"))
-      expect(isOpenNow(wrapHours)).toBe(false)
-
-      vi.setSystemTime(new Date("2026-07-06T01:59:00"))
-      expect(isOpenNow(wrapHours)).toBe(true)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T22:00:00Z"), "UTC")).toBe(true)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T02:00:00Z"), "UTC")).toBe(false)
+      expect(isOpenNow(wrapHours, new Date("2026-07-06T01:59:00Z"), "UTC")).toBe(true)
     })
   })
   describe("explicit campus timezone", () => {

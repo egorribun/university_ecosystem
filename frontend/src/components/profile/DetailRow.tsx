@@ -12,9 +12,7 @@ type DetailRowProps = {
 export const DetailRow = ({ label, value, wide = false }: DetailRowProps) => {
   if (value == null || value === "") return null
   return (
-    <div
-      className={cn("profile-detail-row flex min-w-0 flex-col gap-0.5", wide && "sm:col-span-2")}
-    >
+    <div className={cn("flex min-w-0 flex-col gap-0.5", wide && "sm:col-span-2")}>
       {/* 14px quiet label over a 16px value: readable, with one gap for
           every row (copy buttons keep their 44px target without growing it). */}
       <dt className="text-sm text-text-secondary">{label}</dt>

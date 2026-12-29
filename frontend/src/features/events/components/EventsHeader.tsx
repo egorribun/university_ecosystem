@@ -78,12 +78,47 @@ export const EventsHeader = ({
         : t("events:sort.upcoming")
 
   /* ── Filter popover (date range + location) ── */
+  const isMyTab = tab === "my"
   const filter = useEventFilterPopover({
     dateRange,
     onDateRangeChange,
     location: locationFilter,
     onLocationChange,
+    showLocation: !isMyTab,
   })
+
+  const filterButton = (
+    <button
+      type="button"
+      {...filter.referenceProps}
+      className={cn(
+        "relative flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-brand",
+        filter.filtersActive ? "text-brand" : "text-(--text-secondary) hover:text-text-primary"
+      )}
+      aria-label={t("events:aria.openFilters")}
+    >
+      {filter.filtersActive && (
+        <span
+          className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-brand"
+          aria-hidden="true"
+        />
+      )}
+      <FilterIcon size={14} aria-hidden="true" />
+    </button>
+  )
+
+  const addButton = isAdmin && (
+    <Button
+      id="events-header-add-btn"
+      variant="outline"
+      size="sm"
+      onClick={onAddClick}
+      leadingIcon={<Plus size={16} aria-hidden="true" />}
+      className="shrink-0"
+    >
+      {t("events:actions.openCreate")}
+    </Button>
+  )
 
   /* ── Count badge: the total, or "N of M" while fewer events are listed ── */
   const eventsCount =
@@ -111,76 +146,57 @@ export const EventsHeader = ({
         badgeLabel={eventsCountLabel}
         className="mb-4"
         search={
-          <>
-            <Search
-              size={16}
-              aria-hidden="true"
-              className="absolute left-3 top-1/2 -translate-y-1/2 text-(--text-secondary) pointer-events-none"
-            />
-            <input
-              ref={searchInputRef}
-              type="text"
-              value={searchQuery}
-              onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={t("events:filters.search")}
-              // Reserve room only for the buttons shown: the filter button
-              // always, the clear button once there is a query. A fixed
-              // two-button inset clipped the placeholder in the 16rem field.
-              className={cn(
-                "min-h-11 w-full rounded-xl matte-input py-2 pl-9 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow",
-                searchQuery ? "pr-24" : "pr-12"
-              )}
-              aria-label={t("events:filters.search")}
-            />
-            <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    onSearchChange("")
-                    searchInputRef.current?.focus()
-                  }}
-                  className="flex size-11 items-center justify-center rounded-full text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:ring-2 focus-visible:ring-brand"
-                  aria-label={t("events:aria.clearSearch")}
-                >
-                  <X size={14} aria-hidden="true" />
-                </button>
-              )}
-              <button
-                type="button"
-                {...filter.referenceProps}
+          isMyTab ? undefined : (
+            <>
+              <Search
+                size={16}
+                aria-hidden="true"
+                className="absolute left-3 top-1/2 -translate-y-1/2 text-(--text-secondary) pointer-events-none"
+              />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchQuery}
+                onChange={(e) => onSearchChange(e.target.value)}
+                placeholder={t("events:filters.search")}
+                // Reserve room only for the buttons shown: the filter button
+                // always, the clear button once there is a query. A fixed
+                // two-button inset clipped the placeholder in the 16rem field.
                 className={cn(
-                  "relative flex size-11 items-center justify-center rounded-full transition-colors focus-visible:ring-2 focus-visible:ring-brand",
-                  filter.filtersActive
-                    ? "text-brand"
-                    : "text-(--text-secondary) hover:text-text-primary"
+                  "min-h-11 w-full rounded-xl matte-input py-2 pl-9 text-sm text-text-primary placeholder:text-text-tertiary focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-shadow",
+                  searchQuery ? "pr-24" : "pr-12"
                 )}
-                aria-label={t("events:aria.openFilters")}
-              >
-                {filter.filtersActive && (
-                  <span
-                    className="absolute right-0.5 top-0.5 h-2 w-2 rounded-full bg-brand"
-                    aria-hidden="true"
-                  />
+                aria-label={t("events:filters.search")}
+              />
+              <div className="absolute right-1 top-1/2 flex -translate-y-1/2 items-center">
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSearchChange("")
+                      searchInputRef.current?.focus()
+                    }}
+                    className="flex size-11 items-center justify-center rounded-full text-(--text-secondary) hover:text-text-primary transition-colors focus-visible:ring-2 focus-visible:ring-brand"
+                    aria-label={t("events:aria.clearSearch")}
+                  >
+                    <X size={14} aria-hidden="true" />
+                  </button>
                 )}
-                <FilterIcon size={14} aria-hidden="true" />
-              </button>
-            </div>
-            {filter.popoverNode}
-          </>
+                {filterButton}
+              </div>
+              {filter.popoverNode}
+            </>
+          )
         }
         actions={
-          isAdmin && (
-            <Button
-              id="events-header-add-btn"
-              variant="outline"
-              size="sm"
-              onClick={onAddClick}
-              leadingIcon={<Plus size={16} aria-hidden="true" />}
-              className="shrink-0"
-            >
-              {t("events:actions.openCreate")}
-            </Button>
+          isMyTab ? (
+            <div className="flex items-center gap-2">
+              {filterButton}
+              {filter.popoverNode}
+              {addButton}
+            </div>
+          ) : (
+            addButton
           )
         }
       >

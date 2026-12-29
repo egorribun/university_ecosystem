@@ -12,6 +12,8 @@ vi.mock("@/api/news", () => ({
   uploadNewsImage: vi.fn(),
 }))
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
 const createNewsMock = vi.mocked(createNews)
 const uploadNewsImageMock = vi.mocked(uploadNewsImage)
 
@@ -84,7 +86,7 @@ describe("NewsFormDialog defensive errors", () => {
     await user.type(screen.getByLabelText(/^News text(?! \()/i), "Content")
     await user.upload(
       document.querySelector('input[type="file"]') as HTMLInputElement,
-      new File(["image"], "cover.png", { type: "image/png" })
+      new File([PNG_BYTES], "cover.png", { type: "image/png" })
     )
     await user.click(screen.getByRole("button", { name: /Publish/i }))
 

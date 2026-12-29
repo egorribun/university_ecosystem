@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { readFile } from "node:fs/promises"
 import test from "node:test"
+import { stripJsComments } from "./contract-ast.mjs"
 
 const moduleUrl = new URL("./visual-smoke-auth.mjs", import.meta.url)
 
@@ -837,9 +838,18 @@ test("a failed login that only observes a pre-existing token never revokes it", 
 test("authenticated and admin smoke scripts use browser-context login exclusively", async () => {
   for (const script of ["authenticated-visual-audit.mjs", "admin-visual-smoke.mjs"]) {
     const source = await readFile(new URL(script, import.meta.url), "utf8")
-    assert.match(source, /loginBrowserContext/u)
-    assert.match(source, /await withOwnedSessionCleanup\(/u)
-    assert.doesNotMatch(source, /fetch\(`\$\{ORIGIN\}\/api\/v1\/auth\/login\/json/u)
+    const active = stripJsComments(source)
+    assert.match(active, /\bloginBrowserContext\s*\(/u, `${script} must call loginBrowserContext`)
+    assert.match(
+      active,
+      /\bawait\s+withOwnedSessionCleanup\s*\(/u,
+      `${script} must await withOwnedSessionCleanup`
+    )
+    assert.doesNotMatch(
+      active,
+      /\b(?:globalThis\.)?fetch\s*\([^)]*\/auth\/login\/json/u,
+      `${script} must not call fetch directly for /auth/login/json`
+    )
 
     const addCookiesCalls = [...source.matchAll(/\.addCookies\s*\(/gu)]
     const expectsPreferenceCookies = script === "authenticated-visual-audit.mjs"
@@ -883,12 +893,28 @@ test("authenticated and admin smoke scripts use browser-context login exclusivel
 
 test("authenticated audit fails closed on axe and transport execution errors", async () => {
   const source = await readFile(new URL("authenticated-visual-audit.mjs", import.meta.url), "utf8")
+  const active = stripJsComments(source)
 
-  assert.match(source, /page\.on\("requestfailed", requestFailedHandler\)/u)
-  assert.match(source, /classifyAuthenticatedAuditSummaries/u)
-  assert.match(source, /classifyAuthenticatedAuditSummaries\(summaries\)/u)
-  assert.match(source, /if \(axeErrors\.length > 0\)/u)
-  assert.match(source, /if \(axeTimeout\) clearTimeout\(axeTimeout\)/u)
+  assert.match(
+    active,
+    /page\.on\("requestfailed",\s*requestFailedHandler\)/u,
+    "audit must register requestFailedHandler for requestfailed events"
+  )
+  assert.match(
+    active,
+    /classifyAuthenticatedAuditSummaries\(summaries\)/u,
+    "audit must classify summaries"
+  )
+  assert.match(
+    active,
+    /if\s*\(\s*axeErrors\.length\s*>\s*0\s*\)\s*(?:\{[^}]*\bthrow\b|\bthrow\b)/u,
+    "axeErrors.length > 0 must throw to fail closed"
+  )
+  assert.match(
+    active,
+    /\bfinally\s*\{[\s\S]*?\bclearTimeout\s*\(\s*axeTimeout\s*\)/u,
+    "clearTimeout(axeTimeout) must remain active in a finally block"
+  )
 })
 
 test("authenticated audit pins only the weather host; seeded media is served by the stand", async () => {

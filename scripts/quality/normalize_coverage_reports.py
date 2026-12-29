@@ -3877,20 +3877,6 @@ def _tier0_rule_matches(path: str, rule: str) -> bool:
     )
 
 
-def _tier0_source_suffixes(component: str) -> frozenset[str]:
-    if component == "python":
-        return frozenset({".py"})
-    if component == "frontend":
-        return frozenset({".ts", ".tsx"})
-    if component == "node-actions":
-        return frozenset({".js", ".cjs", ".mjs"})
-    if component.startswith("go-"):
-        return frozenset({".go"})
-    if component.startswith("rust-"):
-        return frozenset({".rs"})
-    return frozenset()
-
-
 def _expected_tier0_sources(
     rules: Sequence[str],
     source_inventory: Mapping[str, Collection[str]] | None = None,

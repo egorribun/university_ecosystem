@@ -368,7 +368,6 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     : interactionsQuery.isError
       ? "error"
       : "loading"
-  const isLoading = interactionsQuery.isLoading
   const fetchNextPage = interactionsQuery.fetchNextPage
   const refetch = interactionsQuery.refetch
   // The list has two fetches, a refresh of the loaded pages and a next page, and
@@ -438,6 +437,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       // rolls back and the user is not told an unowned operation was queued.
       requireCurrentSession(ownsSession)
       await api.post(`/news/${newsId}/like`)
+    },
+    onSuccess: (_data, { ownsSession }) => {
+      ownWrites.set(newsId, ownsSession)
     },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
@@ -550,6 +552,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       const res = await api.patch(`/news/comments/${commentId}`, { content })
       return res.data
     },
+    onSuccess: (_data, { ownsSession }) => {
+      ownWrites.set(newsId, ownsSession)
+    },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
@@ -606,7 +611,6 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
 
   return {
     interactions,
-    isLoading,
     commentsStatus,
     isRetryingComments: interactionsQuery.isFetching,
     retryComments,

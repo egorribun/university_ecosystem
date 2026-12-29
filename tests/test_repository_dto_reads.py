@@ -17,7 +17,7 @@ from app.schemas.dtos.session import ActiveSessionDTO
 
 
 @pytest.mark.asyncio
-async def test_a_session_is_found_by_its_token_id(
+async def test_a_session_is_read_back_as_its_dto(
     db_session: Any, user_factory: Any
 ) -> None:
     user = await user_factory()
@@ -31,13 +31,11 @@ async def test_a_session_is_found_by_its_token_id(
     await db_session.commit()
     repository = SessionRepository(db_session)
 
-    found = await repository.get_by_jti(session.jti)
+    found = await repository.get(session.id)
 
     assert isinstance(found, ActiveSessionDTO)
     assert (found.id, found.user_id, found.jti) == (session.id, user.id, session.jti)
-    assert await repository.get_by_jti(str(uuid.uuid4())) is None
-    # The inherited read by primary key goes to the same table.
-    assert await repository.get(session.id) == found
+    assert await repository.get(uuid.uuid4()) is None
 
 
 @pytest.mark.asyncio

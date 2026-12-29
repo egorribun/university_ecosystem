@@ -454,56 +454,6 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
 
 
 # ---------------------------------------------------------------------------
-#  NatsService default=str & cdc_outbox excludes metadata
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_svc_033_nats_publish_serializes_uuid_and_cdc_excludes_metadata() -> None:
-    from app.services.nats_messaging import NatsService
-    from app.workers import cdc_outbox
-
-    svc = NatsService()
-    fake_client = MagicMock()
-    fake_client.is_connected = True
-    fake_client.publish = AsyncMock()
-    svc._client = fake_client
-
-    uid = uuid.uuid4()
-    await svc.publish("test.subject", {"id": uid, "ts": dt.datetime.now(dt.UTC)})
-    fake_client.publish.assert_awaited_once()
-    payload_bytes = fake_client.publish.await_args.args[1]
-    assert str(uid).encode("utf-8") in payload_bytes
-
-    broker = MagicMock()
-    broker.publish = AsyncMock()
-    broker.is_connected = True
-    broker._js = MagicMock()
-    broker._js.publish = AsyncMock()
-    worker = cdc_outbox.CdcOutboxWorker(nats_broker=broker)
-    rec = cdc_outbox.CDCInsertRecord(
-        lsn=1,
-        relation_id=1,
-        relation_name="stored_events",
-        data={
-            "id": str(uuid.uuid4()),
-            "event_type": "event.updated",
-            "payload": {
-                "event_id_entity": str(uid),
-                "title": "forged envelope",
-                "metadata": {"corrupt": True},
-                "event_id": "forged",
-                "occurred_at": "forged",
-            },
-            "metadata_": {"event_id": "real-evt-id", "correlation_id": "corr-1"},
-        },
-    )
-    result = await worker.dispatch_insert_record(rec)
-    assert result is not None
-    assert not isinstance(result.metadata, dict)
-
-
-# ---------------------------------------------------------------------------
 #  email.py escapes href & sanitization.truncate short max_length
 # ---------------------------------------------------------------------------
 
@@ -732,24 +682,6 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     assert (ok, failed_id, err) == (True, None, None)
     # Two pages of records, the chain's mark, then marks without any record.
     assert db.execute.await_count == 4
-
-
-@pytest.mark.asyncio
-async def test_svc_023_nats_publish_serializes_decimal() -> None:
-    from decimal import Decimal
-
-    from app.services.nats_messaging import NatsService
-
-    # NatsService serializes Decimal and rejects unsupported object()
-    nats_svc = NatsService()
-    fake_client = MagicMock()
-    fake_client.is_connected = True
-    fake_client.publish = AsyncMock()
-    nats_svc._client = fake_client
-    await nats_svc.publish("test.dec", {"amount": Decimal("12.34")})
-    assert b"12.34" in fake_client.publish.await_args.args[1]
-    with pytest.raises(TypeError):
-        await nats_svc.publish("test.bad", {"bad": object()})
 
 
 @pytest.mark.asyncio

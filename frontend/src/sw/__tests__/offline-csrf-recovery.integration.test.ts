@@ -9,7 +9,7 @@ vi.mock("@/api/csrfRecovery", () => ({
     return true
   }),
 }))
-vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
+vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
 
 import { getBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
 import {

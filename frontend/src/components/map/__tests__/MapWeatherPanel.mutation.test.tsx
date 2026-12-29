@@ -155,7 +155,7 @@ describe("MapWeatherPanel mutation contracts", () => {
     expect(state.t).toHaveBeenCalledWith("weather.humidity")
     expect(state.t).toHaveBeenCalledWith("weather.uvIndex")
 
-    const dialog = screen.getByRole("dialog", { name: "weather.hourlyForecast" })
+    const dialog = screen.getByRole("dialog", { name: "weather.detailsTitle" })
     expect(dialog).toHaveClass("map-weather-panel")
     expect(dialog).not.toHaveAttribute("aria-modal")
     expect(dialog).toHaveAttribute("aria-describedby")

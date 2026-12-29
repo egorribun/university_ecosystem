@@ -44,6 +44,7 @@ vi.mock("@/api/news", () => ({
 
 import { NewsFormDialog } from "@/features/news/components/NewsFormDialog"
 
+const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const CLOSE_WAYS = ["Escape", "Cancel", "backdrop click"] as const
 const DIRTY_FIELDS = ["title", "content", "title_en", "content_en", "image"] as const
 type CloseWay = (typeof CLOSE_WAYS)[number]
@@ -101,7 +102,7 @@ async function dirtyField(user: ReturnType<typeof userEvent.setup>, name: DirtyF
   if (name === "image") {
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
     if (!fileInput) throw new Error("Expected file input to be rendered")
-    await user.upload(fileInput, new File(["image"], "cover.png", { type: "image/png" }))
+    await user.upload(fileInput, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
     return
   }
   await user.type(field(name), "Draft")

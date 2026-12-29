@@ -38,11 +38,13 @@ function Harness({
   onLocationChange,
   initialDateRange = "" as EventDateRange,
   initialLocation = "",
+  showLocation,
 }: {
   onDateRangeChange: (v: EventDateRange) => void
   onLocationChange: (v: string) => void
   initialDateRange?: EventDateRange
   initialLocation?: string
+  showLocation?: boolean
 }) {
   const [dateRange, setDateRange] = useState<EventDateRange>(initialDateRange)
   const [location, setLocation] = useState(initialLocation)
@@ -58,6 +60,7 @@ function Harness({
       setLocation(v)
       onLocationChange(v)
     },
+    showLocation,
   })
 
   return (
@@ -292,5 +295,44 @@ describe("useEventFilterPopover", () => {
 
     fireEvent.mouseDown(document.body)
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("hides location and ignores it when showLocation is false", async () => {
+    const user = userEvent.setup()
+    render(
+      <Harness
+        onDateRangeChange={vi.fn()}
+        onLocationChange={vi.fn()}
+        initialLocation="Main hall"
+        showLocation={false}
+      />
+    )
+
+    expect(screen.getByTestId("active")).toHaveTextContent("false")
+    await user.click(screen.getByRole("button", { name: "open filters" }))
+    expect(screen.queryByLabelText("events:filters.location")).not.toBeInTheDocument()
+  })
+
+  it("resets only dateRange without clearing location when showLocation is false", async () => {
+    const user = userEvent.setup()
+    const onDateRangeChange = vi.fn<(v: EventDateRange) => void>()
+    const onLocationChange = vi.fn<(v: string) => void>()
+    render(
+      <Harness
+        onDateRangeChange={onDateRangeChange}
+        onLocationChange={onLocationChange}
+        initialDateRange="today"
+        initialLocation="Main hall"
+        showLocation={false}
+      />
+    )
+
+    expect(screen.getByTestId("active")).toHaveTextContent("true")
+    await user.click(screen.getByRole("button", { name: "open filters" }))
+    await user.click(screen.getByRole("button", { name: "common:buttons.reset" }))
+
+    expect(onDateRangeChange).toHaveBeenLastCalledWith("")
+    expect(onLocationChange).not.toHaveBeenCalled()
+    expect(screen.getByTestId("active")).toHaveTextContent("false")
   })
 })

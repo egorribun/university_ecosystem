@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises"
 import path from "node:path"
 import { fileURLToPath } from "node:url"
 import test from "node:test"
+import { stripJsComments } from "./contract-ast.mjs"
 
 import { PWA_INJECT_CONFIG } from "./workbox-config.mjs"
 
@@ -15,23 +16,24 @@ const [specSource, precachingSource] = await Promise.all([
 ])
 
 test("offline shell browser acceptance exercises the real worker and precached app assets", () => {
-  assert.match(specSource, /serviceWorker:\s*"preserve"/u)
-  assert.match(specSource, /Network\.setCacheDisabled/u)
-  assert.match(specSource, /context\.setOffline\(true\)/u)
-  assert.match(specSource, /page\.goto\("\/events"/u)
+  const activeSpec = stripJsComments(specSource)
+  assert.match(activeSpec, /serviceWorker:\s*"preserve"/u)
+  assert.match(activeSpec, /"Network\.setCacheDisabled",\s*\{\s*cacheDisabled:\s*true\s*\}/u)
+  assert.match(activeSpec, /context\.setOffline\(true\)/u)
+  assert.match(activeSpec, /page\.goto\("\/events"/u)
   assert.match(
-    specSource,
+    activeSpec,
     /await response\?\.text\(\)[\s\S]*?data-render-mode=\["'\]static-spa\["'\]/u,
     "the offline navigation response proves the worker served the static shell"
   )
   assert.doesNotMatch(
-    specSource,
-    /page\.locator\(["']html["']\)\)\.toHaveAttribute\(["']data-render-mode["']/u,
+    activeSpec,
+    /page\.locator\("html"\)\)\.toHaveAttribute\("data-render-mode"/u,
     "the consumed marker is checked on the response body, not the post-mount DOM"
   )
-  assert.match(specSource, /window\.__APP_HYDRATED/u)
-  assert.match(specSource, /workbox-precache/u)
-  assert.doesNotMatch(specSource, /\bvi\.mock\s*\(|\bpage\.route\s*\(/u)
+  assert.match(activeSpec, /window\.__APP_HYDRATED\b/u)
+  assert.match(activeSpec, /workbox-precache/u)
+  assert.doesNotMatch(activeSpec, /\bvi\.mock\s*\(|\bpage\.route\s*\(/u)
 
   assert.match(precachingSource, /new NetworkOnly\(/u)
   assert.match(precachingSource, /handlerDidError/u)

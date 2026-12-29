@@ -153,8 +153,9 @@ async def test_deeply_nested_json_dos_resistance(async_client: AsyncClient) -> N
         },
     )
 
-    assert resp.status_code != 500, (
-        f"Deeply nested JSON caused server error: {resp.text[:300]}"
+    assert resp.status_code in {400, 422}, (
+        f"Deeply nested JSON returned unexpected status {resp.status_code}: "
+        f"{resp.text[:300]}"
     )
 
 
@@ -242,7 +243,7 @@ async def test_unicode_edge_cases_in_request_body(async_client: AsyncClient) -> 
             json=payload,
             headers={"X-Disable-Query-Budget": "1"},
         )
-        assert resp.status_code != 500, (
-            f"Unicode edge case caused server error for payload {payload!r}: "
-            f"{resp.text[:300]}"
+        assert resp.status_code in {400, 422}, (
+            f"Unicode edge case returned unexpected status {resp.status_code} "
+            f"for payload {payload!r}: {resp.text[:300]}"
         )

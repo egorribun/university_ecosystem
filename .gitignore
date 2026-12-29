@@ -68,9 +68,6 @@ bower_components
 .lock-wscript
 build/Release
 node_modules/
-root/node_modules/
-root/frontend/node_modules/
-root/frontend/dev-dist/
 jspm_packages/
 web_modules/
 *.tsbuildinfo
@@ -83,7 +80,6 @@ web_modules/
 .yarn-integrity
 .env
 .env.*
-!root/frontend/.env.production
 !.env.example
 !.env.docker.example
 # Docker secrets mount directory — never commit real credentials here.
@@ -270,20 +266,8 @@ dist-ssr/
 *.pfx
 *.sqlite
 *.sqlite3
-root/dev.db
-root/app/static/uploads/**
-!root/app/static/uploads/.gitkeep
-root/frontend/public/maskable-icon-192.png
-root/frontend/public/maskable-icon-512.png
-root/test.db
-root/app/static/avatars/
-root/app/static/covers/
 **/.vite/
 **/.vitest/
-root/frontend/.vitest/
-root/frontend/playwright-report/
-root/frontend/test-results/
-root/frontend/blob-report/
 **/.lighthouseci/
 **/vitest-report.xml
 pytest-report.xml
@@ -357,7 +341,6 @@ docker-compose.override.yml
 
 # Patch and diff artifacts — these are transient and should not be committed
 *.patch
-merge_diff.patch
 
 # Ad-hoc repro scripts
 test_repro.py
@@ -404,9 +387,6 @@ playwright-report/
 test-results/
 blob-report/
 
-# WASM build output (gitignored — rebuilt in Docker/CI)
-frontend/src/wasm-sanitizer/pkg/
-
 # Rust fuzz corpus & crash artifacts
 native/rust_ext/fuzz/corpus/
 native/rust_ext/fuzz/artifacts/
@@ -452,6 +432,7 @@ artifacts/
 .agents/**/.gate_state.json
 .agents/hooks/.gate_state.json.lock
 .agents/hooks/..gate_state.json.initialized
+.agents/hooks/..gate_state.json.unchecked
 .agents/hooks/..gate_state.json.*.tmp
 .agents/**/progress.md
 .agents/**/BRIEFING*.md

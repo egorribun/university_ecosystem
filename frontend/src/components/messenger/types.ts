@@ -77,4 +77,7 @@ export interface Message {
   showDateDivider?: boolean
   dateLabel?: string
   isGroupStart?: boolean
+  // Optimistic outgoing messages awaiting server confirmation set this so
+  // actions that require a server id stay hidden.
+  isPending?: boolean
 }

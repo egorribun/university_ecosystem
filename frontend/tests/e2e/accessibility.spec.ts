@@ -37,10 +37,6 @@ test.describe("Authenticated routes accessibility scan", () => {
   test.skip(!ENABLED, "Requires URL_STATE_E2E=true build with VITE_LHCI=true auth bypass")
   test.use({ serviceWorkers: "block" })
 
-  test.beforeEach(async ({ page }) => {
-    await page.addInitScript({ content: AXE_SOURCE })
-  })
-
   test("authenticated routes have no critical or serious axe violations", async ({
     browser,
     browserName,

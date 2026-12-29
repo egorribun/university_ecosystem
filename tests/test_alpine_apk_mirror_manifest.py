@@ -273,7 +273,30 @@ def test_branches_match_the_alpine_family_of_each_consuming_stage() -> None:
 
 def _versions(set_name: str) -> dict[str, str]:
     mirror_set = next(item for item in MANIFEST_DATA.sets if item.name == set_name)
-    return {package.name: package.version for package in mirror_set.packages}
+    return {
+        package.name: package.version
+        for package in mirror_set.packages
+        if not package.staged
+    }
+
+
+def test_versions_helper_ignores_staged_entries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import dataclasses
+
+    mirror_set = MANIFEST_DATA.sets[0]
+    first = mirror_set.packages[0]
+    staged = dataclasses.replace(first, version="99.0.0-r0", staged=True)
+    updated_set = dataclasses.replace(
+        mirror_set, packages=(first, staged, *mirror_set.packages[1:])
+    )
+    updated_manifest = dataclasses.replace(
+        MANIFEST_DATA, sets=(updated_set, *MANIFEST_DATA.sets[1:])
+    )
+    monkeypatch.setattr(sys.modules[__name__], "MANIFEST_DATA", updated_manifest)
+
+    assert _versions(mirror_set.name)[first.name] == first.version
 
 
 @pytest.mark.parametrize(

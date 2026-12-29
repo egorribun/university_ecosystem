@@ -47,19 +47,17 @@ export interface TranslationBundle {
 }
 
 export const storageKey: string;
-export const fallbackLanguage: SupportedLanguage;
-export const supportedLanguages: SupportedLanguage[];
 export const translations: Record<SupportedLanguage, TranslationBundle>;
 
-export function detectLanguage(options?: {
-  storedLanguage?: string | null;
-  navigatorLanguage?: string;
-}): SupportedLanguage;
-
-export function getPreferredLanguage(win?: Window): SupportedLanguage;
+export function getPreferredLanguage(
+  win?: Partial<{
+    localStorage: Pick<Storage, "getItem">;
+    navigator: Pick<Navigator, "language">;
+    document: Pick<Document, "cookie">;
+  }>
+): SupportedLanguage;
 
 export function getStrings(language: string | undefined): TranslationBundle;
-export function getManifestStrings(language: string | undefined): ManifestStrings;
 export function getManifestPath(language: string | undefined): string;
 
 export function applyDocumentLanguage(doc: Document | undefined, language: string | undefined): void;

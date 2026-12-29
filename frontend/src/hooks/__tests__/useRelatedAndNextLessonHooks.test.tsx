@@ -1,16 +1,11 @@
 import { describe, expect, it, vi } from "vitest"
 import { renderHook } from "@testing-library/react"
-import { useNextLesson } from "../useNextLesson"
+import { deriveNextLessonInfo } from "../useNextLesson"
 import { useRelatedEvents } from "../useRelatedEvents"
 import { useRelatedNews } from "../useRelatedNews"
 import { useRouteType } from "../useRouteType"
 
 // Mock dependencies
-const mockUseScheduleData = vi.fn()
-vi.mock("@/hooks/useScheduleData", () => ({
-  useScheduleData: () => mockUseScheduleData(),
-}))
-
 const mockGetQueriesData = vi.fn()
 vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
@@ -31,80 +26,30 @@ vi.mock("@tanstack/react-router", () => ({
   },
 }))
 
-describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", () => {
-  describe("useNextLesson", () => {
+describe("deriveNextLessonInfo, useRelatedEvents, useRelatedNews, useRouteType", () => {
+  describe("deriveNextLessonInfo", () => {
     it("returns null when no next lesson", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: null,
-        timeLeftShort: "",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toBeNull()
+      expect(deriveNextLessonInfo(null, "", true)).toBeNull()
     })
 
     it("returns null for room with missing building prefix structure", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: {
-          room: "101",
-          subject: "Math",
-        },
-        timeLeftShort: "5m",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toBeNull()
+      expect(deriveNextLessonInfo({ room: "101", subject: "Math" }, "5m", true)).toBeNull()
     })
 
     it("returns null for invalid building", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: {
-          room: "INVALID-101",
-          subject: "Math",
-        },
-        timeLeftShort: "5m",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toBeNull()
+      expect(deriveNextLessonInfo({ room: "INVALID-101", subject: "Math" }, "5m", true)).toBeNull()
     })
 
     it("returns null for room with missing floor prefix pattern", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: {
-          room: "ГУК-XXX",
-          subject: "Math",
-        },
-        timeLeftShort: "5m",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toBeNull()
+      expect(deriveNextLessonInfo({ room: "ГУК-XXX", subject: "Math" }, "5m", true)).toBeNull()
     })
 
     it("returns null for room with floor 0", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: {
-          room: "ГУК-001",
-          subject: "Math",
-        },
-        timeLeftShort: "5m",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toBeNull()
+      expect(deriveNextLessonInfo({ room: "ГУК-001", subject: "Math" }, "5m", true)).toBeNull()
     })
 
     it("returns parsed lesson info for valid room and fallback empty subject", () => {
-      mockUseScheduleData.mockReturnValue({
-        nextLesson: {
-          room: "ГУК-305",
-        },
-        timeLeftShort: "5m",
-        isOwnGroupSelected: true,
-      })
-      const { result } = renderHook(() => useNextLesson())
-      expect(result.current).toEqual({
+      expect(deriveNextLessonInfo({ room: "ГУК-305" }, "5m", true)).toEqual({
         building: "ГУК",
         floor: 3,
         roomId: "ГУК-305",
@@ -116,13 +61,13 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
     it.each([false, undefined])(
       "returns null for a valid next lesson of a schedule that is not the user's own group (%s)",
       (isOwnGroupSelected) => {
-        mockUseScheduleData.mockReturnValue({
-          nextLesson: { room: "ГУК-305", subject: "Math" },
-          timeLeftShort: "5m",
-          isOwnGroupSelected,
-        })
-        const { result } = renderHook(() => useNextLesson())
-        expect(result.current).toBeNull()
+        expect(
+          deriveNextLessonInfo(
+            { room: "ГУК-305", subject: "Math" },
+            "5m",
+            isOwnGroupSelected as boolean
+          )
+        ).toBeNull()
       }
     )
   })

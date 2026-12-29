@@ -5,6 +5,7 @@
  */
 
 import { memo, useEffect } from "react"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 
 interface SnackbarProps {
   /** Whether the snackbar is visible */
@@ -43,11 +44,13 @@ function Snackbar({ open, message, onClose, duration = DEFAULT_DURATION }: Snack
         {shown && message}
       </div>
       {shown && (
-        <div className="fixed bottom-24 left-1/2 z-toast -translate-x-1/2 animate-fade-in motion-reduce:animate-none">
-          <div className="flex items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 py-3 text-sm font-medium text-text-primary shadow-md">
-            {message}
+        <BodyPortal>
+          <div className="pointer-events-none fixed inset-x-4 bottom-24 z-toast flex justify-center animate-fade-in motion-reduce:animate-none">
+            <div className="pointer-events-auto flex max-w-md items-center gap-2 rounded-lg border border-border-subtle bg-surface px-5 py-3 text-sm font-medium text-text-primary shadow-md">
+              {message}
+            </div>
           </div>
-        </div>
+        </BodyPortal>
       )}
     </>
   )

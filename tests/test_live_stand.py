@@ -396,6 +396,7 @@ def test_stand_environment_pins_the_project_and_keys() -> None:
     )
 
     assert env["COMPOSE_PROJECT_NAME"] == project_name
+    assert env["COMPOSE_PROFILES"] == "temporal"
     assert env["LIVE_VAPID_PUBLIC_KEY"] == "pub"
     assert env["LIVE_VAPID_PRIVATE_KEY"] == "priv"  # pragma: allowlist secret
     assert env["LIVE_BASE_URL"] == f"http://localhost:{ports['CADDY_HTTP']}"
@@ -5668,7 +5669,6 @@ def test_port_map_covers_every_full_stack_and_mailpit_publication() -> None:
         "GRAFANA",
         "PROMETHEUS",
         "ALLOY",
-        "PYROSCOPE",
         "CADDY_HTTP",
         "CADDY_HTTPS",
         "MINIO",
@@ -8569,7 +8569,6 @@ def test_live_overlay_replaces_every_publication_with_loopback_port_variables() 
         "grafana",
         "prometheus",
         "alloy",
-        "pyroscope",
         "caddy",
         "mailpit",
         "minio",
@@ -8711,6 +8710,7 @@ def test_up_preflights_every_port_before_stopping_or_building(
         "-InitializeTrustedProxyBootstrap",
         "-ExtraCompose",
         live_stand.OVERLAY,
+        "-Temporal",
     ]
     assert compose_calls[2] == [
         "pwsh",
@@ -8724,6 +8724,7 @@ def test_up_preflights_every_port_before_stopping_or_building(
         owner.stack,
         "-LiveAcceptanceServicesJson",
         json.dumps(owner.selected_services, separators=(",", ":")),
+        "-Temporal",
         "-AllowExistingOwnedVolumes",
     ]
     started_owner = live_stand.load_stand_owner(worktree)

@@ -11,7 +11,6 @@ import {
 } from "@/stores/logoutNoticeStore"
 import { useAuthStore } from "@/stores/useAuthStore"
 import useMediaQuery from "@/hooks/useMediaQuery"
-import useFocusTrap from "@/hooks/useFocusTrap"
 import useScrollRestoration from "@/hooks/useScrollRestoration"
 import { breakpoints } from "@/theme/tokens"
 
@@ -161,13 +160,6 @@ export const useNavbarLogic = () => {
   const navRef = useRef<HTMLElement | null>(null)
   const burgerBtnRef = useRef<HTMLButtonElement | null>(null)
 
-  // Mobile menu focus trap
-  const drawerTrapRef = useFocusTrap<HTMLDivElement>({
-    active: mobileMenuStart && isMobile,
-    onDeactivate: () => setMobileMenuStart(false),
-    escapeDeactivates: false,
-  })
-
   // The drawer belongs to the phone layout: a wider one closes it.
   useEffect(() => {
     if (!isMobile) setMobileMenuStart(false)
@@ -262,7 +254,6 @@ export const useNavbarLogic = () => {
     go,
     navRef,
     burgerBtnRef,
-    drawerTrapRef,
     menuLinks,
     isActive,
     user,
