@@ -26,6 +26,7 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.temporal.io/sdk/temporal"
 )
 
 // makeRGBAPNG returns the bytes of a valid w×h RGBA PNG. Mirrors the integration
@@ -121,7 +122,10 @@ func TestDownloadAndDecodeImage_DecodeError(t *testing.T) {
 	a := &FileActivities{MinioClient: minioClientFor(t, srv.URL), Bucket: "bucket"}
 	_, _, err := a.downloadAndDecodeImage(context.Background(), "in/garbage.png")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "failed to decode image")
+	var appErr *temporal.ApplicationError
+	require.ErrorAs(t, err, &appErr)
+	assert.Equal(t, "InvalidInputError", appErr.Type())
+	assert.Contains(t, err.Error(), "invalid source image")
 }
 
 func TestResizeImageActivity_HappyPath(t *testing.T) {

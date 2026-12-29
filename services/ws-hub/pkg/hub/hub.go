@@ -313,11 +313,12 @@ type Hub struct {
 	// still route a revocation event.
 	sessionRevocationWG         sync.WaitGroup
 	sessionRevocationGeneration uint64
-	// admissionWatchCancel and admissionWatchWG track watcher goroutines
-	// (revocation catch-up and auth-cache admission) so Hub.Stop joins them
-	// before draining NATS subscriptions or closing Redis/NATS clients.
-	admissionWatchCancel context.CancelFunc
-	admissionWatchWG     sync.WaitGroup
+	// admissionWatchNextID, admissionWatchCancels, and admissionWatchWG track
+	// watcher goroutines (revocation catch-up and auth-cache admission) so
+	// Hub.Stop cancels and joins them before draining NATS or closing clients.
+	admissionWatchNextID  uint64
+	admissionWatchCancels map[uint64]context.CancelFunc
+	admissionWatchWG      sync.WaitGroup
 	// authCacheStartupResetTimeout bounds the first authorization-cache reset;
 	// non-positive means the default.
 	authCacheStartupResetTimeout time.Duration
@@ -332,6 +333,11 @@ type Hub struct {
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
+	// natsCallbackMu stands alone (never paired with Hub.mu or Client.mu) and
+	// gates entry into NATS callbacks against shutdown waiting on natsCallbackWG.
+	natsCallbackMu      sync.Mutex
+	natsCallbacksClosed bool
+	natsCallbackWG      sync.WaitGroup
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -442,6 +448,7 @@ var (
 	hmacWriteFunc         = func(dst hash.Hash, data []byte) (int, error) { return dst.Write(data) }
 	broadcastMessageFunc  = func(h *Hub, ctx context.Context, msg *Message) { h.broadcastMessage(ctx, msg) }
 	queueDepthInterval    = 5 * time.Second
+	natsDrainTimeout      = 10 * time.Second
 	resumeTokenNowFunc    = time.Now
 	coreNATSSubscribeFunc = func(nc *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
 		return nc.Subscribe(subject, handler)
@@ -484,12 +491,26 @@ func safeTerm(msg *nats.Msg) error {
 	return jetStreamTermFunc(msg)
 }
 
+func (h *Hub) enterNATSCallback() bool {
+	h.natsCallbackMu.Lock()
+	defer h.natsCallbackMu.Unlock()
+	if h.natsCallbacksClosed {
+		return false
+	}
+	h.natsCallbackWG.Add(1)
+	return true
+}
+
 func (h *Hub) runNATSCallbackWithPanicRecovery(
 	ctx context.Context,
 	msg *nats.Msg,
 	callback string,
 	body func(),
 ) {
+	if !h.enterNATSCallback() {
+		return
+	}
+	defer h.natsCallbackWG.Done()
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
@@ -1963,19 +1984,23 @@ func (h *Hub) startAdmissionWatcher(appCtx context.Context, fn func(context.Cont
 		return
 	}
 	watchCtx, watchCancel := context.WithCancel(appCtx)
-	prevCancel := h.admissionWatchCancel
-	h.admissionWatchCancel = func() {
-		watchCancel()
-		if prevCancel != nil {
-			prevCancel()
-		}
+	if h.admissionWatchCancels == nil {
+		h.admissionWatchCancels = make(map[uint64]context.CancelFunc)
 	}
+	watchID := h.admissionWatchNextID
+	h.admissionWatchNextID++
+	h.admissionWatchCancels[watchID] = watchCancel
 	h.admissionWatchWG.Add(1)
 	h.lifecycleMu.Unlock()
 
 	StartTrackedGoroutine(func() {
 		defer h.admissionWatchWG.Done()
-		defer watchCancel()
+		defer func() {
+			watchCancel()
+			h.lifecycleMu.Lock()
+			delete(h.admissionWatchCancels, watchID)
+			h.lifecycleMu.Unlock()
+		}()
 		fn(watchCtx)
 	})
 }
@@ -1989,6 +2014,14 @@ func (h *Hub) watchRevocationCatchUp(appCtx context.Context, sub *nats.Subscript
 	h.startAdmissionWatcher(appCtx, func(watchCtx context.Context) {
 		h.awaitRevocationCatchUp(watchCtx, sub)
 	})
+}
+
+// isCurrentRevocationSub reports whether sub is the active cache.revoke
+// subscription, or whether no subscription is registered yet.
+func (h *Hub) isCurrentRevocationSub(sub *nats.Subscription) bool {
+	h.subsMu.Lock()
+	defer h.subsMu.Unlock()
+	return h.revocationSub == nil || h.revocationSub == sub
 }
 
 // awaitRevocationCatchUp ties the admission barrier to the cache.revoke consumer for
@@ -2007,6 +2040,9 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+		}
+		if !h.isCurrentRevocationSub(sub) {
+			return
 		}
 		if !sub.IsValid() {
 			h.closeRevocationAdmission(ctx, &lastReason, "the cache.revoke subscription is closed", nil)
@@ -2027,8 +2063,14 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 	if h.revocationDrainedReconnects.Load() != reconnects {
 		h.revocationCatchingUp.Store(true)
 	}
+	if !h.isCurrentRevocationSub(sub) {
+		return h.revocationWatchdogInterval
+	}
 	info, err := revocationConsumerInfoFunc(sub)
 	if err != nil {
+		if !h.isCurrentRevocationSub(sub) {
+			return h.revocationWatchdogInterval
+		}
 		h.closeRevocationAdmission(ctx, lastReason, "the cache.revoke consumer position is unavailable", err)
 		return revocationCatchUpPollInterval
 	}
@@ -2038,9 +2080,16 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 		return revocationCatchUpPollInterval
 	}
 	if info.NumPending == 0 && info.NumAckPending == 0 {
+		h.subsMu.Lock()
+		if h.revocationSub != nil && h.revocationSub != sub {
+			h.subsMu.Unlock()
+			return h.revocationWatchdogInterval
+		}
 		h.revocationDrainedReconnects.Store(reconnects)
+		opened := h.revocationCatchingUp.Swap(false)
+		h.subsMu.Unlock()
 		*lastReason = ""
-		if h.revocationCatchingUp.Swap(false) {
+		if opened {
 			h.Logger.InfoContext(ctx, "Room revocation replay caught up; WebSocket admission enabled")
 		}
 		return h.revocationWatchdogInterval
@@ -2095,6 +2144,10 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 // is not fatal: the hub falls back to on-demand JWKS refresh.
 func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
 	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
+		if !h.enterNATSCallback() {
+			return
+		}
+		defer h.natsCallbackWG.Done()
 		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
 		h.tryForceRefreshJWKS(appCtx)
 	})
@@ -2708,12 +2761,27 @@ func (h *Hub) applyCacheInvalidation(
 		}
 		CacheInvalidationsTotal.Inc()
 	} else if h.authClient != nil {
+		var invalidationErr error
 		if !runAuthorizationCallback(func() {
+			if invalidator, ok := h.authClient.(RoomAuthCacheInvalidator); ok {
+				invalidationErr = invalidator.InvalidateRoomAuthorization(ctx, payload.Data.UserID, payload.Data.RoomID)
+				return
+			}
 			h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
 		}) {
 			err := errors.New("authorization cache invalidation panicked")
 			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
 			span.RecordError(err)
+			safeNakWithDelay(msg, 5*time.Second)
+			return false
+		}
+		if invalidationErr != nil {
+			errorType := fmt.Sprintf("%T", invalidationErr)
+			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "error_type", errorType)
+			span.AddEvent(semconv.ExceptionEventName, trace.WithAttributes(
+				semconv.ExceptionType(errorType),
+				semconv.ExceptionMessage("authorization cache invalidation failed"),
+			))
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}
@@ -3339,9 +3407,9 @@ func (h *Hub) stop(ctx context.Context) {
 			h.sessionRevocationCancel()
 			h.sessionRevocationCancel = nil
 		}
-		if h.admissionWatchCancel != nil {
-			h.admissionWatchCancel()
-			h.admissionWatchCancel = nil
+		for id, cancel := range h.admissionWatchCancels {
+			cancel()
+			delete(h.admissionWatchCancels, id)
 		}
 		h.lifecycleMu.Unlock()
 		h.limiterCleanupWG.Wait()
@@ -3361,11 +3429,7 @@ func (h *Hub) stop(ctx context.Context) {
 		h.subsMu.Lock()
 		subs := append([]*nats.Subscription(nil), h.subs...)
 		h.subsMu.Unlock()
-		for _, sub := range subs {
-			if err := sub.Drain(); err != nil {
-				h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
-			}
-		}
+		h.drainSubscriptions(ctx, subs)
 		if h.UpgradeLimiter != nil {
 			h.UpgradeLimiter.Stop()
 		}
@@ -3373,6 +3437,55 @@ func (h *Hub) stop(ctx context.Context) {
 		h.closeJWKSCacheLocked(ctx)
 		h.jwksMu.Unlock()
 	})
+}
+
+func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription) {
+	drainCtx, cancel := context.WithTimeout(ctx, natsDrainTimeout)
+	defer cancel()
+	closedChans := make([]<-chan nats.SubStatus, 0, len(subs))
+	for _, sub := range subs {
+		if sub == nil {
+			continue
+		}
+		closed := sub.StatusChanged(nats.SubscriptionClosed)
+		if err := sub.Drain(); err != nil {
+			h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
+			continue
+		}
+		closedChans = append(closedChans, closed)
+	}
+	drained := h.waitForSubscriptionsClosed(drainCtx, closedChans)
+	if !drained {
+		h.Logger.WarnContext(ctx, "NATS subscription drain timed out", "timeout", natsDrainTimeout)
+	}
+	h.natsCallbackMu.Lock()
+	h.natsCallbacksClosed = true
+	h.natsCallbackMu.Unlock()
+	if !drained {
+		return
+	}
+
+	callbacksDone := make(chan struct{})
+	go func() {
+		h.natsCallbackWG.Wait()
+		close(callbacksDone)
+	}()
+	select {
+	case <-callbacksDone:
+	case <-drainCtx.Done():
+		h.Logger.WarnContext(ctx, "Timed out waiting for in-flight NATS callbacks", "timeout", natsDrainTimeout)
+	}
+}
+
+func (h *Hub) waitForSubscriptionsClosed(ctx context.Context, closedChans []<-chan nats.SubStatus) bool {
+	for _, closed := range closedChans {
+		select {
+		case <-closed:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) closeActiveClients(ctx context.Context) {

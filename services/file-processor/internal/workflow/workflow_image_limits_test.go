@@ -160,7 +160,10 @@ func TestDecodeBoundedImageCapsPostHeaderPayloadRead(t *testing.T) {
 
 	t.Run("rejects truncated body under decode cap with codec error", func(t *testing.T) {
 		_, _, err := decodeBoundedImage(bytes.NewReader([]byte("OVRS")))
-		require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+		var appErr *temporal.ApplicationError
+		require.ErrorAs(t, err, &appErr)
+		assert.Equal(t, "InvalidInputError", appErr.Type())
+		assert.Contains(t, err.Error(), io.ErrUnexpectedEOF.Error())
 	})
 
 	oldLimit := maxImageDecodeBytes

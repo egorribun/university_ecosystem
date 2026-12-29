@@ -218,14 +218,14 @@ func (h *Hub) resubscribeCacheRevocation(ctx context.Context) error {
 	}
 	previous := h.revocationSub
 	h.revocationSub = fresh
+	// The new consumer has not drained its replay yet, so admission must read
+	// closed before the stale mark clears and before subsMu is released.
+	h.revocationCatchingUp.Store(true)
 	if previous != nil {
 		h.subs = removeSubscription(h.subs, previous)
 	}
 	h.subsMu.Unlock()
 
-	// The new consumer has not drained its replay yet, so admission must read
-	// closed before the stale mark clears.
-	h.revocationCatchingUp.Store(true)
 	h.watchRevocationCatchUp(ctx, fresh)
 	h.unsubscribeReplaced(ctx, previous, "room revocation")
 	return nil

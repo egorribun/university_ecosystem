@@ -59,6 +59,9 @@ func (h *Hub) natsReconnects() uint64 {
 // between a reconnect and the reset that follows it. Live connection and reconnect
 // checks close those windows without waiting for the watcher's next poll.
 func (h *Hub) AdmissionClosed() bool {
+	if h.stopped.Load() {
+		return true
+	}
 	if h.RevocationCatchingUp() {
 		return true
 	}

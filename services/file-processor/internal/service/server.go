@@ -249,7 +249,11 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 		return nil, mapWorkflowStartError(startCtx, err)
 	}
 	if we == nil {
-		return nil, fmt.Errorf("temporal client returned nil workflow run without error")
+		slog.Default().ErrorContext(ctx, "temporal workflow start failed",
+			"grpc_code", codes.Internal.String(),
+			"error_type", "nil_workflow_run",
+			"error_reason", "nil_workflow_run")
+		return nil, status.Error(codes.Internal, "failed to start workflow")
 	}
 	// Temporal is the authoritative idempotency boundary: every ingress uses
 	// the same deterministic workflow ID and REJECT_DUPLICATE policy. Record the
@@ -282,9 +286,9 @@ func (s *Server) ProcessFile(ctx context.Context, req *pb.ProcessFileRequest) (*
 	}, nil
 }
 
-// mapWorkflowStartError maps transient Temporal start failures to semantic gRPC
-// status codes with fixed messages so internal dial details are not leaked, and
-// logs each of them as an error.
+// mapWorkflowStartError maps Temporal start failures to semantic gRPC status
+// codes with fixed messages so internal details are not leaked, logs each of
+// them as an error, and sanitizes unhandled errors as codes.Internal.
 func mapWorkflowStartError(startCtx context.Context, err error) error {
 	grpcCode := status.Convert(err).Code()
 
@@ -296,6 +300,14 @@ func mapWorkflowStartError(startCtx context.Context, err error) error {
 		return temporalOutage(startCtx, err, codes.DeadlineExceeded, "temporal unavailable: workflow start timed out")
 	}
 
+	var canceledErr *serviceerror.Canceled
+	if errors.Is(err, context.Canceled) ||
+		errors.Is(startCtx.Err(), context.Canceled) ||
+		errors.As(err, &canceledErr) ||
+		grpcCode == codes.Canceled {
+		return temporalOutage(startCtx, err, codes.Canceled, "workflow start canceled")
+	}
+
 	var resourceExhaustedErr *serviceerror.ResourceExhausted
 	if errors.As(err, &resourceExhaustedErr) || grpcCode == codes.ResourceExhausted {
 		return temporalOutage(startCtx, err, codes.ResourceExhausted, "temporal resource exhausted")
@@ -305,7 +317,7 @@ func mapWorkflowStartError(startCtx context.Context, err error) error {
 		return temporalOutage(startCtx, err, codes.Unavailable, "temporal unavailable")
 	}
 
-	return fmt.Errorf("failed to start workflow: %w", err)
+	return temporalOutage(startCtx, err, codes.Internal, "failed to start workflow")
 }
 
 // temporalOutage logs an outage and returns the fixed status of the client. The
@@ -325,8 +337,12 @@ func outageReason(err error, code codes.Code) string {
 	switch {
 	case code == codes.DeadlineExceeded:
 		return "timeout"
+	case code == codes.Canceled:
+		return "canceled"
 	case code == codes.ResourceExhausted:
 		return "resource_exhausted"
+	case code == codes.Internal:
+		return "internal"
 	case errors.As(err, &dnsError):
 		return "dns"
 	case errors.Is(err, syscall.ECONNREFUSED), errors.As(err, &operationError) && operationError.Op == "dial":

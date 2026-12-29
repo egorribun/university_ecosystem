@@ -55,7 +55,8 @@ func TestProcessFile_NilWorkflowRunIsRejected(t *testing.T) {
 
 	// Assert: must return an error, not panic.
 	require.Error(t, err, "a nil WorkflowRun must produce an error, not a panic")
-	assert.Contains(t, err.Error(), "nil workflow run")
+	assert.Equal(t, codes.Internal, status.Code(err))
+	assert.Equal(t, "failed to start workflow", status.Convert(err).Message())
 }
 
 func TestValidateProcessFileRequest_AllAllowedTypesAreAccepted(t *testing.T) {

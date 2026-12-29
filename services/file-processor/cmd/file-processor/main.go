@@ -462,6 +462,7 @@ func setupGRPCServer(ctx context.Context, cfg *config.Config, rsaPub *rsa.Public
 	grpc_health_v1.RegisterHealthServer(grpcServer, healthServer)
 	healthServer.SetServingStatus("", grpc_health_v1.HealthCheckResponse_SERVING)
 	healthServer.SetServingStatus("file_processor.v1.FileProcessingService", grpc_health_v1.HealthCheckResponse_SERVING)
+	grpcHealthServers.Store(grpcServer, healthServer)
 
 	return grpcServer, nil
 }
@@ -617,6 +618,10 @@ func newMetricsServer(cfg *config.Config) *http.Server {
 // unbounded GracefulStop can block the process indefinitely.
 const grpcStopTimeout = 10 * time.Second
 
+// grpcHealthServers tracks the health server attached to each gRPC server so
+// shutdown marks probes NOT_SERVING before draining active connections.
+var grpcHealthServers sync.Map
+
 // stopGRPCServer drains gRPC calls gracefully for at most timeout, then forces
 // the remaining streams closed with Stop so shutdown always completes.
 func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Logger) {
@@ -638,6 +643,8 @@ func stopGRPCServer(grpcSrv *grpc.Server, timeout time.Duration, logger *slog.Lo
 }
 
 func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Server, cfg *config.Config, logger *slog.Logger) error {
+	defer grpcHealthServers.Delete(grpcSrv)
+
 	lc := net.ListenConfig{}
 	lis, err := lc.Listen(ctx, "tcp", ":"+cfg.GRPCPort)
 	if err != nil {
@@ -679,17 +686,29 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, metricsSrv *http.Serv
 		runErr = err
 	}
 
+	if value, ok := grpcHealthServers.LoadAndDelete(grpcSrv); ok {
+		value.(*health.Server).Shutdown()
+	}
+
 	logger.InfoContext(ctx, "Shutting down servers...")
 
-	stopGRPCServer(grpcSrv, grpcStopTimeout, logger)
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second) // parent ctx is already cancelled
+	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
-	if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil { //nolint:contextcheck // uses fresh context because parent is cancelled
-		logger.ErrorContext(ctx, "HTTP Server forced to shutdown", "err", err)
-		logCloseError(ctx, logger, "Failed to close HTTP server", metricsSrv.Close)
-		cancelBase()
-	}
+	var shutdownWg sync.WaitGroup
+	shutdownWg.Add(2)
+	go func() {
+		defer shutdownWg.Done()
+		stopGRPCServer(grpcSrv, grpcStopTimeout, logger)
+	}()
+	go func() {
+		defer shutdownWg.Done()
+		if err := metricsShutdownFunc(metricsSrv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "HTTP Server forced to shutdown", "err", err)
+			logCloseError(ctx, logger, "Failed to close HTTP server", metricsSrv.Close)
+			cancelBase()
+		}
+	}()
+	shutdownWg.Wait()
 	serveWg.Wait()
 
 	return runErr

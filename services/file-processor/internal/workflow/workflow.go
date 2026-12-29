@@ -352,34 +352,57 @@ func (a *FileActivities) downloadAndDecodeImage(ctx context.Context, key string)
 	return res.img, res.format, nil
 }
 
+type errCaptureReader struct {
+	r   io.Reader
+	err error
+}
+
+func (c *errCaptureReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	if err != nil && !errors.Is(err, io.EOF) && c.err == nil {
+		c.err = err
+	}
+	return n, err
+}
+
 // decodeBoundedImage checks source dimensions before image.Decode can allocate
 // pixel buffers. DecodeConfig consumes a prefix from the streaming object, so a
 // bounded tee keeps exactly those bytes and replays them with the unread body.
 func decodeBoundedImage(source io.Reader) (image.Image, string, error) {
+	capture := &errCaptureReader{r: source}
 	var prefix bytes.Buffer
 	configLimit := &io.LimitedReader{
-		R: io.TeeReader(source, &prefix),
+		R: io.TeeReader(capture, &prefix),
 		N: maxImageConfigBytes,
 	}
 	config, _, err := image.DecodeConfig(configLimit)
 	if err != nil {
+		if capture.err != nil {
+			return nil, "", fmt.Errorf("read source image: %w", capture.err)
+		}
 		if configLimit.N == 0 {
 			return nil, "", temporal.NewApplicationError(
 				"image metadata exceeds size limit",
 				"FileTooLargeError",
 			)
 		}
-		return nil, "", err
+		return nil, "", temporal.NewApplicationError(
+			fmt.Sprintf("invalid source image: %v", err),
+			"InvalidInputError",
+		)
 	}
 	if err := validateImageConfig(config); err != nil {
 		return nil, "", err
 	}
 
 	decodeLimit := &io.LimitedReader{
-		R: io.MultiReader(bytes.NewReader(prefix.Bytes()), source),
+		R: io.MultiReader(bytes.NewReader(prefix.Bytes()), capture),
 		N: maxImageDecodeBytes + 1,
 	}
 	img, format, err := image.Decode(decodeLimit)
+	if capture.err != nil {
+		return nil, "", fmt.Errorf("read source image: %w", capture.err)
+	}
 	if decodeLimit.N == 0 {
 		return nil, "", temporal.NewApplicationError(
 			"image payload exceeds size limit",
@@ -387,7 +410,10 @@ func decodeBoundedImage(source io.Reader) (image.Image, string, error) {
 		)
 	}
 	if err != nil {
-		return nil, "", err
+		return nil, "", temporal.NewApplicationError(
+			fmt.Sprintf("invalid source image: %v", err),
+			"InvalidInputError",
+		)
 	}
 	return img, format, nil
 }

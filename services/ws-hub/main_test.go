@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -319,6 +321,102 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 	assert.Contains(t, logs, "Metrics listener forced to shutdown")
 	assert.Contains(t, logs, wantShutdown.Error())
 	assert.NotContains(t, logs, "Server forced to shutdown")
+}
+
+type blockingStopSession struct {
+	release chan struct{}
+}
+
+func (s *blockingStopSession) ReadMessage() (int, []byte, error) { return 0, nil, io.EOF }
+
+func (s *blockingStopSession) WriteMessage(int, []byte) error {
+	<-s.release
+	return nil
+}
+
+func (s *blockingStopSession) Close() error {
+	<-s.release
+	return nil
+}
+
+func (s *blockingStopSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
+
+func (s *blockingStopSession) SetReadLimit(int64) {}
+
+func (s *blockingStopSession) SetReadDeadline(time.Time) error { return nil }
+
+func (s *blockingStopSession) SetWriteDeadline(time.Time) error { return nil }
+
+func (s *blockingStopSession) SetPongHandler(func(string) error) {}
+
+// TestRunServer_ShutdownHTTPGetsFreshContextWhenHubStopIsSlow verifies that
+// HTTP shutdown runs without waiting behind a slow Hub.Stop and receives a
+// live context with substantial timeout remaining.
+func TestRunServer_ShutdownHTTPGetsFreshContextWhenHubStopIsSlow(t *testing.T) {
+	resetBootstrapSeams(t)
+	type shutdownCtxInfo struct {
+		err         error
+		hasDeadline bool
+		remaining   time.Duration
+	}
+	captured := make(chan shutdownCtxInfo, 1)
+	var captureOnce sync.Once
+	shutdownHTTPServerFunc = func(srv *http.Server, ctx context.Context) error {
+		deadline, hasDeadline := ctx.Deadline()
+		captureOnce.Do(func() {
+			captured <- shutdownCtxInfo{
+				err:         ctx.Err(),
+				hasDeadline: hasDeadline,
+				remaining:   time.Until(deadline),
+			}
+		})
+		return srv.Shutdown(ctx)
+	}
+
+	cfg := &config.Config{Port: "0"}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
+
+	session := &blockingStopSession{release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(session.release) }) }
+	t.Cleanup(release)
+	h.Clients["slow-stop-client"] = &hub.Client{
+		ID:   "slow-stop-client",
+		Conn: session,
+		Hub:  h,
+		Send: make(chan []byte, 1),
+	}
+
+	quit := make(chan os.Signal, 1)
+	quit <- syscall.SIGTERM
+	done := make(chan error, 1)
+	go func() { done <- runServer(cfg, logger, h, http.NewServeMux(), quit) }()
+
+	var info shutdownCtxInfo
+	select {
+	case info = <-captured:
+	case <-time.After(time.Second):
+		release()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Error("runServer did not finish after releasing Hub.Stop")
+		}
+		t.Fatal("shutdownHTTPServerFunc did not run while Hub.Stop was blocked")
+	}
+
+	release()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServer did not finish after releasing Hub.Stop")
+	}
+
+	assert.NoError(t, info.err)
+	require.True(t, info.hasDeadline)
+	assert.Greater(t, info.remaining, 5*time.Second)
 }
 
 func TestSetupHub_JWKS(t *testing.T) {
