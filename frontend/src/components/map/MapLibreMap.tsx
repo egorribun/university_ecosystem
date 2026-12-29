@@ -660,7 +660,8 @@ export function MapLibreMapComponent({
             onClick={onSelectBuilding}
             isPopupOpen={!suppressBuildingPopup && activePopupId === `bldg-${building.letter}`}
             onPopupOpen={() => {
-              if (!suppressBuildingPopup) openPopup(`bldg-${building.letter}`)
+              if (suppressBuildingPopup) closePopup()
+              else openPopup(`bldg-${building.letter}`)
             }}
             onPopupClose={closePopup}
             eventCount={eventCountByBuilding[building.letter] ?? 0}
