@@ -102,8 +102,11 @@ Secret data keys retain the separate Kubernetes key syntax.
 WS Hub is a first-party Helm workload, not an independently patched
 Deployment. The release pins `wsHub.image.digest`, annotates its pod template
 with the exact source SHA, and atomically owns its Deployment, Service, HPA,
-PDB, ServiceAccount, ingress route, and NetworkPolicy. Its JWT/internal HMAC
-keys come from `university-application`; Redis and NATS endpoints/tokens come
+PDB, ServiceAccount, ingress route, and NetworkPolicy. Its internal secret
+(`ws-hub-internal-secret`, used for `WS_HUB_INTERNAL_SECRET_FILE` and
+`INTERNAL_AUTH_TOKEN_FILE`) comes from `university-application` (it fetches JWT
+public keys over JWKS rather than mounting JWT keys); Redis and NATS
+endpoints/tokens come
 from `university-connections`. `/ws/ticket` terminates at the gateway and
 `/ws/chat` terminates at WS Hub on port 8081.
 
@@ -207,8 +210,9 @@ needs no login.
 Web Push is off while `webPush.publicKey` is empty. To turn it on, set
 `webPush.publicKey` and `webPush.subject` (`mailto:…` or `https://…`; required in
 staging and production) and put the private key in the `vapid-private-key` key of
-the application Secret. The API signs test and broadcast pushes and the outbox
-worker delivers them, so both mount the key.
+the application Secret. The API signs test and broadcast pushes, the outbox
+worker delivers them, and the notifications worker checks that both keys are
+configured before scheduling push reminders, so all three mount the key.
 
 `.github/scripts/deploy-helm.sh` fills these values from `SMTP_HOST`,
 `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `MAIL_FROM`, `SMTP_EGRESS_CIDRS`,
@@ -223,11 +227,13 @@ without `SMTP_HOST` and `MAIL_FROM`.
 - `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`; <!-- pragma: allowlist secret -->
 - `spicedb-preshared-key`;
 - `audit-log-secret`, `idempotency-hmac-secret`; <!-- pragma: allowlist secret -->
+- `token-hmac-secret`;
+- `mfa-totp-encryption-keys`;
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
 - `minio-access-key`, `minio-secret-key`, and `temporal-api-key`;
-- `smtp-password` when `smtp.user` is set, and `vapid-private-key` when
+- `smtp-password` when both `smtp.host` and `smtp.user` are set, and `vapid-private-key` when
   `webPush.publicKey` is set (see [Mail and Web Push](#mail-and-web-push)).
 
 `university-connections` must contain `database-url`, `migration-database-url`,
@@ -434,8 +440,9 @@ reads, as a `pre-install,pre-upgrade` hook that is removed once the hooks have
 succeeded.
 
 `<component>.serviceAccount.annotations` (a map of strings; for `backend`,
-`gateway`, `frontend`, `wsHub`, `fileProcessor`, `outboxWorker`, `backup` and
-`partitionMaintenance`) is copied to that component's ServiceAccount, for example
+`gateway`, `frontend`, `wsHub`, `fileProcessor`, `outboxWorker`,
+`notificationsWorker`, `backup` and `partitionMaintenance`) is copied to that
+component's ServiceAccount, for example
 `eks.amazonaws.com/role-arn` for an IAM role. No other ServiceAccount field can be
 set from values.
 

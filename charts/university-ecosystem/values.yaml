@@ -248,13 +248,13 @@ backend:
     # k8s/flagd/ in the same namespace by the GitOps stack.
     flagdHost: "flagd"
     flagdPort: 8013
-    # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and outbox
-    # worker (backend.env must stay empty in staging/production). Empty keeps
+    # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and both
+    # workers (backend.env must stay empty in staging/production). Empty keeps
     # the application default, UTC. The production release sets Europe/Moscow
     # in .github/scripts/deploy-helm.sh.
     campusTimezone: ""
     # UUID of the one organization this deployment serves (ADR-053), rendered as
-    # MVP_TENANT_ID for the API and outbox worker (backend.env must stay empty in
+    # MVP_TENANT_ID for the API and both workers (backend.env must stay empty in
     # staging/production). Empty means unset, as in Compose: no default tenant is
     # selected and tenant row-level security stays fail-closed. The tenants row
     # must already exist and be active; the chart does not create it.
@@ -352,7 +352,7 @@ wsHub:
   # Scrape-only Prometheus listener. It is separate from the public
   # WebSocket port, so /metrics is never served by the client route table. The
   # pod listens on this port and the NetworkPolicy admits it only from the
-  # monitoring namespace. Keep it distinct from service.port.
+  # configured Prometheus pods. Keep it distinct from service.port.
   metrics:
     port: 9108
   resources:
@@ -1037,9 +1037,9 @@ smtp:
   namespaceSelector: {}
   podSelector: {}
 
-# Web Push (VAPID). The API signs test and broadcast pushes and the outbox
-# worker delivers them. An empty publicKey keeps push off. The private key is the
-# vapid-private-key key of applicationSecrets.existingSecret.
+# Web Push (VAPID). API signs pushes, outbox worker delivers, and notifications
+# worker requires both keys to queue reminders. Empty publicKey keeps push off;
+# vapid-private-key comes from applicationSecrets.existingSecret.
 webPush:
   publicKey: ""
   # A mailto: address or https URL the push services may contact; staging and
