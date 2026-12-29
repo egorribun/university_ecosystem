@@ -36,8 +36,6 @@ _CSP_EXEMPT_PATHS: frozenset[str] = frozenset(
         "/healthz",
         "/ready",
         "/metrics",
-        "/api/v1/health",
-        "/api/v1/health/db",
     }
 )
 
@@ -122,17 +120,15 @@ class SecurityHeadersMiddleware:
                     )
 
                 if nonce and self._settings.should_inject_csp_nonce:
-                    request_path = scope.get("path", "")
-                    if "/api/events/stream" not in request_path:
-                        for name_b, value_b in headers_out:
-                            if name_b.lower() == b"content-type":
-                                content_type = value_b.lower()
-                                if (
-                                    b"text/html" in content_type
-                                    and b"event-stream" not in content_type
-                                ):
-                                    state.is_html = True
-                                    break
+                    for name_b, value_b in headers_out:
+                        if name_b.lower() == b"content-type":
+                            content_type = value_b.lower()
+                            if (
+                                b"text/html" in content_type
+                                and b"event-stream" not in content_type
+                            ):
+                                state.is_html = True
+                                break
 
                 if not state.is_html:
                     message_out = {**message, "headers": headers_out}

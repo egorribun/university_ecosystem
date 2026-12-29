@@ -31,40 +31,6 @@ async def _receive():
 
 
 @pytest.mark.asyncio
-async def test_event_stream_marker_in_non_api_path_skips_html_buffering():
-    sent = []
-
-    async def app(scope, receive, send):
-        await send(
-            {
-                "type": "http.response.start",
-                "status": 200,
-                "headers": [(b"content-type", b"text/html; charset=utf-8")],
-            }
-        )
-        await send(
-            {"type": "http.response.body", "body": b"__CSP_NONCE__", "more_body": False}
-        )
-
-    middleware = SecurityHeadersMiddleware(app, settings=_settings())
-    scope = {
-        "type": "http",
-        "method": "GET",
-        "path": "/events/api/events/stream",
-        "query_string": b"",
-        "headers": [],
-    }
-
-    async def send(message):
-        sent.append(message)
-
-    await middleware(scope, _receive, send)
-
-    # A buffered HTML body would have had the placeholder replaced.
-    assert sent[1]["body"] == b"__CSP_NONCE__"
-
-
-@pytest.mark.asyncio
 async def test_static_headers_emit_exact_wire_tuples_and_trimmed_values():
     settings = _settings()
     settings.should_inject_csp_nonce = False
@@ -311,8 +277,6 @@ async def test_non_http_scope_forwards_exact_arguments():
         "/healthz",
         "/ready",
         "/metrics",
-        "/api/v1/health",
-        "/api/v1/health/db",
     ],
 )
 async def test_static_and_exempt_paths_omit_csp_and_nonce_for_html(path: str):
