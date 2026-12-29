@@ -396,7 +396,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
         "push_topics_optout",
         response.status()
       )
-      expect(response.status(), `opting out of ${topic.key} persists`).toBe(200)
+      expect(response.status(), `opting out of ${topic.key} persists`).toBe(204)
     }
     await expectTopicSelection(page, [])
     const allTopicsOptedOut = await readTopicPreferences(

@@ -785,21 +785,41 @@ async def unsubscribe(
             headers={"Retry-After": str(retry_after)},
         ) from None
 
-    # ADR-041: removing a device never changes the user's canonical topics.
-    removed_id = (
-        await db.execute(
-            delete(PushSubscription)
-            .where(
-                PushSubscription.endpoint == endpoint,
-                PushSubscription.user_id == user.id,
+    caller_id = user.id
+    attempt = 0
+    while True:
+        try:
+            await _lock_subscription_owners(db, {caller_id})
+            # ADR-041: removing a device never changes the user's canonical topics.
+            removed_id = (
+                await db.execute(
+                    delete(PushSubscription)
+                    .where(
+                        PushSubscription.endpoint == endpoint,
+                        PushSubscription.user_id == caller_id,
+                    )
+                    .returning(PushSubscription.id)
+                )
+            ).scalar_one_or_none()
+            if removed_id is None:
+                return {"ok": True, "removed": False}
+            await db.commit()
+            return {"ok": True, "removed": True}
+        except DBAPIError as error:
+            if not _is_postgres_deadlock(error):
+                raise
+            await db.rollback()
+            attempt += 1
+            logger.warning(
+                "push.unsubscribe.deadlock",
+                extra={
+                    "attempt": attempt,
+                    "endpoint_fingerprint": _endpoint_fingerprint(endpoint),
+                },
             )
-            .returning(PushSubscription.id)
-        )
-    ).scalar_one_or_none()
-    if removed_id is None:
-        return {"ok": True, "removed": False}
-    await db.commit()
-    return {"ok": True, "removed": True}
+            if attempt >= 3:
+                raise
+            await asyncio.sleep(0.05 * attempt)
 
 
 @router.get("/topics", response_model=PushTopicsResponse, responses=UNAUTHENTICATED)

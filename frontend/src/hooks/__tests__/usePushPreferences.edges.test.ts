@@ -56,15 +56,12 @@ const mockDeleteSubscription = vi.fn<(endpoint: string) => Promise<void>>(async 
 const mockFetchPushTopics = vi.fn<() => Promise<PushTopicsResponse>>(async () =>
   serverTopics(false)
 )
-const mockUpdatePushTopics = vi.fn<
-  (endpoint: string | undefined, topics: string[]) => Promise<void>
->(async () => undefined)
+const mockUpdatePushTopics = vi.fn<(topics: string[]) => Promise<void>>(async () => undefined)
 
 vi.mock("@/api/notifications", () => ({
   deleteSubscription: (endpoint: string) => mockDeleteSubscription(endpoint),
   fetchPushTopics: () => mockFetchPushTopics(),
-  updatePushTopics: (endpoint: string | undefined, topics: string[]) =>
-    mockUpdatePushTopics(endpoint, topics),
+  updatePushTopics: (topics: string[]) => mockUpdatePushTopics(topics),
 }))
 
 const mockLogError = vi.fn<(...args: unknown[]) => void>(() => undefined)

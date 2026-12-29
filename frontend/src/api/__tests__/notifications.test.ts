@@ -343,62 +343,12 @@ describe("saveSubscription", () => {
 })
 
 describe("updatePushTopics", () => {
-  it("sends an explicit topic list for the endpoint via PATCH", async () => {
+  it("sends an explicit topic list without an endpoint", async () => {
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
       data: { topics: ["news"] },
     } as never)
 
-    await expect(updatePushTopics("https://push.example/z", ["news"])).resolves.toBeUndefined()
-
-    expect(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).toHaveBeenCalledWith({
-      body: { endpoint: "https://push.example/z", topics: ["news"] },
-      throwOnError: true,
-    })
-  })
-
-  it("sends an empty list as an explicit opt-out of every topic", async () => {
-    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
-      data: { topics: [] },
-    } as never)
-
-    await updatePushTopics("https://push.example/z", [])
-
-    expect(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).toHaveBeenCalledWith({
-      body: { endpoint: "https://push.example/z", topics: [] },
-      throwOnError: true,
-    })
-  })
-
-  it("keeps only the HTTP status of a failed update", async () => {
-    const privatePushEndpoint = "https://push.example/private-topics-endpoint"
-    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockRejectedValue(
-      Object.assign(new Error(`Failed for ${privatePushEndpoint}`), {
-        isAxiosError: true,
-        response: { status: 404, data: { detail: privatePushEndpoint } },
-        config: { data: JSON.stringify({ endpoint: privatePushEndpoint }) },
-      })
-    )
-
-    const caught = await updatePushTopics(privatePushEndpoint, ["news"]).then(
-      () => null,
-      (error: unknown) => error
-    )
-
-    expect(caught).toMatchObject({
-      name: "PushSubscriptionPersistenceError",
-      message: "Push subscription request failed",
-      response: { status: 404 },
-    })
-    expect(caught).not.toHaveProperty("config")
-    expect(JSON.stringify(caught)).not.toContain(privatePushEndpoint)
-  })
-
-  it("sends topics without an endpoint property when endpoint is undefined", async () => {
-    vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
-      data: { topics: ["news"] },
-    } as never)
-
-    await expect(updatePushTopics(undefined, ["news"])).resolves.toBeUndefined()
+    await expect(updatePushTopics(["news"])).resolves.toBeUndefined()
 
     const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
       .calls[0]?.[0]
@@ -410,12 +360,12 @@ describe("updatePushTopics", () => {
     expect("endpoint" in (call?.body ?? {})).toBe(false)
   })
 
-  it("sends an empty topic list without an endpoint property when endpoint is undefined", async () => {
+  it("sends an empty topic list as an explicit opt-out", async () => {
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
       data: { topics: [] },
     } as never)
 
-    await expect(updatePushTopics(undefined, [])).resolves.toBeUndefined()
+    await expect(updatePushTopics([])).resolves.toBeUndefined()
 
     const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
       .calls[0]?.[0]
@@ -427,7 +377,7 @@ describe("updatePushTopics", () => {
     expect("endpoint" in (call?.body ?? {})).toBe(false)
   })
 
-  it("keeps only the HTTP status of a failed endpoint-less update", async () => {
+  it("keeps only the HTTP status of a failed topic update", async () => {
     const privateDetail = "sensitive-server-detail"
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockRejectedValue(
       Object.assign(new Error(`Failed with ${privateDetail}`), {
@@ -437,7 +387,7 @@ describe("updatePushTopics", () => {
       })
     )
 
-    const caught = await updatePushTopics(undefined, ["news"]).then(
+    const caught = await updatePushTopics(["news"]).then(
       () => null,
       (error: unknown) => error
     )

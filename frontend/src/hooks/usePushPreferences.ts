@@ -102,7 +102,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       })
       return response
     },
-    enabled: confirmedUserId !== null && isPushSupported(),
+    enabled: confirmedUserId !== null,
   })
   const serverTopics = pushTopicsQuery.data
   const { refetch: refetchTopics } = pushTopicsQuery
@@ -419,7 +419,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         await queryClient.cancelQueries({ queryKey: ["notifications", "push-topics"] })
         if (!isSameOwner()) return
         // PATCH, not POST: an empty list must mean "opt out of everything".
-        await updatePushTopics(pushSubscription?.endpoint, topicsToSend)
+        await updatePushTopics(topicsToSend)
       })
       topicWriteTailRef.current = write.catch(() => undefined)
       try {
@@ -444,15 +444,16 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         if (sessionScopeRef.current === writeScope) {
           pendingTopicWritesRef.current -= 1
           setTopicWriteCount(pendingTopicWritesRef.current)
+          if (pendingTopicWritesRef.current === 0 && isSameOwner()) {
+            invalidatePushQueries()
+          }
         }
-        if (isSameOwner()) invalidatePushQueries()
       }
     },
     [
       confirmedUserId,
       invalidatePushQueries,
       pushBusy,
-      pushSubscription,
       queryClient,
       sessionEpoch,
       topicsReady,

@@ -290,7 +290,7 @@ test("live notification preferences cover every topic, owner scope, and post-rel
   )
   assert.match(
     preferencesHook,
-    /updatePushTopics\(pushSubscription\?\.endpoint, topicsToSend\)/u,
+    /updatePushTopics\(topicsToSend\)/u,
     "topic choices persist immediately with or without an owned endpoint"
   )
   assert.doesNotMatch(preferencesHook, /pendingExplicitTopicsRef|setPendingTopicsOwner/u)
