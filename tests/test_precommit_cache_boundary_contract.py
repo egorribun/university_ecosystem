@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+import pytest
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -130,6 +132,15 @@ def test_ci_precommit_cache_jobs_are_read_only_and_disjoint() -> None:
         "pre-commit-check": "pre-commit-fast-v2-",
         "pre-commit-security-and-types": "pre-commit-security-types-v2-",
     }
+    all_markers = (*PRECOMMIT_CACHE_MARKERS, *EXTRA_PRECOMMIT_CACHE_MARKERS)
+    for job_id, job in jobs.items():
+        if job_id in expected_jobs:
+            continue
+        strings = list(_iter_strings(job))
+        for marker in all_markers:
+            assert not any(marker in value for value in strings), (
+                f"Non-allowlisted job {job_id!r} references {marker!r}"
+            )
     for job_id, key_prefix in expected_jobs.items():
         job = jobs[job_id]
         assert job.get("permissions") == {"contents": "read"}, job_id
@@ -145,3 +156,25 @@ def test_ci_precommit_cache_jobs_are_read_only_and_disjoint() -> None:
         assert inputs.get("path") == "~/.cache/pre-commit", job_id
         assert str(inputs.get("key", "")).startswith(key_prefix), job_id
         assert "restore-keys" not in inputs, job_id
+
+
+def test_ci_precommit_cache_jobs_rejects_non_allowlisted_job_using_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real_ci = _load_workflow(WORKFLOWS_DIR / CI_WORKFLOW_NAME)
+    for marker in ("$HOME/.cache/pre-commit", "pre-commit-fast-v2-"):
+        mutated = copy.deepcopy(real_ci)
+        mutated["jobs"]["rogue-cache-job"] = {
+            "permissions": {"contents": "read"},
+            "steps": [{"run": f"echo {marker}"}],
+        }
+
+        def _fake_load(
+            _path: Path,
+            workflow: dict[str, Any] = mutated,
+        ) -> dict[str, Any]:
+            return workflow
+
+        monkeypatch.setitem(globals(), "_load_workflow", _fake_load)
+        with pytest.raises(AssertionError):
+            test_ci_precommit_cache_jobs_are_read_only_and_disjoint()
