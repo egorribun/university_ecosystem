@@ -350,7 +350,7 @@
         },
         {
           "path": "app/schemas/chat.py",
-          "sha256": "105d373cea53903a6ed647d5d71a733616c692e312b725c12dfaf02a1762447f"
+          "sha256": "f37ef29d7dc0b51ba11b274debc8d9fa278ba0133ea22be2c1211e8ee52934d9"
         },
         {
           "path": "tests/test_chat_reaction_emoji_validation.py",
