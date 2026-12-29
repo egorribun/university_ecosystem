@@ -65,6 +65,10 @@ vi.mock("workbox-expiration", () => ({
     readonly type = "ExpirationPlugin"
 
     constructor(readonly opts: unknown) {}
+
+    async cachedResponseWillBeUsed({ cachedResponse }: { cachedResponse?: Response | null }) {
+      return cachedResponse ?? null
+    }
   },
   CacheExpiration: class CacheExpirationMock {
     readonly type = "CacheExpiration"
@@ -73,6 +77,9 @@ vi.mock("workbox-expiration", () => ({
       readonly cacheName: string,
       readonly config: unknown
     ) {}
+
+    readonly updateTimestamp = vi.fn(async () => undefined)
+    readonly expireEntries = vi.fn(async () => undefined)
 
     readonly delete = vi.fn(async () => {
       deletedMetadataCaches.push(this.cacheName)
@@ -531,7 +538,14 @@ describe("initApiCaching — route matching", () => {
       const plugins = options?.plugins as unknown[]
       return {
         plugin: plugins[0] as SessionPlugin,
-        expiration: plugins[1] as { opts: unknown },
+        expiration: plugins[1] as {
+          opts: unknown
+          cachedResponseWillBeUsed?: (arg: {
+            event: { waitUntil: (p: Promise<unknown>) => void }
+            request: Request
+            cachedResponse?: Response
+          }) => Promise<Response | null>
+        },
         cacheName: options?.cacheName as string,
       }
     }
@@ -653,6 +667,37 @@ describe("initApiCaching — route matching", () => {
       const { expiration } = await startPrivateRequest()
 
       expect(expiration.opts).toEqual({ maxEntries: 100, maxAgeSeconds: 3_600 })
+    })
+
+    it("checks session ownership on cached API hits and removes retired cache metadata", async () => {
+      const { expiration, cacheName } = await startPrivateRequest()
+      const waits: Promise<unknown>[] = []
+      const request = new Request("http://localhost/api/schedule")
+      const cachedResponse = new Response("cached", { status: 200 })
+
+      mod.setSessionHash("other-account")
+      await expiration.cachedResponseWillBeUsed!({
+        event: { waitUntil: (p) => waits.push(p) },
+        request,
+        cachedResponse,
+      })
+      await Promise.all(waits)
+
+      expect(deletedCaches).toEqual([cacheName])
+      expect(deletedMetadataCaches).toEqual([cacheName])
+    })
+
+    it("installs the session check even when ExpirationPlugin lacks cachedResponseWillBeUsed", async () => {
+      const { ExpirationPlugin } = await import("workbox-expiration")
+      const proto = ExpirationPlugin.prototype as { cachedResponseWillBeUsed?: unknown }
+      const original = proto.cachedResponseWillBeUsed
+      try {
+        delete proto.cachedResponseWillBeUsed
+        const { expiration } = await startPrivateRequest()
+        expect(typeof expiration.cachedResponseWillBeUsed).toBe("function")
+      } finally {
+        proto.cachedResponseWillBeUsed = original
+      }
     })
 
     it("marks the synthetic timeout answer as uncacheable JSON", async () => {

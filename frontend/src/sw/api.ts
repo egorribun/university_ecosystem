@@ -82,7 +82,6 @@ function isResponseDateFresh(response: Response): boolean {
 
 function sessionExpirationPlugin(cacheName: string, ownsNow: () => boolean): ExpirationPlugin {
   const plugin = new ExpirationPlugin(API_CACHE_EXPIRATION)
-  if (typeof plugin.cachedResponseWillBeUsed !== "function") return plugin
   const expiration = new CacheExpiration(cacheName, API_CACHE_EXPIRATION)
   plugin.cachedResponseWillBeUsed = async ({ event, request, cachedResponse }) => {
     if (!cachedResponse) return null
