@@ -727,7 +727,6 @@ also_copy = [
     "frontend/tests/e2e/a11y-messenger.spec.ts",
     "frontend/tests/e2e/a11y-public.spec.ts",
     "frontend/tests/e2e/schedule-view.spec.ts",
-    "frontend/tests/e2e/visual-regression.spec.ts",
     "frontend/tests/e2e/events-history-scroll-restoration.spec.ts",
     # Source-reading contracts scan every authored frontend source and e2e file
     # (POST-form markers, the axe-core asset users, SSR entrypoint reads, CSP
