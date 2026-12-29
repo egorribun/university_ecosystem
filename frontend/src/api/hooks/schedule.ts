@@ -27,6 +27,7 @@
 import type { QueryFunctionContext } from "@tanstack/react-query"
 
 import api, { fetchAnonymousGroupSchedule, fetchAnonymousScheduleGroups } from "@/api/client"
+import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 import {
   type Lesson,
   type ScheduleGroup,
@@ -49,12 +50,6 @@ type SchedulePageQueryKey =
 /** Kept in sync with `useScheduleData`'s historical values. */
 const QUERY_STALE_TIME_MS = 60_000
 const QUERY_GC_TIME_MS = 5 * 60_000
-
-/**
- * Exponential backoff for flaky mobile connections (preserved
- * verbatim from `useScheduleData.ts`).
- */
-const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
 
 /**
  * Pure factory for the `/groups` query.
@@ -86,8 +81,8 @@ export const scheduleGroupsQueryOptions = (anonymous = false, language = "ru") =
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
   meta: anonymous ? { persist: false } : undefined,
 })
 
@@ -126,7 +121,7 @@ export const pageScheduleQueryOptions = (
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
   meta: anonymous ? { persist: false } : undefined,
 })

@@ -23,6 +23,7 @@ import {
   getConfirmedUserId,
   waitForConfirmedUserId,
 } from "@/stores/authIdentity"
+import { shouldRetryQuery } from "@/api/hooks/queryRetry"
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import type { UserState } from "@/types/Auth"
 
@@ -47,7 +48,7 @@ const defaultOptions = {
   queries: {
     staleTime,
     gcTime,
-    retry: 1,
+    retry: shouldRetryQuery(1),
     refetchOnWindowFocus: true, // Refresh when user returns to tab
     refetchOnReconnect: "always",
     networkMode: "offlineFirst" as const,
@@ -649,8 +650,7 @@ export const idbPersister: Persister = {
 }
 
 const PERSIST_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000 // 7 days
-const APP_VERSION_BUSTER =
-  import.meta.env.VITE_APP_RELEASE || (import.meta.env.VITE_APP_VERSION as string) || "1.0.0"
+const APP_VERSION_BUSTER = import.meta.env.VITE_APP_RELEASE || "1.0.0"
 
 export const persistOptions: Omit<PersistQueryClientOptions, "queryClient"> = {
   persister: idbPersister,

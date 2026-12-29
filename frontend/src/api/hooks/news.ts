@@ -57,6 +57,7 @@ import {
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
+import { shouldRetryQuery } from "./queryRetry"
 
 /** Server-side default page size; mirror this in tests + msw handlers. */
 export const NEWS_PAGE_SIZE = 12
@@ -596,6 +597,6 @@ export const newsDetailQueryOptions = (id: string, language: string, anonymous =
       ? fetchAnonymousNewsDetail(id, language, signal)
       : fetchNewsDetail(id, language, signal),
   staleTime: 60_000,
-  retry: 1,
+  retry: shouldRetryQuery(1),
   meta: anonymous ? { persist: false } : undefined,
 })

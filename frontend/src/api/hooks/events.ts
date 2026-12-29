@@ -33,6 +33,7 @@ import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { preferCachedListItems, useActiveCacheLanguage } from "@/hooks/useCachedRelatedLists"
 import { hasActiveProfileBootstrap } from "@/hooks/auth/profileBootstrapActivity"
 import { pickPrivateListControls, type PrivateListControls } from "./privateListControls"
+import { shouldRetryQuery } from "./queryRetry"
 
 export const EVENTS_PAGE_SIZE = 12
 
@@ -605,7 +606,7 @@ export const eventDetailQueryOptions = (id: string, language: ResolvedLang) => (
     return response.data
   },
   staleTime: 60_000,
-  retry: 1,
+  retry: shouldRetryQuery(1),
 })
 
 export const useEventDetailQuery = (
