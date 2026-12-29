@@ -1,4 +1,5 @@
 import base64
+import datetime as dt_module
 import hashlib
 import json
 import re
@@ -783,6 +784,18 @@ class EventService:
     async def unregister_attendance(
         self, data: schemas.EventAttendanceCreate, user_id: uuid.UUID | int
     ) -> dict[str, bool]:
+        event_locked = await self.repo.get_for_registration(data.event_id)
+        if event_locked is not None:
+            ends_at = event_locked.ends_at
+            if isinstance(ends_at, dt_module.datetime):
+                now_utc = datetime.now(UTC)
+                if ends_at.tzinfo is None:
+                    ends_at = ends_at.replace(tzinfo=UTC)
+                else:
+                    ends_at = ends_at.astimezone(UTC)
+                if ends_at <= now_utc:
+                    raise ValueError("unregister_closed")
+
         ok = await self.repo.delete_attendance(data.event_id, user_id)
         if ok:
             async with self.uow:
