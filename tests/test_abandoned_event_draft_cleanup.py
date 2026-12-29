@@ -76,10 +76,6 @@ async def _event_ids(db_session: AsyncSession) -> set[uuid.UUID]:
     return set(result.scalars().all())
 
 
-def _errors_counted() -> float:
-    return event_image_cleanup._METRICS.errors_total._value.get()
-
-
 @pytest.mark.asyncio
 async def test_draft_age_threshold_and_pictures(db_session: AsyncSession) -> None:
     repo = EventRepository(db_session)
@@ -253,7 +249,7 @@ async def test_draft_with_attendance_is_kept(
 
 
 @pytest.mark.asyncio
-async def test_two_tenants_cross_reference_kept_and_rls_refused(
+async def test_a_cross_tenant_reference_keeps_a_draft_picture(
     db_session: AsyncSession, user_factory
 ) -> None:
     suffix = uuid.uuid4().hex[:8]
@@ -307,33 +303,28 @@ async def test_two_tenants_cross_reference_kept_and_rls_refused(
     assert key_shared not in backend.deleted
     assert key_b_young not in backend.deleted
 
-    rls_session = MagicMock()
-    rls_session.get_bind.return_value.dialect.name = "postgresql"
-    rls_session.scalars = AsyncMock(
-        return_value=SimpleNamespace(all=lambda: [uuid.uuid4()])
-    )
-    rls_session.scalar = AsyncMock(return_value=True)
-    rls_session.execute = AsyncMock()
-    rls_backend = _Backend([StoredObject(key_a, old_time)])
-    before_errors = _errors_counted()
 
-    with captured_log_events(event_image_cleanup) as events:
-        refused_deleted = await cleanup_abandoned_event_drafts(
-            db=rls_session,
-            backend=rls_backend,
-            now=NOW,
-        )
+@pytest.mark.asyncio
+async def test_a_draft_goes_while_row_security_filters_the_session(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def _filtered(_db: AsyncSession) -> str:
+        return "row_security_active"
 
-    assert refused_deleted == 0
-    assert rls_backend.deleted == []
-    rls_session.execute.assert_not_awaited()
-    assert _errors_counted() == before_errors + 1
-    assert any(
-        entry.get("event") == "abandoned_event_draft_cleanup_refused"
-        and entry.get("log_level") == "warning"
-        and entry.get("reason") == "row_security_active"
-        for entry in events
+    monkeypatch.setattr(event_image_cleanup, "why_rows_may_be_hidden", _filtered)
+    old_time = NOW - timedelta(hours=25)
+    draft = await EventRepository(db_session).create(_draft_data("Filtered", old_time))
+    key = _event_key(draft.id)
+    await db_session.commit()
+
+    backend = _Backend([StoredObject(key, old_time)])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session, backend=backend, now=NOW
     )
+
+    assert deleted == 1
+    assert backend.deleted == [key]
+    assert await _event_ids(db_session) == set()
 
 
 @pytest.mark.asyncio

@@ -8,7 +8,8 @@ in no text or JSON column of the database. In doubt an image is kept.
 
 An absence proves nothing unless the query could see every event, so nothing is
 deleted while row-level security filters the session (ADR-055) or while no event
-at all is visible.
+at all is visible. The one exception is a draft that was never published: see
+:func:`cleanup_abandoned_event_drafts`.
 """
 
 from __future__ import annotations
@@ -414,7 +415,14 @@ async def cleanup_abandoned_event_drafts(
     backend: S3Storage | StaticFSStorage | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Remove unpublished event drafts older than 24 hours and their unreferenced images."""
+    """Remove drafts that were never published, 24 hours after they were made.
+
+    A draft goes with its attachments and with the pictures whose name carries
+    its own id. Unlike the search for unused uploads, this also runs while
+    row-level security filters the session, which it does for every runtime
+    login: drafts are found and deleted within the tenant of the job, and a file
+    stays when a row that the job can see names it.
+    """
     if db is None:
         with maintenance_tenant_scope():
             async with async_session() as session:
@@ -446,16 +454,6 @@ async def cleanup_abandoned_event_drafts(
         ).all()
     )
     if not candidate_ids:
-        return 0
-
-    reason = await why_rows_may_be_hidden(db)
-    if reason is not None:
-        _METRICS.errors_total.inc()
-        logger.warning(
-            "abandoned_event_draft_cleanup_refused",
-            reason=reason,
-            candidates=len(candidate_ids),
-        )
         return 0
 
     storage = backend or _get_storage_backend()
