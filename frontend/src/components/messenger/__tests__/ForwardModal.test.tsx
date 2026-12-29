@@ -315,21 +315,58 @@ describe("ForwardModal", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("caps dialog height to the viewport and scrolls the body below the fixed header", () => {
-    render(<ForwardModal open onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />)
+  it("caps dialog height to the viewport with a single scroll container for the destination list", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        error="forward failed"
+      />
+    )
 
     const dialog = screen.getByRole("dialog")
     const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
     const header = heading.parentElement!
     const body = header.nextElementSibling as HTMLElement
+    const searchInput = screen.getByRole("textbox", { name: "messenger:search" })
+    const searchWrapper = body.firstElementChild as HTMLElement
+    const listContainer = screen.getByRole("group", { name: "messenger:forwardTo" }).parentElement!
+    const errorAlert = screen.getByRole("alert")
 
     expect(body).toBeInstanceOf(HTMLElement)
     expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
     expectBaseUtility(dialog, "display", "flex")
     expectBaseUtility(dialog, "flex-direction", "column")
     expectBaseUtility(header, "flex-shrink", "0")
+    expect(body).toHaveClass("flex", "min-h-0", "flex-1", "flex-col", "overflow-hidden")
+    expect(body).not.toHaveClass("overflow-y-auto")
+    expectBaseUtility(body, "display", "flex")
+    expectBaseUtility(body, "flex-direction", "column")
     expectBaseUtility(body, "min-height", "0")
-    expectBaseUtility(body, "overflow-y", "auto")
+    expectBaseUtility(body, "overflow", "hidden")
+    expect(searchWrapper).toContainElement(searchInput)
+    expectBaseUtility(searchWrapper, "flex-shrink", "0")
+    expect(listContainer.parentElement).toBe(body)
+    expect(listContainer).toHaveClass("min-h-0", "overflow-y-auto")
+    expectBaseUtility(listContainer, "min-height", "0")
+    expectBaseUtility(listContainer, "overflow-y", "auto")
+    expect(body.lastElementChild).toBe(errorAlert)
+    expectBaseUtility(errorAlert, "flex-shrink", "0")
+    expect(dialog.querySelectorAll(".overflow-y-auto")).toHaveLength(1)
+  })
+
+  it("makes the scrollable empty-state region keyboard-focusable when there are no chats", () => {
+    render(<ForwardModal open onClose={() => {}} contacts={[]} onSelect={() => {}} />)
+
+    const status = screen.getByRole("status")
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).toHaveClass("min-h-0", "overflow-y-auto")
+    expectBaseUtility(scrollContainer, "min-height", "0")
+    expectBaseUtility(scrollContainer, "overflow-y", "auto")
+    expect(scrollContainer).toHaveAttribute("tabindex", "0")
   })
 
   it("disables destination buttons during isForwarding", () => {

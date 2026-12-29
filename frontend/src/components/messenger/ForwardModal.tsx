@@ -153,9 +153,9 @@ export function ForwardModal({
               </button>
             </div>
 
-            <div className="min-h-0 overflow-y-auto p-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
               {contacts.length > 0 ? (
-                <div className="mb-3">
+                <div className="mb-3 shrink-0">
                   <TextField
                     leadingIcon={<Search className="w-4.5 h-4.5" />}
                     value={search}
@@ -166,7 +166,10 @@ export function ForwardModal({
                   />
                 </div>
               ) : null}
-              <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
+              <div
+                tabIndex={contacts.length === 0 ? 0 : undefined}
+                className="min-h-0 flex-1 max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+              >
                 {contacts.length === 0 ? (
                   <div
                     className="text-center py-12 px-4 space-y-2"
@@ -273,7 +276,7 @@ export function ForwardModal({
                 ) : null}
               </div>
               {error ? (
-                <p role="alert" className="mt-3 text-sm font-medium text-error-text">
+                <p role="alert" className="mt-3 shrink-0 text-sm font-medium text-error-text">
                   {error}
                 </p>
               ) : null}
