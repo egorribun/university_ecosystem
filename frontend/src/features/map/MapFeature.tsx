@@ -424,7 +424,9 @@ export function MapFeature() {
               role="alert"
               className="mt-4 flex items-center gap-3 rounded-lg border border-border-subtle bg-error-bg px-4 py-3 text-sm text-error-text"
             >
-              <span>{t(isFetchNextPageError ? "events.loadMoreError" : "events.loadError")}</span>
+              <span>
+                {isFetchNextPageError ? t("events.loadMoreError") : t("events.loadError")}
+              </span>
               <Button
                 variant="outline"
                 size="sm"
