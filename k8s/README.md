@@ -99,7 +99,7 @@ publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
 `ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df`
 image, the three owner-approved Docker Hub references above, the two
 digest-pinned Temporal images of the chart values (`temporal.server.image` and
-`temporal.server.adminToolsImage`) and the existing digest-pinned Bitnami
+`temporal.server.adminToolsImage`), the two digest-pinned backup images (`backup.postgresImage` and `backup.s3ClientImage`) and the existing digest-pinned Bitnami
 dependency patterns. The release
 workflow builds `caddy`, but the application chart does not deploy it into this
 namespace. The chart's default `university-*` image names are development/test
@@ -170,7 +170,7 @@ If a cluster provider already owns compatible Gateway API CRDs, do not install
 a second Gateway API bundle; follow the upstream provider-managed CRD flow and
 keep one owner for each cluster-scoped CRD. For the currently reviewed pair,
 the read-only preflight accepts Kubernetes 1.33–1.36, Gateway API Standard
-bundle v1.6.1, Envoy Gateway v1.9.5, and the served `ClientTrafficPolicy` and
+bundle v1.6.1, Envoy Gateway v1.9.5, and the served `ClientTrafficPolicy`, `BackendTrafficPolicy`, and
 cert-manager `Certificate` versions required by the chart. The raw-manifest
 wrapper runs this preflight before creating the class:
 
