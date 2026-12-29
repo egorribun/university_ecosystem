@@ -6065,6 +6065,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 100000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -6266,7 +6267,7 @@
             "links": {
               "GetCurrentUser": {
                 "description": "Get current user profile after login",
-                "operationId": "get_me_api_v1_users_me_get"
+                "operationId": "me_api_v1_users_me_get"
               }
             }
           },
@@ -12636,8 +12637,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Liveness Probe",
@@ -12663,8 +12664,8 @@
             },
             "description": "Successful Response"
           },
-          "429": {
-            "description": "Rate limit exceeded; retry after the Retry-After interval"
+          "400": {
+            "description": "The Host header is not one of the allowed hosts"
           }
         },
         "summary": "Readiness Probe",
