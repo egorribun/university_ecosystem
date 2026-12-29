@@ -4,7 +4,7 @@
  *
  */
 
-import { useCallback, useMemo } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useEventsListQuery } from "@/api/hooks/events"
 import { logError } from "@/app/logger"
@@ -44,6 +44,7 @@ export function useMapEvents(): {
   const { i18n } = useTranslation()
   const {
     events: rawEvents,
+    error,
     hasNextPage,
     isFetchingNextPage,
     isError,
@@ -55,6 +56,17 @@ export function useMapEvents(): {
     is_active: true,
     limit: 50,
   })
+
+  const lastLoggedErrorRef = useRef<Error | null>(null)
+  useEffect(() => {
+    if (!error) {
+      lastLoggedErrorRef.current = null
+      return
+    }
+    if (lastLoggedErrorRef.current === error) return
+    lastLoggedErrorRef.current = error
+    logError("[map:events]", error)
+  }, [error])
 
   const events = useMemo(() => {
     const buildings = getCampusBuildings(i18n.language)
@@ -91,15 +103,11 @@ export function useMapEvents(): {
   }, [rawEvents, i18n.language])
 
   const loadMoreEvents = useCallback(() => {
-    if (hasNextPage && !isFetchingNextPage) {
-      void Promise.resolve(fetchNextPage({ cancelRefetch: false })).catch((err) =>
-        logError("[map:events:loadMore]", err)
-      )
-    }
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
 
   const refetchEvents = useCallback(() => {
-    void Promise.resolve(refetch()).catch((err) => logError("[map:events:refetch]", err))
+    void refetch()
   }, [refetch])
 
   return {

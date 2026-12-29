@@ -5,7 +5,6 @@ import type { ReactNode } from "react"
 import { I18nextProvider } from "react-i18next"
 
 import { createI18nInstance } from "@/i18n/config"
-import * as logger from "@/app/logger"
 import { useMapEvents } from "./useMapEvents"
 import * as campusData from "@/data/campusBuildings"
 
@@ -46,6 +45,7 @@ function wrapperWithLanguage(client: QueryClient, language: "en" | "ru") {
 
 const mockEventsState = vi.hoisted(() => ({
   events: [] as unknown[],
+  error: null as Error | null,
   hasNextPage: false,
   isFetchingNextPage: false,
   isError: false,
@@ -57,6 +57,7 @@ const mockEventsState = vi.hoisted(() => ({
 vi.mock("@/api/hooks/events", () => ({
   useEventsListQuery: () => ({
     events: mockEventsState.events,
+    error: mockEventsState.error,
     hasNextPage: mockEventsState.hasNextPage,
     isFetchingNextPage: mockEventsState.isFetchingNextPage,
     isError: mockEventsState.isError,
@@ -75,6 +76,7 @@ const stubEventsHook = (events: unknown[], hasNextPage = false, isFetchingNextPa
 afterEach(() => {
   vi.restoreAllMocks()
   mockEventsState.events = []
+  mockEventsState.error = null
   mockEventsState.hasNextPage = false
   mockEventsState.isFetchingNextPage = false
   mockEventsState.isError = false
@@ -439,10 +441,8 @@ describe("useMapEvents — building resolution", () => {
 })
 
 describe("useMapEvents — error state", () => {
-  it("returns isError and calls refetch while handling a rejection", async () => {
-    const error = new Error("network down")
-    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
-    const refetch = vi.fn().mockRejectedValueOnce(error)
+  it("returns isError and forwards refetch", () => {
+    const refetch = vi.fn()
     mockEventsState.isError = true
     mockEventsState.refetch = refetch
     stubEventsHook([])
@@ -454,18 +454,14 @@ describe("useMapEvents — error state", () => {
 
     expect(result.current.isError).toBe(true)
     expect(result.current.isFetchNextPageError).toBe(false)
-    await act(async () => {
+    act(() => {
       result.current.refetch()
-      await Promise.resolve()
     })
     expect(refetch).toHaveBeenCalledOnce()
-    expect(logErrorSpy).toHaveBeenCalledWith(expect.anything(), error)
   })
 
-  it("returns isFetchNextPageError and handles a fetchNextPage rejection", async () => {
-    const error = new Error("next page failed")
-    const logErrorSpy = vi.spyOn(logger, "logError").mockImplementation(() => {})
-    const fetchNextPage = vi.fn().mockRejectedValueOnce(error)
+  it("returns isFetchNextPageError and forwards fetchNextPage", () => {
+    const fetchNextPage = vi.fn()
     mockEventsState.isError = true
     mockEventsState.isFetchNextPageError = true
     mockEventsState.fetchNextPage = fetchNextPage
@@ -478,11 +474,9 @@ describe("useMapEvents — error state", () => {
 
     expect(result.current.isError).toBe(true)
     expect(result.current.isFetchNextPageError).toBe(true)
-    await act(async () => {
+    act(() => {
       result.current.loadMoreEvents()
-      await Promise.resolve()
     })
     expect(fetchNextPage).toHaveBeenCalledOnce()
-    expect(logErrorSpy).toHaveBeenCalledWith(expect.anything(), error)
   })
 })
