@@ -348,7 +348,7 @@ func TestHandleWebSocket_Errors(t *testing.T) {
 		validTicket := "a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4e5f6a1b2" // pragma: allowlist secret
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/ws?ticket="+validTicket, nil)
-		h.redisClient = nil
+		h.revocationRedisClient = nil
 		h.HandleWebSocket(rec, req, cfg)
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})

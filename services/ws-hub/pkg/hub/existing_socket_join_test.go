@@ -168,7 +168,6 @@ func TestNewWebSocketRejectsImmediatelyOnNATSDisconnect(t *testing.T) {
 	nc := disconnectableNATS(t)
 	h := setupTestHub()
 	h.Nats = nc
-	h.redisClient = redisClient
 	h.revocationRedisClient = redisClient
 	h.authCacheTracked.Store(true)
 	t.Cleanup(h.Stop)

@@ -328,9 +328,6 @@ type Hub struct {
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
 	jwksMu  sync.Mutex
-	// redisClient owns ephemeral upgrade tickets and L2 authorization cache data.
-	// tickets replace JWT-in-Sec-WebSocket-Protocol.
-	redisClient *goredis.Client
 	// revocationRedisClient is a distinct durable/noeviction security store.
 	// Keeping it separate prevents cache pressure or restart from erasing live
 	// revoked:jti tombstones.
@@ -785,7 +782,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		internalSecret:                    secret,
 		clientMsgRateLimit:                rateLimit,
 		clientMsgRateBurst:                rateBurst,
-		redisClient:                       rdb,
 		revocationRedisClient:             revocationRedisClient,
 		sessionRevocationSubscribeTimeout: defaultSessionRevocationSubscribeTimeout,
 		authCacheStartupResetTimeout:      defaultAuthCacheStartupResetTimeout,
