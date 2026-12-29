@@ -589,9 +589,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           </section>
 
           {/* ── Mini-calendar sidebar (desktop only) ──────── */}
-          {/* Adaptive width — w-48 on tablet, w-56 on large screens */}
+          {/* Adaptive width — w-48 on tablet, w-[21rem] on large screens so seven 44px day cells fit */}
           {!isMobile && (
-            <aside className="hidden w-48 shrink-0 md:block lg:w-56">
+            <aside className="hidden w-48 shrink-0 md:block lg:w-[21rem]">
               <FadeSection>
                 <ScheduleMiniCalendar
                   className="sticky top-20"

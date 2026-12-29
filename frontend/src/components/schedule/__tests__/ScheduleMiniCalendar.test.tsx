@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs"
+import { resolve } from "node:path"
 import { useState } from "react"
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
+import ts from "typescript"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import enCommon from "@/i18n/locales/en/common.json"
@@ -293,5 +296,99 @@ describe("ScheduleMiniCalendar", () => {
     expect(todayArg.getFullYear()).toBe(2026)
     expect(todayArg.getMonth()).toBe(6)
     expect(todayArg.getDate()).toBe(1)
+  })
+
+  it("places the Today button in its own row below the month header when viewing another month", () => {
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 6, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
+      </I18nextProvider>
+    )
+
+    const prevButton = screen.getByRole("button", { name: "Previous" })
+    const todayButton = screen.getByRole("button", { name: "Today" })
+    const headerRow = prevButton.parentElement
+    const weekdayHeaderRow = screen.getByRole("grid").previousElementSibling as HTMLElement
+    const formatter = new Intl.DateTimeFormat("en", { weekday: "narrow" })
+    const expectedLabels = Array.from({ length: 7 }, (_, i) =>
+      formatter.format(new Date(2025, 0, 6 + i))
+    )
+
+    expect(headerRow?.contains(todayButton)).toBe(false)
+    expect(todayButton).toHaveClass("min-h-[44px]", "min-w-[44px]")
+    expect(todayButton).not.toHaveClass("-my-2")
+    expect(weekdayHeaderRow.contains(todayButton)).toBe(false)
+    expect(Array.from(weekdayHeaderRow.children).map((el) => el.textContent)).toEqual(
+      expectedLabels
+    )
+  })
+
+  it("gives day buttons 44px hit targets without negative margins or cramped grid gaps", () => {
+    const i18n = createLazyI18n(I18N_RESOURCES, { language: "en" })
+    render(
+      <I18nextProvider i18n={i18n}>
+        <ScheduleMiniCalendar month={new Date(2026, 5, 1)} nowTick={new Date(2026, 5, 15, 12, 0)} />
+      </I18nextProvider>
+    )
+
+    const day1 = getDayButton(1)
+    const grid = screen.getByRole("grid")
+    const weekdayHeaderRow = grid.previousElementSibling as HTMLElement
+    const outerCard = grid.parentElement as HTMLElement
+
+    expect(day1).toHaveClass("min-w-[44px]", "min-h-[44px]")
+    expect(day1).not.toHaveClass("-m-1.5")
+    expect(grid).toHaveClass("gap-0")
+    expect(grid).not.toHaveClass("gap-0.5")
+    expect(weekdayHeaderRow).toHaveClass("gap-0")
+    expect(weekdayHeaderRow).not.toHaveClass("gap-0.5")
+    expect(outerCard).toHaveClass("p-3")
+    expect(outerCard).not.toHaveClass("p-4")
+  })
+
+  it("sizes the desktop mini-calendar aside so seven 44px day buttons fit without horizontal overlap", () => {
+    const schedulePage = readFileSync(resolve(process.cwd(), "src/pages/Schedule.tsx"), "utf8")
+    const sourceFile = ts.createSourceFile(
+      "Schedule.tsx",
+      schedulePage,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TSX
+    )
+
+    let asideClassName = ""
+    const visit = (node: ts.Node) => {
+      if (asideClassName) return
+      if (
+        ts.isJsxOpeningElement(node) &&
+        ts.isIdentifier(node.tagName) &&
+        node.tagName.text === "aside"
+      ) {
+        for (const attr of node.attributes.properties) {
+          if (
+            ts.isJsxAttribute(attr) &&
+            ts.isIdentifier(attr.name) &&
+            attr.name.text === "className" &&
+            attr.initializer &&
+            ts.isStringLiteral(attr.initializer)
+          ) {
+            asideClassName = attr.initializer.text
+            return
+          }
+        }
+      }
+      ts.forEachChild(node, visit)
+    }
+    visit(sourceFile)
+
+    const tokens = asideClassName.split(/\s+/).filter(Boolean)
+    expect(tokens).toContain("lg:w-[21rem]")
+
+    const rem = 16
+    const asideWidthPx = 21 * rem
+    const cardPaddingPx = 0.75 * rem
+    const borderPx = 1
+    expect(asideWidthPx - 2 * cardPaddingPx - 2 * borderPx).toBeGreaterThanOrEqual(7 * 44)
   })
 })

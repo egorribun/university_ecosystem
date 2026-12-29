@@ -377,7 +377,7 @@ describe("ScheduleDesktopTable", () => {
 
   it("fits six day columns beside the mini-calendar at a 1440px viewport", async () => {
     // Layout budget of pages/Schedule.tsx at the lg breakpoint: page padding
-    // lg:px-14 (3.5rem per side), lg:gap-6 (1.5rem) and the lg:w-56 (14rem)
+    // lg:px-14 (3.5rem per side), lg:gap-6 (1.5rem) and the lg:w-[21rem] (21rem)
     // calendar aside, plus a 17px classic scrollbar.
     const schedulePage = readFileSync(resolve(process.cwd(), "src/pages/Schedule.tsx"), "utf8")
     const scheduleAst = ts.createSourceFile(
@@ -404,11 +404,11 @@ describe("ScheduleDesktopTable", () => {
       "w-48",
       "shrink-0",
       "md:block",
-      "lg:w-56",
+      "lg:w-[21rem]",
     ])
     expect(calendarAside).toBeDefined()
     const rem = 16
-    const wrapperWidth = 1440 - 17 - 2 * 3.5 * rem - 1.5 * rem - 14 * rem
+    const wrapperWidth = 1440 - 17 - 2 * 3.5 * rem - 1.5 * rem - 21 * rem
 
     const length = (value: string | undefined, unit: "px" | "rem") => {
       expect(value?.endsWith(unit), `${value} in ${unit}`).toBe(true)
