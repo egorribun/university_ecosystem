@@ -67,6 +67,7 @@ const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
 const STORIES_PAGE_SIZE = 100
+const STORIES_MAX_PAGE_LIMIT = 200
 const MAX_STORIES_OFFSET = 100_000
 
 const HAS_EXPLICIT_OFFSET = /(?:Z|[+-]\d{2}:\d{2})$/i
@@ -672,6 +673,7 @@ function StoriesAdminSession({
   const isAdmin = user?.role === "admin"
   const nowTick = useScheduleClock(isAdmin)
   const [stories, setStories] = useState<StoryItem[]>([])
+  const loadedCountRef = useRef(0)
   const [loading, setLoading] = useState(false)
   const [hasMore, setHasMore] = useState(false)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -700,34 +702,71 @@ function StoriesAdminSession({
     }
   }, [])
 
-  const fetchStories = useCallback(async () => {
-    if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
-    const request = ++latestListRequest.current
-    const isCurrent = () =>
-      mounted.current &&
-      request === latestListRequest.current &&
-      sessionSnapshot === getSessionIdentitySnapshot()
-    loadingMoreRef.current = false
-    setLoadingMore(false)
-    setLoading(true)
-    setListError(null)
-    try {
-      // Mutations target individual story URLs, so a cached collection can
-      // otherwise hide their changes. Bypass both HTTP and service-worker caches.
-      const response = await apiClient.get<StoryItem[]>("/stories/all", {
-        params: { limit: STORIES_PAGE_SIZE, offset: 0 },
-        headers: { "Cache-Control": "no-cache, no-store" },
-      })
-      if (!isCurrent()) return
-      const data = Array.isArray(response.data) ? response.data : []
-      setStories(data)
-      setHasMore(data.length >= STORIES_PAGE_SIZE && data.length <= MAX_STORIES_OFFSET)
-    } catch (error: unknown) {
-      if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
-    } finally {
-      if (isCurrent()) setLoading(false)
-    }
-  }, [t, sessionSnapshot])
+  const fetchStories = useCallback(
+    async (targetCount?: number) => {
+      if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
+      const request = ++latestListRequest.current
+      const isCurrent = () =>
+        mounted.current &&
+        request === latestListRequest.current &&
+        sessionSnapshot === getSessionIdentitySnapshot()
+      loadingMoreRef.current = false
+      setLoadingMore(false)
+      setLoading(true)
+      setListError(null)
+      try {
+        // Mutations target individual story URLs, so a cached collection can
+        // otherwise hide their changes. Bypass both HTTP and service-worker caches.
+        const response = await apiClient.get<StoryItem[]>("/stories/all", {
+          params: { limit: STORIES_PAGE_SIZE, offset: 0 },
+          headers: { "Cache-Control": "no-cache, no-store" },
+        })
+        if (!isCurrent()) return
+        const data = Array.isArray(response.data) ? response.data : []
+        const desiredCount = Math.min(
+          Math.max(targetCount ?? STORIES_PAGE_SIZE, STORIES_PAGE_SIZE),
+          MAX_STORIES_OFFSET
+        )
+        const collected = [...data]
+        const seenIds = new Set(collected.map((item) => item.id))
+        let exhausted = data.length < STORIES_PAGE_SIZE
+        while (
+          !exhausted &&
+          collected.length < desiredCount &&
+          collected.length < MAX_STORIES_OFFSET
+        ) {
+          const requestLimit = Math.min(
+            STORIES_MAX_PAGE_LIMIT,
+            desiredCount - collected.length,
+            MAX_STORIES_OFFSET - collected.length
+          )
+          const nextResponse = await apiClient.get<StoryItem[]>("/stories/all", {
+            params: { limit: requestLimit, offset: collected.length },
+            headers: { "Cache-Control": "no-cache, no-store" },
+          })
+          if (!isCurrent()) return
+          const page = Array.isArray(nextResponse.data) ? nextResponse.data : []
+          const unique = page.filter((item) => {
+            if (seenIds.has(item.id)) return false
+            seenIds.add(item.id)
+            return true
+          })
+          collected.push(...unique)
+          if (page.length < requestLimit || unique.length === 0) {
+            exhausted = true
+          }
+        }
+        loadedCountRef.current = collected.length
+        setStories(collected)
+        setHasMore(!exhausted && collected.length <= MAX_STORIES_OFFSET)
+      } catch (error: unknown) {
+        if (isCurrent()) setListError(getErrorMessage(error, t("stories:errors.loadFailed")))
+      } finally {
+        if (isCurrent()) setLoading(false)
+      }
+    },
+    [t, sessionSnapshot]
+  )
 
   const fetchMoreStories = useCallback(async () => {
     if (
@@ -756,6 +795,7 @@ function StoriesAdminSession({
       const existingIds = new Set(stories.map((item) => item.id))
       const unique = data.filter((item) => !existingIds.has(item.id))
       const nextStories = unique.length > 0 ? [...stories, ...unique] : stories
+      loadedCountRef.current = nextStories.length
       setStories(nextStories)
       setHasMore(
         data.length >= STORIES_PAGE_SIZE &&
@@ -780,7 +820,7 @@ function StoriesAdminSession({
   const refreshAfterChange = useCallback(() => {
     if (sessionSnapshot !== getSessionIdentitySnapshot()) return
     void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
-    void fetchStories()
+    void fetchStories(Math.max(loadedCountRef.current, STORIES_PAGE_SIZE))
   }, [fetchStories, queryClient, sessionSnapshot])
 
   const handleFormChange =

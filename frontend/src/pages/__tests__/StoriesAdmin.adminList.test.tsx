@@ -526,6 +526,146 @@ describe("StoriesAdmin admin list", () => {
     }
   })
 
+  it("reloads all loaded pages after a story change without dropping later cards or unsaved drafts", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const story101 = makeStory({
+      id: "story-101",
+      title: "Campus story 101",
+    })
+    const story102 = makeStory({
+      id: "story-102",
+      title: "Campus story 102",
+    })
+    const draftPublishedAt = "2026-12-01T12:00"
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: [story101, story102] })
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: [story101, { ...story102, is_active: false }] })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*102$/ })
+    ).toBeInTheDocument()
+
+    const card101 = await findStoryCard(story101.title)
+    const publishedInput101 = within(card101).getByLabelText(enStories.form.publishedAt)
+    fireEvent.change(publishedInput101, { target: { value: draftPublishedAt } })
+    expect(publishedInput101).toHaveValue(draftPublishedAt)
+
+    const card102 = await findStoryCard(story102.title)
+    fireEvent.click(within(card102).getByRole("button", { name: enStories.list.actions.unpublish }))
+
+    await waitFor(() => {
+      expect(mocks.updateStory).toHaveBeenCalledWith(story102.id, { is_active: false })
+    })
+    await waitFor(() => expect(mocks.getStories).toHaveBeenCalledTimes(4))
+    expect(mocks.getStories).toHaveBeenNthCalledWith(3, "/stories/all", {
+      params: { limit: 100, offset: 0 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(mocks.getStories).toHaveBeenNthCalledWith(4, "/stories/all", {
+      params: { limit: 2, offset: 100 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+
+    const refreshedCard102 = await findStoryCard(story102.title)
+    await waitFor(() => {
+      expectVisibleAccessibleStatus(refreshedCard102, enStories.list.status.unpublished)
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*102$/ })
+    ).toBeInTheDocument()
+    const refreshedCard101 = await findStoryCard(story101.title)
+    expect(within(refreshedCard101).getByLabelText(enStories.form.publishedAt)).toHaveValue(
+      draftPublishedAt
+    )
+  })
+
+  it("chunks refresh requests at the server maximum limit of 200 when more than 300 stories are loaded", async () => {
+    const allStories = Array.from({ length: 350 }, (_, index) =>
+      makeStory({
+        id: `story-${index + 1}`,
+        title: `Campus story ${index + 1}`,
+      })
+    )
+    const lastStory = allStories[349]!
+    const updatedStories = allStories.map((item, index) =>
+      index === 349 ? { ...item, is_active: false } : item
+    )
+    mocks.getStories
+      .mockResolvedValueOnce({ data: allStories.slice(0, 100) })
+      .mockResolvedValueOnce({ data: allStories.slice(100, 200) })
+      .mockResolvedValueOnce({ data: allStories.slice(200, 300) })
+      .mockResolvedValueOnce({ data: allStories.slice(300, 350) })
+      .mockResolvedValueOnce({ data: updatedStories.slice(0, 100) })
+      .mockResolvedValueOnce({ data: updatedStories.slice(100, 300) })
+      .mockResolvedValueOnce({ data: updatedStories.slice(300, 350) })
+
+    renderStoriesAdmin()
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*100$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*200$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*300$/ })
+    ).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.loadMore }))
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*350$/ })
+    ).toBeInTheDocument()
+
+    const lastCard = await findStoryCard(lastStory.title)
+    fireEvent.click(
+      within(lastCard).getByRole("button", { name: enStories.list.actions.unpublish })
+    )
+
+    await waitFor(() => {
+      expect(mocks.updateStory).toHaveBeenCalledWith(lastStory.id, { is_active: false })
+    })
+    await waitFor(() => expect(mocks.getStories).toHaveBeenCalledTimes(7))
+    expect(mocks.getStories).toHaveBeenNthCalledWith(5, "/stories/all", {
+      params: { limit: 100, offset: 0 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(mocks.getStories).toHaveBeenNthCalledWith(6, "/stories/all", {
+      params: { limit: 200, offset: 100 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+    expect(mocks.getStories).toHaveBeenNthCalledWith(7, "/stories/all", {
+      params: { limit: 50, offset: 300 },
+      headers: { "Cache-Control": "no-cache, no-store" },
+    })
+
+    const refreshedLastCard = await findStoryCard(lastStory.title)
+    await waitFor(() => {
+      expectVisibleAccessibleStatus(refreshedLastCard, enStories.list.status.unpublished)
+    })
+    expect(
+      screen.getByRole("heading", { level: 2, name: /^All stories\s*350$/ })
+    ).toBeInTheDocument()
+  })
+
   it.each([
     {
       locale: "ru" as const,
