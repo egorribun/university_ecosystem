@@ -1,17 +1,11 @@
 import { readFileSync } from "node:fs"
-import path from "node:path"
-import { fileURLToPath } from "node:url"
+import { resolve } from "node:path"
 import postcss, { type AtRule, type Declaration, type Rule } from "postcss"
 import { describe, expect, it } from "vitest"
 
-const stylesheetPath = path.resolve(
-  path.dirname(fileURLToPath(import.meta.url)),
-  "../../styles/tailwind.css"
-)
-
 describe("mobile focus-visible scroll margin", () => {
   it("offsets focused elements above the bottom navigation bar on narrow viewports", () => {
-    const css = readFileSync(stylesheetPath, "utf8")
+    const css = readFileSync(resolve(process.cwd(), "src/styles/tailwind.css"), "utf8")
     const root = postcss.parse(css)
     const matchingDeclarations: string[] = []
 
