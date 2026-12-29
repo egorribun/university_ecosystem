@@ -92138,7 +92138,10 @@ _PR4PLAT_HUNKS = {
 
 # The pr3 layers get the bytes of the pr3 branch.
 def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newest layer restores ADR-047 from before the dead ownership entry left.
+    # The newest layer restores the files from before the web server read its
+    # token audience at runtime.
+    actual = _runtimeenv_source_if_current(path, actual)
+    # Then ADR-047 from before the dead ownership entry left.
     actual = _infraentry_source_if_current(path, actual)
     # Then the baseline from before the unused hero texts left.
     actual = _herotext_source_if_current(path, actual)
@@ -92157,7 +92160,10 @@ def _pr4join_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The platform layers get the bytes of the platform branch.
 def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
-    # The newest layer restores ADR-047 from before the dead ownership entry left.
+    # The newest layer restores the files from before the web server read its
+    # token audience at runtime.
+    actual = _runtimeenv_source_if_current(path, actual)
+    # Then ADR-047 from before the dead ownership entry left.
     actual = _infraentry_source_if_current(path, actual)
     # Then the baseline from before the unused hero texts left.
     actual = _herotext_source_if_current(path, actual)
@@ -92176,7 +92182,8 @@ def _pr4plat_source_if_current(path: str, actual: bytes) -> bytes:
 
 # The root already leaves out a release freeze's own record of the policy.
 def _pr4join_live_bytes(path: str) -> bytes:
-    live = _infraentry_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    live = _runtimeenv_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
+    live = _infraentry_source_if_current(path, live)
     return _guuname_source_if_current(path, _herotext_source_if_current(path, live))
 
 
@@ -92360,7 +92367,7 @@ def _guuname_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _guuname_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    return _runtimeenv_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_GUUNAME_PINS))
@@ -92602,3 +92609,106 @@ def test_infraentry_leaves_other_sources_alone() -> None:
 
 
 # --- infraentry layer: end ---
+
+
+# --- runtimeenv layer: begin ---
+# The website server reads the token audience at runtime, and the application
+# containers no longer receive the root logins of the infrastructure. Restore
+# only: the bound files go back to their exact predecessors before any older
+# layer reads them. No finding, record, identity or date changes.
+# path -> (exact predecessor digest, exact current digest)
+_RUNTIMEENV_PINS = {
+    "CONFIGURATION.md": (
+        bytes.fromhex(
+            "ed b3 eb e8 c5 3d 38 ef 69 ba 29 90 39 57 90 47"
+            " 49 ed 50 d5 ab c1 f5 f2 5c 4f 56 3c 1d c9 a9 d5"
+        ),
+        bytes.fromhex(
+            "93 db 71 44 60 4b 2c 1b 5a be 21 db 51 29 12 83"
+            " ce b7 d4 85 4a 40 5a 25 4c 50 cf 30 cf 95 69 e1"
+        ),
+    ),
+    "docker-compose.full.yml": (
+        bytes.fromhex(
+            "f7 cf 61 ff 21 8b 8a 87 08 3b e6 28 86 4f 28 2b"
+            " c8 7f f6 25 43 9a 8c 55 9a 11 6f b8 ff 09 20 6c"
+        ),
+        bytes.fromhex(
+            "58 5b 89 d6 ba 37 ec 45 27 af cb f0 2b ed 74 ef"
+            " b4 46 78 fc ed 1f d7 5f b0 f7 a7 5e 3f 40 87 45"
+        ),
+    ),
+    "docker-compose.yml": (
+        bytes.fromhex(
+            "05 6c 7f c9 83 46 da c3 1d a0 7e d8 72 74 1c d3"
+            " 1c 7c d0 f0 25 6f 40 bc 63 dd 8c 51 83 08 2c 20"
+        ),
+        bytes.fromhex(
+            "d3 d7 7a 86 0f 4e 4f 5a 20 41 e8 3a 4c a4 8a 8a"
+            " db 91 e7 5f ed 10 6b f4 76 1f 5d 3d df 88 fb f0"
+        ),
+    ),
+}
+# path -> zlib JSON list of [current start, current count, predecessor lines]
+_RUNTIMEENV_HUNKS = {
+    "CONFIGURATION.md": bytes.fromhex(
+        "78 da 8b 8e 36 35 30 d3 31 d4 89 8e 8d 8d 05 00 14 7b 03 4d"
+    ),
+    "docker-compose.full.yml": bytes.fromhex(
+        "78 da 8b 8e 36 32 32 d6 31 d4 89 8e 8d 8d 05 00 14 57 03 49"
+    ),
+    "docker-compose.yml": bytes.fromhex(
+        "78 da 8b 8e 36 34 37 d0 31 d4 89 8e 8d 8d 05 00 14 62 03 4a"
+    ),
+}
+
+
+def _runtimeenv_source_if_current(path: str, actual: bytes) -> bytes:
+    # Older layers name a renamed source by its previous path.
+    bound = _cleanup1212_live_path(path)
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and bound in _RUNTIMEENV_PINS
+        and hashlib.sha256(actual).digest() == _RUNTIMEENV_PINS[bound][1]
+    ):
+        return _pr3join_restore(_RUNTIMEENV_PINS, _RUNTIMEENV_HUNKS, bound, actual)
+    return actual
+
+
+def _runtimeenv_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_RUNTIMEENV_PINS))
+def test_runtimeenv_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _RUNTIMEENV_PINS[path]
+    live = _runtimeenv_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _runtimeenv_source_if_current(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _runtimeenv_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _runtimeenv_source_if_current(path, live + b"\n") == live + b"\n"
+
+
+@pytest.mark.parametrize("path", sorted(_RUNTIMEENV_PINS))
+def test_runtimeenv_rejects_an_unreviewed_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _runtimeenv_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _pr3join_restore(_RUNTIMEENV_PINS, _RUNTIMEENV_HUNKS, path, changed)
+    previous, _current = _RUNTIMEENV_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _RUNTIMEENV_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _runtimeenv_source_if_current(path, changed)
+
+
+def test_runtimeenv_leaves_other_sources_alone() -> None:
+    assert _runtimeenv_source_if_current("unrelated", b"same") == b"same"
+
+
+# --- runtimeenv layer: end ---

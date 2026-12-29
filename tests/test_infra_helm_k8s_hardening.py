@@ -61,6 +61,28 @@ def test_backend_and_ssr_frontend_take_the_jwt_issuer_from_one_value() -> None:
         assert wiring in template, component
 
 
+def test_api_gateway_and_ssr_frontend_take_the_jwt_audience_from_one_value() -> None:
+    wiring = (
+        "- name: JWT_AUDIENCE\n"
+        "              value: "
+        '{{ required "gateway.config.jwtAudience must be set" '
+        ".Values.gateway.config.jwtAudience | quote }}"
+    )
+    for component in ("backend", "gateway", "frontend"):
+        template = _read(
+            f"charts/university-ecosystem/templates/{component}-deployment.yaml"
+        )
+        assert wiring in template, component
+
+    for file_name in ("docker-compose.yml", "docker-compose.full.yml"):
+        source = _read(file_name).replace("!override", "").replace("!reset", "")
+        services = yaml.safe_load(source)["services"]
+        for service in ("backend", "gateway", "frontend"):
+            assert services[service]["environment"]["JWT_AUDIENCE"] == (
+                "${JWT_AUDIENCE:-university-ecosystem-api}"
+            ), (file_name, service)
+
+
 def test_graceful_shutdown_and_frontend_pdb_without_adding_templates() -> None:
     backend_tpl = _read("charts/university-ecosystem/templates/backend-deployment.yaml")
     frontend_tpl = _read(

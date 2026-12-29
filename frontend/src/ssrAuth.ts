@@ -106,6 +106,7 @@ export function _setJwtVerifyOverrideForTests(
 }
 
 const DEFAULT_JWT_ISSUER = "university-ecosystem"
+const DEFAULT_JWT_AUDIENCE = "university-ecosystem-api"
 
 /** Python str.strip() whitespace, excluding U+FEFF and including NEL/FS-US. */
 const PYTHON_STRIP_EDGE_WHITESPACE = new Set([
@@ -144,15 +145,16 @@ type SsrNodeProcessLike = {
   env?: Record<string, string | undefined>
 }
 
-/**
- * Resolve the issuer that backend access tokens must carry.
- *
- * The deployed frontend receives the same runtime JWT_ISSUER value as the
- * backend. An omitted value uses the backend settings default outside
- * production; an explicitly blank value and any unconfigured production
- * process fail closed.
- */
-function normalizeJwtIssuer(value: string): string | null {
+/** The server's own environment, read per request and never bundled for the browser. */
+function readRuntimeEnv(): Record<string, unknown> {
+  const runtimeProcess = Object(
+    (globalThis as typeof globalThis & { process?: SsrNodeProcessLike }).process
+  ) as SsrNodeProcessLike
+  return Object(runtimeProcess.env) as Record<string, unknown>
+}
+
+/** Strip and validate a claim value; "" or null means it cannot be used. */
+function normalizeJwtSetting(value: string): string | null {
   const characters = Array.from(value)
   let start = 0
   let end = characters.length
@@ -166,30 +168,50 @@ function normalizeJwtIssuer(value: string): string | null {
   if (normalizedCharacters.some((character) => character.charCodeAt(0) < 0x20)) return null
   return normalizedCharacters.join("")
 }
+
+/**
+ * Resolve the issuer that backend access tokens must carry.
+ *
+ * The deployed frontend receives the same runtime JWT_ISSUER value as the
+ * backend. An omitted value uses the backend settings default outside
+ * production; an explicitly blank value and any unconfigured production
+ * process fail closed.
+ */
 function resolveJwtIssuer(): string | null {
-  const runtimeProcess = Object(
-    (globalThis as typeof globalThis & { process?: SsrNodeProcessLike }).process
-  ) as SsrNodeProcessLike
-  const runtimeEnv = Object(runtimeProcess.env) as Record<string, unknown>
+  const runtimeEnv = readRuntimeEnv()
   const configuredIssuer = runtimeEnv.JWT_ISSUER
-  if (typeof configuredIssuer === "string") return normalizeJwtIssuer(configuredIssuer)
+  if (typeof configuredIssuer === "string") return normalizeJwtSetting(configuredIssuer)
   if (runtimeEnv.NODE_ENV === "production") return null
   return DEFAULT_JWT_ISSUER
+}
+
+/**
+ * Resolve the audience that backend access tokens must carry.
+ *
+ * The deployed frontend receives the same runtime JWT_AUDIENCE value as the
+ * backend and the gateway. An omitted value uses their settings default; an
+ * explicitly blank or invalid value fails closed.
+ */
+function resolveJwtAudience(): string | null {
+  const runtimeEnv = readRuntimeEnv()
+  const configuredAudience = runtimeEnv.JWT_AUDIENCE
+  if (typeof configuredAudience === "string") return normalizeJwtSetting(configuredAudience)
+  return DEFAULT_JWT_AUDIENCE
 }
 
 /**
  * Validate the JWT extracted from the cookie. Returns auth state on success,
  * SSR_AUTH_UNAUTH on any failure (signature, expiry, or claim mismatch).
  *
- * The audience follows the backend's `jwt_audience` setting. The issuer comes
- * from the backend's runtime `JWT_ISSUER`; its local default is kept in sync
- * with `app/core/config/mixins/jwt_settings.py`. jose verifies exp, audience,
- * and issuer; subject validation remains explicit below.
+ * The audience and the issuer come from the backend's runtime `JWT_AUDIENCE`
+ * and `JWT_ISSUER`; their local defaults are kept in sync with
+ * `app/core/config/mixins/jwt_settings.py`. jose verifies exp, audience, and
+ * issuer; subject validation remains explicit below.
  */
 export async function validateJwt(token: string): Promise<SsrAuthState> {
   const issuer = resolveJwtIssuer()
-  if (!issuer) return SSR_AUTH_UNAUTH
-  const audience = import.meta.env.VITE_JWT_AUDIENCE || "university-ecosystem-api"
+  const audience = resolveJwtAudience()
+  if (!issuer || !audience) return SSR_AUTH_UNAUTH
   let result: JwtVerifyResult = null
   try {
     result = jwtVerifyOverride

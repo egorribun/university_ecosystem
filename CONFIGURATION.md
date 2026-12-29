@@ -504,6 +504,7 @@ fallback is also used by browser code, so it must not contain secrets.
 | `HOST` | Address on which the production SSR wrapper listens. | `0.0.0.0` |
 | `PORT` | SSR wrapper listen port; the explicitly enabled Lighthouse SSR preview can override it. | `3000` when unset |
 | `BACKEND_ORIGIN` | Backend origin for SSR API and JWKS requests. A nonempty runtime value takes precedence over the build-time `VITE_BACKEND_ORIGIN`. | Build-time origin when nonempty; otherwise `http://localhost:8000` |
+| `JWT_AUDIENCE` | Audience expected by SSR JWT verification, read when the server runs; use the same value as the backend. Blank or invalid values fail authentication. | `university-ecosystem-api` when omitted |
 | `JWT_ISSUER` | Issuer expected by SSR JWT verification; use the same value as the backend. Blank or invalid values fail authentication. | Unset in production (authentication fails closed); `university-ecosystem` when omitted outside production |
 | `NODE_ENV` | Node mode used by SSR issuer validation. The frontend container sets `production`. | Unset in the process unless supplied |
 | `TSS_PRERENDERING` | TanStack build flag: `true` uses a placeholder nonce and suppresses the request-origin getter during prerendering. Leave unset for live requests. | Unset |
