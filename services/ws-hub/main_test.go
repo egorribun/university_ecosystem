@@ -11,6 +11,8 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -319,6 +321,122 @@ func TestRunServer_MetricsShutdownFailureIsLoggedNotReturned(t *testing.T) {
 	assert.Contains(t, logs, "Metrics listener forced to shutdown")
 	assert.Contains(t, logs, wantShutdown.Error())
 	assert.NotContains(t, logs, "Server forced to shutdown")
+}
+
+type blockingStopSession struct {
+	release chan struct{}
+}
+
+func (s *blockingStopSession) ReadMessage() (int, []byte, error) { return 0, nil, io.EOF }
+
+func (s *blockingStopSession) WriteMessage(int, []byte) error {
+	<-s.release
+	return nil
+}
+
+func (s *blockingStopSession) Close() error {
+	<-s.release
+	return nil
+}
+
+func (s *blockingStopSession) RemoteAddr() net.Addr { return &net.TCPAddr{} }
+
+func (s *blockingStopSession) SetReadLimit(int64) {}
+
+func (s *blockingStopSession) SetReadDeadline(time.Time) error { return nil }
+
+func (s *blockingStopSession) SetWriteDeadline(time.Time) error { return nil }
+
+func (s *blockingStopSession) SetPongHandler(func(string) error) {}
+
+// TestRunServer_ShutdownHTTPGetsFreshContextWhenHubStopIsSlow verifies that
+// admission closes before HTTP shutdown starts, and that both HTTP listeners
+// shut down without waiting behind a slow Hub.Stop under a shared live deadline.
+func TestRunServer_ShutdownHTTPGetsFreshContextWhenHubStopIsSlow(t *testing.T) {
+	resetBootstrapSeams(t)
+	cfg := &config.Config{Port: "0", MetricsAddr: "127.0.0.1:0"}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := mustNewTestHub(t, nil, logger, nil, cfg, nil)
+
+	type shutdownCtxInfo struct {
+		addr            string
+		ctx             context.Context
+		err             error
+		hasDeadline     bool
+		deadline        time.Time
+		remaining       time.Duration
+		admissionClosed bool
+	}
+	captured := make(chan shutdownCtxInfo, 2)
+	shutdownHTTPServerFunc = func(srv *http.Server, ctx context.Context) error {
+		deadline, hasDeadline := ctx.Deadline()
+		captured <- shutdownCtxInfo{
+			addr:            srv.Addr,
+			ctx:             ctx,
+			err:             ctx.Err(),
+			hasDeadline:     hasDeadline,
+			deadline:        deadline,
+			remaining:       time.Until(deadline),
+			admissionClosed: h.AdmissionClosed(),
+		}
+		return srv.Shutdown(ctx)
+	}
+
+	session := &blockingStopSession{release: make(chan struct{})}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(session.release) }) }
+	t.Cleanup(release)
+	h.Clients["slow-stop-client"] = &hub.Client{
+		ID:   "slow-stop-client",
+		Conn: session,
+		Hub:  h,
+		Send: make(chan []byte, 1),
+	}
+
+	quit := make(chan os.Signal, 1)
+	quit <- syscall.SIGTERM
+	done := make(chan error, 1)
+	go func() { done <- runServer(cfg, logger, h, http.NewServeMux(), quit) }()
+
+	readInfo := func(label string) shutdownCtxInfo {
+		t.Helper()
+		select {
+		case info := <-captured:
+			return info
+		case <-time.After(time.Second):
+			release()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Error("runServer did not finish after releasing Hub.Stop")
+			}
+			t.Fatalf("shutdownHTTPServerFunc did not run for %s while Hub.Stop was blocked", label)
+			return shutdownCtxInfo{}
+		}
+	}
+
+	info1 := readInfo("server")
+	assert.True(t, info1.admissionClosed, "admission must be closed before HTTP shutdown starts")
+	info2 := readInfo("metricsServer")
+
+	release()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("runServer did not finish after releasing Hub.Stop")
+	}
+
+	assert.Equal(t, ":0", info1.addr)
+	assert.Equal(t, "127.0.0.1:0", info2.addr)
+	assert.NoError(t, info1.err)
+	assert.NoError(t, info2.err)
+	require.True(t, info1.hasDeadline)
+	require.True(t, info2.hasDeadline)
+	assert.Same(t, info1.ctx, info2.ctx, "server and metricsServer must share a single shutdown context")
+	assert.True(t, info1.deadline.Equal(info2.deadline), "server and metricsServer must share a single shutdown deadline")
+	assert.Greater(t, info1.remaining, 5*time.Second)
+	assert.Greater(t, info2.remaining, 5*time.Second)
 }
 
 func TestSetupHub_JWKS(t *testing.T) {

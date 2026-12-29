@@ -144,6 +144,8 @@ const (
 // interval. Production keeps the 30-second heartbeat contract.
 var writePumpPingInterval = 30 * time.Second
 
+var errConnectionClosed = errors.New("connection is closed")
+
 var (
 	chMutexes                = make(map[chan []byte]*chEntry)
 	chMu                     sync.RWMutex
@@ -329,7 +331,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		return true
 	}
 	if c.rejectRateLimitedMessage() {
-		return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+		return !c.connectionCancelled(ctx)
 	}
 
 	var msg Message
@@ -347,6 +349,9 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 
 	msg.From = c.UserID
 	if err := c.authorizeAndHandleIncomingMessage(ctx, msg, data); err != nil {
+		if c.connectionCancelled(ctx) {
+			return false
+		}
 		if c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.WarnContext(ctx, "Rejected WebSocket action after session revocation check",
 				"client_id", c.ID,
@@ -358,12 +363,21 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 		return false
 	}
-	return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+	return !c.connectionCancelled(ctx)
+}
+
+// connectionCancelled reports whether the pump or the client is shutting down.
+func (c *Client) connectionCancelled(ctx context.Context) bool {
+	return ctx.Err() != nil || (c.ctx != nil && c.ctx.Err() != nil)
 }
 
 func (c *Client) authorizeAndHandleIncomingMessage(ctx context.Context, msg Message, data []byte) error {
 	c.sessionGate.RLock()
 	defer c.sessionGate.RUnlock()
+
+	if (ctx != nil && ctx.Err() != nil) || (c.ctx != nil && c.ctx.Err() != nil) {
+		return errConnectionClosed
+	}
 
 	if err := c.authorizeSession(ctx, time.Now(), false); err != nil {
 		return err
@@ -719,6 +733,7 @@ func (c *Client) cancelJoinedReplayForRetry(room string) bool {
 	if !c.isInRoom(room) {
 		return false
 	}
+	c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay retry required")
 	c.cancelConnection()
 	return true
 }
@@ -900,6 +915,7 @@ func (c *Client) sendReplayJoinError(room, code, detail string) {
 		// the transport so its existing reconnect path retains the signed cursor.
 		// ReadPump owns the subsequent unregister; waiting on the Hub here could
 		// deadlock while the caller holds the session action gate.
+		c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay unavailable")
 		c.cancelConnection()
 		c.closeTransport("Failed to close session after replay rejection")
 	}
@@ -1662,6 +1678,7 @@ func (c *Client) cancelAllRoomReplays() {
 }
 
 func (c *Client) failReplayConnection() {
+	c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay interrupted")
 	c.cancelConnection()
 	c.closeTransport("Failed to close replay session")
 	if c.Hub == nil {
@@ -1732,6 +1749,7 @@ func (c *Client) rejectRateLimitedMessage() bool {
 	IncomingDropsTotal.Inc()
 	if !safeSend(c.Send, []byte(`{"type":"rate_limit_exceeded"}`)) {
 		// A dropped command cannot be retried if its rejection is also lost.
+		c.reserveControlFrameClose(websocket.CloseTryAgainLater, "rate limit exceeded")
 		c.cancelConnection()
 		c.closeTransport("Failed to close session after rate-limit rejection")
 	}
@@ -1781,13 +1799,7 @@ func (c *Client) WritePump() {
 			c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 			return
 		case <-sessionTicker.C:
-			// Idle and pong-only clients must not depend on receiving a Pub/Sub
-			// notice. This also bounds lifetime when no private frames are queued.
-			c.sessionGate.RLock()
-			err := c.authorizeSession(c.ctx, time.Now(), true)
-			c.sessionGate.RUnlock()
-			if err != nil {
-				c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
+			if !c.recheckIdleSession() {
 				return
 			}
 		case <-ticker.C:
@@ -1796,6 +1808,26 @@ func (c *Client) WritePump() {
 			}
 		}
 	}
+}
+
+// recheckIdleSession verifies that an idle client's session remains active.
+func (c *Client) recheckIdleSession() bool {
+	if c.ctx != nil && c.ctx.Err() != nil {
+		return false
+	}
+	// Idle and pong-only clients must not depend on receiving a Pub/Sub
+	// notice. This also bounds lifetime when no private frames are queued.
+	c.sessionGate.RLock()
+	err := c.authorizeSession(c.ctx, time.Now(), true)
+	c.sessionGate.RUnlock()
+	if err != nil {
+		if c.ctx != nil && c.ctx.Err() != nil {
+			return false
+		}
+		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
+		return false
+	}
+	return true
 }
 
 // writePing sends a keepalive ping under writeMu; false means the write failed.
@@ -1835,7 +1867,7 @@ func (c *Client) writeQueuedMessage(msg []byte, ok bool) error {
 			return nil
 		}
 		if !c.waitForQueuedMessagePermit(wait) {
-			return errSessionInactive
+			return errConnectionClosed
 		}
 	}
 }
@@ -1861,7 +1893,13 @@ func (c *Client) tryWriteQueuedMessage(
 	}()
 
 	if ok {
+		if c.ctx != nil && c.ctx.Err() != nil {
+			return nil, errConnectionClosed
+		}
 		if err := c.authorizeSession(c.ctx, time.Now(), true); err != nil {
+			if c.ctx != nil && c.ctx.Err() != nil {
+				return nil, errConnectionClosed
+			}
 			return nil, errSessionInactive
 		}
 	}
@@ -1882,7 +1920,7 @@ func (c *Client) tryWriteQueuedMessage(
 	// Replay rejection cancels the session under this room admission lock.
 	// Authorization before waiting for the permit cannot observe that change.
 	if c.ctx != nil && c.ctx.Err() != nil {
-		return nil, errSessionInactive
+		return nil, errConnectionClosed
 	}
 	return nil, c.writeQueuedFrame(msg, ok, room, roomScoped)
 }
@@ -2029,6 +2067,10 @@ func (c *Client) reserveControlFrameClose(closeCode int, reason string) {
 }
 
 func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
+	c.closeTransportWithControlFrameLog(closeCode, reason, "Failed to close session connection")
+}
+
+func (c *Client) closeTransportWithControlFrameLog(closeCode int, reason, logMessage string) {
 	c.transportCloseStateMu.Lock()
 	if !c.controlCloseRequested {
 		c.controlCloseRequested = true
@@ -2054,7 +2096,7 @@ func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
 				"error_type", fmt.Sprintf("%T", err))
 		}
 		if err := c.Conn.Close(); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to close session connection", "error_type", fmt.Sprintf("%T", err))
+			c.Hub.Logger.ErrorContext(c.ctx, logMessage, "error_type", fmt.Sprintf("%T", err))
 		}
 	})
 }
@@ -2065,7 +2107,7 @@ func (c *Client) closeTransport(logMessage string) {
 		closeCode := c.controlCloseCode
 		reason := c.controlCloseReason
 		c.transportCloseStateMu.Unlock()
-		c.closeTransportWithControlFrame(closeCode, reason)
+		c.closeTransportWithControlFrameLog(closeCode, reason, logMessage)
 		return
 	}
 	c.transportCloseStarted = true

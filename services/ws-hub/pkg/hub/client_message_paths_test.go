@@ -1425,7 +1425,7 @@ func TestMidstreamFetchOutcomeAfterDeliveredCheckpoint(t *testing.T) {
 				_, _, err = peer.ReadMessage()
 				var closed *websocket.CloseError
 				require.ErrorAs(t, err, &closed)
-				require.Equal(t, websocket.CloseAbnormalClosure, closed.Code)
+				require.Equal(t, websocket.CloseTryAgainLater, closed.Code)
 				select {
 				case <-writerDone:
 				case <-time.After(3 * time.Second):

@@ -127,7 +127,7 @@ func issueTestLeafAt(t *testing.T, ca *x509.Certificate, caKey *ecdsa.PrivateKey
 
 func TestConventionalGRPCServerMTLSHandshake(t *testing.T) {
 	material := writeTestMTLSMaterial(t)
-	server, err := setupGRPCServer(t.Context(), &config.Config{
+	server, _, err := setupGRPCServer(t.Context(), &config.Config{
 		GRPCTLSCertFile:       material.serverCertFile,
 		GRPCTLSKeyFile:        material.serverKeyFile,
 		GRPCClientCAFile:      material.caFile,
@@ -211,7 +211,7 @@ func TestValidateConventionalServerCertificate(t *testing.T) {
 }
 
 func TestConventionalGRPCServerCredentialsRejectMissingFiles(t *testing.T) {
-	_, err := setupGRPCServer(t.Context(), &config.Config{GRPCTLSCertFile: filepath.Join(t.TempDir(), "missing.crt"), GRPCTLSKeyFile: filepath.Join(t.TempDir(), "missing.key"), GRPCClientCAFile: filepath.Join(t.TempDir(), "missing-ca.crt")}, nil, nil, discardLogger())
+	_, _, err := setupGRPCServer(t.Context(), &config.Config{GRPCTLSCertFile: filepath.Join(t.TempDir(), "missing.crt"), GRPCTLSKeyFile: filepath.Join(t.TempDir(), "missing.key"), GRPCClientCAFile: filepath.Join(t.TempDir(), "missing-ca.crt")}, nil, nil, discardLogger())
 	require.ErrorContains(t, err, "gRPC server certificate")
 }
 

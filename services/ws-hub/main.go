@@ -616,10 +616,16 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 	runErr := waitForShutdown(quit, errChan, logger)
 
 	logger.InfoContext(context.Background(), "Shutting down...")
+	h.MarkStopping()
+	var stopWG sync.WaitGroup
+	stopWG.Add(1)
+	hub.StartTrackedGoroutine(func() {
+		defer stopWG.Done()
+		h.Stop()
+	})
+
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
-
-	h.Stop()
 	if err := shutdownHTTPServerFunc(server, shutdownCtx); err != nil {
 		logger.ErrorContext(context.Background(), "Server forced to shutdown", "err", err)
 	}
@@ -628,5 +634,6 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 			logger.ErrorContext(context.Background(), "Metrics listener forced to shutdown", "err", err)
 		}
 	}
+	stopWG.Wait()
 	return runErr
 }
