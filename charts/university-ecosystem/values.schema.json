@@ -1578,6 +1578,9 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "serviceAccount": {
+          "$ref": "#/definitions/componentServiceAccount"
+        },
         "enabled": {
           "type": "boolean"
         },
