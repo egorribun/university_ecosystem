@@ -3780,3 +3780,54 @@ def test_deployment_contract_includes_migration_database_url_key_when_needed() -
     assert "migration-database-url" not in json.loads(
         contract_no_ddl["data"]["connection-secret-keys.json"]
     )
+
+
+@pytest.mark.parametrize(
+    ("values_key", "component"),
+    [
+        ("backend", "backend"),
+        ("outboxWorker", "outbox-worker"),
+        ("notificationsWorker", "notifications-worker"),
+    ],
+)
+def test_workload_env_preserves_scalar_and_template_formatting(
+    tmp_path: Path, values_key: str, component: str
+) -> None:
+    release_name = "env-format-contract"
+    extra_env: dict[str, str | int | float | bool] = {
+        "UPLOAD_MAX_BYTES": 1048576,
+        "ATTACHMENT_MAX_BYTES": 10485760,
+        "SMALL_INT": 42,
+        "DECIMAL_VALUE": 3.14,
+        "BOOL_FLAG": True,
+        "PLAIN_STRING": "hello",
+        "TEMPLATE_STRING": "{{ .Release.Name }}-suffix",
+    }
+    payload: dict[str, Any] = {
+        "global": {"environment": "development"},
+        "outboxWorker": {"enabled": True},
+        "notificationsWorker": {"enabled": True},
+    }
+    payload.setdefault(values_key, {})["env"] = extra_env
+    values_file = tmp_path / "env-values.yaml"
+    values_file.write_text(yaml.safe_dump(payload), encoding="utf-8")
+
+    resources = _render_staging("-f", str(values_file), release_name=release_name)
+    deployment = _component_resource(resources, "Deployment", component)
+    env = {
+        item["name"]: item["value"]
+        for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
+        if "value" in item
+    }
+    expected = {
+        "UPLOAD_MAX_BYTES": "1048576",
+        "ATTACHMENT_MAX_BYTES": "10485760",
+        "SMALL_INT": "42",
+        "DECIMAL_VALUE": "3.14",
+        "BOOL_FLAG": "true",
+        "PLAIN_STRING": "hello",
+        "TEMPLATE_STRING": f"{release_name}-suffix",
+    }
+    for name, expected_value in expected.items():
+        assert type(env[name]) is str
+        assert env[name] == expected_value
