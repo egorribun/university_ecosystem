@@ -1152,9 +1152,9 @@ services:
   #
   # Schema files ship in the temporalio/admin-tools image at
   # /etc/temporal/schema/postgresql/v12/{temporal,visibility}/versioned/.
-  # Schema bootstrap is idempotent — running again on an already-bootstrapped
-  # DB is a no-op (per `temporal-sql-tool create-database` semantics; falls
-  # through cleanly if database exists).
+  # Schema bootstrap is idempotent — `update-schema` runs first, and
+  # `setup-schema -v 0.0` runs only when `schema_version` does not exist yet
+  # (SQLSTATE 42P01).
   #
   # `restart: "no"` — this is a one-shot container; once the schema exists,
   # exit 0 + Docker reports `Exited (0)`. file-processor's
@@ -1178,10 +1178,24 @@ services:
         echo "[temporal-admin-tools] Bootstrapping temporal + temporal_visibility schemas..."
         # Databases are created by postgres-databases-init. Keeping schema work
         # here avoids duplicate-database ERROR entries on every normal restart.
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal setup-schema -v 0.0
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal update-schema -d /etc/temporal/schema/postgresql/v12/temporal/versioned
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal_visibility setup-schema -v 0.0
-        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db temporal_visibility update-schema -d /etc/temporal/schema/postgresql/v12/visibility/versioned
+        for spec in temporal:temporal temporal_visibility:visibility; do
+          db="$${spec%%:*}"
+          dir="/etc/temporal/schema/postgresql/v12/$${spec##*:}/versioned"
+          if ! out="$$(temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" update-schema -d "$$dir" 2>&1)"; then
+            case "$$out" in
+              *schema_version*does\ not\ exist*|*42P01*)
+                temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" setup-schema -v 0.0
+                temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u "$$SQL_USER" --pw "$$SQL_PASSWORD" --db "$$db" update-schema -d "$$dir"
+                ;;
+              *)
+                printf '%s\n' "$$out" >&2
+                exit 1
+                ;;
+            esac
+          elif [ -n "$$out" ]; then
+            printf '%s\n' "$$out"
+          fi
+        done
         echo "[temporal-admin-tools] Schema bootstrap complete."
     depends_on:
       postgres-databases-init:
