@@ -18,7 +18,9 @@ import {
   PushSubscribeTimeoutError,
   type PushConnectStatus,
 } from "@/push/pushConnect"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { getConfirmedUserId } from "@/stores/authIdentity"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useTranslation } from "react-i18next"
@@ -82,13 +84,15 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
   // SSR stubs, cache placeholders and hydrating sessions have no identity.
   const confirmedUserId = useAuthStore(getConfirmedUserId)
+  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
   const pushTopicsQuery = useQuery({
     queryKey: ["notifications", "push-topics", confirmedUserId],
     queryFn: async (): Promise<PushTopicsResponse> => {
+      const isSessionCurrent = captureSessionEpoch(sessionEpoch)
       const response = await fetchPushTopics()
       // The session answered for whoever is signed in now; never store that
       // answer under the account this query was started for.
-      if (getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId) {
+      if (getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId || !isSessionCurrent()) {
         throw new PushTopicsAccountChangedError()
       }
       // The local copy only mirrors the server's canonical preference.
@@ -126,6 +130,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const topicStateRef = useRef(topicState)
   const pendingTopicWritesRef = useRef(0)
   const topicWriteTailRef = useRef<Promise<void>>(Promise.resolve())
+  const sessionScopeRef = useRef(0)
+  const actionEpochRef = useRef(0)
   const hasPendingForUser = pendingTopicsOwner !== null && pendingTopicsOwner === confirmedUserId
   if (topicSource !== appliedTopicSource && topicWriteCount === 0) {
     setAppliedTopicSource(topicSource)
@@ -192,7 +198,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
 
   const enableNotifications = useCallback(async () => {
     const owner = confirmedUserId
-    const isSameOwner = () => getConfirmedUserId(useAuthStore.getState()) === owner
+    const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+    const isSameOwner = () =>
+      getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+    if (!isSameOwner()) return
     if (!isPushSupported()) {
       setPushSupported(false)
       notify({ text: t("notifications:messages.browserUnsupported"), severity: "warning" })
@@ -203,6 +212,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       return
     }
 
+    const op = ++actionEpochRef.current
     // Optimistic update: instantly show enabled
     setOptimisticEnabled(true)
     setPushBusy(true)
@@ -245,7 +255,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         droppedEndpoint: droppedEndpointRef.current,
         connect: {
           timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS,
-          onRetry: () => setPushConnectStatus("retrying"),
+          onRetry: () => {
+            if (isSameOwner()) {
+              setPushConnectStatus("retrying")
+            }
+          },
         },
       })
       if (!isSameOwner()) return
@@ -303,17 +317,22 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         })
       }
     } finally {
-      // Whatever the outcome, the optimistic value gives way to the real subscription state.
-      setOptimisticEnabled(null)
-      setPushConnectStatus("idle")
-      setPushBusy(false)
-      setPushInitializing(false)
+      if (actionEpochRef.current === op) {
+        // Whatever the outcome, the optimistic value gives way to the real subscription state.
+        setOptimisticEnabled(null)
+        setPushConnectStatus("idle")
+        setPushBusy(false)
+        setPushInitializing(false)
+      }
     }
-  }, [confirmedUserId, invalidatePushQueries, notify, t])
+  }, [confirmedUserId, invalidatePushQueries, notify, sessionEpoch, t])
 
   const disableNotifications = useCallback(async () => {
     const owner = confirmedUserId
-    const isSameOwner = () => getConfirmedUserId(useAuthStore.getState()) === owner
+    const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+    const isSameOwner = () =>
+      getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+    if (!isSameOwner()) return
     // Optimistic update: instantly show disabled
     setOptimisticEnabled(false)
 
@@ -323,6 +342,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setOptimisticEnabled(null)
       return
     }
+    const op = ++actionEpochRef.current
     setPushBusy(true)
     try {
       const registration = await resolveServiceWorkerRegistration()
@@ -382,10 +402,12 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         notify({ text: t("notifications:messages.disableFailed"), severity: "error" })
       }
     } finally {
-      setOptimisticEnabled(null)
-      setPushBusy(false)
+      if (actionEpochRef.current === op) {
+        setOptimisticEnabled(null)
+        setPushBusy(false)
+      }
     }
-  }, [confirmedUserId, invalidatePushQueries, notify, t])
+  }, [confirmedUserId, invalidatePushQueries, notify, sessionEpoch, t])
 
   // The render closure can lag a write that is still settling, so the intended
   // choice is read from a ref that every toggle updates synchronously.
@@ -397,7 +419,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     (key: NotificationTopicKey) => async (_: ChangeEvent<HTMLInputElement>, checked: boolean) => {
       if (pushBusy || !topicsReady) return
       const owner = confirmedUserId
-      const isSameOwner = () => getConfirmedUserId(useAuthStore.getState()) === owner
+      const isSessionCurrent = captureSessionEpoch(sessionEpoch)
+      const isSameOwner = () =>
+        getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
+      if (!isSameOwner()) return
       const previousState = topicStateRef.current
       const nextState = { ...previousState, [key]: checked }
       const topicsToSend = NOTIFICATION_TOPIC_KEYS.filter((topic) => nextState[topic])
@@ -410,6 +435,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
       pendingExplicitTopicsRef.current = undefined
       setPendingTopicsOwner(null)
+      const writeScope = sessionScopeRef.current
       pendingTopicWritesRef.current += 1
       setTopicWriteCount(pendingTopicWritesRef.current)
       // Writes run one at a time in toggle order, so the server settles on the
@@ -441,8 +467,10 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         }
         notify({ text: t("notifications:messages.updateFailed"), severity: "error" })
       } finally {
-        pendingTopicWritesRef.current -= 1
-        setTopicWriteCount(pendingTopicWritesRef.current)
+        if (sessionScopeRef.current === writeScope) {
+          pendingTopicWritesRef.current -= 1
+          setTopicWriteCount(pendingTopicWritesRef.current)
+        }
         if (isSameOwner()) invalidatePushQueries()
       }
     },
@@ -452,6 +480,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       pushBusy,
       pushSubscription,
       queryClient,
+      sessionEpoch,
       topicsReady,
       notify,
       t,
@@ -521,6 +550,21 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   }, [t])
 
   useEffect(() => {
+    sessionScopeRef.current += 1
+    actionEpochRef.current += 1
+    pendingTopicWritesRef.current = 0
+    topicWriteTailRef.current = Promise.resolve()
+    pendingExplicitTopicsRef.current = undefined
+    droppedEndpointRef.current = undefined
+    setTopicWriteCount(0)
+    setOptimisticEnabled(null)
+    setPushBusy(false)
+    setPushConnectStatus("idle")
+    setPushSubscription(null)
+    setPendingTopicsOwner(null)
+  }, [confirmedUserId, sessionEpoch, sessionGeneration])
+
+  useEffect(() => {
     let active = true
     // A newer device can take this one's place on the server: push is then off here.
     const dropIfReplaced = async (subscription: PushSubscription | null | undefined) => {
@@ -571,7 +615,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       active = false
       pendingExplicitTopicsRef.current = undefined
     }
-  }, [confirmedUserId, refetchTopics])
+  }, [confirmedUserId, refetchTopics, sessionEpoch, sessionGeneration])
 
   return {
     topicKeys: NOTIFICATION_TOPIC_KEYS,
