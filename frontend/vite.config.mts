@@ -191,6 +191,13 @@ export default defineConfig(({ mode }) => {
     ...(rewrite ? { rewrite: (p: string) => p.replace(/^\/api/, "") } : {}),
   })
 
+  // ws-hub serves the chat socket; the backend does not. Beside a bare local
+  // backend it is the hub that start-docker publishes, and any other backend
+  // origin is an edge that routes the path itself.
+  const socketTarget = /^http:\/\/(localhost|127\.0\.0\.1):8000$/.test(target)
+    ? "http://127.0.0.1:8083"
+    : target
+
   // API v1 routes are proxied directly (no rewrite needed)
   // Backend now serves all endpoints under /api/v1
   // When disableProxy is true (E2E tests), don't configure proxy - Playwright handles mocking
@@ -204,7 +211,8 @@ export default defineConfig(({ mode }) => {
         "/media/": mk(),
         "/notifications": mk(),
         "/push": mk(),
-        "/ws": { ...mk(), ws: true }, // WebSocket support for future
+        "/ws/chat": { ...mk(), target: socketTarget }, // must precede "/ws"
+        "/ws": mk(), // the upgrade ticket
       }
 
   const plugins: PluginOption[] = [
@@ -392,10 +400,6 @@ export default defineConfig(({ mode }) => {
         // watched by build-orchestrated.mjs. Emitted modules and their rendered
         // lengths are unchanged; only minified identifier names may shift.
         experimental: { lazyBarrel: true },
-        onwarn(warning, warn) {
-          if (warning.code === "EVAL" && warning.id?.includes("@protobufjs/inquire")) return
-          warn(warning)
-        },
         output: {
           // An icon that several lazy chunks draw becomes a chunk of its own,
           // named after the icon. Its own prefix keeps an icon such as
@@ -488,7 +492,6 @@ export default defineConfig(({ mode }) => {
             if (id.includes("node_modules/maplibre-gl")) return "vendor-map"
             // Leave PDF libraries to Rolldown's dynamic-import chunking; a
             // manual vendor group makes them reachable from the entry graph.
-            if (id.includes("node_modules/protobufjs")) return "vendor-protobuf"
           },
         },
       },

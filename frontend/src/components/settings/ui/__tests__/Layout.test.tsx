@@ -38,28 +38,15 @@ describe("settings layout primitives", () => {
         </SectionCard>
         <SectionCard data-testid="default-card">default card</SectionCard>
         <SectionTitle data-testid="default-title">Default heading</SectionTitle>
-        <SectionTitle component="h3" variant="subtitle2" data-testid="subtitle2">
-          Small heading
+        <SectionTitle variant="subtitle1" data-testid="subtitle1">
+          Subtitle heading
         </SectionTitle>
-        <SectionTitle variant="h6" data-testid="h6">
-          Large heading
-        </SectionTitle>
-        <SectionTitle variant="unknown" data-testid="fallback-title">
-          Fallback heading
-        </SectionTitle>
-        <SectionSubtitle variant="caption" data-testid="caption">
-          Caption
-        </SectionSubtitle>
         <SectionSubtitle data-testid="default-subtitle">Default subtitle</SectionSubtitle>
-        <SectionSubtitle variant="unknown" data-testid="fallback-subtitle">
-          Fallback subtitle
-        </SectionSubtitle>
         <SessionItem data-testid="active-session">Active</SessionItem>
         <SessionItem revoked data-testid="revoked-session">
           Revoked
         </SessionItem>
         <Divider />
-        <Divider flexItem />
       </>
     )
 
@@ -74,31 +61,26 @@ describe("settings layout primitives", () => {
     expect(screen.getByTestId("default-card").className).not.toMatch(/glass|blur|gradient/u)
     expect(screen.getByTestId("default-title")).toHaveClass("font-semibold")
     expect(screen.getByTestId("default-title")).toHaveClass("text-base")
-    expect(screen.getByTestId("subtitle2")).toHaveClass("text-sm")
-    expect(screen.getByTestId("h6")).toHaveClass("text-lg")
-    expect(screen.getByTestId("fallback-title")).toHaveClass("text-base")
-    expect(screen.getByTestId("caption")).toHaveClass("text-xs", "leading-relaxed")
+    expect(screen.getByTestId("subtitle1").tagName).toBe("H2")
+    expect(screen.getByTestId("subtitle1")).toHaveClass("font-semibold", "text-base")
+    expect(screen.getByTestId("subtitle1")).not.toHaveAttribute("variant")
     expect(screen.getByTestId("default-subtitle")).toHaveClass("text-sm", "leading-relaxed")
-    expect(screen.getByTestId("fallback-subtitle")).toHaveClass("text-sm", "leading-relaxed")
     expect(screen.getByTestId("active-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("active-session")).toHaveAttribute("data-revoked", "false")
     expect(screen.getByTestId("revoked-session")).toHaveClass("data-revoked")
     expect(screen.getByTestId("revoked-session")).toHaveAttribute("data-revoked", "true")
     expect(screen.getByTestId("revoked-session")).toHaveStyle({ transform: "translateY(0)" })
-    const separators = screen.getAllByRole("separator")
-    expect(separators[0]).not.toHaveClass("self-stretch")
-    expect(separators[1]).toHaveClass("self-stretch")
+    const separator = screen.getByRole("separator")
+    expect(separator).toHaveClass("h-px", "w-full", "border-0", "bg-border-subtle")
+    expect(separator).not.toHaveClass("self-stretch")
   })
 
-  it("sizes a subtitle at text-sm by default and for body2, and at text-xs only for a caption", () => {
+  it("sizes a subtitle at text-sm by default and for body2", () => {
     render(
       <>
         <SectionSubtitle data-testid="implicit">Implicit body</SectionSubtitle>
         <SectionSubtitle variant="body2" data-testid="body2">
           Body two
-        </SectionSubtitle>
-        <SectionSubtitle variant="caption" data-testid="small-print">
-          Small print
         </SectionSubtitle>
       </>
     )
@@ -107,27 +89,12 @@ describe("settings layout primitives", () => {
       expect(screen.getByTestId(id)).toHaveClass("text-sm")
       expect(screen.getByTestId(id)).not.toHaveClass("text-xs")
     }
-    expect(screen.getByTestId("small-print")).toHaveClass("text-xs")
-    expect(screen.getByTestId("small-print")).not.toHaveClass("text-sm")
+    expect(screen.getByTestId("body2")).not.toHaveAttribute("variant")
   })
 
-  it("keeps the flex-item stretch off a divider unless it is a flex item", () => {
-    render(
-      <>
-        <Divider />
-        <Divider flexItem />
-      </>
-    )
-
-    const [plain, flexItem] = screen.getAllByRole("separator")
-    const plainClasses = [...plain!.classList].sort()
-    expect(plainClasses).not.toContain("self-stretch")
-    // The flex item differs from the plain divider by the stretch alone.
-    expect([...flexItem!.classList].sort()).toEqual([...plainClasses, "self-stretch"].sort())
-  })
-
-  it("washes the accordion header on hover and dims its chevron only while expansion is blocked", () => {
-    render(
+  it("washes the accordion header on hover and dims its chevron only while expansion is blocked", async () => {
+    const user = userEvent.setup()
+    const accordionGroup = (lockedButOpenDisabled: boolean) => (
       <>
         <AccordionSection title="Open section">
           <span>Open body</span>
@@ -135,11 +102,14 @@ describe("settings layout primitives", () => {
         <AccordionSection title="Locked section" disableExpansion>
           <span>Locked body</span>
         </AccordionSection>
-        <AccordionSection title="Locked but open" disableExpansion defaultExpanded>
+        <AccordionSection title="Locked but open" disableExpansion={lockedButOpenDisabled}>
           <span>Opened body</span>
         </AccordionSection>
       </>
     )
+    const { rerender } = render(accordionGroup(false))
+    await user.click(screen.getByRole("button", { name: "Locked but open" }))
+    rerender(accordionGroup(true))
     const header = (name: string) =>
       screen.getByRole("button", { name }).closest("h3")!.parentElement!
     const chevron = (name: string) => screen.getByRole("button", { name }).querySelector("svg")!
@@ -179,14 +149,9 @@ describe("settings layout primitives", () => {
   it("expands and collapses accordion sections with optional subtitles", async () => {
     const user = userEvent.setup()
     render(
-      <>
-        <AccordionSection title="Collapsed" subtitle="Details">
-          <span>Collapsed body</span>
-        </AccordionSection>
-        <AccordionSection title="Expanded" defaultExpanded>
-          <span>Expanded body</span>
-        </AccordionSection>
-      </>
+      <AccordionSection title="Collapsed" subtitle="Details">
+        <span>Collapsed body</span>
+      </AccordionSection>
     )
 
     const panelOf = (button: HTMLElement) =>
@@ -218,10 +183,6 @@ describe("settings layout primitives", () => {
     await user.click(collapsedButton)
     expect(collapsedButton).toHaveAttribute("aria-expanded", "false")
     expect(panelOf(collapsedButton)).toHaveAttribute("hidden")
-
-    const expandedButton = screen.getByRole("button", { name: "Expanded" })
-    expect(expandedButton).toHaveAttribute("aria-expanded", "true")
-    expect(panelOf(expandedButton)).not.toHaveAttribute("hidden")
   })
 
   it("does not create an empty subtitle element", () => {

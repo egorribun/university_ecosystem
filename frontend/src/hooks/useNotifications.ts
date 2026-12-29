@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react"
+import { useTranslation } from "react-i18next"
 import {
   useInfiniteQuery,
   useMutation,
@@ -10,6 +11,7 @@ import {
 import { logWarning } from "@/app/logger"
 import { requestReadOfSeenEntries, useReadingChatId, useUncountedChatId } from "@/hooks/chatReading"
 import { useAuthBootstrapPending, useAuthBootstrapQueryGate } from "@/contexts/AuthBootstrapContext"
+import { PUSH_NOTIFICATION_MESSAGE_TYPE } from "@/constants/serviceWorkerMessages"
 import { resolveNotificationAppPath } from "@/notifications/contract"
 import {
   getCurrentPushUserId,
@@ -60,6 +62,10 @@ type ScheduleCheck = {
 }
 
 const scheduleChecks = new WeakMap<QueryClient, ScheduleCheck>()
+
+// The language the cached list was asked for in: the server words every entry in
+// the language of the request. Per client, so that several bells reload it once.
+const listLanguages = new WeakMap<QueryClient, string>()
 
 function shareScheduleCheck(qc: QueryClient, ownerId: string | null): Promise<ScheduleCheckReply> {
   const current = scheduleChecks.get(qc)
@@ -194,6 +200,8 @@ function flattenNotificationPages(data: NotificationPages): NormalizedNotificati
 
 export function useNotifications() {
   const qc = useQueryClient()
+  const { i18n } = useTranslation()
+  const language = i18n.language
   const bootstrapPending = useAuthBootstrapPending()
   const gate = useAuthBootstrapQueryGate(qc, NOTIFICATIONS_QUERY_KEY)
   const identity = useSyncExternalStore(
@@ -375,6 +383,17 @@ export function useNotifications() {
     meta: { persist: false },
   })
 
+  // A switch of the language reloads the list at once, not at the next interval.
+  useEffect(() => {
+    const listed = listLanguages.get(qc)
+    listLanguages.set(qc, language)
+    if (listed === undefined || listed === language) return
+    // A request already on its way still asks for the old language.
+    void qc
+      .cancelQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+      .then(() => qc.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY }))
+  }, [language, qc])
+
   // Ask the server to generate reminders for classes about to start, in case
   // the background worker is idle. The server matches lessons by weekday and
   // time in the campus zone; nothing is compared on the client. The reply is the
@@ -412,7 +431,7 @@ export function useNotifications() {
         recipientUserId?: unknown
       }
       if (
-        message.type !== "PUSH_NOTIFICATION" ||
+        message.type !== PUSH_NOTIFICATION_MESSAGE_TYPE ||
         typeof message.notificationId !== "string" ||
         typeof message.recipientUserId !== "string" ||
         message.recipientUserId !== getCurrentPushUserId()

@@ -143,34 +143,6 @@ def _coerce_bool(value: Any) -> bool:
     return bool(value)
 
 
-def _coerce_int(value: Any, default: int = 0) -> int:
-    """Coerce arbitrary values to integers, falling back to ``default``."""
-
-    if value is None:
-        return default
-    if isinstance(value, bool):
-        return int(value)
-    if isinstance(value, int):
-        return value
-    try:
-        if isinstance(value, float):
-            return int(value)
-        text = str(value).strip()
-    except (
-        Exception
-    ):  # RZ-22-01-JUSTIFIED: handler-nak — safe int parsing returns default
-        return default
-    if not text:
-        return default
-    try:
-        return int(text)
-    except ValueError:
-        try:
-            return int(float(text))
-        except (TypeError, ValueError):
-            return default
-
-
 def _encode_cursor(dt: datetime, nid: uuid.UUID | int | str) -> str:
     aware = _ensure_utc(dt)
     return encode_datetime_cursor(aware, str(nid))

@@ -30,6 +30,7 @@ import {
   uploadStoryCover,
 } from "@/api/stories"
 import apiClient from "@/api/client"
+import { IMAGE_UPLOAD_ACCEPT, imageUploadRefusal } from "@/constants/uploads"
 import { useLocaleFormatters } from "@/i18n/formatters"
 import { formatCampusDate } from "@/utils/campusTimezone"
 import { cn } from "@/utils/cn"
@@ -55,17 +56,10 @@ import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 const STORY_DATE_TIME_OPTIONS: Intl.DateTimeFormatOptions = {
   dateStyle: "medium",
   timeStyle: "short",
+  hourCycle: "h23",
 }
 // Like the server default, a new story lasts 24 hours.
 const STORY_DEFAULT_LIFETIME_MS = 24 * 60 * 60 * 1000
-const ALLOWED_STORY_COVER_TYPES = new Set([
-  "image/png",
-  "image/jpeg",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-])
-const STORY_COVER_ACCEPT = "image/png,image/jpeg,image/webp,image/gif,image/avif"
 
 type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirationAfterPublish"
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
@@ -98,6 +92,8 @@ function getErrorMessage(error: unknown, fallback: string) {
       if (typeof detail === "string") return detail
       if (typeof detail.detail === "string") return detail.detail
     }
+    // The transport's own message is English and names no cause.
+    return fallback
   }
   if (error instanceof Error && error.message) return error.message
   return fallback
@@ -127,6 +123,43 @@ const createInitialFormState = (): StoryFormState => {
   }
 }
 
+function useStoryCoverUpload(onPick: (refusal: ReturnType<typeof imageUploadRefusal>) => void) {
+  const [coverFile, setCoverFile] = useState<File | null>(null)
+  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (coverPreview) URL.revokeObjectURL(coverPreview)
+    }
+  }, [coverPreview])
+
+  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]
+    if (!file) return
+    const refusal = imageUploadRefusal(file)
+    onPick(refusal)
+    if (refusal) {
+      event.target.value = ""
+      return
+    }
+    setCoverFile(file)
+    // The effect cleanup revokes the preview this one replaces.
+    setCoverPreview(URL.createObjectURL(file))
+  }
+
+  const resetCover = () => {
+    setCoverFile(null)
+    if (coverPreview) {
+      URL.revokeObjectURL(coverPreview)
+      setCoverPreview(null)
+    }
+    if (fileInputRef.current) fileInputRef.current.value = ""
+  }
+
+  return { coverFile, coverPreview, fileInputRef, handleCoverChange, resetCover }
+}
+
 type StoryAdminItemProps = {
   story: StoryItem
   nowTick: Date
@@ -136,29 +169,29 @@ type StoryAdminItemProps = {
 }
 
 function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
-  const { t } = useTranslation(["stories", "common"])
+  const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
   const [actionError, setActionError] = useState<string | null>(null)
   const [savingTime, setSavingTime] = useState(false)
-  const [coverFile, setCoverFile] = useState<File | null>(null)
-  const [coverPreview, setCoverPreview] = useState<string | null>(null)
+  const {
+    coverFile,
+    coverPreview,
+    fileInputRef,
+    handleCoverChange,
+    resetCover: handleCoverReset,
+  } = useStoryCoverUpload((refusal) => {
+    if (refusal) setActionError(t(refusal))
+  })
   const [updatingCover, setUpdatingCover] = useState(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
     setPublishedAt(story.published_at)
     setExpiresAt(story.expires_at)
   }, [story.published_at, story.expires_at])
-
-  useEffect(() => {
-    return () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview)
-    }
-  }, [coverPreview])
 
   const timeLeft = useMemo(
     () => formatTimeLeft(story.expires_at, nowTick, localeCode),
@@ -190,28 +223,6 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     } finally {
       setSavingTime(false)
     }
-  }
-
-  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setActionError(t("stories:errors.invalidFileType"))
-      event.target.value = ""
-      return
-    }
-    setCoverFile(file)
-    // The effect cleanup revokes the preview this one replaces.
-    setCoverPreview(URL.createObjectURL(file))
-  }
-
-  const handleCoverReset = () => {
-    setCoverFile(null)
-    if (coverPreview) {
-      URL.revokeObjectURL(coverPreview)
-      setCoverPreview(null)
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
@@ -353,7 +364,7 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
                   </Button>
                   <input
                     type="file"
-                    accept={STORY_COVER_ACCEPT}
+                    accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
@@ -475,7 +486,7 @@ function StoriesAdminSession({
   user: UserState
   sessionSnapshot: string
 }) {
-  const { t } = useTranslation(["stories", "common"])
+  const { t } = useTranslation(["stories", "common", "news"])
   const { localeCode } = useLocaleFormatters()
   const timeZone = useCampusDisplayTimezone()
   const isAdmin = user?.role === "admin"
@@ -483,12 +494,16 @@ function StoriesAdminSession({
   const [stories, setStories] = useState<StoryItem[]>([])
   const [loading, setLoading] = useState(false)
   const [formState, setFormState] = useState<StoryFormState>(() => createInitialFormState())
-  const [coverFile, setCoverFile] = useState<File | null>(null)
-  const [coverPreview, setCoverPreview] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const {
+    coverFile,
+    coverPreview,
+    fileInputRef,
+    handleCoverChange,
+    resetCover: resetCoverOnly,
+  } = useStoryCoverUpload((refusal) => setFormError(refusal ? t(refusal) : null))
   const [formSuccess, setFormSuccess] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
-  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [listError, setListError] = useState<string | null>(null)
   const latestListRequest = useRef(0)
   const mounted = useRef(false)
@@ -499,11 +514,6 @@ function StoriesAdminSession({
       latestListRequest.current += 1
     }
   }, [])
-  useEffect(() => {
-    return () => {
-      if (coverPreview) URL.revokeObjectURL(coverPreview)
-    }
-  }, [coverPreview])
 
   const fetchStories = useCallback(async () => {
     if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
@@ -537,28 +547,6 @@ function StoriesAdminSession({
 
   const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
-  }
-
-  const handleCoverChange = (event: ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    if (!file) return
-    if (!ALLOWED_STORY_COVER_TYPES.has(file.type)) {
-      setFormError(t("stories:errors.invalidFileType"))
-      event.target.value = ""
-      return
-    }
-    setCoverFile(file)
-    // The effect cleanup revokes the preview this one replaces.
-    setCoverPreview(URL.createObjectURL(file))
-  }
-
-  const resetCoverOnly = () => {
-    setCoverFile(null)
-    if (coverPreview) {
-      URL.revokeObjectURL(coverPreview)
-      setCoverPreview(null)
-    }
-    if (fileInputRef.current) fileInputRef.current.value = ""
   }
 
   const resetForm = () => {
@@ -712,7 +700,7 @@ function StoriesAdminSession({
                     </Button>
                     <input
                       type="file"
-                      accept={STORY_COVER_ACCEPT}
+                      accept={IMAGE_UPLOAD_ACCEPT}
                       hidden
                       aria-label={t("common:buttons.uploadPhoto")}
                       onChange={handleCoverChange}
@@ -800,9 +788,12 @@ function StoriesAdminSession({
                 <CircularProgress size={32} />
               </div>
             ) : stories.length === 0 ? (
-              <div className="rounded-xl border border-dashed border-border-subtle py-16 text-center">
-                <p className="text-sm text-text-secondary">{t("stories:list.empty")}</p>
-              </div>
+              // After a failed load nothing is known about the list: the alert above is all.
+              !listError && (
+                <div className="rounded-xl border border-dashed border-border-subtle py-16 text-center">
+                  <p className="text-sm text-text-secondary">{t("stories:list.empty")}</p>
+                </div>
+              )
             ) : (
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {stories.map((story) => (

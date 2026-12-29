@@ -16,11 +16,9 @@ from sqlalchemy.exc import IntegrityError
 import app.api.auth.mfa as mfa_api
 import app.api.notifications as notifications_api
 import app.api.users as users_api
-import app.api.websocket as websocket_api
 import app.core.database as database_core
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
-import app.graphql.extensions as graphql_extensions
 import app.routers.notifications as push_router
 from app.core.localization import translate
 from tests.conftest import call_injected
@@ -435,28 +433,6 @@ async def test_request_metrics_middleware_exception():
             await middleware(scope, receive, send)
 
 
-def test_record_system_metrics_gputil():
-    gpu_metric = MagicMock()
-    with (
-        patch.object(metrics_core, "_CPU_LOAD", None),
-        patch.object(metrics_core, "_GPU_LOAD", gpu_metric),
-        patch("app.core.metrics._load_gputil") as mock_gputil,
-    ):
-        gpu = MagicMock()
-        gpu.id = 0
-        gpu.name = "Tesla V100"
-        gpu.load = 0.5
-        mock_gputil.return_value.getGPUs.return_value = [gpu]
-
-        assert (metrics_core._record_system_metrics()) is None
-
-    mock_gputil.assert_called_once_with()
-    mock_gputil.return_value.getGPUs.assert_called_once_with()
-    gpu_metric.clear.assert_called_once_with()
-    gpu_metric.labels.assert_called_once_with(index="0", name="Tesla V100")
-    gpu_metric.labels.return_value.set.assert_called_once_with(50.0)
-
-
 # ----------------------------------------------------
 # 6. app/core/observability.py
 # ----------------------------------------------------
@@ -474,16 +450,6 @@ def test_observability_resolve_current_trace_id_fallback():
         assert tid is None
 
 
-# ----------------------------------------------------
-# 7. app/core/database.py
-# ----------------------------------------------------
-
-
-def test_database_adapt_datetime():
-    dt = datetime(2026, 1, 1, 12, 0, 0)
-    assert database_core.adapt_datetime(dt) == "2026-01-01T12:00:00"
-
-
 def test_database_set_sqlite_pragma():
     conn = MagicMock()
     cursor = MagicMock()
@@ -494,92 +460,6 @@ def test_database_set_sqlite_pragma():
         cursor.execute.assert_any_call("PRAGMA journal_mode=WAL")
         cursor.execute.assert_any_call("PRAGMA foreign_keys=ON")
         cursor.close.assert_called_once()
-
-
-# ----------------------------------------------------
-# 8. app/api/websocket.py
-# ----------------------------------------------------
-
-
-def test_websocket_audit_context():
-    ws = MagicMock()
-    ws.url.path = "/ws/chat"
-    ws.client = None
-    ctx = websocket_api._get_websocket_audit_context(ws)
-    assert ctx["ws_path"] == "/ws/chat"
-    assert ctx["ws_client"] is None
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_connect_rejected():
-    ws = MagicMock()
-    ws.headers = {}
-    ws.query_params = {}
-    ws.cookies = {}
-    ws.close = AsyncMock()
-    from app.models import User
-
-    user = User(id=uuid.uuid4())
-    session_jti = "some-session-jti"
-    existing_connection = MagicMock()
-    active_connections = websocket_api.manager.active_connections
-    assert user.id not in active_connections
-    active_connections[user.id] = {existing_connection}
-
-    authenticate_upgrade = AsyncMock(return_value=(user, session_jti, None))
-    connect = AsyncMock(wraps=websocket_api.manager.connect)
-    update_last_seen = AsyncMock()
-    broadcast_presence = AsyncMock()
-
-    try:
-        with (
-            patch(
-                "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-                authenticate_upgrade,
-            ),
-            patch.object(websocket_api.manager, "connect", new=connect),
-            patch("app.api.ws.connection_manager.settings") as ws_settings,
-            patch("app.api.websocket.metrics.inc_ws_connections") as inc_connections,
-            patch("app.api.websocket._update_last_seen", update_last_seen),
-            patch.object(
-                websocket_api.manager, "broadcast_presence", new=broadcast_presence
-            ),
-        ):
-            ws_settings.ws_max_connections_per_user = 1
-            await websocket_api.websocket_chat(ws)
-
-        authenticate_upgrade.assert_awaited_once_with(ws)
-        connect.assert_awaited_once_with(
-            ws, user.id, subprotocol=None, session_jti=session_jti
-        )
-        ws.close.assert_awaited_once_with(code=1008, reason="Connection limit exceeded")
-        ws.accept.assert_not_called()
-        inc_connections.assert_not_called()
-        update_last_seen.assert_not_awaited()
-        broadcast_presence.assert_not_awaited()
-        assert active_connections[user.id] == {existing_connection}
-    finally:
-        active_connections.pop(user.id, None)
-
-
-# ----------------------------------------------------
-# 9. app/graphql/extensions.py
-# ----------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_increment_user_cost_redis_error():
-    mock_redis = MagicMock()
-    mock_redis.pipeline.side_effect = ConnectionError("redis-down")
-
-    with patch("app.deps.cache.get_cache_client", AsyncMock(return_value=mock_redis)):
-        cost1 = await graphql_extensions._increment_user_cost("user1", 10, 12345)
-        assert cost1 == 10
-        cost2 = await graphql_extensions._increment_user_cost("user1", 15, 12345)
-        assert cost2 == 25
-
-        cost3 = await graphql_extensions._increment_user_cost("user1", 5, 12346)
-        assert cost3 == 5
 
 
 # ----------------------------------------------------

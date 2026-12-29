@@ -44,8 +44,6 @@ from app.auth.mfa.lifecycle import (
     retire_push_subscriptions,
     retire_sign_in_push_subscriptions,
     revoke_sibling_sessions_for_factor_change,
-    user_has_active_factor,
-    user_has_confirmed_interactive_factor,
 )
 from app.auth.mfa.recovery import (
     count_remaining_recovery_codes,
@@ -61,14 +59,12 @@ from app.auth.mfa.totp import (
     disable_totp,
     start_totp_enrollment,
     start_totp_verification,
-    verify_totp,
     verify_totp_for_user,
 )
 from app.auth.mfa.trusted_device import (
     _base64url_decode,
     create_trusted_device_token,
     verify_and_rotate_trusted_device_token,
-    verify_trusted_device_token,
 )
 from app.models import MfaTotpEnrollment, RecoveryCode
 
@@ -118,11 +114,7 @@ __all__ = [
     "revoke_sibling_sessions_for_factor_change",
     "start_totp_enrollment",
     "start_totp_verification",
-    "user_has_active_factor",
-    "user_has_confirmed_interactive_factor",
     "verify_and_rotate_trusted_device_token",
     "verify_recovery_code",
-    "verify_totp",
     "verify_totp_for_user",
-    "verify_trusted_device_token",
 ]

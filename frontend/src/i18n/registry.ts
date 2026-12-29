@@ -92,6 +92,9 @@ export const dynamicTranslationRegistry = {
     "news:form.validation.imageMaxSize",
     "news:form.validation.imageFormats",
   ],
+  // What `imageUploadRefusal` of constants/uploads can answer.
+  imageRefusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
+  refusal: ["news:form.validation.imageFormats", "news:form.validation.imageMaxSize"],
   labelKey: [
     "events:categories.conference",
     "events:categories.lecture",
@@ -234,11 +237,6 @@ export const dynamicTranslationRegistry = {
     "schedule:parity.even",
     "schedule:parity.all",
   ],
-  "config.label": [
-    "common:notifications.relevance.high",
-    "common:notifications.relevance.medium",
-    "common:notifications.relevance.low",
-  ],
   "data.translationKey": [
     "dashboard:weather.conditions.clear",
     "dashboard:weather.conditions.mostlyClear",
@@ -375,4 +373,16 @@ export const dynamicTranslationRegistry = {
     "settings:appearance.theme.hintOptions.light",
   ],
   "dates.error": ["stories:errors.expirationAfterPublish", "stories:errors.invalidDate"],
+  // FeatureErrorBoundary SECTION_TITLE_KEYS: the title of the failed section.
+  sectionTitleKey: [
+    "navigation:menu.activity",
+    "navigation:menu.audit",
+    "navigation:menu.featureFlags",
+    "navigation:menu.notificationsAdmin",
+    "navigation:menu.users",
+    "navigation:menu.map",
+    "messenger:title",
+    "navigation:menu.news",
+    "navigation:menu.schedule",
+  ],
 } as const satisfies DynamicTranslationRegistry

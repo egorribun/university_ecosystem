@@ -21,10 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ActiveSession
 from app.repositories import session_repository
-from app.repositories.session_repository import (
-    SessionRepository,
-    get_session_repository,
-)
+from app.repositories.session_repository import SessionRepository
 
 # Sentinel so callers can pass an explicit ``last_seen_at=None`` (to exercise the
 # "never seen" branch of cleanup_expired) without the helper defaulting it to
@@ -64,15 +61,6 @@ async def _add(
 
 
 @pytest.mark.asyncio
-async def test_get_session_repository_factory_returns_instance(db_session):
-    built = get_session_repository(db_session)
-    assert isinstance(built, SessionRepository)
-    assert built.db is db_session
-    assert built.model is ActiveSession
-    assert built.dto_class.__name__ == "ActiveSessionDTO"
-
-
-@pytest.mark.asyncio
 async def test_get_by_jti_hit_and_miss(repo, db_session, user_factory):
     user = await user_factory()
     now = datetime.now(UTC)
@@ -89,44 +77,6 @@ async def test_get_by_jti_hit_and_miss(repo, db_session, user_factory):
     assert fetched.jti == "jti-1"
     assert fetched.user_id == user.id
     assert await repo.get_by_jti("missing") is None
-
-
-@pytest.mark.asyncio
-async def test_touch_updates_last_seen(repo, db_session, user_factory):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    session = await _add(
-        db_session,
-        user.id,
-        jti="touch",
-        created_at=now,
-        expires_at=now + timedelta(hours=1),
-        last_seen_at=now - timedelta(hours=2),
-    )
-    before = await repo.get_by_jti("touch")
-    await repo.touch(session.id)
-    after = await repo.get_by_jti("touch")
-    assert before.last_seen_at is not None
-    assert after.last_seen_at is not None
-    assert after.last_seen_at > before.last_seen_at
-
-
-@pytest.mark.asyncio
-async def test_touch_by_jti_updates_last_seen(repo, db_session, user_factory):
-    user = await user_factory()
-    now = datetime.now(UTC)
-    await _add(
-        db_session,
-        user.id,
-        jti="touch-jti",
-        created_at=now,
-        expires_at=now + timedelta(hours=1),
-        last_seen_at=now - timedelta(hours=2),
-    )
-    before = await repo.get_by_jti("touch-jti")
-    await repo.touch_by_jti("touch-jti")
-    after = await repo.get_by_jti("touch-jti")
-    assert after.last_seen_at > before.last_seen_at
 
 
 @pytest.mark.asyncio
@@ -196,25 +146,6 @@ async def _revocation_times(db_session):
         select(ActiveSession.id, ActiveSession.revoked_at)
     )
     return dict(result.all())
-
-
-@pytest.mark.asyncio
-async def test_revoke_only_owned_active_session(repo, db_session, revocation_sessions):
-    owner, other, sessions = revocation_sessions
-    before = await _revocation_times(db_session)
-    target = sessions["laptop"].id
-
-    assert await repo.revoke(target, other.id) is False
-    assert await _revocation_times(db_session) == before
-    assert await repo.revoke(target, owner.id) is True
-    after = await _revocation_times(db_session)
-    assert after[target] is not None
-    assert {key: value for key, value in after.items() if key != target} == {
-        key: value for key, value in before.items() if key != target
-    }
-    assert await repo.revoke(target, owner.id) is False
-    assert await repo.revoke(uuid.uuid4(), owner.id) is False
-    assert await _revocation_times(db_session) == after
 
 
 @pytest.mark.asyncio
@@ -301,15 +232,14 @@ async def test_last_seen_map_holds_the_newest_live_moment_of_each_asked_user(
 
 
 @pytest.mark.asyncio
-async def test_revocations_and_touches_are_stamped_in_utc(
+async def test_revocations_are_stamped_in_utc(
     repo, db_session, user_factory, monkeypatch
 ):
     monkeypatch.setattr(session_repository, "datetime", _FrozenClock)
-    users = [await user_factory() for _ in range(3)]
+    users = [await user_factory() for _ in range(2)]
     before = _FROZEN_NOW - timedelta(days=1)
-    rows = {}
-    for jti, user in zip(("one", "except", "all"), users, strict=True):
-        rows[jti] = await _add(
+    for jti, user in zip(("except", "all"), users, strict=True):
+        await _add(
             db_session,
             user.id,
             jti=jti,
@@ -317,15 +247,8 @@ async def test_revocations_and_touches_are_stamped_in_utc(
             expires_at=_FROZEN_NOW + timedelta(hours=1),
         )
 
-    await repo.touch_by_jti("one")
-    touched = await db_session.execute(
-        select(ActiveSession.last_seen_at).where(ActiveSession.jti == "one")
-    )
-    assert _naive(touched.scalar_one()) == _naive(_FROZEN_NOW)
-
-    assert await repo.revoke(rows["one"].id, users[0].id) is True
-    assert await repo.revoke_all_except(users[1].id, uuid.uuid4()) == 1
-    assert await repo.revoke_all_for_user(users[2].id) == 1
+    assert await repo.revoke_all_except(users[0].id, uuid.uuid4()) == 1
+    assert await repo.revoke_all_for_user(users[1].id) == 1
     revoked = await _revocation_times(db_session)
     assert {_naive(moment) for moment in revoked.values()} == {_naive(_FROZEN_NOW)}
 
@@ -346,6 +269,5 @@ class _FlushingDatabase:
 async def test_a_driver_that_reports_no_row_count_revokes_nothing():
     repo = SessionRepository(_FlushingDatabase())
 
-    assert await repo.revoke(uuid.uuid4(), uuid.uuid4()) is False
     assert await repo.revoke_all_except(uuid.uuid4(), uuid.uuid4()) == 0
     assert await repo.revoke_all_for_user(uuid.uuid4()) == 0

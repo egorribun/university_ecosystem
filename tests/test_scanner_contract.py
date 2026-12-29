@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import io
-import secrets
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
+import clamd
 import pytest
 import yaml
 from fastapi import HTTPException, UploadFile
@@ -18,6 +19,7 @@ from app.core.circuit_breaker import CircuitBreaker, CircuitBreakerConfig
 from app.core.config import Settings
 from app.services import file_scanner
 from app.services.chat import attachment_service
+from app.utils import files as file_utils
 from tests.test_settings_integration_environment import (
     _clear_secret_file_inputs,
     _valid_production_settings,
@@ -48,7 +50,6 @@ def _settings_from_environment(
     if environment in {"production", "staging"}:
         values.update(_valid_production_settings())
         del values["event_file_scanner_enabled"]
-        values["elasticsearch_password"] = secrets.token_urlsafe(32)
     else:
         values["_allow_missing"] = True
     return settings_type(**values)
@@ -129,7 +130,7 @@ async def test_chat_upload_never_reaches_storage_during_a_scanner_outage(
     )
     calls = 0
 
-    async def unavailable_connection(*_args: object, **_kwargs: object) -> Any:
+    def unavailable_connection(*_args: object) -> Any:
         nonlocal calls
         calls += 1
         raise OSError("synthetic scanner outage")
@@ -137,11 +138,16 @@ async def test_chat_upload_never_reaches_storage_during_a_scanner_outage(
     persist = AsyncMock()
     monkeypatch.setattr(file_scanner, "settings", settings)
     monkeypatch.setattr(file_scanner, "_clamav_circuit_breaker", breaker)
-    monkeypatch.setattr(file_scanner.asyncio, "open_connection", unavailable_connection)
-    monkeypatch.setattr(attachment_service, "save_attachment", persist)
+    monkeypatch.setattr(clamd.ClamdNetworkSocket, "instream", unavailable_connection)
+    monkeypatch.setattr(
+        file_utils,
+        "_get_storage_backend",
+        lambda: SimpleNamespace(save_file=persist),
+    )
 
     for _ in range(2):
-        upload = UploadFile(file=io.BytesIO(b"synthetic document"), filename="note.txt")
+        # A real PDF head: the upload has to pass the type check to be scanned.
+        upload = UploadFile(file=io.BytesIO(b"%PDF-1.7\nnote"), filename="note.pdf")
         try:
             with pytest.raises(HTTPException) as exc_info:
                 await attachment_service.ChatAttachmentService().process_upload(
@@ -195,7 +201,9 @@ def test_env_example_identifies_actual_spicedb_and_profiling_consumers(
     )
     settings = Settings(_env_file=dotenv, _allow_missing=True)
     monkeypatch.setattr(spicedb, "settings", settings)
-    assert spicedb.SpiceDBClient()._endpoint == "spicedb.synthetic.invalid:1234"
+    assert spicedb.settings.spicedb_endpoint == "spicedb.synthetic.invalid:1234"
+    host, port, _use_ssl = spicedb._parse_endpoint(spicedb.settings.spicedb_endpoint)
+    assert (host, port) == ("spicedb.synthetic.invalid", 1234)
     assert isinstance(profiling.get_profiler(), profiling.NoOpProfiler)
 
     monkeypatch.setenv("ENABLE_PROFILING", "true")

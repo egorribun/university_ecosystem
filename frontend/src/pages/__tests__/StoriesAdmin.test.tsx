@@ -681,7 +681,8 @@ describe("StoriesAdmin", () => {
     render(<StoriesAdmin />)
 
     expect(await screen.findByRole("alert")).toHaveTextContent("story service unavailable")
-    expect(screen.getByText("stories:list.empty")).toBeInTheDocument()
+    // Nothing is known about the list after a failed load.
+    expect(screen.queryByText("stories:list.empty")).not.toBeInTheDocument()
   })
 
   it("normalizes a non-array list response to the empty state", async () => {
@@ -999,7 +1000,7 @@ describe("StoriesAdmin", () => {
     fireEvent.change(itemInputs.at(-1)!, {
       target: { files: [new File(["not-an-image"], "story.txt", { type: "text/plain" })] },
     })
-    expect(screen.getByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(screen.getByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
 
     fireEvent.change(itemInputs.at(-1)!, {
       target: { files: [new File(["image"], "story.png", { type: "image/png" })] },
@@ -1316,7 +1317,23 @@ describe("StoriesAdmin", () => {
     fireEvent.change(createCoverInput, {
       target: { files: [new File(["hello"], "notes.txt", { type: "text/plain" })] },
     })
-    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
+    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
+  })
+
+  it("says that a cover above 5 MB is too large and uploads nothing", async () => {
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    render(<StoriesAdmin />)
+    expect(await screen.findByText(story.title)).toBeInTheDocument()
+    const huge = new File([new Uint8Array(5 * 1024 * 1024 + 1)], "huge.png", {
+      type: "image/png",
+    })
+
+    fireEvent.change(screen.getByLabelText("stories:list.actions.pickCover"), {
+      target: { files: [huge] },
+    })
+
+    expect(screen.getByRole("alert")).toHaveTextContent("news:form.validation.imageMaxSize")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
   })
 
@@ -1325,7 +1342,7 @@ describe("StoriesAdmin", () => {
     render(<StoriesAdmin />)
     expect(await screen.findByText(story.title)).toBeInTheDocument()
 
-    const expectedAccept = "image/png,image/jpeg,image/webp,image/gif,image/avif"
+    const expectedAccept = "image/jpeg,image/png,image/webp"
     const createCoverInput = screen.getByLabelText("common:buttons.uploadPhoto") as HTMLInputElement
     const itemCoverInput = screen.getByLabelText(
       "stories:list.actions.pickCover"
@@ -1336,12 +1353,14 @@ describe("StoriesAdmin", () => {
 
     const svgFile = new File(["<svg/>"], "vector.svg", { type: "image/svg+xml" })
     fireEvent.change(createCoverInput, { target: { files: [svgFile] } })
-    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.invalidFileType")
+    expect(await screen.findByRole("alert")).toHaveTextContent("news:form.validation.imageFormats")
     expect(createCoverInput.value).toBe("")
 
     fireEvent.change(itemCoverInput, { target: { files: [svgFile] } })
     expect(
-      screen.getAllByRole("alert").some((el) => el.textContent === "stories:errors.invalidFileType")
+      screen
+        .getAllByRole("alert")
+        .some((el) => el.textContent === "news:form.validation.imageFormats")
     ).toBe(true)
     expect(itemCoverInput.value).toBe("")
     expect(mocks.uploadStoryCover).not.toHaveBeenCalled()

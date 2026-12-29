@@ -7,9 +7,6 @@ package main
 // client.
 //
 // ⚠ Invariants that keep this safe:
-//   - setupRouter is called EXACTLY ONCE in this package: ginprometheus.NewPrometheus
-//     registers gin metrics on the global registry and panics on a second call,
-//     and SetListenAddress(":9102") spawns a real (leaked-until-exit) listener.
 //   - cfg must be valid or setupRouter calls os.Exit(1): BackendURL must parse and
 //     JWTSecret must be ≥32 chars.
 //   - An in-process Redis supplies both rate limiting and revocation checks;
@@ -19,7 +16,6 @@ package main
 
 import (
 	"context"
-	"flag"
 	"io"
 	"log/slog"
 	"net/http"
@@ -31,39 +27,12 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/prometheus/client_golang/prometheus"
-	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
 )
-
-func TestConfigureGinPrometheus(t *testing.T) {
-	oldFlags := flag.CommandLine
-	flag.CommandLine = flag.NewFlagSet("gateway-test", flag.ContinueOnError)
-	t.Cleanup(func() { flag.CommandLine = oldFlags })
-	oldMode := gin.Mode()
-	gin.SetMode(gin.ReleaseMode)
-	t.Cleanup(func() { gin.SetMode(oldMode) })
-	t.Setenv("GIN_MODE", "release")
-	previousRegisterer := prometheus.DefaultRegisterer
-	registry := prometheus.NewRegistry()
-	prometheus.DefaultRegisterer = registry
-	t.Cleanup(func() { prometheus.DefaultRegisterer = previousRegisterer })
-	router := gin.New()
-	setupGinPrometheusFunc(router)
-	router.GET("/audit428-metrics", func(c *gin.Context) { c.Status(http.StatusNoContent) })
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/audit428-metrics", nil))
-	require.Equal(t, http.StatusNoContent, response.Code)
-
-	metrics := httptest.NewRecorder()
-	promhttp.HandlerFor(registry, promhttp.HandlerOpts{}).ServeHTTP(metrics, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
-	require.Equal(t, http.StatusOK, metrics.Code)
-	require.Regexp(t, `gin_requests_total\{code="204",handler="[^"]*",host="[^"]*",method="GET",url="/audit428-metrics"\} 1(?:\.0+)?\n`, metrics.Body.String())
-}
 
 func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 	mr := miniredis.RunT(t)
@@ -135,23 +104,6 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 		}
 	})
 
-	t.Run("CWV routes require a JWT at the edge", func(t *testing.T) {
-		for _, probe := range []struct {
-			method string
-			path   string
-		}{
-			{method: http.MethodGet, path: "/api/v1/cwv/export"},
-			{method: http.MethodPost, path: "/api/v1/cwv/envelope"},
-			{method: http.MethodPost, path: "/api/v1/cwv/observations"},
-		} {
-			rec := httptest.NewRecorder()
-			req := httptest.NewRequestWithContext(t.Context(), probe.method, probe.path, nil)
-			req.Header.Set("Authorization", "Bearer not-an-application-token")
-			router.ServeHTTP(rec, req)
-			assert.Equal(t, http.StatusUnauthorized, rec.Code, probe.path)
-		}
-	})
-
 	t.Run("authenticated protected route reaches the backend proxy", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/users/me", nil)
@@ -174,14 +126,23 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 
 	t.Run("admin route aborts without authentication", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/admin/users", nil))
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/admin/users", nil))
 		assert.Equal(t, http.StatusUnauthorized, rec.Code)
 	})
 
 	t.Run("public optional route reaches the backend proxy", func(t *testing.T) {
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/public/config", nil))
+		router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/api/v1/campus/config", nil))
 		assert.Equal(t, http.StatusBadGateway, rec.Code)
+	})
+
+	t.Run("removed admin and public route groups return local 404", func(t *testing.T) {
+		for _, path := range []string{"/api/admin/users", "/api/public/config"} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+			assert.Equal(t, http.StatusNotFound, rec.Code, path)
+			assert.JSONEq(t, `{"error":"endpoint not found"}`, rec.Body.String(), path)
+		}
 	})
 
 	t.Run("retired backend GraphQL paths and URL aliases return local 404", func(t *testing.T) {
@@ -283,17 +244,17 @@ func TestSetupRouter_WiresRoutesAndProbes(t *testing.T) {
 
 		mr.FlushAll()
 		validAdmin := makeToken("admin", "jti-admin", cfg.JWTSecret)
-		assert.Equal(t, http.StatusBadGateway, requestPath("/api/admin/users", validAdmin), "a verified admin route request should reach the backend")
+		assert.Equal(t, http.StatusBadGateway, requestPath("/api/v1/admin/users", validAdmin), "a verified admin route request should reach the backend")
 		mr.FlushAll()
 		seedUserBucket("admin")
-		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/admin/users", validAdmin), "a saturated verified admin identity should abort at the user limiter")
+		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/v1/admin/users", validAdmin), "a saturated verified admin identity should abort at the user limiter")
 
 		mr.FlushAll()
 		validPublic := makeToken("public", "jti-public", cfg.JWTSecret)
-		assert.Equal(t, http.StatusBadGateway, requestPath("/api/public/config", validPublic), "optional public auth should preserve verified identity when a token is present")
+		assert.Equal(t, http.StatusBadGateway, requestPath("/api/v1/campus/config", validPublic), "optional public auth should preserve verified identity when a token is present")
 		mr.FlushAll()
 		seedUserBucket("public")
-		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/public/config", validPublic), "optional public auth should enforce a saturated verified user bucket")
+		assert.Equal(t, http.StatusTooManyRequests, requestPath("/api/v1/campus/config", validPublic), "optional public auth should enforce a saturated verified user bucket")
 
 		mr.FlushAll()
 		assert.Equal(t, http.StatusBadGateway, requestPath("/ws/socket", ""), "non-ticket websocket routes remain owned by ws-hub")

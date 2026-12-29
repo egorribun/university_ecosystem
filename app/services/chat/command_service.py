@@ -90,10 +90,20 @@ from app.schemas.chat import (
     PresenceStatus,
     ReplyPreview,
 )
+from app.services import presence_service
+from app.services.chat.group_deletion import (
+    MESSAGE_PAGE_SIZE,
+    delete_locked_chat,
+    message_pages,
+    page_attachment_urls,
+    stage_attachment_cleanup_events,
+)
 
 logger = get_logger(__name__)
 
 _MEMBERSHIP_CACHE_BATCH_SIZE = 128
+# Width of messages.forwarded_from_name; a user name may be longer.
+_FORWARDED_FROM_NAME_LENGTH = 128
 _MEMBERSHIP_FAST_PATH_SECONDS = 2.0
 # Cooperative budget for cancelled uploads, matching the upload deadline.
 # Running filesystem threads cannot be forcibly stopped; expired cleanup keeps
@@ -254,9 +264,6 @@ class AttachmentProcessorProtocol(Protocol):
     async def copy_for_forward(
         self, attachment: AttachmentDTO, chat_id: uuid.UUID, *, locale: str | None
     ) -> dict[str, str | int]: ...  # pragma: no branch
-    async def collect_urls(
-        self, chat: Any
-    ) -> list[str]: ...  # pragma: no branch  # Any: accepts Chat or ChatDTO
 
 
 class ChatMessageDispatcher:
@@ -321,7 +328,7 @@ class ChatMessageDispatcher:
             **message.model_dump(exclude={"replied_to"}),
             reply_to=ReplyPreview.from_message(message.replied_to),
             sender_presence=PresenceStatus(
-                active=ws_manager.is_online(message.sender_id)
+                active=await presence_service.is_online(message.sender_id)
             ),
         )
 
@@ -431,7 +438,9 @@ class ChatMessageDispatcher:
                                 **_full.model_dump(exclude={"replied_to"}),
                                 reply_to=ReplyPreview.from_message(_full.replied_to),
                                 sender_presence=PresenceStatus(
-                                    active=ws_manager.is_online(_full.sender_id)
+                                    active=await presence_service.is_online(
+                                        _full.sender_id
+                                    )
                                 ),
                             )
 
@@ -885,7 +894,7 @@ class ChatMessageDispatcher:
                 sender=message.sender,
                 attachments=cast("list[AttachmentResponse]", message.attachments),
                 sender_presence=PresenceStatus(
-                    active=ws_manager.is_online(message.sender_id)
+                    active=await presence_service.is_online(message.sender_id)
                 ),
                 # Degraded rare path (get_last_messages returned nothing);
                 # replied_to isn't loaded here, so the quote preview is omitted. The
@@ -900,7 +909,7 @@ class ChatMessageDispatcher:
                 **full_message.model_dump(exclude={"replied_to"}),
                 reply_to=ReplyPreview.from_message(full_message.replied_to),
                 sender_presence=PresenceStatus(
-                    active=ws_manager.is_online(message.sender_id)
+                    active=await presence_service.is_online(message.sender_id)
                 ),
             )
 
@@ -1015,6 +1024,7 @@ class ChatMessageDispatcher:
 
             for mid in ordered_ids:
                 src = sources[mid]
+                sender_name = sender_names.get(src.sender_id)
                 message = Message(
                     chat_id=dest_chat_id,
                     sender_id=user.id,
@@ -1023,7 +1033,8 @@ class ChatMessageDispatcher:
                     # the FE renders), resolved via the profile-loaded batch above. The
                     # audit-only *_id columns record provenance but are never serialized
                     # / dereferenced cross-chat (privacy).
-                    forwarded_from_name=sender_names.get(src.sender_id),
+                    forwarded_from_name=sender_name
+                    and sender_name[:_FORWARDED_FROM_NAME_LENGTH],
                     forwarded_from_chat_id=source_chat_id,
                     forwarded_from_message_id=src.id,
                 )
@@ -1081,8 +1092,8 @@ class ChatMessageDispatcher:
             [m.id for m in created], user_id=user.id
         )
         responses: list[MessageResponse] = []
+        presence = PresenceStatus(active=await presence_service.is_online(user.id))
         for message in created:
-            presence = PresenceStatus(active=ws_manager.is_online(user.id))
             full = reloaded.get(message.id)
             if full is not None:
                 responses.append(
@@ -1129,67 +1140,12 @@ class ChatMaintenanceService:
         self.repository = uow.chats
         self.attachment_service = attachment_service
 
-    _MESSAGE_PAGE_SIZE = 512
-    _ATTACHMENT_EVENT_URL_BATCH_SIZE = 128
+    _MESSAGE_PAGE_SIZE = MESSAGE_PAGE_SIZE
 
-    async def _message_pages(
+    def _message_pages(
         self, chat_id: uuid.UUID, user_id: uuid.UUID
     ) -> AsyncIterator[list[MessageDTO]]:
-        """Yield bounded, locked message pages using their self-contained cursor.
-
-        The cursor embeds the final message's timestamp and ID, so deleting that
-        page does not invalidate the next keyset query. Message rows are locked
-        before their attachments are loaded to serialize FK inserts with cleanup.
-        """
-        cursor: str | None = None
-        while True:
-            messages, has_more, next_cursor = await self.repository.get_messages(
-                chat_id,
-                cursor,
-                self._MESSAGE_PAGE_SIZE,
-                user_id=user_id,
-                for_update=True,
-            )
-            if not messages:
-                if has_more:
-                    raise RuntimeError("chat maintenance page returned no cursor rows")
-                return
-
-            yield messages
-            if not has_more:
-                return
-            if next_cursor is None:
-                raise RuntimeError("chat maintenance page omitted its next cursor")
-            cursor = next_cursor
-
-    def _stage_attachment_cleanup_events(
-        self, chat_id: uuid.UUID, urls: list[str]
-    ) -> None:
-        if not urls:
-            return
-
-        from app.core.events import AttachmentCleanupRequested as _ACR
-        from app.models.domain_events import StoredEvent as _StoredEvent
-
-        for start in range(0, len(urls), self._ATTACHMENT_EVENT_URL_BATCH_SIZE):
-            url_batch = urls[start : start + self._ATTACHMENT_EVENT_URL_BATCH_SIZE]
-            self.repository.add(
-                _StoredEvent(
-                    event_type=_ACR.EVENT_TYPE,
-                    aggregate_type="Chat",
-                    aggregate_id=str(chat_id),
-                    payload={"chat_id": str(chat_id), "attachment_urls": url_batch},
-                )
-            )
-
-    @staticmethod
-    def _page_attachment_urls(messages: list[MessageDTO]) -> list[str]:
-        return [
-            attachment.url
-            for message in messages
-            for attachment in message.attachments
-            if attachment.url
-        ]
+        return message_pages(self.repository, chat_id, user_id)
 
     async def mark_read(self, chat_id: uuid.UUID, user: User, locale: str) -> None:
         """Mark all messages in a chat as read by the user."""
@@ -1227,7 +1183,6 @@ class ChatMaintenanceService:
                     "user_id": str(user.id),
                     "read_at": read_at.isoformat(),
                 },
-                exclude_user_id=user.id,
             )
 
     async def edit_message(
@@ -1333,11 +1288,10 @@ class ChatMaintenanceService:
         # DELTA frame (the read-frame archetype): carries the actor
         # + the change, NOT the resolved aggregate (reacted_by_me is per-viewer).
         # Gated on is_new so a duplicate reaction doesn't double-count downstream.
-        # exclude_user_id excludes the actor from the in-process fan-out; the NATS
-        # mirror can't exclude per-recipient, so the FE self-echo guard
+        # The frame goes to the actor too: the FE self-echo guard
         # (user_id === currentUserId → skip; the actor already patched
-        # optimistically) is the real protection. A missed/duplicate delta self-
-        # heals on the next GET /messages (the persisted aggregate is authoritative).
+        # optimistically) drops it. A missed/duplicate delta self-heals on the
+        # next GET /messages (the persisted aggregate is authoritative).
         if is_new:
             await ws_manager.broadcast_to_chat(
                 chat_id,
@@ -1349,7 +1303,6 @@ class ChatMaintenanceService:
                     "emoji": emoji,
                     "action": "added",
                 },
-                exclude_user_id=user.id,
             )
 
     async def remove_reaction(
@@ -1363,8 +1316,8 @@ class ChatMaintenanceService:
         """Remove an emoji reaction and broadcast the delta live.
 
         Idempotent: removing a non-existent reaction is a benign no-op
-        (affected == 0 ⇒ no broadcast, 200; no existence 404 needed). Broadcast +
-        exclude_user_id semantics mirror add_reaction.
+        (affected == 0 ⇒ no broadcast, 200; no existence 404 needed). The broadcast
+        mirrors add_reaction.
         """
         chat = await self.repository.get_by_id(chat_id)
         ensure_exists(chat, "chat", locale)
@@ -1394,21 +1347,18 @@ class ChatMaintenanceService:
                     "emoji": emoji,
                     "action": "removed",
                 },
-                exclude_user_id=user.id,
             )
 
     async def broadcast_typing(
         self, chat_id: uuid.UUID, user: User, locale: str
     ) -> None:
-        """Broadcast a 'typing' indicator to the OTHER chat participants.
+        """Broadcast a 'typing' indicator to the chat participants.
 
         The frontend WS connects to ws-hub, whose allowedMessageTypes drops "typing"
         at its parse boundary (services/ws-hub client.go) — so a typing frame sent over
         the socket goes nowhere. This REST endpoint does the participant authz +
-        broadcast the (now frontend-unreachable) in-process WS typing handler did
-        (app/api/ws/dispatcher.py): broadcast_to_chat → bridge → ws-hub chat.*
-        fan-out → the other participants' live TypingIndicator. No DB write — typing is
-        ephemeral. check_participant (a single EXISTS) is the light authz for this
+        broadcast: broadcast_to_chat → ws-hub chat.* fan-out → the other
+        participants' live TypingIndicator. No DB write — typing is ephemeral. check_participant (a single EXISTS) is the light authz for this
         ~2/sec hot path; a non-participant (or unknown chat) → 403, no existence leak.
         A missing profile name uses a neutral label in the sender's locale.
         """
@@ -1431,7 +1381,6 @@ class ChatMaintenanceService:
                 "user_id": str(user.id),
                 "user_name": user_name,
             },
-            exclude_user_id=user.id,
             db_session=self.uow.session,
         )
 
@@ -1529,6 +1478,9 @@ class ChatMaintenanceService:
         (leave); anyone else → 403 remove_forbidden. After commit, invalidate the
         same caches as add (security invariant). A permitted no-op retries the
         fast cache cleanup without creating additional outbox events.
+
+        When the last member leaves, the group goes with its messages and files
+        in this same transaction; erased accounts do not keep a group alive.
         """
         from app.core.events import ChatParticipantCacheInvalidation
         from app.core.events import ChatParticipantRemoved as _ChatParticipantRemoved
@@ -1544,8 +1496,26 @@ class ChatMaintenanceService:
 
             participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
             cache_version = current_cache_key_version()
-            affected = await self.repository.remove_participant(chat_id, target_user_id)
-            if affected and snapshot.created_by == target_user_id:
+            others = [p for p in snapshot.participant_ids if p != target_user_id]
+            # The roster is locked: whoever leaves or adds at the same moment
+            # waits, then sees what this transaction did.
+            last_member = target_user_id in snapshot.participant_ids and not (
+                others and await self.repository.any_account_not_erased(others)
+            )
+            if last_member:
+                await delete_locked_chat(
+                    self.repository,
+                    chat_id,
+                    reader_id=target_user_id,
+                    member_ids=snapshot.participant_ids,
+                    flush=self.uow.flush,
+                )
+                affected = 1
+            else:
+                affected = await self.repository.remove_participant(
+                    chat_id, target_user_id
+                )
+            if affected and not last_member and snapshot.created_by == target_user_id:
                 # The owner left: hand the group to the member who joined first
                 # (ties go to the oldest account), so someone can still remove
                 # members. The roster is still locked from the snapshot above.
@@ -1714,7 +1684,7 @@ class ChatMaintenanceService:
             message_count = 0
             attachment_count = 0
             async for messages in self._message_pages(chat_id, rls_user_id):
-                attachment_urls = self._page_attachment_urls(messages)
+                attachment_urls = page_attachment_urls(messages)
                 attachment_count += len(attachment_urls)
                 message_ids = [message.id for message in messages]
                 message_count += await self.repository.delete_messages(
@@ -1723,7 +1693,9 @@ class ChatMaintenanceService:
                     user_id=rls_user_id,
                 )
                 await self.repository.delete_message_notifications(chat_id, message_ids)
-                self._stage_attachment_cleanup_events(chat_id, attachment_urls)
+                stage_attachment_cleanup_events(
+                    self.repository, chat_id, attachment_urls
+                )
                 # Flush each bounded page to keep pending ORM state bounded while
                 # retaining one transaction for deletes and durable cleanup events.
                 await self.uow.flush()
@@ -1779,38 +1751,16 @@ class ChatMaintenanceService:
             # solely as the transaction-local RLS identity after membership locks.
             rls_user_id = user.id if user.id in p_id_set else p_ids[0]
 
-            # RED-04 (audit 2026-03-14): Record ChatDeleted outbox events BEFORE
-            # the DELETE commits so ws-hub cache invalidation is durable.
-            # StoredEvent rows land in the SAME transaction as the chat deletion —
-            # either both succeed or neither does.  OutboxWorker delivers them with
-            # at-least-once semantics, closing the 60s BOLA window that existed
-            # when invalidation was a best-effort post-commit network call.
-            from app.core.events import ChatDeleted as ChatDeletedEvent
-            from app.models.domain_events import StoredEvent as _StoredEvent
-
-            for _pid in p_ids:
-                self.repository.add(
-                    _StoredEvent(
-                        event_type=ChatDeletedEvent.EVENT_TYPE,
-                        aggregate_type="Chat",
-                        aggregate_id=str(chat_id),
-                        payload={"chat_id": str(chat_id), "participant_id": str(_pid)},
-                    )
-                )
-
-            message_count = 0
-            attachment_count = 0
-            async for messages in self._message_pages(chat_id, rls_user_id):
-                attachment_urls = self._page_attachment_urls(messages)
-                message_count += len(messages)
-                attachment_count += len(attachment_urls)
-                await self.repository.delete_message_notifications(
-                    chat_id, [message.id for message in messages]
-                )
-                self._stage_attachment_cleanup_events(chat_id, attachment_urls)
-                await self.uow.flush()
-
-            await self.repository.delete_chat(chat_id)
+            # RED-04 (audit 2026-03-14): the ChatDeleted outbox events are part
+            # of this transaction, so ws-hub eviction survives a failed fast
+            # path below (the 60 s BOLA window of a best-effort network call).
+            message_count, attachment_count = await delete_locked_chat(
+                self.repository,
+                chat_id,
+                reader_id=rls_user_id,
+                member_ids=p_ids,
+                flush=self.uow.flush,
+            )
             # Commit directly; the injected UOW borrows the request session and
             # this handler owns rollback for failures and cancellation.
             await self.uow.commit()

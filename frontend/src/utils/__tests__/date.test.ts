@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { toDate, formatDate, formatRelativeTime, formatForInput, add, isAfter } from "../date"
+import { toDate, formatDate, formatRelativeTime } from "../date"
 
 // ---------------------------------------------------------------------------
 // toDate
@@ -123,82 +123,5 @@ describe("formatRelativeTime", () => {
     expect(
       formatRelativeTime(new Date("2025-06-01T12:00:00Z"), "en-US", new Date("invalid-now"))
     ).toBe("")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// formatForInput
-// ---------------------------------------------------------------------------
-describe("formatForInput", () => {
-  it("returns YYYY-MM-DDTHH:mm format", () => {
-    // Use a date constructed in local time to avoid TZ offsets
-    const date = new Date(2025, 8, 5, 14, 30) // Sep 5, 2025, 14:30 local
-    const result = formatForInput(date)
-    expect(result).toBe("2025-09-05T14:30")
-  })
-
-  it("pads single-digit month, day, hour and minute", () => {
-    const date = new Date(2024, 0, 3, 8, 5) // Jan 3, 2024, 08:05 local
-    expect(formatForInput(date)).toBe("2024-01-03T08:05")
-  })
-
-  it("returns empty string for invalid date", () => {
-    expect(formatForInput("invalid")).toBe("")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// add
-// ---------------------------------------------------------------------------
-describe("add", () => {
-  const base = new Date("2025-06-01T12:00:00Z")
-
-  it("adds days", () => {
-    expect(add(base, 3, "day").getUTCDate()).toBe(4)
-  })
-
-  it("subtracts days with negative count", () => {
-    expect(add(base, -1, "day").getUTCDate()).toBe(31) // May 31
-  })
-
-  it("adds hours", () => {
-    expect(add(base, 5, "hour").getUTCHours()).toBe(17)
-  })
-
-  it("adds minutes", () => {
-    expect(add(base, 30, "minute").getUTCMinutes()).toBe(30)
-    expect(add(base, 15, "minute").toISOString()).toBe("2025-06-01T12:15:00.000Z")
-  })
-
-  it("adds months", () => {
-    expect(add(base, 2, "month").getUTCMonth()).toBe(7) // August (0-based)
-  })
-
-  it("adds years", () => {
-    expect(add(base, 1, "year").getUTCFullYear()).toBe(2026)
-  })
-
-  it("does not mutate the original date", () => {
-    const original = new Date(base)
-    add(base, 10, "day")
-    expect(base.getTime()).toBe(original.getTime())
-  })
-})
-
-// ---------------------------------------------------------------------------
-// isAfter
-// ---------------------------------------------------------------------------
-describe("isAfter", () => {
-  it("returns true when a is after b", () => {
-    expect(isAfter("2025-06-15", "2025-06-01")).toBe(true)
-  })
-
-  it("returns false when a is before b", () => {
-    expect(isAfter("2025-01-01", "2025-06-01")).toBe(false)
-  })
-
-  it("returns false for equal dates", () => {
-    const d = "2025-06-01T00:00:00Z"
-    expect(isAfter(d, d)).toBe(false)
   })
 })

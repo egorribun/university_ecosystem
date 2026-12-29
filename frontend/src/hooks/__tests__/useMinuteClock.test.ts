@@ -125,20 +125,4 @@ describe("useMinuteClock", () => {
     expect(renderCount).toBe(initialRenders)
     unmount()
   })
-
-  it("uses a no-op subscription when disabled", () => {
-    const timersBefore = vi.getTimerCount()
-    const { result, unmount } = renderHook(() => useMinuteClock(false))
-
-    expect(result.current).toBe(Date.parse(START))
-    expect(vi.getTimerCount()).toBe(timersBefore)
-
-    act(() => {
-      vi.advanceTimersByTime(120_000)
-    })
-    expect(result.current).toBe(Date.parse(START))
-
-    unmount()
-    expect(vi.getTimerCount()).toBe(timersBefore)
-  })
 })

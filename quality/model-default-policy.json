@@ -3,14 +3,14 @@
   "expected": {
     "computed_columns": ["events.search_vector"],
     "effective_counts": {
-      "both": 89,
-      "python_only": 43,
+      "both": 83,
+      "python_only": 40,
       "server_only": 0
     },
-    "effective_default_count": 132,
-    "migration_head": "202612270001",
+    "effective_default_count": 123,
+    "migration_head": "202612280001",
     "source_counts": {
-      "both": 89,
+      "both": 83,
       "python_only": 16,
       "server_only": 0
     },
@@ -29,8 +29,8 @@
       "schedule.lesson_type",
       "users.demo_seed_key"
     ],
-    "source_mapped_column_count": 105,
-    "table_count": 48
+    "source_mapped_column_count": 99,
+    "table_count": 46
   },
   "exceptions": [
     {
@@ -65,12 +65,6 @@
     },
     {
       "column": "chats.id",
-      "kind": "inherited_uuid7_primary_key",
-      "owner": "backend-platform",
-      "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
-    },
-    {
-      "column": "cwv_observations.id",
       "kind": "inherited_uuid7_primary_key",
       "owner": "backend-platform",
       "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
@@ -142,12 +136,6 @@
       "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
     },
     {
-      "column": "login_history.id",
-      "kind": "inherited_uuid7_primary_key",
-      "owner": "backend-platform",
-      "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
-    },
-    {
       "column": "message_reactions.id",
       "kind": "inherited_uuid7_primary_key",
       "owner": "backend-platform",
@@ -209,12 +197,6 @@
     },
     {
       "column": "notification_delivery_once.id",
-      "kind": "inherited_uuid7_primary_key",
-      "owner": "backend-platform",
-      "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."
-    },
-    {
-      "column": "notification_queue_jobs.id",
       "kind": "inherited_uuid7_primary_key",
       "owner": "backend-platform",
       "reason": "UUIDv7 is supplied by UUID7PrimaryKeyMixin; a database fallback could violate the time-ordered identifier contract."

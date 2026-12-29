@@ -101,7 +101,7 @@ and are outside the MVP blocking release gate.
 
 ## 🦀 Rust Native Extension (`native/rust_ext`)
 
-- **PyO3 & Rayon Engine**: Hot-path optimization for schedule conflict solver and HMAC calculations.
+- **PyO3 Engine**: Hot-path optimization for the schedule conflict check and HMAC calculations.
 - **Building & Testing**:
   - `cd native/rust_ext`
   - `cargo test --no-default-features --lib`

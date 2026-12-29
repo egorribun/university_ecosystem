@@ -8,9 +8,7 @@ import Snackbar from "@/components/ui/Snackbar"
 import {
   Table,
   TableBody,
-  TableCaption,
   TableCell,
-  TableFooter,
   TableHead,
   TableHeader,
   TableRow,
@@ -53,13 +51,13 @@ describe("small UI primitive mutation contracts", () => {
     expect(allClasses(errorInput)).toContain("min-h-11")
     expect(errorInput).toHaveAttribute("aria-invalid", "true")
 
-    rerender(<Input aria-label="large" size="lg" className="caller-class" />)
-    const largeInput = screen.getByRole("textbox", { name: "large" })
-    expect(allClasses(largeInput)).toContain("px-5")
-    expect(allClasses(largeInput)).toContain("py-4")
-    expect(allClasses(largeInput)).toContain("text-lg")
-    expect(allClasses(largeInput)).toContain("min-h-14")
-    expect(largeInput).toHaveClass("caller-class")
+    rerender(<Input aria-label="medium" size="md" className="caller-class" />)
+    const mediumInput = screen.getByRole("textbox", { name: "medium" })
+    expect(allClasses(mediumInput)).toContain("px-4")
+    expect(allClasses(mediumInput)).toContain("py-3")
+    expect(allClasses(mediumInput)).toContain("text-base")
+    expect(allClasses(mediumInput)).toContain("min-h-12")
+    expect(mediumInput).toHaveClass("caller-class")
   })
 
   it("keeps TextField icon, width, multiline, and feedback contracts", () => {
@@ -210,52 +208,38 @@ describe("small UI primitive mutation contracts", () => {
 describe("table primitive mutation contracts", () => {
   it("preserves semantic elements, classes, and ref forwarding", () => {
     render(
-      <Table className="table-custom" data-testid="table">
-        <TableCaption className="caption-custom">Caption</TableCaption>
-        <TableHeader className="head-custom">
-          <TableRow className="row-custom">
-            <TableHead className="th-custom">Name</TableHead>
+      <Table data-testid="table">
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody className="body-custom">
+        <TableBody>
           <TableRow data-state="selected">
             <TableCell className="cell-custom">Ada</TableCell>
           </TableRow>
         </TableBody>
-        <TableFooter className="footer-custom">
-          <TableRow>
-            <TableCell>Total</TableCell>
-          </TableRow>
-        </TableFooter>
       </Table>
     )
     const table = screen.getByRole("table")
-    expect(table).toHaveClass("w-full", "caption-bottom", "text-sm", "table-custom")
+    expect(table).toHaveClass("w-full", "caption-bottom", "text-sm")
     expect(table.parentElement).toHaveClass("relative", "w-full", "overflow-auto")
-    expect(screen.getByText("Caption")).toHaveClass(
-      "mt-4",
-      "text-sm",
-      "text-text-tertiary",
-      "caption-custom"
-    )
     expect(screen.getByRole("columnheader")).toHaveClass(
       "h-10",
       "px-2",
       "text-left",
       "align-middle",
       "font-medium",
-      "text-text-secondary",
-      "th-custom"
+      "text-text-secondary"
     )
     expect(screen.getByText("Ada")).toHaveClass("p-2", "align-middle", "cell-custom")
-    // Row and footer dividers take the base layer's default border colour
+    // Row dividers take the base layer's default border colour
     // (--border-subtle) instead of repeating it.
     expect(screen.getByText("Name").closest("tr")).toHaveClass(
       "border-b",
       "transition-colors",
       "hover:bg-surface-hover/50",
-      "data-[state=selected]:bg-brand-subtle",
-      "row-custom"
+      "data-[state=selected]:bg-brand-subtle"
     )
     expect(screen.getByText("Ada").closest("tr")).toHaveClass(
       "border-b",
@@ -263,19 +247,11 @@ describe("table primitive mutation contracts", () => {
       "hover:bg-surface-hover/50",
       "data-[state=selected]:bg-brand-subtle"
     )
-    expect(table.querySelector("thead")).toHaveClass("[&_tr]:border-b", "head-custom")
-    expect(table.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0", "body-custom")
-    expect(table.querySelector("tfoot")).toHaveClass(
-      "border-t",
-      "bg-surface/50",
-      "font-medium",
-      "[&>tr]:last:border-b-0",
-      "footer-custom"
-    )
+    expect(table.querySelector("thead")).toHaveClass("[&_tr]:border-b")
+    expect(table.querySelector("tbody")).toHaveClass("[&_tr:last-child]:border-0")
     for (const element of [
       screen.getByText("Name").closest("tr")!,
       screen.getByText("Ada").closest("tr")!,
-      table.querySelector("tfoot")!,
     ]) {
       expect(element.className).not.toMatch(/(?:^|\s)border-(?:border-|\(|\[)/u)
     }
@@ -292,10 +268,10 @@ describe("SEO and news boundary contracts", () => {
         type="article"
       />
     )
-    expect(document.title).toBe("Article | University Ecosystem")
+    expect(document.title).toBe("Article | GUU Ecosystem")
     expect(document.querySelector('meta[name="title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",
@@ -304,7 +280,7 @@ describe("SEO and news boundary contracts", () => {
     expect(document.querySelector('meta[property="og:type"]')).toHaveAttribute("content", "article")
     expect(document.querySelector('meta[property="og:title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[property="og:description"]')).toHaveAttribute(
       "content",
@@ -320,7 +296,7 @@ describe("SEO and news boundary contracts", () => {
     )
     expect(document.querySelector('meta[name="twitter:title"]')).toHaveAttribute(
       "content",
-      "Article | University Ecosystem"
+      "Article | GUU Ecosystem"
     )
     expect(document.querySelector('meta[name="twitter:description"]')).toHaveAttribute(
       "content",
@@ -332,11 +308,11 @@ describe("SEO and news boundary contracts", () => {
     )
 
     rerender(<SEO title="Home" />)
-    expect(document.title).toBe("Home | University Ecosystem")
+    expect(document.title).toBe("Home | GUU Ecosystem")
     expect(document.querySelectorAll('meta[name="title"]')).toHaveLength(1)
     expect(document.querySelector('meta[name="title"]')).toHaveAttribute(
       "content",
-      "Home | University Ecosystem"
+      "Home | GUU Ecosystem"
     )
     expect(document.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.querySelector('meta[name="description"]')).toHaveAttribute(

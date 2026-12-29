@@ -8,12 +8,14 @@ import sys
 from collections import UserString
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
 import app.services.audit_service as audit_module
+from app.models.domain_events import AuditChainHead
 from app.services.audit_service import SecureAuditService, auditable
 
 
@@ -30,6 +32,33 @@ class _Result:
 
     def first(self):
         return self._first
+
+
+def _answers(result: _Result, marks: _Result | None = None) -> AsyncMock:
+    """A database that finds ``result`` for every query but the head marks'."""
+
+    async def execute(statement, *_parameters):
+        if statement.column_descriptions[0]["entity"] is AuditChainHead:
+            return marks or _Result()
+        return result
+
+    return AsyncMock(side_effect=execute)
+
+
+def _mark_of(service: SecureAuditService, event) -> _Result:
+    """The head mark stored for ``event``, the newest record of its chain."""
+    chain = (event.aggregate_type, event.aggregate_id)
+    link = (event.sequence_number, event.hash)
+    mark = SimpleNamespace(
+        aggregate_type=chain[0],
+        aggregate_id=chain[1],
+        last_sequence=link[0],
+        last_hash=link[1],
+        signature=service._head_signature(chain, link),
+        held=True,
+        newest=link[0],
+    )
+    return _Result([mark])
 
 
 def _event(
@@ -52,21 +81,6 @@ def _event(
         prev_hash="0" * 64,
         hash="hash",
     )
-
-
-class _EventWithChangingPrevHash:
-    """Model a row-like value changing while the Python fallback rechecks it."""
-
-    def __init__(self, event: SimpleNamespace, prev_hash_values: list[str]) -> None:
-        self.__dict__.update(vars(event))
-        self._prev_hash_values = prev_hash_values
-        self._prev_hash_reads = 0
-
-    @property
-    def prev_hash(self) -> str:
-        index = min(self._prev_hash_reads, len(self._prev_hash_values) - 1)
-        self._prev_hash_reads += 1
-        return self._prev_hash_values[index]
 
 
 def _audit_log_stub(*, signature: str | None = None) -> SimpleNamespace:
@@ -254,6 +268,8 @@ async def test_record_domain_event_signs_actor_and_signature_version_metadata():
         audit_module._DOMAIN_EVENT_SIGNATURE_VERSION_KEY: (
             audit_module._DOMAIN_EVENT_SIGNATURE_VERSION
         ),
+        # The first record of a chain takes its head mark with it.
+        "_audit_head_mark": 1,
     }
     canonical = service.canonicalize_event_payload(
         event.aggregate_type,
@@ -280,7 +296,7 @@ async def test_verify_chain_integrity_rejects_actor_metadata_tampering(tamper: s
         event.metadata_["actor_id"] = str(uuid4())
     else:
         event.metadata_.pop(audit_module._DOMAIN_EVENT_SIGNATURE_VERSION_KEY)
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         is_valid, failed_id, error = await service.verify_chain_integrity(db)
@@ -295,7 +311,7 @@ async def test_verify_chain_integrity_passes_v2_metadata_to_mocked_rust_boundary
     """Check the canonical payload passed to the Rust adapter mock, not native Rust."""
     service = SecureAuditService(signing_key=b"key")
     db, event, _actor_id = await _record_v2_event(service)
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]), _mark_of(service, event))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (True, -1, None)
 
@@ -326,7 +342,7 @@ async def test_verify_chain_integrity_rejects_invalid_signature_metadata(
     service = SecureAuditService(signing_key=b"key")
     db, event, _actor_id = await _record_v2_event(service)
     event.metadata_ = metadata
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (True, -1, None)
     verifier = rust if rust_available else SimpleNamespace()
@@ -353,7 +369,7 @@ async def test_verify_chain_integrity_passes_historical_payload_to_mocked_rust_b
     event.metadata_ = {"actor_id": str(uuid4())}
     _sign_event(service, event, "0" * 64)
     db = MagicMock()
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (True, -1, None)
 
@@ -371,7 +387,7 @@ async def test_v2_event_accepts_secondary_rotation_key_and_rejects_other_keys():
     unknown_key = secrets.token_bytes(32)
     signer = SecureAuditService(signing_key=old_key)
     db, event, _actor_id = await _record_v2_event(signer)
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]), _mark_of(signer, event))
 
     primary_only = SecureAuditService(signing_key=new_key)
     rotating = SecureAuditService(signing_keys=[new_key, old_key])
@@ -399,7 +415,7 @@ async def test_legacy_unmarked_signature_keeps_payload_only_coverage():
     _sign_event(service, event, "0" * 64)
     event.metadata_["actor_id"] = str(uuid4())
     db = MagicMock()
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         assert await service.verify_chain_integrity(db) == (True, None, None)
@@ -580,7 +596,7 @@ async def test_create_logs_empty_batch_is_a_noop():
 async def test_verify_chain_integrity_accepts_empty_result():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
-    db.execute = AsyncMock(return_value=_Result())
+    db.execute = _answers(_Result())
 
     assert await service.verify_chain_integrity(db) == (True, None, None)
 
@@ -594,11 +610,12 @@ async def test_verify_chain_integrity_accepts_only_unchained_outbox_rows():
     unchained.prev_hash = None
     unchained.hash = None
     unchained.metadata_ = {"source": "outbox"}
-    db.execute = AsyncMock(return_value=_Result([unchained]))
+    db.execute = _answers(_Result([unchained]))
 
     assert await service.verify_chain_integrity(db) == (True, None, None)
 
-    db.execute.assert_awaited_once()
+    # The records, then the head marks.
+    assert db.execute.await_count == 2
 
 
 @pytest.mark.asyncio
@@ -606,7 +623,7 @@ async def test_verify_chain_integrity_uses_rust_success_path():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (True, -1, None)
 
@@ -623,7 +640,7 @@ async def test_verify_chain_integrity_normalizes_naive_rust_event_time():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime(2026, 1, 1, 12, 0))
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (True, -1, None)
 
@@ -636,7 +653,7 @@ async def test_verify_chain_integrity_reports_rust_failure():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.return_value = (False, 0, "invalid chain")
 
@@ -664,7 +681,7 @@ async def test_verify_chain_integrity_falls_back_when_rust_raises():
         ),
         event.created_at.isoformat(),
     )
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
     rust = MagicMock()
     rust.verify_event_chain.side_effect = RuntimeError("ffi unavailable")
 
@@ -683,7 +700,7 @@ async def test_verify_chain_integrity_python_fallback_accepts_rotated_key_and_gr
     _sign_event(service, first, "0" * 64)
     _sign_event(service, second, first.hash)
     rust = SimpleNamespace()
-    db.execute = AsyncMock(return_value=_Result([first, second]))
+    db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": rust}):
         assert await service.verify_chain_integrity(db) == (True, None, None)
@@ -695,7 +712,7 @@ async def test_verify_chain_integrity_python_fallback_normalizes_naive_event_tim
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime(2026, 1, 1, 12, 0))
     _sign_event(service, event, "0" * 64)
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         assert await service.verify_chain_integrity(db) == (True, None, None)
@@ -711,7 +728,7 @@ async def test_verify_chain_integrity_reports_link_discontinuity():
     )
     _sign_event(service, first, "0" * 64)
     second.prev_hash = "broken"
-    db.execute = AsyncMock(return_value=_Result([first, second]))
+    db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         valid, failed_id, error = await service.verify_chain_integrity(db)
@@ -731,15 +748,29 @@ async def test_verify_chain_integrity_fallback_rechecks_link_discontinuity():
         "CUSTOM", {"value": 2}, created_at=datetime.now(UTC), sequence_number=2
     )
     second.hash = "nonempty-unverified-hash"
-    changing_second = _EventWithChangingPrevHash(second, [first.hash, "broken"])
-    db.execute = AsyncMock(return_value=_Result([first, changing_second]))
+    second.prev_hash = first.hash
+    db.execute = _answers(_Result([first, second]))
+    canonicalize = service._canonicalize_stored_event
 
-    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+    def change_after_preflight(event: Any) -> str:
+        # Only the fallback loop canonicalizes: it is verifying the first row
+        # when the link of the second one changes under it.
+        second.prev_hash = "broken"
+        return canonicalize(event)
+
+    with (
+        patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}),
+        patch.object(service, "_canonicalize_stored_event", change_after_preflight),
+    ):
         valid, failed_id, error = await service.verify_chain_integrity(db)
 
     assert valid is False
     assert failed_id == second.id
-    assert "Chain discontinuity at index 1" in str(error)
+    # The preflight words the same finding without the event id.
+    assert error == (
+        f"Chain discontinuity at index 1 (event {second.id}): "
+        f"expected prev_hash {first.hash}, got broken"
+    )
 
 
 @pytest.mark.asyncio
@@ -753,7 +784,7 @@ async def test_verify_chain_integrity_fallback_rejects_non_string_prev_hash():
     )
     second.prev_hash = UserString(first.hash)
     second.hash = "nonempty-unverified-hash"
-    db.execute = AsyncMock(return_value=_Result([first, second]))
+    db.execute = _answers(_Result([first, second]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         valid, failed_id, error = await service.verify_chain_integrity(db)
@@ -769,7 +800,7 @@ async def test_verify_chain_integrity_reports_payload_tampering():
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
     event.hash = "tampered"
-    db.execute = AsyncMock(return_value=_Result([event]))
+    db.execute = _answers(_Result([event]))
 
     with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
         valid, failed_id, error = await service.verify_chain_integrity(db)
@@ -906,8 +937,11 @@ async def test_record_domain_event_checks_isolation_before_locking_the_aggregate
         assert statements == []
         return
 
-    assert len(statements) == 2
-    lock_statement, head_statement = statements
+    # The lock, the newest record, the head mark and, there being none, its write.
+    assert len(statements) == 4
+    lock_statement, head_statement, mark_query, mark_write = statements
+    assert mark_query.column_descriptions[0]["entity"] is AuditChainHead
+    assert mark_write.table is AuditChainHead.__table__
     assert str(lock_statement).startswith("SELECT pg_catalog.pg_advisory_xact_lock(")
     # Fixed SHA-256 vector for the namespaced JSON tuple, not Python's hash().
     assert list(lock_statement.compile().params.values()) == [4157649041181095682]

@@ -6,8 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
-  dbUpsert: vi.fn(),
-  dbLoad: vi.fn(),
 }))
 
 function isHeartbeatPing(value: unknown): value is { type: "heartbeat_ping"; nonce: string } {
@@ -57,9 +55,6 @@ class ScriptedWebSocket {
 
 vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: mocks.dbLoad,
-}))
 
 import type { Chat, ChatsListResponse, Message, MessagesListResponse } from "@/api/chat"
 import { peekReplayCheckpoint } from "../chatReplayCheckpoints"
@@ -207,8 +202,6 @@ beforeEach(() => {
   vi.stubGlobal("WebSocket", ScriptedWebSocket)
   vi.spyOn(Math, "random").mockReturnValue(0)
   mocks.apiPost.mockReset().mockResolvedValue(TICKET)
-  mocks.dbUpsert.mockResolvedValue(undefined)
-  mocks.dbLoad.mockReset().mockResolvedValue({ messages: { upsert: mocks.dbUpsert } })
 })
 
 afterEach(() => {

@@ -14,8 +14,15 @@ import { REPLAY_LEASE_STORE } from "../replayLease"
 const DB_NAME = "notification-interactions"
 const ALL_STORES = [...Object.values(STORES), REPLAY_LEASE_STORE].sort()
 
-async function createVersionThreeDatabase(withDedupeIndex: boolean) {
-  const db = await openDB(DB_NAME, 3, {
+/**
+ * Stores that earlier releases created and nothing ever filled. An upgrade leaves
+ * them: raising the version for them would lock out the worker still in control.
+ */
+const RETIRED_MUTATIONS = "pending-mutations"
+const RETIRED_NEWS = "pending-news-interactions"
+
+async function createLegacyDatabase(version: number, withDedupeIndex: boolean) {
+  const db = await openDB(DB_NAME, version, {
     upgrade(database) {
       database.createObjectStore(STORES.NAVIGATION, { keyPath: "id", autoIncrement: true })
       const reportStore = database.createObjectStore(STORES.REPORT, {
@@ -25,11 +32,8 @@ async function createVersionThreeDatabase(withDedupeIndex: boolean) {
       if (withDedupeIndex) {
         reportStore.createIndex("dedupeKey", "dedupeKey", { unique: false })
       }
-      database.createObjectStore(STORES.NEWS_INTERACTION, {
-        keyPath: "id",
-        autoIncrement: true,
-      })
-      database.createObjectStore(STORES.MUTATION, { keyPath: "id", autoIncrement: true })
+      database.createObjectStore(RETIRED_NEWS, { keyPath: "id", autoIncrement: true })
+      database.createObjectStore(RETIRED_MUTATIONS, { keyPath: "id", autoIncrement: true })
     },
   })
   db.close()
@@ -78,9 +82,6 @@ describe("offline database upgrade", () => {
     try {
       expect(Array.from(db.objectStoreNames).sort()).toEqual(ALL_STORES)
       expect(db.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(true)
-      const mutationIndexes = db.transaction(STORES.MUTATION).store.indexNames
-      expect(Array.from(mutationIndexes).sort()).toEqual(["category", "dedupeKey", "mutationId"])
-      expect(db.transaction(STORES.MUTATION).store.index("mutationId").unique).toBe(true)
     } finally {
       db.close()
     }
@@ -119,86 +120,59 @@ describe("offline database upgrade", () => {
     }
   })
 
-  it("preserves all legacy queue records when upgrading from version 3", async () => {
-    await createVersionThreeDatabase(false)
-    const oldDb = await openDB(DB_NAME, 3)
-    const navigation = { url: "/private", timestamp: 1 }
-    const report = { reportUrl: "/api/report", method: "POST", payload: { action: "click" } }
-    const news = { url: "/api/v1/news/1/comment", method: "POST", payload: { content: "draft" } }
-    const mutation = { url: "/api/v1/profile", method: "PATCH", payload: { value: "draft" } }
-    await oldDb.add(STORES.NAVIGATION, navigation)
-    await oldDb.add(STORES.REPORT, report)
-    await oldDb.add(STORES.NEWS_INTERACTION, news)
-    await oldDb.add(STORES.MUTATION, mutation)
-    oldDb.close()
+  it.each([3, 4])(
+    "keeps the queued records of the live queues when upgrading from version %s",
+    async (version) => {
+      await createLegacyDatabase(version, false)
+      const oldDb = await openDB(DB_NAME, version)
+      const navigation = { url: "/private", timestamp: 1 }
+      const report = { reportUrl: "/api/report", method: "POST", payload: { action: "click" } }
+      await oldDb.add(STORES.NAVIGATION, navigation)
+      await oldDb.add(STORES.REPORT, report)
+      await oldDb.add(RETIRED_NEWS, { url: "/api/v1/news/1/comment", method: "POST" })
+      await oldDb.add(RETIRED_MUTATIONS, { url: "/api/v1/profile", method: "PATCH" })
+      oldDb.close()
 
+      await initOfflineQueue()
+
+      const upgraded = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
+      try {
+        expect(Array.from(upgraded.objectStoreNames)).toEqual(expect.arrayContaining(ALL_STORES))
+        expect(await upgraded.getAll(STORES.NAVIGATION)).toEqual([{ ...navigation, id: 1 }])
+        expect(await upgraded.getAll(STORES.REPORT)).toEqual([{ ...report, id: 1 }])
+        expect(upgraded.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(
+          true
+        )
+      } finally {
+        upgraded.close()
+      }
+    }
+  )
+
+  it("opens the database of the released worker without upgrading it", async () => {
+    // A waiting update shares this database with the worker still in control, which
+    // asks for version 5: any higher version would fail its every open.
     await initOfflineQueue()
 
-    const upgraded = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
-    try {
-      expect(await upgraded.getAll(STORES.NAVIGATION)).toEqual([{ ...navigation, id: 1 }])
-      expect(await upgraded.getAll(STORES.REPORT)).toEqual([{ ...report, id: 1 }])
-      expect(await upgraded.getAll(STORES.NEWS_INTERACTION)).toEqual([{ ...news, id: 1 }])
-      expect(await upgraded.getAll(STORES.MUTATION)).toEqual([{ ...mutation, id: 1 }])
-      expect(upgraded.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(true)
-    } finally {
-      upgraded.close()
-    }
-  })
-
-  it("upgrades the historical page-created v3 schema without losing its three queues", async () => {
-    const pageDb = await openDB(DB_NAME, 3, {
-      upgrade(database) {
-        database.createObjectStore(STORES.NAVIGATION, { keyPath: "id", autoIncrement: true })
-        database.createObjectStore(STORES.REPORT, { keyPath: "id", autoIncrement: true })
-        database.createObjectStore(STORES.NEWS_INTERACTION, { keyPath: "id", autoIncrement: true })
-      },
-    })
-    const navigation = { url: "/private", timestamp: 1 }
-    const report = { reportUrl: "/api/report", method: "POST", payload: { action: "click" } }
-    const news = { url: "/api/v1/news/1/comment", method: "POST", payload: { content: "draft" } }
-    await pageDb.add(STORES.NAVIGATION, navigation)
-    await pageDb.add(STORES.REPORT, report)
-    await pageDb.add(STORES.NEWS_INTERACTION, news)
-    pageDb.close()
-
-    await initOfflineQueue()
-
-    const upgraded = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
-    try {
-      expect(Array.from(upgraded.objectStoreNames).sort()).toEqual(ALL_STORES)
-      expect(await upgraded.getAll(STORES.NAVIGATION)).toEqual([{ ...navigation, id: 1 }])
-      expect(await upgraded.getAll(STORES.REPORT)).toEqual([{ ...report, id: 1 }])
-      expect(await upgraded.getAll(STORES.NEWS_INTERACTION)).toEqual([{ ...news, id: 1 }])
-      expect(await upgraded.getAll(STORES.MUTATION)).toEqual([])
-      expect(upgraded.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(true)
-      expect(Array.from(upgraded.transaction(STORES.MUTATION).store.indexNames).sort()).toEqual([
-        "category",
-        "dedupeKey",
-        "mutationId",
-      ])
-      expect(upgraded.transaction(STORES.MUTATION).store.index("mutationId").unique).toBe(true)
-    } finally {
-      upgraded.close()
-    }
+    const released = await openDB(DB_NAME, 5)
+    expect(released.version).toBe(5)
+    released.close()
   })
 
   it("adds the report deduplication index to a v3 database", async () => {
-    await createVersionThreeDatabase(false)
+    await createLegacyDatabase(3, false)
 
     await initOfflineQueue()
 
     const upgraded = await openDB(DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
     expect(upgraded.objectStoreNames).toContain(STORES.NAVIGATION)
     expect(upgraded.objectStoreNames).toContain(STORES.REPORT)
-    expect(upgraded.objectStoreNames).toContain(STORES.NEWS_INTERACTION)
-    expect(upgraded.objectStoreNames).toContain(STORES.MUTATION)
     expect(upgraded.transaction(STORES.REPORT).store.indexNames).toContain("dedupeKey")
     upgraded.close()
   })
 
   it("preserves an existing report deduplication index", async () => {
-    await createVersionThreeDatabase(true)
+    await createLegacyDatabase(3, true)
 
     await initOfflineQueue()
 
@@ -239,7 +213,6 @@ describe("offline database upgrade", () => {
         { id: 1, url: "/offline-upgrade-control", timestamp: 7, sessionNonce: null },
       ])
       expect(upgraded.transaction(STORES.REPORT).store.indexNames.contains("dedupeKey")).toBe(true)
-      expect(upgraded.transaction(STORES.MUTATION).store.index("mutationId").unique).toBe(true)
     } finally {
       observer.close()
       await pendingUpgrade?.then(

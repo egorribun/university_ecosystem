@@ -14,12 +14,14 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormSchema, type NewsFormValues } from "@/features/news/schema"
+import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
 import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
+import { awaitUpload } from "@/utils/awaitUpload"
 
 export interface NewsEditData {
   title: string
@@ -37,28 +39,6 @@ interface NewsCardEditDialogProps {
   onClose: () => void
   initialData: NewsEditData
   onSuccess?: () => void
-}
-
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
 }
 
 const inputClass =
@@ -352,7 +332,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           ? t("common:dialogs.unsavedChanges.description")
           : t("news:dialogs.edit.description")
       }
-      size="md"
       fullScreenOnMobile
       closeLabel={t("common:buttons.close")}
       bodyClassName="space-y-4"
@@ -512,7 +491,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
                       field.ref(element)
                     }}
                     type="file"
-                    accept="image/*"
+                    accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
                     value=""
                     onChange={(e) => {

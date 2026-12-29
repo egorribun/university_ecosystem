@@ -384,24 +384,12 @@ describe("useDashboardEvents edge contracts", () => {
     await waitFor(() => expect(screen.getByLabelText("events-ids")).toHaveTextContent("event-b"))
   })
 
-  it("respects explicit language override and SSR language getter", async () => {
+  it("respects SSR language getter and prefetch language override", async () => {
     mockGet.mockClear()
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     const wrapper = ({ children }: PropsWithChildren) => (
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-
-    mockGet.mockResolvedValueOnce({ status: 200, data: { items: [event("en-explicit")] } })
-    const explicit = renderHook(() => useDashboardEvents("en"), { wrapper })
-    await waitFor(() => expect(explicit.result.current.data?.[0]?.id).toBe("en-explicit"))
-    expect(mockGet).toHaveBeenCalledWith(
-      "/events",
-      expect.objectContaining({
-        params: { is_active: true, limit: 50, lang: "en" },
-        etagCacheKey: "dashboard:events:en",
-      })
-    )
-    explicit.unmount()
 
     const previousGetter = globalThis.__ssrLangGetter__
     globalThis.__ssrLangGetter__ = () => "ru"

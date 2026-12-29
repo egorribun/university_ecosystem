@@ -72,12 +72,7 @@ async def test_redis_session_lifecycle_v2(monkeypatch, request):
     assert session is not None
     assert session["user_id"] == str(user_id)
 
-    # 6. Update Activity
-    await service.update_last_seen(jti)
-    raw_exists_2 = await fake_client.exists(f"session:v2:{jti}")
-    assert raw_exists_2
-
-    # 7. Revoke
+    # 6. Revoke
     await service.revoke_session(jti)
     session_gone = await service.get_session(jti)
     assert session_gone is None
@@ -242,53 +237,6 @@ async def test_only_an_active_cached_session_is_a_hit(cache):
 
 
 @pytest.mark.asyncio
-async def test_activity_updates_only_a_live_session_without_extending_it(monkeypatch):
-    cache = FakeRedis(decode_responses=False)
-
-    class WithoutScripting:
-        exists = cache.exists
-        hset = cache.hset
-
-    monkeypatch.setattr(
-        "app.services.auth.redis_session._get_shared_client",
-        AsyncMock(return_value=WithoutScripting()),
-    )
-    service = RedisSessionService(redis_url="redis://cache.test")
-    await cache.hset("session:v2:live", mapping={"last_seen_at": "old"})
-    await cache.expire("session:v2:live", 100)
-    before = datetime.now(UTC)
-
-    await service.update_last_seen("live")
-    await service.update_last_seen("gone")
-
-    stored = await cache.hget("session:v2:live", "last_seen_at")
-    assert before <= datetime.fromisoformat(stored.decode()) <= datetime.now(UTC)
-    assert datetime.fromisoformat(stored.decode()).utcoffset() == timedelta(0)
-    assert await cache.ttl("session:v2:live") == 100
-    assert await cache.exists("session:v2:gone") == 0
-
-
-@pytest.mark.asyncio
-async def test_activity_is_updated_atomically_where_scripts_run(monkeypatch):
-    client = AsyncMock()
-    monkeypatch.setattr(
-        "app.services.auth.redis_session._get_shared_client",
-        AsyncMock(return_value=client),
-    )
-
-    await RedisSessionService(redis_url="redis://cache.test").update_last_seen("live")
-
-    script, key_count, key, seen_at = client.eval.await_args.args
-    assert (script, key_count, key) == (
-        RedisSessionService._UPDATE_LAST_SEEN_LUA,
-        1,
-        "session:v2:live",
-    )
-    assert datetime.fromisoformat(seen_at).utcoffset() == timedelta(0)
-    client.hset.assert_not_awaited()
-
-
-@pytest.mark.asyncio
 async def test_revocation_tombstones_the_token_drops_the_cache_and_announces_it(
     monkeypatch,
 ):
@@ -335,23 +283,17 @@ async def test_sessions_are_kept_on_the_configured_cache_server(servers):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("operation", ["get_session", "update_last_seen"])
 async def test_a_cached_session_is_found_on_the_configured_cache_server(
-    servers, operation
+    servers,
 ):
     service = RedisSessionService(redis_url="redis://sessions.test")
     store = servers.setdefault(
         "redis://sessions.test", FakeRedis(decode_responses=False)
     )
-    # The fake server cannot run scripts: the service then uses plain commands.
-    store.eval = None
     await store.hset("session:v2:kept", mapping={"user_id": "owner", "is_active": "1"})
 
-    found = await getattr(service, operation)("kept")
+    found = await service.get_session("kept")
 
     assert list(servers) == ["redis://sessions.test"]
-    if operation == "get_session":
-        assert found is not None
-        assert found["user_id"] == "owner"
-    else:
-        assert await store.hexists("session:v2:kept", "last_seen_at")
+    assert found is not None
+    assert found["user_id"] == "owner"

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -230,3 +231,74 @@ async def test_two_new_devices_registering_together_keep_the_limit(
         )
     assert len(stored) == limit
     assert stored.issuperset(new)
+
+
+async def test_a_registration_survives_a_deadlock_with_a_delivery_result(
+    user_factory, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A delivery result takes no owner lock, so it can meet the limit's delete."""
+    _require_postgres()
+    user_id = (await user_factory()).id
+    registering = f"https://push.example.test/{uuid.uuid4().hex}"
+    rows = [
+        PushSubscription(
+            user_id=user_id,
+            endpoint=endpoint,
+            p256dh="p256dh",
+            auth="auth",
+            topics=[],
+            last_seen_at=datetime(2026, 1, day, tzinfo=UTC),
+        )
+        # One device more than the limit; the first one is the oldest.
+        for day, endpoint in enumerate(
+            [
+                f"{registering}-{index}"
+                for index in range(notifications.MAX_PUSH_DEVICES)
+            ]
+            + [registering],
+            start=1,
+        )
+    ]
+    async with database.async_session() as session:
+        session.add_all(rows)
+        await session.commit()
+    surplus_id, registering_id = rows[0].id, rows[-1].id
+    monkeypatch.setattr(notifications, "_validate_public_endpoint_dns", AsyncMock())
+    monkeypatch.setattr(notifications, "enforce_rate_limit", AsyncMock())
+    caplog.set_level(logging.WARNING)
+
+    def touch(row_id: uuid.UUID):
+        return (
+            update(PushSubscription)
+            .where(PushSubscription.id == row_id)
+            .values(user_agent="delivered")
+        )
+
+    async with database.async_session() as delivery:
+        # It looks for a circle far later than the registration, which is then
+        # the one that PostgreSQL aborts.
+        await delivery.execute(text("SET LOCAL deadlock_timeout = '30s'"))
+        await delivery.execute(touch(surplus_id))
+        claim = asyncio.create_task(_claim(registering, user_id))
+        async with asyncio.timeout(30):
+            blocked = 0
+            while not blocked and not claim.done():
+                async with database.async_session() as watcher:
+                    blocked = await watcher.scalar(_BLOCKED_SESSIONS_SQL)
+        assert not claim.done()
+        # Closes the circle: the registration holds this row and waits for that one.
+        await delivery.execute(touch(registering_id))
+        await delivery.commit()
+
+    await claim
+
+    assert "push.subscribe.deadlock" in caplog.text
+    async with database.async_session() as reader:
+        stored = set(
+            await reader.scalars(
+                select(PushSubscription.id).where(PushSubscription.user_id == user_id)
+            )
+        )
+    assert len(stored) == notifications.MAX_PUSH_DEVICES
+    assert registering_id in stored
+    assert surplus_id not in stored

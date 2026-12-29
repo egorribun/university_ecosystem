@@ -52,24 +52,16 @@ import {
   initGlobalErrorHandlers,
   resetGlobalErrorHandlersForTesting,
 } from "@/app/globalErrorHandlers"
-import { ContentCard } from "@/components/ui/ContentCard"
 import { Checkbox } from "@/components/ui/Checkbox"
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
 import { Dialog } from "@/components/ui/Dialog"
 import { EmptyState } from "@/components/ui/EmptyState"
 import { GlobalHapticsListener } from "@/components/ui/GlobalHapticsListener"
-import { MediaSlot } from "@/components/ui/MediaSlot"
-import { NotificationRelevanceScore } from "@/components/ui/NotificationRelevanceScore"
 import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
-import { ProfileCardSkeleton } from "@/components/ui/ProfileCardSkeleton"
 import { ProgressBar } from "@/components/ui/ProgressBar"
 import { RadioGroup, RadioGroupItem } from "@/components/ui/RadioGroup"
 import { DataTablePagination } from "@/components/ui/data-table/DataTablePagination"
 import type { DataTableInstance } from "@/components/ui/data-table/dataTableFeatures"
-import { FadeIn } from "@/components/ui/motion/FadeIn"
-import { ScaleIn } from "@/components/ui/motion/ScaleIn"
-import { motion as motionTokens } from "@/theme/tokens"
-import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
 
 type Listener = (event: unknown) => void
 
@@ -268,46 +260,26 @@ describe("GlobalHapticsListener lifecycle contract", () => {
   })
 })
 
-describe("ContentCard and RadioGroup survivor contracts", () => {
-  it("applies non-default badge variants and preserves compound display names", () => {
-    render(
-      <ContentCard>
-        <ContentCard.Badge variant="success">Success</ContentCard.Badge>
-        <ContentCard.Badge variant="warning">Warning</ContentCard.Badge>
-        <ContentCard.Badge variant="error">Error</ContentCard.Badge>
-        <ContentCard.Badge variant="info">Info</ContentCard.Badge>
-      </ContentCard>
-    )
-
-    expect(screen.getByText("Success")).toHaveClass("bg-success-bg", "text-success-text")
-    expect(screen.getByText("Warning")).toHaveClass("bg-warning-bg", "text-warning-text")
-    expect(screen.getByText("Error")).toHaveClass("bg-error-bg", "text-error-text")
-    expect(screen.getByText("Info")).toHaveClass("bg-brand-subtle", "text-brand-subtle-text")
-    expect(ContentCard.Badge.displayName).toBe("ContentCard.Badge")
-  })
-
-  it("propagates selection and disabled state through the radio group contract", async () => {
+describe("RadioGroup survivor contracts", () => {
+  it("propagates selection through the radio group contract", async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
     render(
-      <RadioGroup value="one" name="choice" onChange={onChange} row aria-label="Choices">
+      <RadioGroup value="one" name="choice" onChange={onChange} aria-label="Choices">
         <RadioGroupItem value="one" aria-label="One" />
         <RadioGroupItem value="two" aria-label="Two" />
-        <RadioGroupItem value="empty" aria-label="Empty" disabled />
       </RadioGroup>
     )
 
     const group = screen.getByRole("radiogroup", { name: "Choices" })
-    expect(group).toHaveClass("flex", "flex-row", "flex-wrap", "gap-4")
+    expect(group).toHaveClass("grid", "gap-2")
     expect(RadioGroup.displayName).toBe("RadioGroup")
     expect(RadioGroupItem.displayName).toBe("RadioGroupItem")
 
     const one = screen.getByRole("radio", { name: "One" })
     const two = screen.getByRole("radio", { name: "Two" })
-    const empty = screen.getByRole("radio", { name: "Empty" })
     expect(one).toBeChecked()
     expect(two).not.toBeChecked()
-    expect(empty).toBeDisabled()
 
     await user.click(two)
     expect(onChange).toHaveBeenCalledWith(null, "two")
@@ -326,23 +298,20 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
 
   it("keeps optional changes, visual states, and selected motion observable", () => {
     render(
-      <RadioGroup value="one" name="visual-choice" row aria-label="Visual choices">
+      <RadioGroup value="one" name="visual-choice" aria-label="Visual choices">
         <RadioGroupItem value="one" aria-label="Selected" />
         <RadioGroupItem value="two" aria-label="Unselected" />
-        <RadioGroupItem value="disabled" aria-label="Disabled" disabled />
       </RadioGroup>
     )
 
     const selected = screen.getByRole("radio", { name: "Selected" })
     const unselected = screen.getByRole("radio", { name: "Unselected" })
-    const disabled = screen.getByRole("radio", { name: "Disabled" })
     const selectedTarget = selected.parentElement as HTMLElement
     const unselectedTarget = unselected.parentElement as HTMLElement
-    const disabledTarget = disabled.parentElement as HTMLElement
     const selectedVisual = selected.nextElementSibling as HTMLElement
     const unselectedVisual = unselected.nextElementSibling as HTMLElement
 
-    for (const target of [selectedTarget, unselectedTarget, disabledTarget]) {
+    for (const target of [selectedTarget, unselectedTarget]) {
       expect(target).toHaveClass("relative", "inline-flex", "min-h-11", "min-w-11")
       expect(target).not.toHaveAttribute("aria-hidden")
     }
@@ -370,8 +339,6 @@ describe("ContentCard and RadioGroup survivor contracts", () => {
     )
     expect(unselectedVisual.className).not.toMatch(/glass|backdrop-blur/)
     expect(unselectedVisual).not.toHaveClass("border-brand")
-    expect(disabledTarget).toHaveClass("cursor-not-allowed", "opacity-medium", "grayscale")
-    expect(disabledTarget).not.toHaveClass("cursor-pointer")
 
     const selectedDot = selectedVisual.querySelector("span")
     expect(selectedDot).toHaveClass("h-2.5", "w-2.5", "rounded-full", "bg-brand")
@@ -460,119 +427,19 @@ describe("EmptyState and ProgressBar survivor contracts", () => {
     expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow")
     expect(screen.getByRole("progressbar").firstElementChild).toHaveStyle({ width: "0%" })
 
-    rerender(<ProgressBar value={null} animated={false} />)
+    rerender(<ProgressBar value={null} />)
     const inactiveProgress = screen.getByRole("progressbar")
     const inactiveBar = inactiveProgress.firstElementChild as HTMLElement
     expect(inactiveProgress).not.toHaveAttribute("aria-valuenow")
     expect(inactiveBar).toHaveStyle({ width: "0%" })
-    expect(inactiveBar).not.toHaveClass("transition-all", "duration-base", "ease-out")
     expect(inactiveBar.className).not.toContain("Stryker")
     expect(ProgressBar.displayName).toBe("ProgressBar")
   })
 })
 
-describe("MediaSlot survivor contract", () => {
-  it("renders explicit and default fallbacks without creating an image", () => {
-    const { container } = render(
-      <MediaSlot
-        aspectRatio="4/3"
-        containerClassName="media-container"
-        fallback={<span>Custom fallback</span>}
-      />
-    )
-    const wrapper = screen.getByText("Custom fallback").parentElement
-    expect(wrapper).toHaveClass(
-      "relative",
-      "w-full",
-      "overflow-hidden",
-      "bg-(--bg-surface-hover)",
-      "media-container"
-    )
-    expect(wrapper).toHaveStyle({ aspectRatio: "4/3" })
-    expect(container.querySelector("img")).toBeNull()
-
-    const { container: defaultContainer } = render(<MediaSlot />)
-    const defaultWrapper = defaultContainer.firstElementChild
-    expect(defaultWrapper).toHaveClass("relative", "w-full", "overflow-hidden")
-    expect(defaultWrapper?.querySelector("svg")).toHaveClass(
-      "h-12",
-      "w-12",
-      "text-text-primary/[calc(var(--opacity-dim)*100%)]"
-    )
-  })
-
-  it("exposes loading, loaded, zoom, and error transitions with optional callbacks", () => {
-    const onLoad = vi.fn()
-    const onError = vi.fn()
-    const { container } = render(
-      <MediaSlot
-        src="https://img.example/cover.jpg"
-        alt="Cover"
-        aspectRatio="1/1"
-        className="image-class"
-        containerClassName="container-class"
-        fallback={<span>Error fallback</span>}
-        loadingPlaceholder={<span>Loading placeholder</span>}
-        onLoad={onLoad}
-        onError={onError}
-      />
-    )
-
-    const image = screen.getByRole("img", { name: "Cover" })
-    expect(image).toHaveAttribute("src", "https://img.example/cover.jpg")
-    expect(image).toHaveAttribute("loading", "lazy")
-    expect(image).toHaveClass("opacity-0", "group-hover:scale-105", "image-class")
-    expect(image.parentElement).toHaveClass(
-      "relative",
-      "w-full",
-      "overflow-hidden",
-      "bg-(--bg-surface-hover)",
-      "container-class"
-    )
-    expect(image.parentElement).toHaveStyle({ aspectRatio: "1/1" })
-    expect(screen.getByText("Loading placeholder")).toBeInTheDocument()
-
-    fireEvent.load(image)
-    expect(onLoad).toHaveBeenCalledOnce()
-    expect(screen.queryByText("Loading placeholder")).not.toBeInTheDocument()
-    expect(image).toHaveClass("opacity-100")
-
-    fireEvent.error(image)
-    expect(onError).toHaveBeenCalledOnce()
-    expect(screen.getByText("Error fallback")).toBeInTheDocument()
-    const errorWrapper = screen.getByText("Error fallback").parentElement
-    expect(errorWrapper).toHaveClass(
-      "relative",
-      "w-full",
-      "overflow-hidden",
-      "bg-(--bg-surface-hover)",
-      "container-class"
-    )
-    expect(errorWrapper).toHaveStyle({ aspectRatio: "1/1" })
-    expect(container.querySelector("img")).toBeNull()
-  })
-
-  it("does not require load/error callbacks and honors an explicit zoom opt-out", () => {
-    const { container } = render(
-      <MediaSlot src="https://img.example/no-zoom.jpg" hoverZoom={false} />
-    )
-    const image = screen.getByRole("img")
-    expect(image).not.toHaveClass("group-hover:scale-105")
-    expect(container.querySelector(".animate-spin")).not.toBeNull()
-    // Use the public DOM event contract instead of reading React's private
-    // `__reactProps$` field, which is renderer-specific and brittle across
-    // React/Vite upgrades.
-    expect(() => fireEvent.load(image)).not.toThrow()
-    expect(() => fireEvent.error(image)).not.toThrow()
-    expect(container.querySelector("img")).toBeNull()
-    expect(container.querySelector("svg")).toHaveClass("h-10", "w-10", "text-(--text-tertiary)")
-    expect(MediaSlot.displayName).toBe("MediaSlot")
-  })
-})
-
 describe("NewsCardSkeleton survivor contract", () => {
   it("keeps compact geometry and all skeleton dimensions stable", () => {
-    const { container } = render(<NewsCardSkeleton featured={false} />)
+    const { container } = render(<NewsCardSkeleton />)
     const article = container.querySelector("article")
     expect(article).toHaveClass(
       "relative",
@@ -594,6 +461,7 @@ describe("NewsCardSkeleton survivor contract", () => {
     expect(content).toHaveClass("flex", "flex-1", "flex-col", "gap-4", "p-5")
     expect(content).not.toHaveClass("sm:p-6", "lg:p-8", "lg:justify-center")
     expect(container.querySelector(".bg-input-mix .skeleton")).toHaveClass("rounded-none")
+    expect(NewsCardSkeleton.displayName).toBe("NewsCardSkeleton")
     expect(
       Array.from(container.querySelectorAll<HTMLElement>("[aria-hidden='true']")).map(
         (skeleton) => [skeleton.style.width, skeleton.style.height]
@@ -603,31 +471,6 @@ describe("NewsCardSkeleton survivor contract", () => {
       ["70%", "1.25rem"],
       ["100%", "0.875rem"],
       ["90%", "0.875rem"],
-      ["3rem", "1rem"],
-      ["3rem", "1rem"],
-    ])
-  })
-
-  it("keeps featured geometry and the additional summary skeleton distinct", () => {
-    const { container } = render(<NewsCardSkeleton featured />)
-    const article = container.querySelector("article")
-    expect(article).toHaveClass("lg:flex-row", "flex-col")
-    const image = container.querySelector(".bg-input-mix")
-    expect(image).toHaveClass("h-56", "sm:h-64", "lg:w-[55%]", "lg:h-auto", "lg:min-h-[20rem]")
-    const content = image?.nextElementSibling
-    expect(content).toHaveClass("sm:p-6", "lg:p-8", "lg:justify-center")
-    expect(container.querySelector(".bg-input-mix .skeleton")).toHaveClass("rounded-none")
-    expect(NewsCardSkeleton.displayName).toBe("NewsCardSkeleton")
-    expect(
-      Array.from(container.querySelectorAll<HTMLElement>("[aria-hidden='true']")).map(
-        (skeleton) => [skeleton.style.width, skeleton.style.height]
-      )
-    ).toEqual([
-      ["", ""],
-      ["85%", "1.5rem"],
-      ["100%", "0.875rem"],
-      ["90%", "0.875rem"],
-      ["75%", "0.875rem"],
       ["3rem", "1rem"],
       ["3rem", "1rem"],
     ])
@@ -672,117 +515,6 @@ describe("DataTablePagination survivor contract", () => {
     expect(table.setPageIndex).not.toHaveBeenCalled()
     expect(table.previousPage).not.toHaveBeenCalled()
     expect(table.nextPage).not.toHaveBeenCalled()
-  })
-})
-
-describe("motion survivor contract", () => {
-  it("passes the complete ScaleIn variants and Lighthouse initial contract", () => {
-    render(
-      <ScaleIn className="scale-card" delay={0.25} duration={0.4} initialScale={0.8}>
-        <span>Scaled content</span>
-      </ScaleIn>
-    )
-    const normal = latestMotionProps("div")
-    expect(normal).toMatchObject({
-      initial: "hidden",
-      animate: "visible",
-      exit: "exit",
-      className: "scale-card",
-    })
-    expect(normal.variants).toEqual({
-      hidden: { opacity: 0, scale: 0.8 },
-      visible: {
-        opacity: 1,
-        scale: 1,
-        transition: { duration: 0.4, delay: 0.25, ease: [0.22, 1, 0.36, 1] },
-      },
-      exit: {
-        opacity: 0,
-        scale: 0.8,
-        transition: { duration: motionTokens.durationFast },
-      },
-    })
-
-    cleanup()
-    motionState.calls.length = 0
-    vi.stubEnv("VITE_LHCI", "true")
-    render(<ScaleIn>Paintable content</ScaleIn>)
-    expect(latestMotionProps("div")).toMatchObject({
-      initial: false,
-      animate: "visible",
-      exit: "exit",
-    })
-  })
-
-  it.each([
-    ["up", { opacity: 0, y: 12 }],
-    ["down", { opacity: 0, y: -12 }],
-    ["left", { opacity: 0, x: 12 }],
-    ["right", { opacity: 0, x: -12 }],
-    ["none", { opacity: 0 }],
-  ] as const)("passes the %s FadeIn direction and timing contract", (direction, initial) => {
-    render(
-      <FadeIn direction={direction} distance={12} delay={0.1} duration={0.3}>
-        {direction}
-      </FadeIn>
-    )
-    const props = latestMotionProps("div")
-    expect(props).toMatchObject({ initial: "hidden", animate: "visible", exit: "exit" })
-    expect(props.variants).toEqual({
-      hidden: initial,
-      visible: {
-        opacity: 1,
-        y: 0,
-        x: 0,
-        transition: { duration: 0.3, delay: 0.1, ease: [0.22, 1, 0.36, 1] },
-      },
-      exit: { opacity: 0, transition: { duration: motionTokens.durationFast } },
-    })
-  })
-
-  it("keeps default direction/distance and the Lighthouse initial state observable", () => {
-    render(<FadeIn>Default entrance</FadeIn>)
-    expect(latestMotionProps("div").variants).toMatchObject({
-      hidden: { opacity: 0, y: 20 },
-    })
-
-    cleanup()
-    motionState.calls.length = 0
-    vi.stubEnv("VITE_LHCI", "true")
-    render(<FadeIn>Lighthouse entrance</FadeIn>)
-    expect(latestMotionProps("div").initial).toBe(false)
-  })
-
-  it("passes zero-duration transitions and skips initial motion under reduced-motion preference", () => {
-    vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
-      matches: query === "(prefers-reduced-motion: reduce)",
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: vi.fn(),
-      removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(() => true),
-    }))
-    render(<ScaleIn>Reduced scale</ScaleIn>)
-    expect(latestMotionProps("div")).toMatchObject({
-      initial: false,
-      variants: {
-        visible: { transition: { duration: 0 } },
-        exit: { transition: { duration: 0 } },
-      },
-    })
-
-    cleanup()
-    motionState.calls.length = 0
-    render(<FadeIn>Reduced fade</FadeIn>)
-    expect(latestMotionProps("div")).toMatchObject({
-      initial: false,
-      variants: {
-        visible: { transition: { duration: 0 } },
-        exit: { transition: { duration: 0 } },
-      },
-    })
   })
 })
 
@@ -868,15 +600,12 @@ describe("Dialog survivor contract", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Open dialog" })).toHaveFocus())
   })
 
-  it("preserves explicit accessible names and size/mobile/footer geometry", async () => {
+  it("preserves fallback accessible names and mobile/footer geometry", async () => {
     render(
       <Dialog
         open
         onClose={vi.fn()}
-        ariaLabel="Keyboard shortcuts"
-        size="lg"
         fullScreenOnMobile
-        className="dialog-custom"
         bodyClassName="body-custom"
         footerClassName="footer-custom"
         footer={<button type="button">Apply</button>}
@@ -885,32 +614,14 @@ describe("Dialog survivor contract", () => {
       </Dialog>
     )
 
-    const dialog = await screen.findByRole("dialog", { name: "Keyboard shortcuts" })
+    const dialog = await screen.findByRole("dialog", { name: "Close" })
     expect(dialog).not.toHaveAttribute("aria-labelledby")
-    expect(dialog).toHaveClass(
-      "sm:max-w-[42rem]",
-      "h-dvh",
-      "max-h-dvh",
-      "rounded-none",
-      "dialog-custom"
-    )
+    expect(dialog).toHaveClass("sm:max-w-[32rem]", "h-dvh", "max-h-dvh", "rounded-none")
     expect(dialog.querySelector(".body-custom")).toHaveTextContent("Shortcut list")
     expect(dialog.querySelector(".footer-custom")).toContainElement(
       screen.getByRole("button", { name: "Apply" })
     )
     expect(screen.getByRole("button", { name: "Close" })).toHaveClass("h-11", "w-11")
-  })
-
-  it("honors initialFocus=false without moving focus to dialog content", async () => {
-    render(
-      <Dialog open onClose={vi.fn()} title="Focus policy" initialFocus={false}>
-        <button type="button">Dialog target</button>
-      </Dialog>
-    )
-
-    const dialog = await screen.findByRole("dialog", { name: "Focus policy" })
-    expect(dialog).toBeInTheDocument()
-    expect(screen.getByRole("button", { name: "Dialog target" })).not.toHaveFocus()
   })
 })
 
@@ -1051,93 +762,5 @@ describe("ConfirmDialog survivor contract", () => {
       exit: undefined,
       transition: { duration: 0 },
     })
-  })
-})
-
-describe("NotificationRelevanceScore survivor contract", () => {
-  it.each([
-    ["high", "High relevance", "bg-brand", [true, false, false]],
-    ["medium", "Medium relevance", "bg-warning-text", [true, true, false]],
-    ["low", "Low relevance", "bg-(--text-tertiary)", [true, true, true]],
-  ] as const)(
-    "renders translated labels and exact dot progression for %s",
-    async (relevance, label, activeColor, activeDots) => {
-      window.localStorage.setItem("ue:language", "en")
-      const { container } = await renderWithRouter({
-        ui: () => <NotificationRelevanceScore relevance={relevance} />,
-        authProvider: false,
-      })
-
-      const indicator = await screen.findByLabelText(label)
-      expect(indicator).toHaveAttribute("title", label)
-      expect(indicator).toHaveClass("flex", "items-center", "gap-1")
-      expect(container.querySelectorAll('[aria-hidden="true"]')).toHaveLength(3)
-      const dots = Array.from(indicator.querySelectorAll<HTMLElement>('span[aria-hidden="true"]'))
-      expect(dots).toHaveLength(3)
-      expect(dots.map((dot) => dot.classList.contains(activeColor))).toEqual(activeDots)
-      expect(
-        dots.map((dot) =>
-          dot.classList.contains("bg-(--text-tertiary)/[calc(var(--opacity-faint)*100%)]")
-        )
-      ).toEqual(activeDots.map((active) => !active))
-    }
-  )
-
-  it("forwards custom styling without changing the accessible translation", async () => {
-    window.localStorage.setItem("ue:language", "en")
-    const { container } = await renderWithRouter({
-      ui: () => <NotificationRelevanceScore relevance="high" className="relevance-custom" />,
-      authProvider: false,
-    })
-    const indicator = await screen.findByLabelText("High relevance")
-    expect(container.querySelector("div.relevance-custom")).toBe(indicator)
-    expect(indicator).toHaveAttribute("aria-label", "High relevance")
-  })
-})
-
-describe("ProfileCardSkeleton survivor contract", () => {
-  it("keeps translated loading semantics and predictable cover/content geometry", async () => {
-    window.localStorage.setItem("ue:language", "en")
-    await renderWithRouter({
-      ui: () => <ProfileCardSkeleton className="profile-skeleton-custom" />,
-      authProvider: false,
-    })
-    const card = await screen.findByLabelText("Loading profile")
-    expect(card).toHaveAttribute("aria-busy", "true")
-    expect(card).toHaveClass(
-      "rounded-2xl",
-      "border",
-      "bg-input-mix",
-      "overflow-hidden",
-      "profile-skeleton-custom"
-    )
-    expect(card.querySelector(".animate-skeleton-wave")).toHaveClass("h-32", "sm:h-40", "lg:h-48")
-    expect(await screen.findByRole("status", { name: "Loading avatar" })).toHaveStyle({
-      width: "80px",
-      height: "80px",
-    })
-    expect(await screen.findByRole("status", { name: "Loading name" })).toHaveStyle({
-      width: "180px",
-      height: "24px",
-    })
-    expect(card.querySelectorAll('[role="status"]')).toHaveLength(2)
-    expect(card.querySelectorAll('.skeleton[aria-hidden="true"]')).toHaveLength(9)
-    expect(card.querySelectorAll(".flex.flex-col.items-center")).toHaveLength(3)
-  })
-
-  it("omits the cover while retaining avatar overlap fallback geometry", async () => {
-    window.localStorage.setItem("ue:language", "en")
-    await renderWithRouter({
-      ui: () => <ProfileCardSkeleton showCover={false} />,
-      authProvider: false,
-    })
-    const card = await screen.findByLabelText("Loading profile")
-    const content = card.querySelector(".relative")
-    const avatarOffset = content?.querySelector(".mb-4")
-    expect(card.querySelector(".animate-skeleton-wave")).toBeNull()
-    expect(avatarOffset).toHaveClass("mt-4")
-    expect(avatarOffset).not.toHaveClass("-mt-12")
-    expect(await screen.findByRole("status", { name: "Loading avatar" })).toBeInTheDocument()
-    expect(card.querySelectorAll(".flex.flex-col.items-center")).toHaveLength(3)
   })
 })

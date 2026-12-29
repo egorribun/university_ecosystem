@@ -39,7 +39,7 @@ async def test_list_feature_flags_admin(root_client: AsyncClient, user_factory):
         "app.api.admin.feature_flags.list_feature_flag_snapshots",
         return_value=[snapshot],
     ):
-        response = await root_client.get("/admin/feature-flags")
+        response = await root_client.get("/api/v1/admin/feature-flags")
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data, list)
@@ -71,7 +71,7 @@ async def test_list_feature_flags_forbidden(
         "/api/v1/auth/login", data={"username": user.email, "password": TEST_PASSWORD}
     )
 
-    response = await root_client.get("/admin/feature-flags")
+    response = await root_client.get("/api/v1/admin/feature-flags")
     assert response.status_code == 403
 
 
@@ -88,7 +88,7 @@ async def test_update_feature_flag_denied_for_non_admin(
     )
 
     response = await root_client.patch(
-        f"/admin/feature-flags/{TEST_FLAG}", json={"enabled": True}
+        f"/api/v1/admin/feature-flags/{TEST_FLAG}", json={"enabled": True}
     )
 
     assert response.status_code == 403
@@ -106,7 +106,7 @@ async def test_update_feature_flag_is_explicitly_read_only(
     )
 
     response = await root_client.patch(
-        f"/admin/feature-flags/{TEST_FLAG}",
+        f"/api/v1/admin/feature-flags/{TEST_FLAG}",
         json={"enabled": True},
     )
     assert response.status_code == 405
@@ -129,7 +129,7 @@ async def test_update_unknown_feature_flag_is_still_read_only(
     )
 
     response = await root_client.patch(
-        "/admin/feature-flags/non_existent_flag", json={"enabled": True}
+        "/api/v1/admin/feature-flags/non_existent_flag", json={"enabled": True}
     )
     assert response.status_code == 405
 
@@ -145,7 +145,9 @@ async def test_update_feature_flag_empty_input_is_not_treated_as_a_write(
         "/api/v1/auth/login", data={"username": admin.email, "password": TEST_PASSWORD}
     )
 
-    response = await root_client.patch(f"/admin/feature-flags/{TEST_FLAG}", json={})
+    response = await root_client.patch(
+        f"/api/v1/admin/feature-flags/{TEST_FLAG}", json={}
+    )
     assert response.status_code == 405
 
 
@@ -165,7 +167,7 @@ async def test_openapi_exposes_feature_flags_as_read_only(
     paths = response.json()["paths"]
     assert set(paths["/api/v1/admin/feature-flags"]) == {"get"}
     assert "/api/v1/admin/feature-flags/{name}" not in paths
-    assert set(paths["/admin/feature-flags"]) == {"get"}
+    assert "/admin/feature-flags" not in paths
 
 
 @pytest.mark.asyncio
@@ -225,9 +227,11 @@ async def test_versioned_feature_flags_keep_live_authorization_and_read_only_con
 def test_openapi_preserves_existing_admin_clients(app):
     paths = app.openapi()["paths"]
     expected_operations = {
-        "/admin/audit": "list_audit_logs_admin_audit_get",
-        "/admin/feature-flags": "list_feature_flags_admin_feature_flags_get",
+        "/api/v1/admin/audit": "list_audit_logs_api_v1_admin_audit_get",
+        "/api/v1/admin/feature-flags": "list_feature_flags_api_v1_admin_feature_flags_get",
     }
     for path, operation_id in expected_operations.items():
         assert path in paths
         assert paths[path]["get"]["operationId"] == operation_id
+    assert "/admin/audit" not in paths
+    assert "/admin/feature-flags" not in paths

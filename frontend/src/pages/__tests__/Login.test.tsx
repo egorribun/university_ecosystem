@@ -195,6 +195,54 @@ describe("Login page", () => {
     expect(captured).toEqual([{ username: "user@example.com", password: "secret123" }])
   }, 15000)
 
+  // The real AuthProvider publishes the signed-in user only after `login()`
+  // has returned, so the form cannot read the outcome from the store.
+  it.each([
+    ["remembers the address", true, "", "user@example.com"],
+    ["forgets the saved address", false, "other@example.com", ""],
+  ])(
+    "after a password sign-in %s",
+    async (_label, remember, saved, expected) => {
+      if (saved) localStorage.setItem("auth:lastEmail", JSON.stringify(saved))
+      server.use(
+        http.post("*/auth/login", () =>
+          HttpResponse.json({
+            access_token: "token-123",
+            token_type: "bearer",
+            user: testUser,
+            session: { signing_key: "test-key-123" },
+          })
+        )
+      )
+      const user = userEvent.setup()
+      await renderLogin({
+        initialPath: "/login?redirect=/events",
+        extraRoutes: [
+          { path: "/dashboard", Component: () => <div>Welcome!</div> },
+          { path: "/events", Component: () => <div>Events page</div> },
+        ],
+      })
+      const emailInput = screen.getByLabelText(matchText(tAuth("fields.email")), {
+        selector: 'input[type="email"]',
+      })
+      await user.clear(emailInput)
+      await user.type(emailInput, "user@example.com")
+      await user.type(
+        screen.getByLabelText(matchText(tAuth("fields.password")), {
+          selector: 'input[type="password"]',
+        }),
+        "secret123"
+      )
+      const box = screen.getByRole("checkbox", { name: tAuth("actions.rememberEmail") })
+      if ((box as HTMLInputElement).checked !== remember) await user.click(box)
+      await user.click(screen.getByRole("button", { name: tAuth("actions.signIn") }))
+
+      await waitFor(() => expect(screen.getByText("Events page")).toBeInTheDocument())
+      expect(localStorage.getItem("auth:lastEmail")).toBe(JSON.stringify(expected))
+    },
+    15000
+  )
+
   it.each([
     ["ru", "Сеанс завершён. Войдите снова."],
     ["en", "Your session has ended. Please sign in again."],
@@ -211,26 +259,6 @@ describe("Login page", () => {
       })
       await act(() => i18n.changeLanguage(previous))
     }
-  })
-
-  it("tells a signed-out visitor that unsent offline changes were discarded", async () => {
-    useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
-    try {
-      await renderLogin()
-      expect(await screen.findByRole("status")).toHaveTextContent(
-        tAuth("login.logoutOfflineDiscarded")
-      )
-    } finally {
-      act(() => {
-        useLogoutNoticeStore.setState({ offlineChangesDiscarded: false })
-      })
-    }
-  })
-
-  it("clears the offline-discard notice once an account signs in", async () => {
-    useLogoutNoticeStore.setState({ offlineChangesDiscarded: true })
-    await renderLogin({ skipMeOverride: true })
-    await waitFor(() => expect(useLogoutNoticeStore.getState().offlineChangesDiscarded).toBe(false))
   })
 
   it("confirms a registration and prefills its email, never its password", async () => {
@@ -506,6 +534,36 @@ describe("Login page", () => {
     await user.click(otpInputs[0]!)
     await user.keyboard("123456")
     await waitFor(() => expect(screen.getByText("Welcome!")).toBeInTheDocument())
+  }, 15000)
+
+  it("after a second factor returns to the requested page", async () => {
+    const user = userEvent.setup()
+    await renderLogin({
+      initialPath: "/login?redirect=/events",
+      extraRoutes: [
+        { path: "/dashboard", Component: () => <div>Welcome!</div> },
+        { path: "/events", Component: () => <div>Events page</div> },
+      ],
+    })
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.email")), {
+        selector: 'input[type="email"]',
+      }),
+      "mfa@example.com"
+    )
+    await user.type(
+      screen.getByLabelText(matchText(tAuth("fields.password")), {
+        selector: 'input[type="password"]',
+      }),
+      "Password123"
+    )
+    await user.click(screen.getByRole("button", { name: tAuth("actions.signIn") }))
+    await screen.findByText(tAuth("mfa.verifyTitle"))
+    const otpInputs = await screen.findAllByRole("textbox", { name: /digit/i })
+    await user.click(otpInputs[0]!)
+    await user.keyboard("123456")
+    await waitFor(() => expect(screen.getByText(/Events page|Welcome!/)).toBeInTheDocument())
+    expect(screen.getByText("Events page")).toBeInTheDocument()
   }, 15000)
 
   it("meets basic accessibility requirements", async () => {

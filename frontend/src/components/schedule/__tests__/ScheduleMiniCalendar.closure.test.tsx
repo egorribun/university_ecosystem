@@ -510,6 +510,98 @@ describe("ScheduleMiniCalendar", () => {
       expect(control).toHaveClass("min-h-[44px]", "min-w-[44px]")
     }
   })
+
+  it("marks only selectedDate with aria-selected, keeps aria-current on today, and passes axe", async () => {
+    vi.useRealTimers()
+    const nowTick = new Date(2026, 5, 15, 12)
+    const selectedDate = new Date(2026, 5, 18)
+
+    const { container, rerender } = render(
+      <ScheduleMiniCalendar
+        month={new Date(2026, 5, 1)}
+        nowTick={nowTick}
+        selectedDate={selectedDate}
+      />
+    )
+
+    const juneGrid = screen.getByRole("grid", { name: "June 2026" })
+    const june18Button = within(juneGrid).getByRole("button", { name: "June 18, 2026" })
+    const june18Cell = june18Button.closest('[role="gridcell"]')
+    expect(june18Cell).toHaveAttribute("aria-selected", "true")
+
+    const juneCells = within(juneGrid).getAllByRole("gridcell")
+    expect(juneCells.filter((cell) => cell.hasAttribute("aria-selected"))).toEqual([june18Cell])
+
+    const june15Button = within(juneGrid).getByRole("button", { name: "June 15, 2026" })
+    expect(june15Button).toHaveAttribute("aria-current", "date")
+    expect(june18Button).not.toHaveAttribute("aria-current")
+    expect(
+      within(juneGrid)
+        .getAllByRole("button")
+        .filter((button) => button.hasAttribute("aria-current"))
+    ).toEqual([june15Button])
+
+    const axeResults = await axeCore.run(container)
+    expect(axeResults.violations).toEqual([])
+
+    rerender(
+      <ScheduleMiniCalendar
+        month={new Date(2026, 6, 1)}
+        nowTick={nowTick}
+        selectedDate={selectedDate}
+      />
+    )
+
+    const julyGrid = screen.getByRole("grid", { name: "July 2026" })
+    for (const cell of within(julyGrid).getAllByRole("gridcell")) {
+      expect(cell).not.toHaveAttribute("aria-selected")
+    }
+    for (const button of within(julyGrid).getAllByRole("button")) {
+      expect(button).not.toHaveAttribute("aria-current")
+    }
+
+    rerender(
+      <ScheduleMiniCalendar
+        month={new Date(2027, 5, 1)}
+        nowTick={nowTick}
+        selectedDate={selectedDate}
+      />
+    )
+
+    const nextYearGrid = screen.getByRole("grid", { name: "June 2027" })
+    for (const cell of within(nextYearGrid).getAllByRole("gridcell")) {
+      expect(cell).not.toHaveAttribute("aria-selected")
+    }
+  })
+
+  it("invokes onDayClick when a day is activated by click, Enter, or Space", async () => {
+    vi.useRealTimers()
+    const user = userEvent.setup()
+    const onDayClick = vi.fn()
+    const nowTick = new Date(2026, 5, 15, 12)
+
+    render(
+      <ScheduleMiniCalendar
+        month={new Date(2026, 5, 1)}
+        nowTick={nowTick}
+        onDayClick={onDayClick}
+      />
+    )
+
+    await user.click(screen.getByRole("button", { name: "June 16, 2026" }))
+    expect(onDayClick).toHaveBeenNthCalledWith(1, new Date(2026, 5, 16))
+
+    await user.keyboard("{ArrowRight}")
+    expect(screen.getByRole("button", { name: "June 17, 2026" })).toHaveFocus()
+    await user.keyboard("{Enter}")
+    expect(onDayClick).toHaveBeenNthCalledWith(2, new Date(2026, 5, 17))
+
+    await user.keyboard("{ArrowRight}")
+    expect(screen.getByRole("button", { name: "June 18, 2026" })).toHaveFocus()
+    await user.keyboard(" ")
+    expect(onDayClick).toHaveBeenNthCalledWith(3, new Date(2026, 5, 18))
+    expect(onDayClick).toHaveBeenCalledTimes(3)
+  })
 })
 
 describe("ScheduleMiniCalendar local date rollover", () => {

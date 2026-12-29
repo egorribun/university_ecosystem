@@ -236,7 +236,7 @@ describe("Dashboard page", () => {
     )
 
     expect(await screen.findByRole("heading", { name: "Schedule content" })).toBeInTheDocument()
-    expect(document.title).toBe(`${enDashboard.pageTitle} | University Ecosystem`)
+    expect(document.title).toBe(`${enDashboard.pageTitle} | GUU Ecosystem`)
     expect(failedNamespaces).toEqual([])
   })
 

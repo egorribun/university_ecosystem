@@ -11,9 +11,6 @@
  *   - createEventsListQueryFn cursor-param branch (149-151) + 304 fallback
  *   - useEventsListQuery placeholderData offline-success path (216-231)
  *   - prefetchEventsListQuery (262-272)
- *   - createMyEventsEtagKey / myEventsQueryKey (294, 297-299)
- *   - useMyEventsQuery placeholder + queryFn (200/304 paths) (329-354)
- *   - useSuspenseMyEventsQuery (385-417)
  *   - eventDetailQueryOptions.queryFn dynamic-import path (445-451)
  *   - useEventDetailQuery enabled guard (457-466)
  *   - useEventNavigation prev/next from cached list (482-525)
@@ -24,8 +21,8 @@
  */
 import { AxiosError } from "axios"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
-import { Component, Suspense, type PropsWithChildren } from "react"
+import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import type { PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -49,11 +46,7 @@ vi.mock("@/api/generated/sdk.gen", () => ({
 import {
   eventsListQueryKey,
   prefetchEventsListQuery,
-  myEventsQueryKey,
-  lastEventPage,
   useEventsListQuery,
-  useMyEventsQuery,
-  useSuspenseMyEventsQuery,
   eventDetailQueryOptions,
   useEventDetailQuery,
   useEventNavigation,
@@ -119,42 +112,6 @@ const freshClient = () =>
     },
   })
 
-const reactSuspenseErrorMatcher = (message: string) => (args: readonly unknown[]) =>
-  args[0] === "%o\n\n%s\n\n%s\n" && args[1] instanceof Error && args[1].message === message
-
-class QueryErrorBoundary extends Component<PropsWithChildren, { error: Error | null }> {
-  state: { error: Error | null } = { error: null }
-
-  static getDerivedStateFromError(error: Error): { error: Error } {
-    return { error }
-  }
-
-  render() {
-    if (this.state.error) return <div role="alert">{this.state.error.message}</div>
-    return this.props.children
-  }
-}
-
-const renderSuspenseEventsQuery = (
-  queryClient: QueryClient,
-  params: { language: string; userId: string }
-) => {
-  const Probe = () => {
-    useSuspenseMyEventsQuery(params)
-    return null
-  }
-
-  return render(
-    <QueryClientProvider client={queryClient}>
-      <QueryErrorBoundary>
-        <Suspense fallback={<div>Loading events</div>}>
-          <Probe />
-        </Suspense>
-      </QueryErrorBoundary>
-    </QueryClientProvider>
-  )
-}
-
 beforeEach(() => {
   useAuthStore.setState({ user: { id: "feed-test-user" } as UserState, loading: false })
   allEventsMock.mockReset()
@@ -218,39 +175,6 @@ describe("eventsListQueryKey (events.ts:77-79)", () => {
     expect(eventsListQueryKey({ language: "ru", limit: true as unknown as number })[2].limit).toBe(
       12
     )
-  })
-
-  it("exposes the same canonical key from the hook", () => {
-    const queryClient = freshClient()
-    const { result } = renderHook(
-      () =>
-        useEventsListQuery(
-          { language: "en", is_active: false, search: "  library  " },
-          { enabled: false }
-        ),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    expect(result.current.queryKey).toEqual([
-      "events",
-      "list",
-      { language: "en", is_active: false, search: "library", location: "", limit: 12 },
-    ])
-  })
-})
-
-describe("lastEventPage (events.ts:251)", () => {
-  it("returns null when query data or its pages are missing", () => {
-    expect(lastEventPage(undefined)).toBeNull()
-    expect(lastEventPage({ pages: undefined } as never)).toBeNull()
-    expect(lastEventPage({ pages: [] } as never)).toBeNull()
-  })
-
-  it("returns the last cached page", () => {
-    const first = okPage([makeEvent("first")]).data
-    const last = okPage([makeEvent("last")]).data
-
-    expect(lastEventPage({ pages: [first, last], pageParams: [null, null] } as never)).toBe(last)
   })
 })
 
@@ -404,7 +328,7 @@ describe("useEventsListQuery queryFn branches", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [item],
       total: 99,
       limit: 7,
@@ -442,7 +366,7 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [item],
       total: 1,
       limit: 7,
@@ -517,7 +441,7 @@ describe("useEventsListQuery queryFn branches", () => {
     await waitFor(() => expect(result.current.events).toHaveLength(2))
     // Later cursor pages carry no total; the first page's count still applies.
     expect(result.current.total).toBe(50)
-    expect(result.current.pagination?.total).toBe(1)
+    expect(result.current.data?.pages.at(-1)?.total).toBe(1)
   })
 
   it("uses ETag only for the first page and carries the cursor on later pages", async () => {
@@ -578,7 +502,7 @@ describe("useEventsListQuery queryFn branches", () => {
     // The 304 path keeps the exact cached first-page array, not a synthesized
     // empty page or response body.
     expect(result.current.events).toEqual(cachedItems)
-    expect(result.current.pagination?.items).toBe(cachedItems)
+    expect(result.current.data?.pages.at(-1)?.items).toBe(cachedItems)
   })
 
   it("skips malformed cached pages and items while retaining valid neighboring events", () => {
@@ -615,16 +539,17 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data).toBeUndefined()
 
     await act(async () => resolveRequest(okPage([], null)))
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.events).toEqual([])
-    expect(result.current.pagination?.items).toEqual([])
+    expect(result.current.data?.pages.at(-1)?.items).toEqual([])
   })
 
   it.each([
     ["missing", undefined],
+    ["a null entry", null],
     ["empty page list", { pages: [], pageParams: [] }],
     ["malformed page list", { pages: "invalid", pageParams: [] }],
     ["malformed first page", { pages: [{ items: null }], pageParams: [null] }],
@@ -698,7 +623,7 @@ describe("useEventsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.pagination).toEqual(emptyPage)
+    expect(result.current.data?.pages.at(-1)).toEqual(emptyPage)
     expect(result.current.events).toEqual([])
   })
 })
@@ -738,7 +663,7 @@ describe("useEventsListQuery placeholderData offline (events.ts:216-231)", () =>
       ],
       pageParams: [null],
     })
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       total: 2,
       limit: 12,
       has_more: false,
@@ -938,430 +863,6 @@ describe("prefetchEventsListQuery (events.ts:262-272)", () => {
     expect(allEventsMock).toHaveBeenCalled()
     const cached = queryClient.getQueryData(eventsListQueryKey({ language: "ru" }))
     expect(cached).toBeDefined()
-  })
-})
-
-// ── myEventsQueryKey + createMyEventsEtagKey (events.ts:294, 297-299) ─────────
-describe("myEventsQueryKey (events.ts:294, 297-299)", () => {
-  it("normalizes userId undefined → null", () => {
-    const key = myEventsQueryKey({ language: "ru" })
-    expect(key).toEqual(["events", "my", { language: "ru", userId: null }])
-  })
-
-  it("reflects an explicit userId", () => {
-    const key = myEventsQueryKey({ language: "en", userId: "u-9" })
-    expect(key[2]).toEqual({ language: "en", userId: "u-9" })
-  })
-})
-
-// ── useMyEventsQuery placeholder + queryFn 200/304 (events.ts:329-354) ────────
-describe("useMyEventsQuery (events.ts:329-354)", () => {
-  it("disabled when userId is null (no fetch)", () => {
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: null }), {
-      wrapper: makeWrapper(queryClient),
-    })
-    expect(result.current.fetchStatus).toBe("idle")
-    expect(myEventsMock).not.toHaveBeenCalled()
-    expect(result.current.queryKey).toEqual(["events", "my", { language: "ru", userId: null }])
-  })
-
-  it("uses the anonymous ETag sentinel when a disabled query is manually refetched", async () => {
-    myEventsMock.mockResolvedValue({ status: 200, data: [] })
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: null }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await act(async () => {
-      await result.current.refetch()
-    })
-
-    expect(myEventsMock).toHaveBeenCalledOnce()
-    expect(myEventsMock.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({ etagCacheKey: "events:my:ru:anon" })
-    )
-  })
-
-  it("seeds placeholder from localStorage then resolves 200 array", async () => {
-    const stored = [makeEvent("m-stored")]
-    window.localStorage.setItem("events:my:ru:u-1", JSON.stringify(stored))
-    const fresh = [makeEvent("m-fresh-1"), makeEvent("m-fresh-2")]
-    myEventsMock.mockResolvedValue({ status: 200, data: fresh })
-
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-1" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    // placeholder visible first, then fresh
-    await waitFor(() => expect(result.current.data).toEqual(fresh))
-    expect(myEventsMock).toHaveBeenCalledOnce()
-    const validateStatus = (
-      myEventsMock.mock.calls[0]?.[0] as { validateStatus: (status: number) => boolean }
-    ).validateStatus
-    expect(validateStatus(200)).toBe(true)
-    expect(validateStatus(302)).toBe(false)
-    expect(validateStatus(304)).toBe(true)
-    expect(validateStatus(399)).toBe(false)
-    expect(validateStatus(400)).toBe(false)
-  })
-
-  it("exposes the user-scoped query key and placeholder while the request is pending", async () => {
-    const stored = [makeEvent("m-persisted")]
-    window.localStorage.setItem("events:my:ru:u-pending", JSON.stringify(stored))
-    let resolveRequest: (value: unknown) => void = () => {}
-    myEventsMock.mockImplementation(
-      () => new Promise((resolve) => (resolveRequest = resolve as (value: unknown) => void))
-    )
-
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-pending" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(result.current.data).toEqual(stored))
-    expect(result.current.queryKey).toEqual([
-      "events",
-      "my",
-      { language: "ru", userId: "u-pending" },
-    ])
-    await act(async () => resolveRequest({ status: 200, data: stored }))
-  })
-
-  it("does not create a placeholder for a non-array persisted value", () => {
-    window.localStorage.setItem("events:my:ru:u-invalid", JSON.stringify({ items: [] }))
-    const queryClient = freshClient()
-    const { result } = renderHook(
-      () => useMyEventsQuery({ language: "ru", userId: "u-invalid" }, { enabled: false }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-    expect(result.current.data).toBeUndefined()
-  })
-
-  it("rejects a returned SDK AxiosError for my-events and preserves cached data", async () => {
-    const params = { language: "ru", userId: "u-sdk-error" }
-    const cached = [makeEvent("cached-my-event")]
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey(params)
-    queryClient.setQueryData(queryKey, cached, { updatedAt: 0 })
-    myEventsMock.mockResolvedValue(returnedSdkAxiosError(429))
-
-    const { result } = renderHook(() => useMyEventsQuery(params), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("Unexpected my-events response status")
-    expect(result.current.data).toEqual(cached)
-    expect(queryClient.getQueryData(queryKey)).toEqual(cached)
-  })
-
-  it("rejects non-array 200 data instead of caching an empty success", async () => {
-    myEventsMock.mockResolvedValue({ status: 200, data: { unexpected: true } })
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-x" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("Invalid my-events response")
-  })
-
-  it("rejects a missing response status instead of treating it as a successful my-events response", async () => {
-    myEventsMock.mockResolvedValue({ data: [] })
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-status" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("Unexpected my-events response status")
-  })
-
-  it("304 response falls back to cached query data (events.ts:349-350)", async () => {
-    const cached = [makeEvent("c-1")]
-    myEventsMock
-      .mockResolvedValueOnce({ status: 200, data: cached })
-      .mockResolvedValueOnce({ status: 304, data: undefined })
-
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-cache" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(result.current.data).toEqual(cached))
-
-    await act(async () => {
-      await result.current.refetch()
-    })
-
-    await waitFor(() => expect(result.current.isFetching).toBe(false))
-    expect(result.current.data).toEqual(cached)
-  })
-
-  it("rejects 304 when no cached my-events array exists", async () => {
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-empty" }), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("304 response has no cached my-events data")
-  })
-
-  it("rejects 304 when cached my-events data is malformed", async () => {
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey({ language: "ru", userId: "u-malformed-cache" })
-    queryClient.setQueryData(queryKey, { items: [] }, { updatedAt: 0 })
-
-    const { result } = renderHook(
-      () => useMyEventsQuery({ language: "ru", userId: "u-malformed-cache" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.error?.message).toBe("304 response has no cached my-events data")
-  })
-
-  it("accepts a valid cached empty my-events array after 304", async () => {
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey({ language: "ru", userId: "u-empty-cache" })
-    queryClient.setQueryData(queryKey, [], { updatedAt: 0 })
-
-    const { result } = renderHook(
-      () => useMyEventsQuery({ language: "ru", userId: "u-empty-cache" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([])
-  })
-
-  it("placeholder swallows malformed JSON for the my-events key", async () => {
-    window.localStorage.setItem("events:my:ru:u-bad", "{broken")
-    myEventsMock.mockResolvedValue({ status: 200, data: [] })
-
-    const queryClient = freshClient()
-    const { result } = await withExpectedConsole(
-      "warn",
-      '[Storage] Failed to parse key "events:my:ru:u-bad"',
-      () =>
-        renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-bad" }), {
-          wrapper: makeWrapper(queryClient),
-        })
-    )
-    expect(result.current.data).toBeUndefined() // no placeholder
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-  })
-
-  it("returns no placeholder when the storage adapter throws", async () => {
-    const originalGetItem = Storage.prototype.getItem
-    const getItemSpy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (
-      this: Storage,
-      key: string
-    ) {
-      if (key.startsWith("events:my:")) {
-        throw new Error("storage unavailable")
-      }
-      return originalGetItem.call(this, key)
-    })
-    myEventsMock.mockResolvedValue({ status: 200, data: [] })
-
-    try {
-      const queryClient = freshClient()
-      const { result } = await withExpectedConsole(
-        "warn",
-        '[Storage] Failed to parse key "events:my:ru:u-throw"',
-        () =>
-          renderHook(() => useMyEventsQuery({ language: "ru", userId: "u-throw" }), {
-            wrapper: makeWrapper(queryClient),
-          })
-      )
-      await waitFor(() => expect(result.current.isSuccess).toBe(true))
-      expect(result.current.data).toEqual([])
-    } finally {
-      getItemSpy.mockRestore()
-    }
-  })
-
-  it("ignores localStorage placeholder when userId is null or browser session is stale", () => {
-    localStorage.setItem("events:my:ru:null", JSON.stringify([makeEvent("leaked")]))
-    const queryClient = freshClient()
-    const { result } = renderHook(() => useMyEventsQuery({ language: "ru", userId: null }), {
-      wrapper: makeWrapper(queryClient),
-    })
-    expect(result.current.data).toBeUndefined()
-  })
-})
-
-// ── useSuspenseMyEventsQuery (events.ts:385-417) ─────────────────────────────
-describe("useSuspenseMyEventsQuery (events.ts:385-417)", () => {
-  it("resolves the suspense query against a 200 array", async () => {
-    const data = [makeEvent("s-1"), makeEvent("s-2")]
-    myEventsMock.mockResolvedValue({ status: 200, data })
-
-    const queryClient = freshClient()
-    const { result } = renderHook(
-      () => useSuspenseMyEventsQuery({ language: "ru", userId: "su-1" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    await waitFor(() => expect(result.current.data).toEqual(data))
-    expect(result.current.queryKey).toEqual(["events", "my", { language: "ru", userId: "su-1" }])
-    const validateStatus = (
-      myEventsMock.mock.calls[0]?.[0] as { validateStatus: (status: number) => boolean }
-    ).validateStatus
-    expect(validateStatus(199)).toBe(false)
-    expect(validateStatus(200)).toBe(true)
-    expect(validateStatus(299)).toBe(true)
-    expect(validateStatus(302)).toBe(false)
-    expect(validateStatus(304)).toBe(true)
-    expect(validateStatus(399)).toBe(false)
-    expect(validateStatus(400)).toBe(false)
-    expect(validateStatus(428)).toBe(false)
-    expect(validateStatus(498)).toBe(false)
-    expect(validateStatus(500)).toBe(false)
-  })
-
-  it("rejects a returned SDK AxiosError in the suspense query and preserves cached data", async () => {
-    const params = { language: "ru", userId: "su-sdk-error" }
-    const cached = [makeEvent("cached-suspense-my-event")]
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey(params)
-    queryClient.setQueryData(queryKey, cached, { updatedAt: 0 })
-    myEventsMock.mockResolvedValue(returnedSdkAxiosError(498))
-
-    const { result } = renderHook(() => useSuspenseMyEventsQuery(params), {
-      wrapper: makeWrapper(queryClient),
-    })
-
-    await waitFor(() =>
-      expect(queryClient.getQueryState(queryKey)?.error).toEqual(
-        expect.objectContaining({ message: "Unexpected my-events response status" })
-      )
-    )
-    expect(result.current.data).toEqual(cached)
-    expect(queryClient.getQueryData(queryKey)).toEqual(cached)
-  })
-
-  it("rejects malformed 200 data in suspense path", async () => {
-    myEventsMock.mockResolvedValue({ status: 200, data: null })
-    const queryClient = freshClient()
-
-    const Probe = () => {
-      useSuspenseMyEventsQuery({ language: "ru", userId: "su-2" })
-      return null
-    }
-
-    await withExpectedConsole(
-      "error",
-      reactSuspenseErrorMatcher("Invalid my-events response"),
-      async () => {
-        render(
-          <QueryClientProvider client={queryClient}>
-            <QueryErrorBoundary>
-              <Suspense fallback={<div>Loading events</div>}>
-                <Probe />
-              </Suspense>
-            </QueryErrorBoundary>
-          </QueryClientProvider>
-        )
-        await waitFor(() =>
-          expect(screen.getByRole("alert").textContent).toBe("Invalid my-events response")
-        )
-      }
-    )
-  })
-
-  it("rejects a missing response status in suspense path", async () => {
-    myEventsMock.mockResolvedValue({ data: [] })
-    const queryClient = freshClient()
-
-    await withExpectedConsole(
-      "error",
-      reactSuspenseErrorMatcher("Unexpected my-events response status"),
-      async () => {
-        renderSuspenseEventsQuery(queryClient, { language: "ru", userId: "su-status" })
-        await waitFor(() =>
-          expect(screen.getByRole("alert").textContent).toBe("Unexpected my-events response status")
-        )
-      }
-    )
-  })
-
-  it("304 in suspense path falls back to cached data (events.ts:405-406)", async () => {
-    const cached = [makeEvent("su-c")]
-    const queryClient = freshClient()
-    // pre-seed the cache so the 304 branch can read it
-    // Mark the seed stale so the suspense query executes its 304 fallback
-    // instead of short-circuiting on a fresh cache entry.
-    queryClient.setQueryData(["events", "my", { language: "ru", userId: "su-3" }], cached, {
-      updatedAt: 0,
-    })
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-
-    const { result } = renderHook(
-      () => useSuspenseMyEventsQuery({ language: "ru", userId: "su-3" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-    await waitFor(() => expect(result.current.data).toEqual(cached))
-    expect(myEventsMock).toHaveBeenCalledOnce()
-  })
-
-  it("304 in suspense path returns the cached identity even when the response carries data", async () => {
-    const cached = [makeEvent("su-cached")]
-    const responseData = [makeEvent("su-response")]
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey({ language: "ru", userId: "su-identity" })
-    queryClient.setQueryData(queryKey, cached, { updatedAt: 0 })
-    myEventsMock.mockResolvedValue({ status: 304, data: responseData })
-
-    const { result } = renderHook(
-      () => useSuspenseMyEventsQuery({ language: "ru", userId: "su-identity" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    await waitFor(() => expect(myEventsMock).toHaveBeenCalledOnce())
-    await waitFor(() => expect(result.current.isFetching).toBe(false))
-    await waitFor(() => expect(result.current.data).toBe(cached))
-    expect(result.current.data).not.toBe(responseData)
-  })
-
-  it("rejects a cold 304 in suspense path instead of returning an empty array", async () => {
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-    const queryClient = freshClient()
-
-    await withExpectedConsole(
-      "error",
-      reactSuspenseErrorMatcher("304 response has no cached my-events data"),
-      async () => {
-        renderSuspenseEventsQuery(queryClient, { language: "ru", userId: "su-empty-cache" })
-        await waitFor(() =>
-          expect(screen.getByRole("alert").textContent).toBe(
-            "304 response has no cached my-events data"
-          )
-        )
-      }
-    )
-  })
-
-  it("accepts a valid cached empty array for suspense 304", async () => {
-    myEventsMock.mockResolvedValue({ status: 304, data: undefined })
-    const queryClient = freshClient()
-    const queryKey = myEventsQueryKey({ language: "ru", userId: "su-empty-valid" })
-    queryClient.setQueryData(queryKey, [], { updatedAt: 0 })
-
-    const { result } = renderHook(
-      () => useSuspenseMyEventsQuery({ language: "ru", userId: "su-empty-valid" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-
-    await waitFor(() => expect(result.current.data).toEqual([]))
-    expect(myEventsMock).toHaveBeenCalledOnce()
   })
 })
 
@@ -2092,15 +1593,24 @@ describe("main events date-order identities", () => {
     try {
       expect(allEventsMock).not.toHaveBeenCalled()
       expect(result.current.events).toEqual(page.items)
-      expect(result.current.pagination).toEqual(page)
-      expect(result.current.pagination?.next_cursor).toBe("desc-next")
-      expect(result.current.pagination?.has_more).toBe(true)
+      expect(result.current.data?.pages.at(-1)).toEqual(page)
+      expect(result.current.data?.pages.at(-1)?.next_cursor).toBe("desc-next")
+      expect(result.current.data?.pages.at(-1)?.has_more).toBe(true)
       expect(result.current.hasNextPage).toBe(true)
       expect(result.current.isPlaceholderData).toBe(false)
     } finally {
       unmount()
       queryClient.clear()
     }
+  })
+
+  it("passes throwOnError: true to the allEvents SDK call", async () => {
+    const queryClient = freshClient()
+    allEventsMock.mockResolvedValueOnce(okPage([]))
+
+    await prefetchEventsListQuery(queryClient, { language: "en" })
+    expect(allEventsMock).toHaveBeenCalledWith(expect.objectContaining({ throwOnError: true }))
+    queryClient.clear()
   })
 
   it("does not reuse an orderless legacy placeholder for DESC without fetching", async () => {
@@ -2122,27 +1632,6 @@ describe("main events date-order identities", () => {
       expect(result.current.isPlaceholderData).toBe(false)
       expect(result.current.data).toBeUndefined()
       expect(result.current.events).toEqual([])
-    } finally {
-      unmount()
-      queryClient.clear()
-    }
-  })
-
-  it("passes throwOnError: true to allEvents and myEvents SDK calls", async () => {
-    const queryClient = freshClient()
-    allEventsMock.mockResolvedValueOnce(okPage([]))
-    myEventsMock.mockResolvedValueOnce({ status: 200, data: [] })
-
-    await prefetchEventsListQuery(queryClient, { language: "en" })
-    expect(allEventsMock).toHaveBeenCalledWith(expect.objectContaining({ throwOnError: true }))
-
-    const { result, unmount } = renderHook(
-      () => useMyEventsQuery({ language: "en", userId: "user-1" }),
-      { wrapper: makeWrapper(queryClient) }
-    )
-    try {
-      await waitFor(() => expect(result.current.isSuccess).toBe(true))
-      expect(myEventsMock).toHaveBeenCalledWith(expect.objectContaining({ throwOnError: true }))
     } finally {
       unmount()
       queryClient.clear()

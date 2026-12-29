@@ -1,13 +1,4 @@
 {
-  "defaultTitle": "University Ecosystem",
-  "defaultBody": "You have a new notification.",
-  "new": "New",
-  "toast": {
-    "open": "Open"
-  },
-  "reminders": {
-    "startsSoon": "In {{minutes}} min."
-  },
   "topics": {
     "newsPublished": "Published news",
     "scheduleChanged": "Schedule changes",
@@ -22,12 +13,11 @@
     "unsupported": "unsupported"
   },
   "messages": {
-    "noTopics": "No topics selected",
     "browserUnsupported": "Your browser doesn't support push notifications",
     "notificationsUnsupported": "Notifications aren't supported in this browser",
     "workerNotReady": "The browser's service worker didn't start. Refresh the page and turn notifications on again",
-    "enableInSettings": "Enable notifications in your browser settings to receive pushes",
-    "confirmPermission": "Approve the notification request to receive pushes",
+    "enableInSettings": "Enable notifications in your browser settings to receive push notifications",
+    "confirmPermission": "Approve the notification request to receive push notifications",
     "subscriptionFailed": "Couldn't create a push subscription",
     "enabled": "Notifications enabled",
     "enableFailed": "Couldn't enable notifications. Try again",
@@ -40,9 +30,5 @@
     "topicDisabled": "Topic “{{label}}” disabled",
     "updateFailed": "Couldn't update notification preferences",
     "detectFailed": "Couldn't determine push subscription"
-  },
-  "sync": {
-    "title": "Synchronization",
-    "body": "Your actions have been successfully saved"
   }
 }

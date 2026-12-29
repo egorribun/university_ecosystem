@@ -8,8 +8,6 @@ import {
   BUILDING_IDS,
   MAP_CATEGORIES,
   extractFloorFromRoomId,
-  findRoom,
-  getBuildingById,
   getCampusBuildings,
 } from "@/data/campusBuildings"
 
@@ -131,18 +129,6 @@ describe("campus building data helpers", () => {
     expect(
       buildings.some((building) => building.floors.some((floor) => floor.rooms.length > 0))
     ).toBe(true)
-  })
-
-  it("finds buildings and rooms, including missing values", () => {
-    const building = getBuildingById("ГУК", "en")
-    expect(building?.letter).toBe("ГУК")
-    expect(getBuildingById("ЦИТ", "ru-RU")?.letter).toBe("ЦИТ")
-
-    const found = findRoom("ГУК-305", "en")
-    expect(found?.room.id).toBe("ГУК-305")
-    expect(found?.floor.floor).toBe(3)
-    expect(found?.building.letter).toBe("ГУК")
-    expect(findRoom("missing-room", "en")).toBeUndefined()
   })
 
   it("extracts floor numbers and exposes map categories", () => {

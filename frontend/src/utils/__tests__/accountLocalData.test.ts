@@ -7,8 +7,6 @@ import {
   eventQrKey,
   eventRegistrationKey,
   isStaleLessonNoteKey,
-  lessonNoteId,
-  lessonNoteKey,
   newsListKey,
   recentSearchesKey,
 } from "../accountLocalData"
@@ -40,9 +38,6 @@ describe("account local storage keys", () => {
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
     expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
     expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
-    expect(lessonNoteKey(lessonNoteId("A", "lesson"))).toBe(
-      `schedule:notes:v2:${JSON.stringify(["A", "lesson"])}`
-    )
   })
 })
 
@@ -202,15 +197,27 @@ describe("clearAccountLocalStorage", () => {
   })
 })
 
-describe("the track stored by the removed Spotify integration", () => {
+describe("what removed features stored: the Spotify track and the live push pop-up buffers", () => {
   const retiredKeys = [
     "spotify:now-playing:last",
     "spotify:now-playing:last:account:A",
     "spotify:now-playing:last:account:B",
+    "livePushToastBuffer",
+    "livePushToastBuffer:A",
+    "livePushToastBuffer:B",
   ]
   const store = () => {
     for (const key of retiredKeys) localStorage.setItem(key, "{}")
   }
+
+  it("goes at sign-out, when no account stays", () => {
+    store()
+    localStorage.setItem("theme", "dark")
+
+    clearAccountLocalStorage(null)
+
+    expect(remainingKeys()).toEqual(["theme"])
+  })
 
   it("goes in a wipe even for the account that stays", () => {
     store()
@@ -254,7 +261,8 @@ describe("the track stored by the removed Spotify integration", () => {
 })
 
 describe("isStaleLessonNoteKey", () => {
-  const noteKey = (owner: string, lesson: string) => lessonNoteKey(lessonNoteId(owner, lesson))
+  const noteKey = (owner: string, lesson: string) =>
+    `schedule:notes:v2:${JSON.stringify([owner, lesson])}`
 
   it("flags every lesson note, including notes saved before they were scoped, when nobody stays", () => {
     expect(isStaleLessonNoteKey(noteKey("A", "l1"), null)).toBe(true)

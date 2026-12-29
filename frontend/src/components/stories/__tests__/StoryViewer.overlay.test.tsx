@@ -43,11 +43,10 @@ const props = {
 }
 
 describe("StoryViewer app-shell overlay registration", () => {
-  it("locks scrolling without blurring the page while open and releases it on close", () => {
+  it("locks scrolling while open and releases it on close", () => {
     const { rerender } = render(<StoryViewer {...props} activeStoryIndex={0} />)
 
     expect(shell.setOverlayState).toHaveBeenCalledExactlyOnceWith("story-viewer", {
-      blurred: false,
       scrollLocked: true,
     })
 

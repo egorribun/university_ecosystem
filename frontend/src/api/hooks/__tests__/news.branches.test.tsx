@@ -43,7 +43,6 @@ vi.mock("@/api/news", () => ({
 }))
 
 import {
-  getLatestNewsPage,
   getNewsNextPageParam,
   newsListQueryKey,
   normalizeNewsListLimit,
@@ -162,24 +161,6 @@ describe("news pagination helpers", () => {
     expect(getNewsNextPageParam(okPage([], "next-cursor").data)).toBe("next-cursor")
     expect(getNewsNextPageParam(okPage([], null).data)).toBeNull()
   })
-
-  it("resolves empty, missing, valid, and nullish page tails safely", () => {
-    const page = okPage([], "next-cursor").data
-    expect(getLatestNewsPage(undefined)).toBeNull()
-    expect(getLatestNewsPage([])).toBeNull()
-    expect(getLatestNewsPage([page])).toBe(page)
-    expect(getLatestNewsPage([null])).toBeNull()
-  })
-
-  it("does not read a custom negative index from an empty page list", () => {
-    const page = okPage([], "next-cursor").data
-    const emptyPages = [] as Array<typeof page | null | undefined>
-    // An empty array can still carry ordinary custom properties. The helper's
-    // empty-list contract must win over an accidental `pages[-1]` lookup.
-    emptyPages[-1] = page
-
-    expect(getLatestNewsPage(emptyPages)).toBeNull()
-  })
 })
 
 // ── useNewsListQuery queryFn: response validation + cursor + 304 ─
@@ -219,7 +200,7 @@ describe("useNewsListQuery queryFn branches", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [item],
       total: 1,
       limit: 5,
@@ -294,7 +275,7 @@ describe("useNewsListQuery queryFn branches", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data).toBeUndefined()
     await act(async () => resolveRequest(okPage([], null)))
   })
 
@@ -392,7 +373,6 @@ describe("useNewsListQuery queryFn branches", () => {
       )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
-      expect(result.current.pagination).toBeNull()
       expect(window.localStorage.getItem("news:list:account:feed-test-user:ru")).toBeNull()
     } finally {
       unmount()
@@ -421,7 +401,6 @@ describe("useNewsListQuery queryFn branches", () => {
       )
       expect(result.current.data).toBeUndefined()
       expect(result.current.news).toEqual([])
-      expect(result.current.pagination).toBeNull()
       expect(window.localStorage.getItem("news:list:account:feed-test-user:ru")).toBeNull()
     } finally {
       unmount()
@@ -441,7 +420,7 @@ describe("useNewsListQuery queryFn branches", () => {
       wrapper: makeWrapper(queryClient),
     })
 
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data?.pages).toEqual([])
     expect(result.current.news).toEqual([])
   })
 
@@ -523,7 +502,7 @@ describe("useNewsListQuery placeholderData offline (news.ts:255-270)", () => {
     })
 
     await waitFor(() => expect(result.current.news).toEqual(stored))
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       total: 2,
       limit: 12,
       has_more: false,
@@ -590,7 +569,7 @@ describe("useNewsListQuery placeholderData offline (news.ts:255-270)", () => {
     })
 
     await waitFor(() => expect(result.current.isPending).toBe(true))
-    expect(result.current.pagination).toBeNull()
+    expect(result.current.data).toBeUndefined()
     expect(result.current.news).toEqual([])
 
     await act(async () => {

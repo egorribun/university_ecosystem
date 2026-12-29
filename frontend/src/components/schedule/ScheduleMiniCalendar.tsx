@@ -15,6 +15,8 @@ interface ScheduleMiniCalendarProps {
   month?: Date
   /** Shared instant; standalone calendars own their clock. */
   nowTick?: Date
+  /** Currently selected calendar date */
+  selectedDate?: Date | null
   onMonthChange?: (date: Date) => void
   /** Called when a day is clicked */
   onDayClick?: (date: Date) => void
@@ -27,6 +29,7 @@ export function ScheduleMiniCalendar({
   lessonDays = new Set(),
   month,
   nowTick,
+  selectedDate,
   onMonthChange,
   onDayClick,
   isLoading = false,
@@ -303,12 +306,18 @@ export function ScheduleMiniCalendar({
                     }
                     const day = cell.day
                     const isToday = isCurrentMonth && day === todayDate
+                    const isSelected =
+                      selectedDate != null &&
+                      selectedDate.getFullYear() === year &&
+                      selectedDate.getMonth() === monthIdx &&
+                      selectedDate.getDate() === day
                     const fullDate = new Date(year, monthIdx, day)
                     return (
                       <div
                         key={day}
                         role="gridcell"
                         aria-colindex={colI + 1}
+                        aria-selected={isSelected ? "true" : undefined}
                         className="flex items-center justify-center"
                       >
                         <button

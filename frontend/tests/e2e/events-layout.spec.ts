@@ -112,7 +112,7 @@ for (const width of [360, 1280]) {
     const card = page.getByTestId("event-card").first()
     await expect(card).toBeVisible()
     const trigger = card.getByRole("button", { name: /Действия|actions/i })
-    const live = card.getByText("В эфире", { exact: true })
+    const live = card.getByText("Идёт сейчас", { exact: true })
     await expect(live).toBeVisible()
 
     const [cardBox, triggerBox, liveBox] = await Promise.all([

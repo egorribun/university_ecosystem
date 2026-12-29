@@ -1,4 +1,4 @@
-import { renderHook, act, waitFor, cleanup } from "@testing-library/react"
+import { renderHook, waitFor, cleanup } from "@testing-library/react"
 import { vi, describe, it, expect, beforeEach, afterEach } from "vitest"
 import { useWeather } from "../useWeather"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -102,7 +102,6 @@ describe("useWeather", () => {
       translationKey: "dashboard:weather.conditions.mock-suffix",
       animation: "pulse",
     })
-    expect(result.current.error).toBeNull()
   })
 
   it("applies overrides and handles error states", async () => {
@@ -118,30 +117,8 @@ describe("useWeather", () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false))
 
     expect(result.current.data).toBeNull()
-    expect(result.current.error?.message).toBe("Network Error")
-  })
-
-  it("honours forceRefresh during refresh call", async () => {
-    mockFetchWeatherSnapshot.mockResolvedValue({
-      temp: 18,
-      conditionCode: "cloudy",
-    })
-
-    const { result } = renderHook(() => useWeather(), { wrapper })
-
-    await waitFor(() => expect(result.current.isLoading).toBe(false))
-
-    expect(mockFetchWeatherSnapshot).toHaveBeenLastCalledWith(
-      expect.objectContaining({ forceRefresh: false })
-    )
-
-    // Call refresh
-    await act(async () => {
-      await result.current.refresh()
-    })
-
-    expect(mockFetchWeatherSnapshot).toHaveBeenLastCalledWith(
-      expect.objectContaining({ forceRefresh: true })
+    expect(queryClient.getQueryState(["weather", customCoords, customTtl])?.error?.message).toBe(
+      "Network Error"
     )
   })
 

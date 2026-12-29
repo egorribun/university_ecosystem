@@ -1,31 +1,44 @@
-# Observability JSON examples
+# Observability boards
 
-The [Grafana dashboard](grafana-dashboard.json),
-[ws-hub dashboard](ws-hub-dashboard.json), and
-[Prometheus alerts](prometheus-alerts.json) are portable reference examples.
-The current Compose stack does not load or provision them. Their thresholds are
-not production SLOs or release gates; review and adapt an example before
-adopting it.
+Compose Grafana loads the [platform dashboard](grafana-dashboard.json) and the
+[ws-hub dashboard](ws-hub-dashboard.json) into the folder "University
+Ecosystem". They are read-only in the UI: change the JSON here.
 
 ## Active configuration
 
 - Compose Prometheus reads [prometheus.yml](../../infrastructure/observability/prometheus.yml),
   which loads `infrastructure/observability/alerts/*.yaml`. The current rules
   are in [gateway.yaml](../../infrastructure/observability/alerts/gateway.yaml),
-  [backup.yaml](../../infrastructure/observability/alerts/backup.yaml)
-  and [ws-hub.yaml](../../infrastructure/observability/alerts/ws-hub.yaml).
+  [backup.yaml](../../infrastructure/observability/alerts/backup.yaml),
+  [ws-hub.yaml](../../infrastructure/observability/alerts/ws-hub.yaml)
+  and [audit-chain.yaml](../../infrastructure/observability/alerts/audit-chain.yaml).
 - Kubernetes rules are maintained separately in
   [prometheus-rules.yaml](../../k8s/monitoring/prometheus-rules.yaml).
-- Compose Grafana provisions [datasources](../../infrastructure/observability/grafana/provisioning/datasources/datasources.yaml).
-  It does not provision dashboards from this directory.
+- Compose Grafana provisions [datasources](../../infrastructure/observability/grafana/provisioning/datasources/datasources.yaml)
+  and, through [dashboards.yaml](../../infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml),
+  the two dashboards of this directory.
+- The Helm chart ships neither Prometheus nor Grafana. Import the two JSON files
+  into the cluster's own Grafana.
+
+## What the panels can show
+
+- The chart annotates the gateway and ws-hub for scraping. It neither enables
+  the backend `/metrics` endpoint nor deploys the notifications worker, so their
+  panels stay empty in Kubernetes unless the operator adds both.
+- The backend runs several worker processes without Prometheus multiprocess
+  mode. One scrape reads the counters of one process.
+- The notifications worker exports its scheduler metrics only. Notification
+  delivery counters come from the backend process alone.
+- The outbox worker has no metrics listener: nothing scrapes its
+  `outbox_events_processed_total`, `outbox_event_processing_duration_seconds` and
+  `outbox_dlq_events_total`.
+- A counter with labels has no series before its first event, so its panel
+  starts empty.
 
 ## Metric notes
 
-The dashboard queries backend metrics defined in
-[metrics.py](../../app/core/metrics.py). GPU collection uses the optional
-`GPUtil` package, so `gpu_load_percent` can be absent when that package or a
-supported GPU is unavailable. An empty GPU panel alone does not establish a
-scrape failure.
+The platform dashboard queries the backend, gateway and notifications-worker
+metrics. A test fails when a panel names a series that nothing exports.
 
 The CSP example uses
 `sum(rate(csp_reports_total{outcome="accepted"}[5m])) > 20`: more than 20 accepted
@@ -33,6 +46,10 @@ reports per second across all series, averaged over the preceding five minutes.
 With `for: 5m`, the condition must stay true for five minutes before firing.
 The annotation describes this unchanged threshold; the example does not define
 an approved alert policy.
+
+The "Audit chain" row and `audit-chain.yaml` query
+`ue_audit_chain_check_timestamp_seconds`, served by the notifications worker
+([audit_chain_check.py](../../app/services/audit_chain_check.py)).
 
 `ws-hub-dashboard.json` and `ws-hub.yaml` query `ws_hub_*` metrics declared in
 [metrics.go](../../services/ws-hub/pkg/hub/metrics.go) plus `go_goroutines`,

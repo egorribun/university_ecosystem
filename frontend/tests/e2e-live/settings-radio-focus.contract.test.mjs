@@ -57,14 +57,14 @@ test("semantic tokens use production CSS without changing saved theme", async ()
   assert.match(spec, /expect\(systemRadio\)\.toBeChecked\(\)/u)
   for (const token of [
     "--bg-panel",
-    "--shadow-glow-primary",
+    "--shadow-glow-error",
     "--opacity-dim",
     "--raw-shadow-focus",
   ]) {
     assert.ok(spec.includes(`var(${token})`), `Actual token ${token} must be observed`)
   }
   assert.match(spec, /70%, transparent/u)
-  assert.match(spec, /var\(--primary-main\) 20%, transparent/u)
+  assert.match(spec, /var\(--error-text\) 20%, transparent/u)
   assert.match(spec, /getComputedStyle\(probe\)\.getPropertyValue\(property\)/u)
   assert.match(spec, /expect\(tokens\.opacity\)\.toBe\("0\.2"\)/u)
   assert.match(spec, /expect\(tokens\.focus\)\.toBe\(tokens\.focusExpected\)/u)
@@ -98,6 +98,12 @@ test("semantic tokens use production CSS without changing saved theme", async ()
     "raw-shadow-glass-strong",
     "shadow-matte-card",
     "shadow-matte-card-hover",
+    "raw-shadow-inner-premium",
+    "grad-news-hero",
+    "raw-shadow-premium",
+    "raw-shadow-premium-lift",
+    "raw-shadow-up",
+    "shadow-glow-primary",
   ]) {
     assert.ok(!spec.includes(`name: "${token}"`), `Deleted token ${token} must not be probed`)
     assert.ok(!semantics.includes(`--${token}:`), `Deleted token ${token} must stay deleted`)
@@ -137,19 +143,6 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       "box-shadow",
       `[shadow("0 4px 12px", "black", 10), shadow("0 2px 4px", "black", 5)].join(", ")`,
     ],
-    [
-      "global",
-      "raw-shadow-premium",
-      "box-shadow",
-      `[shadow("0 20px 50px", "black", 10), shadow("0 8px 16px", "black", 5)].join(", ")`,
-    ],
-    [
-      "global",
-      "raw-shadow-premium-lift",
-      "box-shadow",
-      `shadow("0 20px 40px -12px", "var(--primary-main)", 20)`,
-    ],
-    ["global", "raw-shadow-up", "box-shadow", `shadow("0 -4px 12px", "black", 5)`],
     ["global", "shadow-glow-error", "box-shadow", `shadow("0 0 12px", "var(--error-text)", 20)`],
     [
       "global",
@@ -220,7 +213,7 @@ test("semantic tokens use production CSS without changing saved theme", async ()
       `Token ${name} must retain its ${scope} property and independent reference`
     )
   }
-  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 20 : 19\)/u)
+  assert.match(spec, /expect\(tokens\.cohort\)\.toHaveLength\(scheme === "dark" \? 15 : 14\)/u)
   assert.match(spec, /dashboardCohort:\s*dashboard\s*\?\s*dashboardCases\.map/u)
   assert.match(spec, /expect\(tokens\.dashboardCohort\)\.toHaveLength\(3\)/u)
   assert.match(spec, /for \(const probe of tokens\.dashboardCohort\)/u)

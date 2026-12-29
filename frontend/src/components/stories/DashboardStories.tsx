@@ -31,8 +31,6 @@ type DashboardStoriesProps = {
   isError?: boolean
   offline?: boolean
   onRetry?: () => void
-  onPrefetch?: () => void
-  onStoryOpen?: (story: DashboardStory) => void
   maxVisibleStories?: number
   /** Show whole circles only (see StoryList `fitWholeStories`). */
   fitWholeStories?: boolean
@@ -44,8 +42,6 @@ export default function DashboardStories({
   isError = false,
   offline = false,
   onRetry,
-  onPrefetch,
-  onStoryOpen,
   maxVisibleStories = 12,
   fitWholeStories = false,
 }: DashboardStoriesProps) {
@@ -81,14 +77,10 @@ export default function DashboardStories({
   })
   const [togglePause] = useState<() => void>(() => () => setIsPausedByUser((paused) => !paused))
 
-  const showStory = useCallback(
-    (story: DashboardStory) => {
-      setActiveStoryId(story.id)
-      setPlaybackRun((run) => run + 1)
-      onStoryOpen?.(story)
-    },
-    [onStoryOpen]
-  )
+  const showStory = useCallback((story: DashboardStory) => {
+    setActiveStoryId(story.id)
+    setPlaybackRun((run) => run + 1)
+  }, [])
 
   const goToIndex = useCallback(
     (nextIndex: number) => {
@@ -174,7 +166,6 @@ export default function DashboardStories({
         isError={isError}
         offline={offline}
         onRetry={onRetry}
-        onPrefetch={onPrefetch}
         onOpenStory={showStory}
         activeStoryId={activeStoryId ?? undefined}
         fitWholeStories={fitWholeStories}

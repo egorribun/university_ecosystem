@@ -136,10 +136,7 @@ _FILE_SECRET_FIELDS: frozenset[str] = frozenset(
         "audit_log_secret",
         "cache_redis_url",
         "csrf_hmac_secret",
-        "cwv_manual_tester_user_ids",
-        "cwv_rum_signing_secret",
         "database_url",
-        "elasticsearch_password",
         "idempotency_hmac_secret",
         "internal_auth_token",
         "internal_hmac_secret",
@@ -172,7 +169,6 @@ _FILE_SECRET_FIELDS: frozenset[str] = frozenset(
 _FILE_SECRET_FIELDS_WITH_NATIVE_LOADERS: frozenset[str] = frozenset(
     {
         "database_url",
-        "elasticsearch_password",
         "internal_hmac_secret",
         "nats_auth_token",
         "secret_key",

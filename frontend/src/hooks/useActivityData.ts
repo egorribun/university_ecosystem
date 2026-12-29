@@ -134,7 +134,6 @@ export default function useActivityData() {
   // ── Data fetching via TanStack Query ────────────
   const summaryQuery = useActivitySummaryQuery({ period, language })
   const envelope = summaryQuery.data
-  const loading = summaryQuery.isFetching
   const hasInitiallyLoaded = summaryQuery.isSuccess
 
   const attendance = useMemo<AttendanceStats | null>(() => {
@@ -270,13 +269,11 @@ export default function useActivityData() {
     attendance,
     grades,
     participation,
-    loading,
     hasInitiallyLoaded,
     hasAnyData,
     availability,
     isPartial,
     isError: summaryQuery.isError,
-    error: summaryQuery.error,
     refetch: summaryQuery.refetch,
     periodOptions,
     separator,

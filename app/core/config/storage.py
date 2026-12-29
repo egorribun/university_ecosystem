@@ -6,9 +6,6 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator
 
 from app.core.chat_constants import CHAT_MAX_MESSAGE_LENGTH as CHAT_MAX_MESSAGE_LENGTH
-from app.core.chat_constants import (
-    CHAT_MAX_WEBSOCKET_FRAME_BYTES as CHAT_MAX_WEBSOCKET_FRAME_BYTES,
-)
 from app.core.storage_urls import (
     DEFAULT_STATIC_STORAGE_ORIGIN,
     validate_static_storage_origin,
@@ -22,9 +19,6 @@ class StorageSettings(BaseAppSettings):
     health_storage_probe_enabled: bool = True
 
     # MinIO / S3-compatible object storage
-    # minio_secure must be True in staging/production.
-    # Set to False ONLY for local developer machines without TLS certificates.
-    minio_secure: bool = False
     minio_endpoint: str = "minio:9000"
     minio_bucket: str = "uploads"
 

@@ -6,14 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
-  upsert: vi.fn(),
 }))
 
 vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: vi.fn(async () => ({ messages: { upsert: mocks.upsert } })),
-}))
 
 import { useChatWebSocket, WebSocketProvider } from "../useChatWebSocket"
 
@@ -52,7 +48,6 @@ beforeEach(() => {
   MutationWebSocket.instances = []
   mocks.apiPost.mockResolvedValue({ data: { ticket: "mutation-ticket", expires_in: 15 } })
   mocks.logError.mockReset()
-  mocks.upsert.mockReset()
   vi.stubGlobal("WebSocket", MutationWebSocket)
 })
 

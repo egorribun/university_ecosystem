@@ -23,6 +23,26 @@ from app.core.events import EventEmitterMixin
 from app.models.constraints import max_length_check
 from app.models.mixins import UserFK, UUID7PrimaryKeyMixin
 
+# The searched words (app/repositories/text_search.py): the title weighs most.
+# Migration 202612270020 holds the same expression, written the way PostgreSQL
+# reports it, which is what "alembic check" compares.
+_SEARCH_VECTOR = " || ".join(
+    "setweight(to_tsvector('russian'::regconfig, "
+    f"translate(coalesce({column}, ''::{stored}){cast}, "
+    f"'ёЁ-'::text, 'еЕ '::text)), '{weight}'::\"char\")"
+    for weight, stored, cast, columns in (
+        ("A", "character varying", "::text", ("title", "title_en")),
+        (
+            "B",
+            "character varying",
+            "::text",
+            ("location", "location_en", "event_type", "event_type_en"),
+        ),
+        ("C", "text", "", ("description", "description_en", "about", "about_en")),
+    )
+    for column in columns
+)
+
 
 class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     __tablename__ = "events"
@@ -50,19 +70,7 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     search_vector: Mapped[Any] = mapped_column(
         Text().with_variant(TSVECTOR(), "postgresql"),
-        Computed(
-            "to_tsvector('simple'::regconfig, "
-            "coalesce(title, ''::character varying)::text || ' '::text || "
-            "coalesce(description, ''::text) || ' '::text || "
-            "coalesce(location, ''::character varying)::text || ' '::text || "
-            "coalesce(title_en, ''::character varying)::text || ' '::text || "
-            "coalesce(description_en, ''::text) || ' '::text || "
-            "coalesce(location_en, ''::character varying)::text || ' '::text || "
-            "coalesce(about, ''::text) || ' '::text || "
-            "coalesce(about_en, ''::text) "
-            ")",
-            persisted=True,
-        ),
+        Computed(_SEARCH_VECTOR, persisted=True),
     )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
@@ -90,13 +98,6 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("events", "speaker", 512),
         max_length_check("events", "image_url", 2048),
         Index("ix_events_starts_at_is_active", "starts_at", "is_active"),
-        # Full-text GIN index behind Event.search_vector search, restored
-        # by revision 202603280001 on every upgrade path.
-        Index(
-            "ix_events_search_vector",
-            "search_vector",
-            postgresql_using="gin",
-        ),
     )
     # Changed lazy="selectin" → lazy="noload".
     # lazy="selectin" fires unconditional secondary SELECTs on every Event load,

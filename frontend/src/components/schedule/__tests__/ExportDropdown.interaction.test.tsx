@@ -285,3 +285,40 @@ describe("ExportDropdown interactions", () => {
     expect(pngItem).not.toHaveAttribute("title")
   })
 })
+
+describe("ExportDropdown failed export", () => {
+  beforeEach(() => {
+    exportMocks.png.mockReset()
+    exportMocks.pdf.mockReset()
+  })
+
+  it.each([
+    ["PDF document", exportMocks.pdf],
+    ["Image (PNG)", exportMocks.png],
+  ])("says that the %s failed, until the next try or the close button", async (item, exporter) => {
+    exporter
+      .mockResolvedValueOnce({ success: false, error: "tainted canvas" })
+      .mockRejectedValueOnce(new Error("chunk failed"))
+      .mockResolvedValue({ success: true })
+    const user = userEvent.setup()
+    render(<ExportDropdown gridRef={createDistinctGridRef("grid")} />)
+    const run = async () => {
+      await user.click(getTrigger())
+      await user.click(screen.getByRole("menuitem", { name: item }))
+    }
+    const message = "Failed to export schedule"
+
+    await run()
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
+    expect(screen.getByRole("alert")).not.toHaveTextContent("tainted canvas")
+
+    await user.click(screen.getByRole("button", { name: "Close" }))
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    await run()
+    expect(await screen.findByRole("alert")).toHaveTextContent(message)
+
+    await run()
+    await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument())
+  })
+})

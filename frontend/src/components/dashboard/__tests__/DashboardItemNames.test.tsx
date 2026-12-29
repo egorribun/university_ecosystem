@@ -85,7 +85,7 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     await waitFor(() =>
       expect(button).toHaveAccessibleDescription(
         language === "en"
-          ? "Published on November 08, 2026 at 10:30 AM Join our laboratory tour."
+          ? "Published on November 08, 2026 at 10:30 Join our laboratory tour."
           : "Опубликовано: 08 ноября 2026 г. в 10:30 Join our laboratory tour."
       )
     )
@@ -99,7 +99,7 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     expect(button).toHaveAccessibleName("Open laboratory")
     expect(button).toHaveAccessibleDescription(
       language === "en"
-        ? "Published on November 08, 2026 at 10:30 AM 10:30 Room 204"
+        ? "Published on November 08, 2026 at 10:30 10:30 Room 204"
         : "Опубликовано: 08 ноября 2026 г. в 10:30 10:30 Room 204"
     )
     fireEvent.click(button)
@@ -154,17 +154,17 @@ describe.each(["en", "ru"])("Dashboard item names in %s", (language) => {
     await waitFor(() => {
       expect(rows[0]).toHaveAccessibleDescription(
         language === "en"
-          ? "Published on November 08, 2026 at 10:30 AM First preview"
+          ? "Published on November 08, 2026 at 10:30 First preview"
           : "Опубликовано: 08 ноября 2026 г. в 10:30 First preview"
       )
       expect(rows[1]).toHaveAccessibleDescription(
         language === "en"
-          ? "Published on November 09, 2026 at 11:45 AM First preview"
+          ? "Published on November 09, 2026 at 11:45 First preview"
           : "Опубликовано: 09 ноября 2026 г. в 11:45 First preview"
       )
       expect(rows[2]).toHaveAccessibleDescription(
         language === "en"
-          ? "Published on November 08, 2026 at 10:30 AM First preview"
+          ? "Published on November 08, 2026 at 10:30 First preview"
           : "Опубликовано: 08 ноября 2026 г. в 10:30 First preview"
       )
     })

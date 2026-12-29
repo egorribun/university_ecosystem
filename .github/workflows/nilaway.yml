@@ -38,7 +38,7 @@ jobs:
       - name: Run Nilaway on Go services
         run: |
           exit_code=0
-          for dir in services/ws-hub services/file-processor services/gateway services/pkg/logging services/pkg/spicedb services/pkg/spiffe services/caddy; do
+          for dir in services/ws-hub services/file-processor services/gateway services/pkg/logging services/pkg/spiffe services/caddy; do
             if [ -d "$dir" ]; then
               echo "Running Nilaway on $dir"
               (cd "$dir" && GOWORK=off nilaway ./...) || exit_code=$?

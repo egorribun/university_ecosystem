@@ -12,6 +12,7 @@ import SmartImage from "@/components/media/SmartImage"
 import { createNews, uploadNewsImage } from "@/api/news"
 import { useDiscardConfirmation } from "@/hooks/useDiscardConfirmation"
 import { resetEtagCache } from "@/api/client"
+import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
 import { cn } from "@/utils/cn"
 import {
   NEWS_CONTENT_MAX_LENGTH,
@@ -23,28 +24,7 @@ import {
   captureActiveTelemetryContext,
   type CapturedTelemetryContext,
 } from "@/utils/telemetryContext"
-
-function awaitUpload<T>(
-  promise: Promise<T>,
-  signal: AbortSignal,
-  onValue: (value: T) => void
-): Promise<void> {
-  return new Promise<void>((resolve, reject) => {
-    const onAbort = () => resolve()
-    signal.addEventListener("abort", onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener("abort", onAbort)
-        onValue(value)
-        resolve()
-      },
-      (error: unknown) => {
-        signal.removeEventListener("abort", onAbort)
-        reject(error)
-      }
-    )
-  })
-}
+import { awaitUpload } from "@/utils/awaitUpload"
 
 const inputClassName =
   "w-full rounded-lg border border-border-subtle bg-surface px-4 py-2.5 text-input text-text-primary focus:border-border-focus focus:outline-none focus-visible:ring-2 focus-visible:ring-brand transition-colors placeholder:text-text-tertiary"
@@ -80,10 +60,9 @@ function Field({ label, htmlFor, children, error, errorId, required = false }: F
 interface NewsFormDialogProps {
   open: boolean
   onClose: () => void
-  onSuccess?: () => void
 }
 
-export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps) => {
+export const NewsFormDialog = ({ open, onClose }: NewsFormDialogProps) => {
   const { t } = useTranslation(["news", "common"])
   const titleId = useId()
   const descriptionId = useId()
@@ -218,7 +197,6 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
       resetEtagCache()
       void telemetryContext.run(() => queryClient.invalidateQueries({ queryKey: ["news", "list"] }))
 
-      if (onSuccess) telemetryContext.run(onSuccess)
       onClose()
     } catch (error) {
       setSubmitError(resolveCreateError(error))
@@ -363,7 +341,7 @@ export const NewsFormDialog = ({ open, onClose, onSuccess }: NewsFormDialogProps
                             field.ref(element)
                           }}
                           type="file"
-                          accept="image/*"
+                          accept={IMAGE_UPLOAD_ACCEPT}
                           hidden
                           aria-describedby={errors.image ? "news-image-error" : undefined}
                           value="" // Important for file inputs to allow re-selecting same file

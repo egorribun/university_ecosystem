@@ -3,6 +3,7 @@ import {
   adoptSignedOutBrowserSession,
   beginBrowserSessionTransition,
   captureSessionEpoch,
+  getBrowserSessionGeneration,
   type BrowserSessionTransitionOperation,
 } from "@/stores/sessionEpoch"
 import { useTranslation } from "react-i18next"
@@ -20,6 +21,7 @@ import {
   type UserState,
   type SetUserArg,
   type LogoutOptions,
+  type LoginOutcome,
   ChallengeLockedError,
 } from "@/types/Auth"
 import { isAlreadySignedOutResponse } from "@/api/signedOutResponse"
@@ -31,11 +33,10 @@ import {
   clearLogoutNotice,
   clearLogoutStateForSignIn,
   markLogoutUnconfirmed,
-  markOfflineChangesDiscarded,
   markSessionEnded,
   markSignedOut,
 } from "@/stores/logoutNoticeStore"
-import { captureOfflineSession, discardOfflineSession } from "@/api/offlineMutationQueue"
+import { captureOfflineSession, discardOfflineSession } from "@/api/offlineSession"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
 
 type TokenWithProfileResponse = {
@@ -62,6 +63,22 @@ const isTokenWithProfileResponse = (
     return false
   }
   return true
+}
+
+/**
+ * Install the key of a new sign-in. False when another sign-in or sign-out moved
+ * the browser session while the key was being prepared: the cookies may then
+ * belong to a different account.
+ */
+const installKeepsBrowserSession = async (
+  install: (value: string | null) => Promise<void> | void,
+  signingKey: string | null
+): Promise<boolean> => {
+  const installing = install(signingKey)
+  // Read before anything yields: the install itself may write a fresh marker.
+  const generation = getBrowserSessionGeneration()
+  await Promise.resolve(installing).catch(() => undefined)
+  return getBrowserSessionGeneration() === generation
 }
 
 const formatLockoutDuration = (
@@ -196,11 +213,7 @@ export const useAuthApi = (
   )
 
   const login = useCallback(
-    async (
-      email: string,
-      password: string,
-      trustDevice = false
-    ): Promise<PendingMfaState | null> => {
+    async (email: string, password: string, trustDevice = false): Promise<LoginOutcome> => {
       if (authOperation) return null
       // A tab without an account may still be bound to the marker that a
       // confirmed logout removed, here or in another tab; reloading would bind
@@ -211,7 +224,7 @@ export const useAuthApi = (
       const ownsSession = transition.isCurrent
       const opId = ++authOpIdRef.current
       setAuthOperation(true)
-      let result: PendingMfaState | null = null
+      let result: LoginOutcome
       try {
         const params = new URLSearchParams()
         params.append("username", email)
@@ -248,7 +261,7 @@ export const useAuthApi = (
           // A failed-rotation latch ends only with a brand-new server session,
           // before the key install moves this transition's epoch.
           if (signingKey !== null) transition.confirmSignIn()
-          await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
+          if (!(await installKeepsBrowserSession(updateSessionSigningKey, signingKey))) return null
           // increment epoch AFTER replacing or clearing the session key.
           // Any HMAC computations that started under the previous session see the epoch
           // change and discard their results, preventing cross-session data leakage.
@@ -259,6 +272,7 @@ export const useAuthApi = (
           syncPushAfterSignIn(String(data.user.id))
 
           void prefetchDashboardData(data.user)
+          result = "signed-in"
         }
       } catch (error) {
         if (!ownsSession()) return null
@@ -326,11 +340,9 @@ export const useAuthApi = (
       const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
       let requestFailed = false
       try {
-        // Owner decision 2026-11-24: sign-out discards the session's unsent offline changes
-        // and says so. Do it first: a confirmed logout's Clear-Site-Data wipes them silently.
-        if (endingOfflineSession && (await discardOfflineSession(endingOfflineSession))) {
-          if (ownsSession()) markOfflineChangesDiscarded()
-        }
+        // Owner decision 2026-12-27 (replaces 2026-11-24): sign-out discards what the session
+        // left in the offline queue, without a notice.
+        if (endingOfflineSession) await discardOfflineSession(endingOfflineSession)
         if (user) {
           // Detach this browser from the account on the server while the session
           // is still valid; the confirmed sign-out then removes the browser
@@ -457,7 +469,9 @@ export const useAuthApi = (
             const signingKey = extractSigningKey(data)
             // Only a brand-new server session ends a failed-rotation latch.
             if (signingKey !== null) transition.confirmSignIn()
-            await Promise.resolve(updateSessionSigningKey(signingKey)).catch(() => undefined)
+            if (!(await installKeepsBrowserSession(updateSessionSigningKey, signingKey))) {
+              return false
+            }
             incrementSessionEpoch()
             clearLogoutStateForSignIn()
           }

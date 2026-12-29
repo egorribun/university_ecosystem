@@ -146,6 +146,3 @@ async def test_existing_service_read_group_and_conflict_contracts():
     with pytest.raises(ValueError):
         await service.update_schedule(current.id, ScheduleUpdate())
     assert await service.get_by_id(current.id) is uow.schedules.get.return_value
-    assert await service.list_groups() is uow.groups.list_groups.return_value
-    assert await service.create_group(current) is uow.groups.create.return_value
-    uow.commit.assert_awaited_once_with()

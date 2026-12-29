@@ -95,7 +95,7 @@ function SsrProbe() {
   const articleNav = useArticleNavigation("b")
   const eventNav = useEventNavigation("b")
   const relatedNews = useRelatedNews("b", "education", 3)
-  const relatedEvents = useRelatedEvents("b", "lecture", 3)
+  const relatedEvents = useRelatedEvents("b", "lecture")
   return (
     <output>
       {articleNav.prevTitle}|{articleNav.nextTitle}|{eventNav.prevTitle}|{eventNav.nextTitle}|
@@ -173,7 +173,7 @@ describe("cached news and events lists language selection", () => {
     })
 
     it("selects Russian titles in useRelatedEvents", () => {
-      const { result } = renderHook(() => useRelatedEvents("b", "lecture", 3), {
+      const { result } = renderHook(() => useRelatedEvents("b", "lecture"), {
         wrapper: makeWrapper(queryClient),
       })
 
@@ -238,7 +238,7 @@ describe("cached news and events lists language selection", () => {
     it("falls back to English for missing items while preserving order in related hooks", () => {
       const wrapper = makeWrapper(queryClient)
       const relatedNews = renderHook(() => useRelatedNews("b", "education", 3), { wrapper })
-      const relatedEvents = renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper })
+      const relatedEvents = renderHook(() => useRelatedEvents("b", "lecture"), { wrapper })
 
       expect(summarizeRelated(relatedNews.result.current)).toEqual([
         { id: "a", title: "News A" },
@@ -264,7 +264,7 @@ describe("cached news and events lists language selection", () => {
         articleNav: useArticleNavigation("b"),
         eventNav: useEventNavigation("b"),
         relatedNews: useRelatedNews("b", "education", 3),
-        relatedEvents: useRelatedEvents("b", "lecture", 3),
+        relatedEvents: useRelatedEvents("b", "lecture"),
       }),
       { wrapper }
     )
@@ -391,7 +391,7 @@ describe("cached news and events lists language selection", () => {
       ])
       expect(
         summarizeRelated(
-          renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+          renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
         )
       ).toEqual([
         { id: "a", title: "Событие А" },
@@ -473,7 +473,7 @@ describe("cached news and events lists language selection", () => {
         renderHook(() => useRelatedNews("b", "education", 3), { wrapper }).result.current
       ).toEqual([])
       expect(
-        renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+        renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
       ).toEqual([])
 
       act(() => {
@@ -499,7 +499,7 @@ describe("cached news and events lists language selection", () => {
         renderHook(() => useRelatedNews("b", "education", 3), { wrapper }).result.current
       ).toEqual([])
       expect(
-        renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+        renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
       ).toEqual([])
 
       act(() => {
@@ -557,7 +557,7 @@ describe("cached news and events lists language selection", () => {
       ])
       expect(
         summarizeRelated(
-          renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+          renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
         )
       ).toEqual([
         { id: "a", title: "Termin A" },
@@ -610,7 +610,7 @@ describe("cached news and events lists language selection", () => {
       ])
       expect(
         summarizeRelated(
-          renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+          renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
         )
       ).toEqual([
         { id: "a", title: "Event A" },
@@ -652,7 +652,7 @@ describe("cached news and events lists language selection", () => {
           articleNav: useArticleNavigation("b"),
           eventNav: useEventNavigation("b"),
           relatedNews: useRelatedNews("b", "education", 3),
-          relatedEvents: useRelatedEvents("b", "lecture", 3),
+          relatedEvents: useRelatedEvents("b", "lecture"),
         }),
         { wrapper }
       )
@@ -752,7 +752,7 @@ describe("cached news and events lists language selection", () => {
       ])
       expect(
         summarizeRelated(
-          renderHook(() => useRelatedEvents("b", "lecture", 3), { wrapper }).result.current
+          renderHook(() => useRelatedEvents("b", "lecture"), { wrapper }).result.current
         )
       ).toEqual([
         { id: "a", title: "Event A" },

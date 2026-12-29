@@ -368,7 +368,7 @@ STORIES_DATA = [
     },
     {
         "title": "📱 Обновление мобильного приложения",
-        "short_text": "Вышла версия 2.5 приложения ГУУ: push-уведомления о парах и новый чат группы.",
+        "short_text": "Вышла версия 2.5 приложения ГУУ: push-уведомления о занятиях и новый чат группы.",
         "cover_url": demo_media_url("story-11.webp"),
     },
     {
@@ -1586,10 +1586,11 @@ async def seed_schedule(db, group: Group, user: User) -> None:
     optimizer = ScheduleOptimizerService()
     group_entries = [entry for entry in candidates if entry.group_id == group.id]
     group_items = [candidate_items[entry.id] for entry in group_entries]
-    if group_items and await optimizer.batch_detect_conflicts(group_items):
-        # Preserve legacy data, but do not silently treat a corrupt target group
-        # as a valid seed state or add rows on top of its conflicting schedule.
-        raise BusinessRuleViolation(translate("errors.schedule.conflict"))
+    for index, item in enumerate(group_items):
+        if await optimizer.detect_conflicts(item, group_items[index + 1 :]):
+            # Preserve legacy data, but do not silently treat a corrupt target
+            # group as a valid seed state or add rows on top of its conflicts.
+            raise BusinessRuleViolation(translate("errors.schedule.conflict"))
 
     # Existing natural-key rows are skipped below, but still need the same
     # teacher-conflict check as newly proposed rows. Otherwise a partial seed

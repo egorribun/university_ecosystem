@@ -117,8 +117,6 @@ REVIEWED_UNIGNORED_MTS_TARGETS = frozenset(
 MTS_RULE_LANGUAGE_ALIASES = frozenset({"javascript", "js", "typescript", "ts"})
 REVIEWED_UNIGNORED_DOCKERFILE_TARGETS = frozenset(
     {
-        "Dockerfile.protogen",
-        "Dockerfile.test",
         "containers/quality/Dockerfile.performance-rust",
         "infrastructure/observability/alloy/Dockerfile.docker-log-proxy",
     }
@@ -1157,7 +1155,7 @@ def _dockerfile_scan_targets(
     overlay_target_hashes: dict[str, str],
     ignore_matcher: Callable[[str], bool] | None,
 ) -> tuple[str, ...]:
-    """Select only the four reviewed Dockerfile targets missed by suffix detection."""
+    """Select only the three reviewed Dockerfile targets missed by suffix detection."""
 
     candidates = set(overlay_target_hashes).intersection(
         REVIEWED_UNIGNORED_DOCKERFILE_TARGETS

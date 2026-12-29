@@ -3,8 +3,8 @@
 
 /** Backend errors.schedule.conflict, selected by the request's Accept-Language. */
 export const SCHEDULE_CONFLICT_DETAIL = Object.freeze({
-  ru: "Запись расписания конфликтует с существующим событием",
-  en: "Schedule entry conflicts with an existing event",
+  ru: "Запись расписания конфликтует с существующим занятием",
+  en: "Schedule entry conflicts with an existing lesson",
 })
 
 /** Every field the backend ScheduleUpdate schema accepts; it forbids any other input. */

@@ -4,24 +4,18 @@ import {
   useInfiniteQuery,
   useQuery,
   useQueryClient,
-  useSuspenseQuery,
   type InfiniteData,
   type QueryClient,
   type UseInfiniteQueryOptions,
   type UseInfiniteQueryResult,
   type UseQueryOptions,
   type UseQueryResult,
-  type UseSuspenseQueryResult,
 } from "@tanstack/react-query"
 import { useMemo, useSyncExternalStore } from "react"
 import { useAuthBootstrapQueryGate } from "@/contexts/AuthBootstrapContext"
 import * as v from "valibot"
 
-import {
-  allEventsApiV1EventsGet,
-  myEventsApiV1EventsMyGet,
-  myEventsPageApiV1EventsMyPageGet,
-} from "@/api/generated/sdk.gen"
+import { allEventsApiV1EventsGet, myEventsPageApiV1EventsMyPageGet } from "@/api/generated/sdk.gen"
 import type { AllEventsApiV1EventsGetData } from "@/api/generated/types.gen"
 import type { Event } from "@/types/Event"
 import type { PaginatedResponse } from "@/types/Pagination"
@@ -260,10 +254,8 @@ export type UseEventsListQueryResult = UseInfiniteQueryResult<
   Error
 > & {
   events: Event[]
-  pagination: PaginatedResponse<Event> | null
   /** Events matching the server-side filters; the server counts them on the first page. */
   total: number | null
-  queryKey: EventsListQueryKey
 }
 
 export const useEventsListQuery = (
@@ -366,21 +358,14 @@ export const useEventsListQuery = (
   })
 
   const events = useMemo(() => mergeEventPages(query.data?.pages), [query.data])
-  const pagination = lastEventPage(query.data)
   const total = query.data?.pages[0]?.total ?? null
 
   return {
     ...query,
     events,
-    pagination,
     total,
-    queryKey,
   }
 }
-
-export const lastEventPage = (
-  data: InfiniteData<PaginatedResponse<Event>, string | null> | undefined
-): PaginatedResponse<Event> | null => data?.pages?.[data.pages.length - 1] ?? null
 
 export const prefetchEventsListQuery = (queryClient: QueryClient, filters: EventsListFilters) => {
   const blocked = () =>
@@ -415,180 +400,6 @@ export const prefetchEventsListQuery = (queryClient: QueryClient, filters: Event
     initialPageParam: null as string | null,
     getNextPageParam: (lastPage: PaginatedResponse<Event>) => lastPage?.next_cursor ?? null,
   })
-}
-
-export type MyEventsQueryParams = {
-  language: string
-  userId?: string | null
-}
-
-type NormalizedMyEventsParams = {
-  language: string
-  userId: string | null
-}
-
-const normalizeMyEventsParams = (params: MyEventsQueryParams): NormalizedMyEventsParams => ({
-  language: params.language,
-  userId: params.userId ?? null,
-})
-
-type MyEventsQueryKeyTuple = readonly ["events", "my", NormalizedMyEventsParams]
-
-type MyEventsQueryKey = MyEventsQueryKeyTuple
-
-const createMyEventsEtagKey = (params: NormalizedMyEventsParams) =>
-  ["events", "my", params.language, params.userId ?? "anon"].join(":")
-
-export const myEventsQueryKey = (params: MyEventsQueryParams) => {
-  const normalized = normalizeMyEventsParams(params)
-  return ["events", "my", normalized] as MyEventsQueryKey
-}
-
-type UseMyEventsQueryOptions = Omit<
-  UseQueryOptions<Event[], Error, Event[], MyEventsQueryKey>,
-  "queryKey" | "queryFn"
->
-
-export type UseMyEventsQueryResult = UseQueryResult<Event[], Error> & {
-  queryKey: MyEventsQueryKey
-}
-
-export const useMyEventsQuery = (
-  params: MyEventsQueryParams,
-  options?: UseMyEventsQueryOptions
-): UseMyEventsQueryResult => {
-  const queryClient = useQueryClient()
-  const normalized = normalizeMyEventsParams(params)
-  const queryKey: MyEventsQueryKey = ["events", "my", normalized]
-  const { enabled = true, ...rest } = options ?? {}
-  const effectiveEnabled = enabled && normalized.userId != null
-
-  const placeholderData = useMemo(() => {
-    if (normalized.userId == null) return undefined
-    // StorageItem#get is itself fail-closed (including blocked browser storage
-    // getters). Keeping this read path free of a second catch makes the
-    // persistence contract single-owner and preserves the typed fallback.
-    const storage = new StorageItem<Event[]>(
-      `events:my:${normalized.language}:${normalized.userId}`
-    )
-    const items = storage.get()
-    return Array.isArray(items) ? items : undefined
-  }, [normalized.language, normalized.userId])
-
-  const query = useQuery<Event[], Error, Event[], MyEventsQueryKey>({
-    queryKey,
-    enabled: effectiveEnabled,
-    placeholderData,
-    queryFn: async ({ signal }) => {
-      const etagKey = createMyEventsEtagKey(normalized)
-      const config = {
-        signal,
-        throwOnError: true as const,
-        validateStatus: acceptsEventsResponseStatus,
-        etagCacheKey: etagKey,
-      }
-
-      const response = await myEventsApiV1EventsMyGet(
-        config as Parameters<typeof myEventsApiV1EventsMyGet>[0]
-      )
-      const status = ensureNumericResponseStatus(
-        response.status,
-        "Unexpected my-events response status"
-      )
-
-      if (status === 304) {
-        const cached = queryClient.getQueryData<unknown>(queryKey)
-        if (!Array.isArray(cached)) {
-          throw new Error("304 response has no cached my-events data")
-        }
-        return cached as Event[]
-      }
-      if (status < 200 || status >= 300) {
-        throw new Error("Unexpected my-events response status")
-      }
-      if (!Array.isArray(response.data)) {
-        throw new Error("Invalid my-events response")
-      }
-
-      return response.data as Event[]
-    },
-    ...rest,
-  })
-
-  return {
-    ...query,
-    queryKey,
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Suspense-compatible event query.
-//
-// Use inside a <Suspense> boundary when offline fallback and conditional
-// fetching (enabled) are NOT needed.  `data` is guaranteed defined — no
-// loading/error states to handle in the component.
-//
-// NOTE: useSuspenseQuery does NOT support `enabled`, `placeholderData`, or
-// `throwOnError`.  If you need offline fallback, use useMyEventsQuery instead.
-// ---------------------------------------------------------------------------
-
-type MySuspenseEventsParams = {
-  language: string
-  userId: string
-}
-
-export type UseSuspenseMyEventsResult = UseSuspenseQueryResult<Event[], Error> & {
-  queryKey: MyEventsQueryKey
-}
-
-export const useSuspenseMyEventsQuery = (
-  params: MySuspenseEventsParams
-): UseSuspenseMyEventsResult => {
-  const queryClient = useQueryClient()
-  const normalized = normalizeMyEventsParams(params)
-  const queryKey: MyEventsQueryKey = ["events", "my", normalized]
-
-  const query = useSuspenseQuery<Event[], Error, Event[], MyEventsQueryKey>({
-    queryKey,
-    queryFn: async ({ signal }) => {
-      const etagKey = createMyEventsEtagKey(normalized)
-      const config = {
-        signal,
-        throwOnError: true as const,
-        validateStatus: acceptsEventsResponseStatus,
-        etagCacheKey: etagKey,
-      }
-
-      const response = await myEventsApiV1EventsMyGet(
-        config as Parameters<typeof myEventsApiV1EventsMyGet>[0]
-      )
-      const status = ensureNumericResponseStatus(
-        response.status,
-        "Unexpected my-events response status"
-      )
-
-      if (status === 304) {
-        const cached = queryClient.getQueryData<unknown>(queryKey)
-        if (!Array.isArray(cached)) {
-          throw new Error("304 response has no cached my-events data")
-        }
-        return cached as Event[]
-      }
-      if (status < 200 || status >= 300) {
-        throw new Error("Unexpected my-events response status")
-      }
-      if (!Array.isArray(response.data)) {
-        throw new Error("Invalid my-events response")
-      }
-
-      return response.data as Event[]
-    },
-  })
-
-  return {
-    ...query,
-    queryKey,
-  }
 }
 
 export type MyEventsPageParams = {

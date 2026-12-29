@@ -2180,7 +2180,7 @@ _PLAYWRIGHT_HTTP_STATUS_LINE = re.compile(
     r"check=(?P<check>student-users-denied|teacher-users-denied|"
     r"student-feature-flags-denied|teacher-feature-flags-denied|"
     r"admin-users|admin-feature-flags|admin-feature-flags-ui|"
-    r"admin-notifications-queue|password-reset-replay|"
+    r"password-reset-replay|"
     r"auth-login|auth-session-cap|auth-logout|auth-session-preflight|"
     r"messenger-message-send|chat-attachment-create|email-otp-register|"
     r"email-otp-verification-start|email-otp-verification-wrong-code|"
@@ -2202,7 +2202,6 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "admin-users",
         "admin-feature-flags",
         "admin-feature-flags-ui",
-        "admin-notifications-queue",
         "password-reset-replay",
         "auth-login",
         "auth-session-cap",
@@ -2231,7 +2230,7 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 136).
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
 _PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 
@@ -4183,7 +4182,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "activity-summary.live.spec.ts": (143,),
     "admin-audit-rbac.live.spec.ts": (3,),
     "admin-feature-flags-rbac.live.spec.ts": (3,),
-    "admin-notifications-rbac.live.spec.ts": (28,),
+    "admin-notifications-rbac.live.spec.ts": (7,),
     "admin-stories-smoke.live.spec.ts": (8,),
     "admin-users-rbac.live.spec.ts": (55,),
     "auth-login-lockout.live.spec.ts": (40,),
@@ -4207,7 +4206,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "messenger-keyboard-focus.live.spec.ts": (58, 140),
     "messenger-map-memory.live.spec.ts": (37, 65),
     "messenger-membership-revocation.live.spec.ts": (340,),
-    "messenger-realtime.live.spec.ts": (260, 426, 890, 1131, 1368, 1712, 2093),
+    "messenger-realtime.live.spec.ts": (260, 426, 892, 1133, 1372, 1716, 2097),
     "messenger-reconnect-ordering.live.spec.ts": (361,),
     "messenger-reconnect.live.spec.ts": (261,),
     "messenger-unread-read.live.spec.ts": (322,),
@@ -4238,7 +4237,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "schedule-hydration-i18n.live.spec.ts": (87, 91),
     "search-dialog-keyboard.live.spec.ts": (9, 62, 212, 219, 226),
     "settings-password-change-rollback.live.spec.ts": (142,),
-    "settings-radio-focus.live.spec.ts": (20, 258, 330),
+    "settings-radio-focus.live.spec.ts": (20, 226, 298),
     "settings-tabs-keyboard.live.spec.ts": (5,),
     "settings-theme-roundtrip.live.spec.ts": (75,),
     "ssr-hydration-i18n.live.spec.ts": (442, 454, 468),

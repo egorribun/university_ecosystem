@@ -112,6 +112,7 @@ export const NewsHeader = ({
         }
       >
         <FilterChip
+          id="news-filter-all"
           active={activeCategory === "all"}
           aria-current={activeCategory === "all" ? "page" : undefined}
           onClick={() => onCategoryChange("all")}

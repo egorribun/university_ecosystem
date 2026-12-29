@@ -128,9 +128,7 @@ async def redis(monkeypatch):
     monkeypatch.setattr(
         cache_module, "get_cache_client", AsyncMock(return_value=client)
     )
-    monkeypatch.setattr(
-        command_service, "ws_manager", SimpleNamespace(is_online=lambda _: False)
-    )
+    monkeypatch.setattr(command_service, "ws_manager", SimpleNamespace())
     yield client
     await client.aclose()
 

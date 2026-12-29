@@ -61,23 +61,33 @@ export function useEmailChange({
     setPendingEmail(user?.pending_email ?? null)
   }, [user?.id, user?.pending_email])
 
-  const resolveDetailMessage = useCallback((error: unknown, fallback: string) => {
-    if (isAxiosError(error)) {
-      const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
-      if (Array.isArray(detail)) {
-        const combined = detail
-          .map((item) =>
-            item && typeof item === "object" && "msg" in item
-              ? String((item as { msg?: unknown }).msg)
-              : ""
-          )
-          .filter(Boolean)
-          .join("; ")
-        return combined || fallback
+  const resolveDetailMessage = useCallback(
+    (error: unknown, fallback: string) => {
+      if (isAxiosError(error)) {
+        const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+        if (Array.isArray(detail)) {
+          const combined = detail
+            .map((item) =>
+              item && typeof item === "object" && "msg" in item
+                ? String((item as { msg?: unknown }).msg)
+                : ""
+            )
+            .map((msg) => {
+              // email-validator's reason is English: say it in the UI's words.
+              if (!msg.includes("valid email address")) return msg
+              return msg.includes("special-use or reserved name")
+                ? t("auth:fieldErrors.emailReserved")
+                : t("auth:validation.emailInvalid")
+            })
+            .filter(Boolean)
+            .join("; ")
+          return combined || fallback
+        }
       }
-    }
-    return fallback
-  }, [])
+      return fallback
+    },
+    [t]
+  )
 
   const handleEmailSubmit = useCallback(
     async (options?: { skipStepUp?: boolean }) => {
@@ -127,9 +137,7 @@ export function useEmailChange({
         try {
           refreshedUser = await refreshUser(isCurrent)
         } catch {
-          if (!isCurrent()) return
-          setSnackbar(refreshWarning)
-          return
+          // A failed refresh is reported below, like a profile that did not come back.
         }
         if (!isCurrent()) return
         if (!refreshedUser) {

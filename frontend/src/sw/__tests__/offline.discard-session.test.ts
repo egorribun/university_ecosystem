@@ -4,22 +4,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import {
   discardSessionRecords,
   initOfflineQueue,
-  readPendingMutations,
-  storePendingMutation,
+  readPendingReports,
+  addRecord,
+  STORES,
 } from "../offline"
 import { REPLAY_LEASE_TTL_MS } from "../replayPolicy"
 import { REPLAY_LEASE_STORE } from "../replayLease"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
 const NOW = 1_800_000_000_000
 const SESSION = "session-A"
 
-const mutation = (id: string) => ({
+const queued = (id: string) => ({
   url: `/api/v1/profile/${id}`,
   method: "PATCH" as const,
   payload: { id },
-  mutationId: `m-${id}`,
   idempotencyKey: `k-${id}`,
   timestamp: 1,
   sessionNonce: SESSION,
@@ -39,8 +40,8 @@ describe("discardSessionRecords keeps the replay lease contract", () => {
   })
 
   it("stops without deleting anything when its lease expires during the discard", async () => {
-    await storePendingMutation(mutation("1"))
-    await storePendingMutation(mutation("2"))
+    await addRecord(STORES.REPORT, reportRecord(queued("1")))
+    await addRecord(STORES.REPORT, reportRecord(queued("2")))
     const getAll = FakeIDBObjectStore.prototype.getAll
     vi.spyOn(FakeIDBObjectStore.prototype, "getAll").mockImplementation(function (
       this: IDBObjectStore,
@@ -62,17 +63,17 @@ describe("discardSessionRecords keeps the replay lease contract", () => {
       return get.call(this, key)
     })
 
-    expect(await discardSessionRecords(SESSION)).toBe(0)
+    await discardSessionRecords(SESSION)
     // The first lost-lease result ends the discard; the second record is not attempted.
     expect(queueReads).toBe(1)
 
     vi.mocked(FakeIDBObjectStore.prototype.getAll).mockRestore()
     vi.mocked(FakeIDBObjectStore.prototype.get).mockRestore()
-    expect(await readPendingMutations()).toHaveLength(2)
+    expect(await readPendingReports()).toHaveLength(2)
   })
 
-  it("does not count a record that disappeared before its delete committed", async () => {
-    await storePendingMutation(mutation("1"))
+  it("leaves the queue alone when a record disappeared before its delete committed", async () => {
+    await addRecord(STORES.REPORT, reportRecord(queued("1")))
     const get = FakeIDBObjectStore.prototype.get
     vi.spyOn(FakeIDBObjectStore.prototype, "get").mockImplementation(function (
       this: IDBObjectStore,
@@ -82,9 +83,9 @@ describe("discardSessionRecords keeps the replay lease contract", () => {
       return get.call(this, this.name === REPLAY_LEASE_STORE ? key : "no-such-record")
     })
 
-    expect(await discardSessionRecords(SESSION)).toBe(0)
+    await discardSessionRecords(SESSION)
 
     vi.mocked(FakeIDBObjectStore.prototype.get).mockRestore()
-    expect(await readPendingMutations()).toHaveLength(1)
+    expect(await readPendingReports()).toHaveLength(1)
   })
 })

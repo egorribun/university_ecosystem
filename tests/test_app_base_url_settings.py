@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
-
 import pytest
 from pydantic import ValidationError
 
@@ -16,7 +14,6 @@ from tests.test_settings_integration_environment import (
 def _production_values(**updates: object) -> dict[str, object]:
     values = _valid_production_settings()
     values["environment"] = "production"
-    values["elasticsearch_password"] = secrets.token_urlsafe(32)
     values["_env_file"] = None
     values.update(updates)
     return values

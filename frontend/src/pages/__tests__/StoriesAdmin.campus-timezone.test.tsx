@@ -99,9 +99,9 @@ const BROWSER_ZONE = "Europe/Helsinki"
 const WALL_PUBLISHED = "2026-12-01T23:30"
 const WALL_EXPIRES = "2026-12-02T00:30"
 const CAMPUS_MIDNIGHT = "2026-12-02T00:00"
-// en-US medium date and short time; ICU separates "PM" with a narrow no-break space.
-const PUBLISHED_TEXT = /^Dec 1, 2026, 11:30\sPM$/u
-const EXPIRES_TEXT = /^Dec 2, 2026, 12:30\sAM$/u
+// en-US medium date and short time, on the 24-hour clock (owner decision 174).
+const PUBLISHED_TEXT = /^Dec 1, 2026, 23:30$/u
+const EXPIRES_TEXT = /^Dec 2, 2026, 00:30$/u
 
 const CAMPUS_CASES = [
   {
@@ -114,7 +114,7 @@ const CAMPUS_CASES = [
     expiresAt: "2026-12-02T04:00:00.000Z",
     midnight: "2026-12-02T03:30:00.000Z",
     // What a browser-clock card would have said for the same instant.
-    browserPublishedText: /^Dec 2, 2026, 5:00\sAM$/u,
+    browserPublishedText: /^Dec 2, 2026, 05:00$/u,
   },
   {
     campusZone: "Europe/Moscow",
@@ -123,7 +123,7 @@ const CAMPUS_CASES = [
     publishedAt: "2026-12-01T20:30:00.000Z",
     expiresAt: "2026-12-01T21:30:00.000Z",
     midnight: "2026-12-01T21:00:00.000Z",
-    browserPublishedText: /^Dec 1, 2026, 10:30\sPM$/u,
+    browserPublishedText: /^Dec 1, 2026, 22:30$/u,
   },
 ]
 

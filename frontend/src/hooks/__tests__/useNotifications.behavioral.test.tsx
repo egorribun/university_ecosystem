@@ -20,9 +20,7 @@ const api = vi.hoisted(() => ({
   checkSchedule: vi.fn<() => Promise<ScheduleCheckPayload>>(),
   clearNotifications: vi.fn<() => Promise<void>>(),
   fetchNotificationsList:
-    vi.fn<
-      (params?: { cursor?: string | null; limit?: number }) => Promise<NotificationsListResult>
-    >(),
+    vi.fn<(params?: { cursor?: string | null }) => Promise<NotificationsListResult>>(),
   markAllNotificationsRead: vi.fn<() => Promise<void>>(),
   markNotificationRead: vi.fn<(notificationId: string) => Promise<void>>(),
 }))

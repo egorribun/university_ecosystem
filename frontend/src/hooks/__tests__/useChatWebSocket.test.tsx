@@ -34,7 +34,6 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
-  dbUpsert: vi.fn(),
 }))
 
 class TestWebSocket {
@@ -76,12 +75,6 @@ vi.mock("@/api/schemas/wsMessage", () => ({
   parseWsMessage: mocks.parseWsMessage,
 }))
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: vi.fn(async () => ({
-    messages: { upsert: mocks.dbUpsert },
-  })),
-}))
-
 // Import after mocks
 import {
   useChatWebSocket,
@@ -112,7 +105,6 @@ beforeEach(() => {
   window.sessionStorage.clear()
   mocks.apiPost.mockResolvedValue({ data: { ticket: "mock-ticket", expires_in: 15 } })
   mocks.parseWsMessage.mockReturnValue(null)
-  mocks.dbUpsert.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -619,14 +611,12 @@ describe("useChatWebSocket", () => {
       ],
     ])
     mocks.parseWsMessage.mockImplementation((raw: string) => frames.get(raw) ?? null)
-    const onTyping = vi.fn()
     const onPresenceUpdate = vi.fn()
     const rendered = renderHook(
       () =>
         useChatWebSocket({
           enabled: true,
           currentUserId: "sequence-owner",
-          onTyping,
           onPresenceUpdate,
         }),
       { wrapper }
@@ -640,10 +630,10 @@ describe("useChatWebSocket", () => {
       }
     })
 
-    expect(onTyping.mock.calls).toEqual([
-      [chatId, "seed-user", "Seed"],
-      [chatId, "fresh-user", "Fresh"],
-      [chatId, "unsequenced-user", "Unsequenced"],
+    expect(rendered.result.current.getTypingUsersForChat(chatId)).toEqual([
+      { userId: "seed-user", userName: "Seed" },
+      { userId: "fresh-user", userName: "Fresh" },
+      { userId: "unsequenced-user", userName: "Unsequenced" },
     ])
     expect(onPresenceUpdate).toHaveBeenCalledOnce()
     expect(onPresenceUpdate).toHaveBeenCalledWith("presence-user", true, "2026-08-31T00:00:00Z")
@@ -697,9 +687,8 @@ describe("useChatWebSocket", () => {
       next_cursor: null,
     })
     mocks.parseWsMessage.mockReturnValue({ type: "new_message", chat_id: "chat-1", message })
-    const onNewMessage = vi.fn()
 
-    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }), {
+    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
       wrapper: localWrapper,
     })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
@@ -717,7 +706,6 @@ describe("useChatWebSocket", () => {
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.last_message).toEqual(
       message
     )
-    expect(onNewMessage).toHaveBeenCalledTimes(1)
     vi.unstubAllGlobals()
   })
 
@@ -767,11 +755,9 @@ describe("useChatWebSocket", () => {
       resume_token: "self-resume-token-88",
       replayed: true,
     })
-    const onNewMessage = vi.fn()
-    const session = renderHook(
-      () => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }),
-      { wrapper: localWrapper }
-    )
+    const session = renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
+      wrapper: localWrapper,
+    })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
     const socket = TestWebSocket.instances[0]!
 
@@ -787,7 +773,6 @@ describe("useChatWebSocket", () => {
       unread_count: 5,
       last_message: message,
     })
-    expect(onNewMessage).not.toHaveBeenCalled()
     act(() => session.result.current.sendJoin(message.chat_id))
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({
@@ -833,11 +818,9 @@ describe("useChatWebSocket", () => {
       stream_seq: 89,
       resume_token: "optimistic-self-token-89",
     })
-    const onNewMessage = vi.fn()
-    const session = renderHook(
-      () => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }),
-      { wrapper: localWrapper }
-    )
+    const session = renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
+      wrapper: localWrapper,
+    })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
     const socket = TestWebSocket.instances[0]!
 
@@ -846,7 +829,6 @@ describe("useChatWebSocket", () => {
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", message.chat_id])).toBe(
       cached
     )
-    expect(onNewMessage).not.toHaveBeenCalled()
     act(() => session.result.current.sendJoin(message.chat_id))
     expect(socket.send).toHaveBeenLastCalledWith(
       JSON.stringify({
@@ -887,10 +869,9 @@ describe("useChatWebSocket", () => {
     }
     queryClient.setQueryData<MessagesListResponse>(["messages", "chat-1"], cached)
     mocks.parseWsMessage.mockReturnValue({ type: "new_message", chat_id: "chat-1", message })
-    const onNewMessage = vi.fn()
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
 
-    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }), {
+    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
       wrapper: localWrapper,
     })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
@@ -901,9 +882,7 @@ describe("useChatWebSocket", () => {
     await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])).toBe(cached)
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(invalidateQueries).not.toHaveBeenCalled()
-    expect(onNewMessage).not.toHaveBeenCalled()
     vi.unstubAllGlobals()
   })
 
@@ -957,17 +936,16 @@ describe("useChatWebSocket", () => {
       chat_id: "chat-1",
       message: delayedMessage,
     })
-    const onNewMessage = vi.fn()
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
 
-    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }), {
+    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
       wrapper: localWrapper,
     })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "delayed-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(1))
+    await act(async () => Promise.resolve())
 
     expect(
       queryClient
@@ -978,7 +956,6 @@ describe("useChatWebSocket", () => {
       unread_count: 5,
       last_message: { id: "message-newer" },
     })
-    expect(onNewMessage).toHaveBeenCalledTimes(1)
 
     const invalidTimestampMessage = {
       ...delayedMessage,
@@ -993,7 +970,7 @@ describe("useChatWebSocket", () => {
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "invalid-timestamp-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(2))
+    await act(async () => Promise.resolve())
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]).toMatchObject({
       unread_count: 6,
@@ -1003,7 +980,6 @@ describe("useChatWebSocket", () => {
       queryKey: ["messages", "chat-1"],
       refetchType: "active",
     })
-    expect(onNewMessage).toHaveBeenCalledTimes(2)
 
     invalidateQueries.mockClear()
     const recoveryMessage = {
@@ -1019,7 +995,7 @@ describe("useChatWebSocket", () => {
     act(() => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "recovery-frame" } as MessageEvent)
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(3))
+    await act(async () => Promise.resolve())
 
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", "chat-1"],
@@ -1029,7 +1005,6 @@ describe("useChatWebSocket", () => {
       unread_count: 7,
       last_message: { id: "message-recovery" },
     })
-    expect(onNewMessage).toHaveBeenCalledTimes(3)
     vi.unstubAllGlobals()
   })
 
@@ -1075,10 +1050,9 @@ describe("useChatWebSocket", () => {
       const index = Number(frame.slice("message-".length)) - 1
       return { type: "new_message", chat_id: "chat-1", message: messages[index]! }
     })
-    const onNewMessage = vi.fn()
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
 
-    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me", onNewMessage }), {
+    renderHook(() => useChatWebSocket({ enabled: true, currentUserId: "me" }), {
       wrapper: localWrapper,
     })
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
@@ -1089,7 +1063,7 @@ describe("useChatWebSocket", () => {
         socket.onmessage?.({ data: message.id } as MessageEvent)
       }
     })
-    await waitFor(() => expect(mocks.dbUpsert).toHaveBeenCalledTimes(201))
+    await act(async () => Promise.resolve())
     const acceptedCache = queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])!
     const acceptedItems = acceptedCache.items
     expect(acceptedItems.map((message) => message.id)).toEqual(
@@ -1113,8 +1087,6 @@ describe("useChatWebSocket", () => {
       unread_count: 201,
       last_message: { id: "message-201" },
     })
-    expect(mocks.dbUpsert).toHaveBeenCalledTimes(201)
-    expect(onNewMessage).toHaveBeenCalledTimes(201)
     expect(invalidateQueries).toHaveBeenCalledTimes(402)
     vi.unstubAllGlobals()
   })
@@ -1213,9 +1185,12 @@ describe("useChatWebSocket", () => {
     const socket = TestWebSocket.instances[0]!
 
     act(() => session.result.current.sendJoin(chatId))
-    expect(socket.send).toHaveBeenLastCalledWith(
-      JSON.stringify({ type: "join", room: chatId, resume_token: "expired-token-73" })
-    )
+    expect(JSON.parse(socket.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      resume_token: "expired-token-73",
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
     act(() => socket.onmessage?.({ data: "invalid-token" } as MessageEvent))
     expect(invalidateQueries).toHaveBeenCalledWith({
       queryKey: ["messages", chatId],
@@ -1226,7 +1201,11 @@ describe("useChatWebSocket", () => {
       refetchType: "all",
     })
     act(() => session.result.current.sendJoin(chatId))
-    expect(socket.send).toHaveBeenLastCalledWith(JSON.stringify({ type: "join", room: chatId }))
+    expect(JSON.parse(socket.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
 
     session.unmount()
     vi.unstubAllGlobals()
@@ -1371,6 +1350,34 @@ describe("useChatWebSocket", () => {
     vi.unstubAllGlobals()
   })
 
+  it("treats a revoked room as a notice: refreshes the lists and tells the view", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532628"
+    mocks.parseWsMessage.mockReturnValue({
+      type: "error",
+      code: "room_access_revoked",
+      room: chatId,
+    })
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const onRoomAccessRevoked = vi.fn()
+    const session = renderHook(
+      () => useChatWebSocket({ currentUserId: "revoked-user", onRoomAccessRevoked }),
+      { wrapper }
+    )
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => TestWebSocket.instances[0]?.onmessage?.({ data: "revoked" } as MessageEvent))
+
+    expect(onRoomAccessRevoked).toHaveBeenCalledExactlyOnceWith(chatId)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"] })
+    expect(mocks.logError).not.toHaveBeenCalled()
+
+    session.unmount()
+    vi.unstubAllGlobals()
+  })
+
   it("treats invalidation of an absent replay checkpoint as an idempotent no-op", async () => {
     TestWebSocket.instances = []
     vi.stubGlobal("WebSocket", TestWebSocket)
@@ -1390,9 +1397,11 @@ describe("useChatWebSocket", () => {
       TestWebSocket.instances[0]?.onmessage?.({ data: "missing-invalid-token" } as MessageEvent)
     )
     act(() => session.result.current.sendJoin(chatId))
-    expect(TestWebSocket.instances[0]?.send).toHaveBeenLastCalledWith(
-      JSON.stringify({ type: "join", room: chatId })
-    )
+    expect(JSON.parse(TestWebSocket.instances[0]?.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
 
     session.unmount()
     vi.unstubAllGlobals()
@@ -1434,9 +1443,12 @@ describe("useChatWebSocket", () => {
       JSON.stringify({ entries: [[chatId, 99, "storage-token-99"]] })
     )
     act(() => second.result.current.sendJoin(chatId))
-    expect(TestWebSocket.instances[1]?.send).toHaveBeenLastCalledWith(
-      JSON.stringify({ type: "join", room: chatId, resume_token: "in-memory-token-77" })
-    )
+    expect(JSON.parse(TestWebSocket.instances[1]?.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      resume_token: "in-memory-token-77",
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
 
     second.unmount()
     vi.unstubAllGlobals()
@@ -1453,7 +1465,6 @@ describe("useChatWebSocket", () => {
         <WebSocketProvider>{children}</WebSocketProvider>
       </QueryClientProvider>
     )
-    const onNewMessage = vi.fn()
     const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532621"
     mocks.parseWsMessage.mockReturnValue({
       type: "replay_checkpoint",
@@ -1468,7 +1479,6 @@ describe("useChatWebSocket", () => {
         useChatWebSocket({
           enabled: true,
           currentUserId: "poison-checkpoint-user",
-          onNewMessage,
         }),
       { wrapper: localWrapper }
     )
@@ -1476,10 +1486,13 @@ describe("useChatWebSocket", () => {
     act(() => TestWebSocket.instances[0]?.onmessage?.({ data: "checkpoint" } as MessageEvent))
     act(() => session.result.current.sendJoin(chatId))
 
-    expect(onNewMessage).not.toHaveBeenCalled()
-    expect(TestWebSocket.instances[0]?.send).toHaveBeenCalledWith(
-      JSON.stringify({ type: "join", room: chatId, resume_token: "poison-token-42" })
-    )
+    expect(queryClient.getQueryData(["messages", chatId])).toBeUndefined()
+    expect(JSON.parse(TestWebSocket.instances[0]?.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      resume_token: "poison-token-42",
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
     session.unmount()
     vi.unstubAllGlobals()
   })
@@ -1581,9 +1594,12 @@ describe("useChatWebSocket", () => {
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(2))
     act(() => second.result.current.sendJoin(chatId))
 
-    expect(TestWebSocket.instances[1]?.send).toHaveBeenCalledWith(
-      JSON.stringify({ type: "join", room: chatId, resume_token: "persisted-token-37" })
-    )
+    expect(JSON.parse(TestWebSocket.instances[1]?.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      resume_token: "persisted-token-37",
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
     second.unmount()
     vi.unstubAllGlobals()
   })
@@ -1633,9 +1649,12 @@ describe("useChatWebSocket", () => {
       JSON.stringify({ entries: [[chatId, 99, "persisted-global-token-99"]] })
     )
     act(() => sessions[0]?.result.current.sendJoin(chatId))
-    expect(TestWebSocket.instances[0]?.send).toHaveBeenCalledWith(
-      JSON.stringify({ type: "join", room: chatId, resume_token: "persisted-global-token-99" })
-    )
+    expect(JSON.parse(TestWebSocket.instances[0]?.send.mock.calls.at(-1)?.[0] as string)).toEqual({
+      type: "join",
+      room: chatId,
+      resume_token: "persisted-global-token-99",
+      payload: { admission_nonce: expect.stringMatching(/^[0-9a-f]{32}$/) },
+    })
 
     sessions.forEach((session) => session.unmount())
     vi.unstubAllGlobals()
@@ -1793,9 +1812,8 @@ describe("useChatWebSocket", () => {
       chat_id: "chat-session",
       message,
     })
-    const onNewMessage = vi.fn()
     const { rerender } = renderHook(
-      ({ currentUserId }) => useChatWebSocket({ enabled: true, currentUserId, onNewMessage }),
+      ({ currentUserId }) => useChatWebSocket({ enabled: true, currentUserId }),
       { wrapper: localWrapper, initialProps: { currentUserId: "session-user-1" } }
     )
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
@@ -1805,7 +1823,6 @@ describe("useChatWebSocket", () => {
     queryClient.setQueryData<MessagesListResponse>(["messages", "chat-session"], emptyCache())
     rerender({ currentUserId: "session-user-2" })
     act(() => socket.onmessage?.({ data: "stale-first-session" } as MessageEvent))
-    expect(onNewMessage).toHaveBeenCalledTimes(1)
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", "chat-session"])?.items
     ).toEqual([])
@@ -1813,7 +1830,6 @@ describe("useChatWebSocket", () => {
     await waitFor(() => expect(TestWebSocket.instances).toHaveLength(2))
     act(() => TestWebSocket.instances[1]!.onmessage?.({ data: "second-session" } as MessageEvent))
 
-    expect(onNewMessage).toHaveBeenCalledTimes(2)
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", "chat-session"])?.items
     ).toEqual([message])

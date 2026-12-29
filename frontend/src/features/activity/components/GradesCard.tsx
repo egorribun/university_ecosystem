@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next"
+import { formatDecimal } from "@/utils/formatDecimal"
 import { SkeletonMorph } from "@/components/ui/SkeletonMorph"
 import AnimatedRing, { useAnimatedNumber } from "./AnimatedRing"
 import CardShell from "./CardShell"
@@ -27,7 +28,7 @@ function GradesCardSkeleton() {
 }
 
 export function GradesCard({ grades, hasInitiallyLoaded, ringSize }: GradesCardProps) {
-  const { t } = useTranslation(["activity"])
+  const { t, i18n } = useTranslation(["activity"])
 
   const gradeAverage = toNumber(grades?.average)
   const gradeMax = grades?.scale === "100" ? 100 : grades?.scale === "gpa" ? 4.0 : 5
@@ -50,7 +51,7 @@ export function GradesCard({ grades, hasInitiallyLoaded, ringSize }: GradesCardP
             colorVar="var(--activity-grade-accent)"
             fraction={grades?.scale === "gpa" ? 2 : grades?.scale === "5" ? 1 : 0}
             ariaLabel={t("activity:a11y.ringGrades", {
-              value: gradeAverage.toFixed(1),
+              value: formatDecimal(gradeAverage, 1, i18n),
               max: gradeMax,
             })}
           />

@@ -94,8 +94,9 @@ by the account that enabled push there (the `push:last_owner` marker):
 - a confirmed sign-out removes the browser subscription. The client first
   detaches the endpoint on the server (`POST /push/unsubscribe`) while the
   session is still valid, and revokes it in the browser if that fails. The push
-  code is loaded on demand; when it cannot be loaded, the client does the same
-  without it, and a sign-in by another account still revokes the subscription.
+  code is loaded on demand; when it cannot be loaded, or has not arrived after
+  three seconds, the client does the same without it, and a sign-in by another
+  account still revokes the subscription.
   The sign-out response's `Clear-Site-Data: "cache", "storage"` then
   unregisters the service worker with its subscription and erases the owner
   marker, the local consent and the topic mirror, so push is off after the next

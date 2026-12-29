@@ -52,7 +52,6 @@ class CacheVersionManager:
 
     @property
     def generation_key(self) -> str:
-        # NATS KV permits neither colons nor arbitrary prefix characters.
         return "cache-generation." + hashlib.sha256(self.prefix.encode()).hexdigest()
 
     async def get_version(self, cache: BaseCache | None = None) -> str:

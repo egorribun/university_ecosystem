@@ -12,7 +12,6 @@
 {{- $applicationSecretKeys := list
   "jwt-secret"
   "audit-log-secret"
-  "elasticsearch-password"
   "ws-hub-internal-secret"
   "internal-hmac-secret"
   "spicedb-preshared-key"
@@ -100,10 +99,6 @@ spec:
               value: {{ .Values.backend.config.mfaTotpActiveEncryptionKeyId | quote }}
             - name: EVENT_FILE_SCANNER_ENABLED
               value: {{ .Values.backend.config.eventFileScannerEnabled | quote }}
-            - name: MINIO_SECURE
-              value: {{ .Values.backend.config.minioSecure | quote }}
-            - name: ELASTICSEARCH_URL
-              value: {{ .Values.backend.config.elasticsearchURL | quote }}
             # SECRET_KEY must be stable across migration and backend processes;
             # do not let Settings(_allow_missing=True) generate a local fallback.
             - name: SECRET_KEY_FILE
@@ -111,7 +106,7 @@ spec:
             # The shared settings validators require these secret values in
             # staging/production before Alembic can initialize. Idempotency
             # keys use the same production validator as the serving processes.
-            {{- range $variable, $key := dict "AUDIT_LOG_SECRET" "audit-log-secret" "ELASTICSEARCH_PASSWORD" "elasticsearch-password" "IDEMPOTENCY_HMAC_SECRET" "idempotency-hmac-secret" "INTERNAL_AUTH_TOKEN" "ws-hub-internal-secret" "INTERNAL_HMAC_SECRET" "internal-hmac-secret" "SPICEDB_PRESHARED_KEY" "spicedb-preshared-key" "TOKEN_HMAC_SECRET" "token-hmac-secret" "WS_HUB_INTERNAL_SECRET" "ws-hub-internal-secret" }}
+            {{- range $variable, $key := dict "AUDIT_LOG_SECRET" "audit-log-secret" "IDEMPOTENCY_HMAC_SECRET" "idempotency-hmac-secret" "INTERNAL_AUTH_TOKEN" "ws-hub-internal-secret" "INTERNAL_HMAC_SECRET" "internal-hmac-secret" "SPICEDB_PRESHARED_KEY" "spicedb-preshared-key" "TOKEN_HMAC_SECRET" "token-hmac-secret" "WS_HUB_INTERNAL_SECRET" "ws-hub-internal-secret" }}
             - name: {{ printf "%s_FILE" $variable }}
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret $key | quote }}
             {{- end }}

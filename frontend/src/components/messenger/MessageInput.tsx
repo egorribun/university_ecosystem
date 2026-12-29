@@ -23,7 +23,8 @@ import {
 interface MessageInputProps {
   // A returned promise settles with the send outcome: false keeps the draft and
   // attachments for a retry. Synchronous senders keep the draft cleared at once.
-  onSend: (text: string, files: File[]) => void | Promise<boolean>
+  /** Resolves false, or the reason in words, when the message was not sent. */
+  onSend: (text: string, files: File[]) => void | Promise<boolean | string>
   // Reply/quote compose chip. When set, a "Replying to {name}" chip
   // + snippet + cancel-X renders above the input row. senderName + isMe resolve
   // the author label ("You" vs name); onCancelReply clears the reply context.
@@ -151,7 +152,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   // Why a pick was refused; it clears itself after a moment.
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null)
   // A refused or failed send keeps the draft; this says why it is still there.
-  const [sendFailed, setSendFailed] = useState(false)
+  const [sendFailed, setSendFailed] = useState<boolean | string>(false)
   const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -244,8 +245,8 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       sendInFlightRef.current = true
       void outcome
         .then((sent) => {
-          if (sent !== false) clearDraft()
-          else setSendFailed(true)
+          if (sent === false || typeof sent === "string") setSendFailed(sent || true)
+          else clearDraft()
         })
         // A rejected send keeps the draft for a retry, like a refused one.
         .catch(() => setSendFailed(true))
@@ -322,6 +323,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
         ? t("messenger:attachmentNotAllowed", {
             count: CHAT_ATTACHMENT_MAX_FILES,
             limit: CHAT_ATTACHMENT_MAX_FILE_BYTES / BYTES_PER_MB,
+            totalLimit: CHAT_ATTACHMENT_MAX_TOTAL_BYTES / BYTES_PER_MB,
           })
         : null
     if (notice !== null) {
@@ -429,7 +431,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       ) : null}
       {sendFailed ? (
         <p role="alert" className="mb-2 px-1 text-sm text-error-text">
-          {t("messenger:error.sendFailed")}
+          {typeof sendFailed === "string" ? sendFailed : t("messenger:error.sendFailed")}
         </p>
       ) : null}
       <div className="flex items-end gap-2 rounded-xl border border-border-subtle bg-page p-2 transition-colors duration-base focus-within:border-border-focus focus-within:ring-1 focus-within:ring-border-focus">

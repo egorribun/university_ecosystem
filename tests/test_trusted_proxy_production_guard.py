@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import secrets
-
 import pytest
 from pydantic import ValidationError
 
@@ -58,7 +56,6 @@ def test_local_environments_keep_the_no_trust_default(environment: str) -> None:
 def _constructed_production_values() -> dict[str, object]:
     values = _valid_production_settings()
     values["environment"] = "production"
-    values["elasticsearch_password"] = secrets.token_urlsafe(32)
     values["_env_file"] = None
     return values
 
@@ -83,14 +80,6 @@ def test_construction_accepts_production_with_explicit_proxies() -> None:
         (
             {"event_file_scanner_enabled": False},
             "EVENT_FILE_SCANNER_ENABLED must be true",
-        ),
-        (
-            {
-                "environment": "staging",
-                "cwv_rum_enabled": True,
-                "cwv_rum_signing_secret": secrets.token_urlsafe(8),
-            },
-            "CWV_RUM_SIGNING_SECRET must contain at least 32 bytes",
         ),
     ],
 )

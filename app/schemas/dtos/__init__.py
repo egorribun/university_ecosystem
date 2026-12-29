@@ -1,4 +1,4 @@
-from .analytics import AttendanceStatsDTO, HealthStatsDTO, ParticipationStatsDTO
+from .analytics import ParticipationStatsDTO
 from .audit import DataAccessLogDTO
 from .auth import EmailChangeTokenDTO, PasswordResetTokenDTO
 from .chat import AttachmentDTO, ChatDTO, ChatParticipantDTO, MessageDTO
@@ -8,7 +8,6 @@ from .news import (
     NewsCommentListingDTO,
     NewsDTO,
     NewsInteractionsDTO,
-    NewsLikeDTO,
     NewsListingDTO,
 )
 from .notification import NotificationDTO
@@ -19,7 +18,6 @@ from .user import (
     UserAuthDTO,
     UserDTO,
     UserEducationDTO,
-    UserListingDTO,
     UserPreferencesDTO,
     UserProfileDTO,
 )
@@ -27,7 +25,6 @@ from .user import (
 __all__ = [
     "ActiveSessionDTO",
     "AttachmentDTO",
-    "AttendanceStatsDTO",
     "ChatDTO",
     "ChatParticipantDTO",
     "DataAccessLogDTO",
@@ -37,13 +34,11 @@ __all__ = [
     "EventFileDTO",
     "EventSearchResultDTO",
     "GroupDTO",
-    "HealthStatsDTO",
     "MessageDTO",
     "NewsCommentDTO",
     "NewsCommentListingDTO",
     "NewsDTO",
     "NewsInteractionsDTO",
-    "NewsLikeDTO",
     "NewsListingDTO",
     "NotificationDTO",
     "ParticipationStatsDTO",
@@ -53,7 +48,6 @@ __all__ = [
     "UserAuthDTO",
     "UserDTO",
     "UserEducationDTO",
-    "UserListingDTO",
     "UserPreferencesDTO",
     "UserProfileDTO",
 ]

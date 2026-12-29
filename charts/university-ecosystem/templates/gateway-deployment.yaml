@@ -138,8 +138,6 @@ spec:
             {{- end }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.gateway.config.otelEndpoint | quote }}
-            - name: GATEWAY_H3_ENABLED
-              value: {{ .Values.gateway.config.h3Enabled | quote }}
             - name: JWKS_ENDPOINT
               value: {{ $jwksEndpoint | quote }}
             - name: JWKS_REFRESH_INTERVAL

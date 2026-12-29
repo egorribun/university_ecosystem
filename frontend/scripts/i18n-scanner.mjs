@@ -1289,6 +1289,10 @@ function scanBackendSource(source, options = {}) {
     const linePrefix = source.slice(lineStart, callIndex)
     if (linePrefix.trimStart().startsWith("#") || /^\s*def\s+$/u.test(linePrefix)) continue
     const argument = pythonCallFirstArgument(source, callIndex + match[0].length)
+    // Not the message catalogue: SQL translate(), built with func or written as
+    // SQL text, and str.translate with a table of str.maketrans.
+    if (/(?:\bfunc\.|["'])$/u.test(linePrefix)) continue
+    if (linePrefix.endsWith(".") && argument.pattern?.startsWith("str.maketrans(")) continue
     if (argument.kind === "dynamic") {
       dynamicReferences.push({ pattern: argument.pattern, filePath, registered: false })
       const registered = registryLookup(argument.pattern, dynamicRegistry)

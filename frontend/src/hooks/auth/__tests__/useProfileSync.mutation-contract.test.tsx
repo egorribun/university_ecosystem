@@ -55,11 +55,10 @@ import {
   readProfileCachePresence,
   readCachedUserAsync,
   resolveAuthLoading,
-  resolveInitialInitializingState,
+  resolveInitialInitializingStateWithoutLhci,
   resolveInitialUserState,
   shouldBeginAutoFetch,
   shouldEvictDynamicProfileCacheKey,
-  shouldSkipAutoFetch,
   resolveSsrInitialInitializing,
   resolveSsrInitialUserState,
   verifyHmacAsync,
@@ -480,17 +479,6 @@ describe("useProfileSync mutation contracts", () => {
     "resolves whether a cold fetch should expose loading for %s",
     (_label, state, expected) => {
       expect(shouldBeginAutoFetch(state)).toBe(expected)
-    }
-  )
-
-  it.each([
-    ["attempted and settled", { attempted: true, initializing: false }, true],
-    ["attempted and loading", { attempted: true, initializing: true }, false],
-    ["not attempted", { attempted: false, initializing: false }, false],
-  ] as const)(
-    "resolves whether an attempted fetch should be skipped for %s",
-    (_label, state, expected) => {
-      expect(shouldSkipAutoFetch(state)).toBe(expected)
     }
   )
 
@@ -1009,11 +997,9 @@ describe("useProfileSync mutation contracts", () => {
   })
 
   it.each([
-    ["LHCI", { lhci: true, isServer: false, userState: null }, false],
     [
       "authenticated SSR",
       {
-        lhci: false,
         isServer: true,
         ssrAuthHint: { isAuth: true, user: { role: "student" } },
         userState: null,
@@ -1023,22 +1009,21 @@ describe("useProfileSync mutation contracts", () => {
     [
       "anonymous SSR",
       {
-        lhci: false,
         isServer: true,
         ssrAuthHint: { isAuth: false, user: null },
         userState: null,
       },
       true,
     ],
-    ["hydrated user", { lhci: false, isServer: false, userState: testUser }, false],
+    ["hydrated user", { isServer: false, userState: testUser }, false],
     [
       "synthetic LHCI user outside LHCI mode",
-      { lhci: false, isServer: false, userState: buildLhciMockUser() },
+      { isServer: false, userState: buildLhciMockUser() },
       true,
     ],
-    ["cold browser", { lhci: false, isServer: false, userState: null }, true],
+    ["cold browser", { isServer: false, userState: null }, true],
   ] as const)("resolves initial loading flag for %s", (_label, options, expected) => {
-    expect(resolveInitialInitializingState(options)).toBe(expected)
+    expect(resolveInitialInitializingStateWithoutLhci(options)).toBe(expected)
   })
 
   it("keeps the LHCI synthetic profile defaults stable", () => {
@@ -2720,14 +2705,14 @@ describe("useProfileSync mutation contracts", () => {
     }
   )
 
-  it("clears cache through the no-key path without attempting cryptography", async () => {
+  it("leaves another tab's envelope alone in a tab that holds no key", async () => {
     await writeEncryptedEnvelope(snapshot("no-key-cache-user"))
+    const envelope = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
     const importKeySpy = vi.spyOn(window.crypto.subtle, "importKey")
 
     const { unmount } = renderProfile(null)
     await act(async () => {
-      await Promise.resolve()
       window.dispatchEvent(
         new StorageEvent("storage", {
           key: PROFILE_CACHE_STORAGE_KEY,
@@ -2736,14 +2721,8 @@ describe("useProfileSync mutation contracts", () => {
       )
     })
 
-    await waitFor(() =>
-      expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", {
-        reason: "missing_signing_key",
-      })
-    )
-    expect(warningSpy).not.toHaveBeenCalledWith("profile_cache.cleared", {
-      reason: "parse_error",
-    })
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe(envelope)
+    expect(warningSpy).not.toHaveBeenCalledWith("profile_cache.cleared", expect.anything())
     expect(importKeySpy).not.toHaveBeenCalled()
     unmount()
   })

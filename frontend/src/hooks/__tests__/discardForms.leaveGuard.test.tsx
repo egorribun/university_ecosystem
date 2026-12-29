@@ -312,9 +312,7 @@ describe("useDiscardConfirmation forms leave guard", () => {
 
   it("asks once when back is pressed after typing in NewsFormDialog", async () => {
     const user = userEvent.setup()
-    const router = await mountOnForm(() => (
-      <NewsFormDialog open onClose={vi.fn()} onSuccess={vi.fn()} />
-    ))
+    const router = await mountOnForm(() => <NewsFormDialog open onClose={vi.fn()} />)
 
     await user.type(screen.getByLabelText(/^Title\*$/), "Draft news")
     await expectSingleDiscardQuestion(router)

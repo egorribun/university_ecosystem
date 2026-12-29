@@ -12,7 +12,6 @@ from sqlalchemy import delete, or_, select
 from app.auth.redis_session import get_session_backend
 from app.core.database import async_session
 from app.core.logging import get_logger
-from app.core.observability import get_periodic_task_metrics
 from app.models import ActiveSession, MfaChallenge
 
 if TYPE_CHECKING:
@@ -21,9 +20,6 @@ if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 logger = get_logger(__name__)
-
-
-_METRICS = get_periodic_task_metrics("session_cleanup")
 
 
 def _now() -> datetime:
@@ -38,7 +34,7 @@ async def delete_sessions_matching(
     """Delete sessions (and their MFA challenges) matching *whereclause*."""
 
     # Db.get_bind was removed in SQLAlchemy 2.0; detect dialect from
-    # the database URL string instead (same approach used in app/core/health.py).
+    # the database URL string instead.
     from app.core.config import settings
 
     _is_sqlite = "sqlite" in settings.database_url.lower()
@@ -80,7 +76,6 @@ async def revoke_sessions_matching(
     *,
     db: AsyncSession,
     whereclause: ClauseElement[bool],  # type: ignore[type-arg]
-    rotate_signing_key: bool = True,
     lock_rows: bool = False,
 ) -> int:
     """Mark matching sessions as revoked without deleting their rows.
@@ -113,8 +108,7 @@ async def revoke_sessions_matching(
                 session.jti, expires_at=session.expires_at
             )
 
-        if rotate_signing_key:
-            session.signing_key = secrets.token_urlsafe(32)
+        session.signing_key = secrets.token_urlsafe(32)
 
     return revoked
 

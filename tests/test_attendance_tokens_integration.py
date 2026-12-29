@@ -15,9 +15,9 @@ from app.services.attendance_tokens import (
     _b64decode,
     _b64encode,
     compute_secret_hmac,
-    ensure_secret_material,
     generate_secret,
     issue_token,
+    secret_material_updates,
     verify_token,
 )
 
@@ -28,6 +28,11 @@ class DummyAttendance:
     user_id: uuid.UUID
     qr_secret: str | None = None
     qr_hmac: str | None = None
+
+
+def _seed_secret_material(attendance: DummyAttendance) -> None:
+    for field, value in secret_material_updates(attendance).items():
+        setattr(attendance, field, value)
 
 
 @pytest.fixture
@@ -58,29 +63,6 @@ def test_generate_secret():
     assert len(secret) > 0
 
 
-def test_ensure_secret_material(sample_attendance):
-    # Generates brand new secret material
-    modified = ensure_secret_material(sample_attendance)
-    assert modified is True
-    assert sample_attendance.qr_secret is not None
-    assert sample_attendance.qr_hmac is not None
-
-    # Idempotent case - returns False and does not change values
-    secret1 = sample_attendance.qr_secret
-    hmac1 = sample_attendance.qr_hmac
-    modified = ensure_secret_material(sample_attendance)
-    assert modified is False
-    assert sample_attendance.qr_secret == secret1
-    assert sample_attendance.qr_hmac == hmac1
-
-    # Regenerates if HMAC is mismatched/corrupted
-    sample_attendance.qr_hmac = "corrupted_hmac"
-    modified = ensure_secret_material(sample_attendance)
-    assert modified is True
-    assert sample_attendance.qr_secret == secret1
-    assert sample_attendance.qr_hmac != "corrupted_hmac"
-
-
 def test_issue_token_validation(sample_attendance, fixed_now, monkeypatch):
     # Missing QR secret
     with pytest.raises(
@@ -88,7 +70,7 @@ def test_issue_token_validation(sample_attendance, fixed_now, monkeypatch):
     ):
         issue_token(sample_attendance, now=fixed_now)
 
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
 
     # Positive TTL validation with negative value
     with pytest.raises(
@@ -105,7 +87,7 @@ def test_issue_token_validation(sample_attendance, fixed_now, monkeypatch):
 
 
 def test_issue_and_verify_token_happy_path(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
 
     # Verification passes
@@ -117,7 +99,7 @@ def test_issue_and_verify_token_happy_path(sample_attendance, fixed_now):
 
 
 def test_verify_token_invalid_structure(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
 
     # No dots
     with pytest.raises(AttendanceTokenInvalid, match=r"^Token structure is invalid$"):
@@ -131,7 +113,7 @@ def test_verify_token_invalid_structure(sample_attendance, fixed_now):
 
 
 def test_verify_token_invalid_payload_encoding(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     # Bad base64 alphabet characters will fail canonical check
     with pytest.raises(
         AttendanceTokenInvalid, match=r"^Token payload encoding is non-canonical$"
@@ -140,7 +122,7 @@ def test_verify_token_invalid_payload_encoding(sample_attendance, fixed_now):
 
 
 def test_verify_token_non_canonical_payload(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     payload_bytes = b'{"sub":"event_attendance"}'
     # Non-canonical base64: standard b64 instead of urlsafe, or trailing padding characters left in place
     non_canonical_payload = base64.b64encode(payload_bytes).decode("ascii")
@@ -153,7 +135,7 @@ def test_verify_token_non_canonical_payload(sample_attendance, fixed_now):
 
 
 def test_verify_token_invalid_signature_encoding(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     payload_bytes = b'{"sub":"event_attendance"}'
     payload_b64 = base64.urlsafe_b64encode(payload_bytes).rstrip(b"=").decode("ascii")
 
@@ -167,7 +149,7 @@ def test_verify_token_invalid_signature_encoding(sample_attendance, fixed_now):
 
 
 def test_verify_token_non_canonical_signature(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
     payload_b64, signature_b64 = token.split(".", 1)
 
@@ -182,7 +164,7 @@ def test_verify_token_non_canonical_signature(sample_attendance, fixed_now):
 
 
 def test_verify_token_signature_mismatch(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
     payload_b64, signature_b64 = token.split(".", 1)
 
@@ -196,7 +178,7 @@ def test_verify_token_signature_mismatch(sample_attendance, fixed_now):
 
 
 def test_verify_token_invalid_json(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     bad_payload_bytes = b"not_json"
     bad_payload_b64 = (
         base64.urlsafe_b64encode(bad_payload_bytes).rstrip(b"=").decode("ascii")
@@ -216,7 +198,7 @@ def test_verify_token_invalid_json(sample_attendance, fixed_now):
 
 
 def test_verify_token_mismatches(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
 
     # 1. Purpose Mismatch
     payload = AttendanceTokenPayload(
@@ -267,7 +249,7 @@ def test_verify_token_mismatches(sample_attendance, fixed_now):
 
 
 def test_verify_token_missing_expected_hmac(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
 
     # Clear qr_hmac
@@ -279,7 +261,7 @@ def test_verify_token_missing_expected_hmac(sample_attendance, fixed_now):
 
 
 def test_verify_token_secret_not_active(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
 
     # Change the qr_secret and qr_hmac to represent a new active secret
@@ -291,7 +273,7 @@ def test_verify_token_secret_not_active(sample_attendance, fixed_now):
 
 
 def test_verify_token_expired(sample_attendance, fixed_now):
-    ensure_secret_material(sample_attendance)
+    _seed_secret_material(sample_attendance)
     token = issue_token(sample_attendance, now=fixed_now, ttl_seconds=300)
 
     # Exceed the expiration time + grace window (grace window is another 300 seconds, total 600)

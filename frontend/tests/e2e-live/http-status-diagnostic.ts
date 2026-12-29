@@ -23,7 +23,6 @@ export type LiveHttpStatusCheck =
   | "admin-users"
   | "admin-feature-flags"
   | "admin-feature-flags-ui"
-  | "admin-notifications-queue"
   | "password-reset-replay"
   | "auth-login"
   | "auth-session-cap"
@@ -62,7 +61,6 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "admin-users",
   "admin-feature-flags",
   "admin-feature-flags-ui",
-  "admin-notifications-queue",
   "password-reset-replay",
   "auth-login",
   "auth-session-cap",
@@ -90,7 +88,7 @@ const LIVE_HTTP_STATUS_CHECKS: ReadonlySet<LiveHttpStatusCheck> = new Set([
   "topics-cleanup-csrf",
   "topics-cleanup-retry",
 ])
-// Derived from the closed check set: projects x checks x attempts (2 x 34 x 2 = 136).
+// Derived from the closed check set: projects x checks x attempts (2 x 33 x 2 = 132).
 const MAX_RECORDS =
   LIVE_HTTP_STATUS_PROJECTS * LIVE_HTTP_STATUS_CHECKS.size * LIVE_HTTP_STATUS_ATTEMPTS
 
@@ -310,7 +308,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "activity-summary.live.spec.ts": [143],
   "admin-audit-rbac.live.spec.ts": [3],
   "admin-feature-flags-rbac.live.spec.ts": [3],
-  "admin-notifications-rbac.live.spec.ts": [28],
+  "admin-notifications-rbac.live.spec.ts": [7],
   "admin-stories-smoke.live.spec.ts": [8],
   "admin-users-rbac.live.spec.ts": [55],
   "auth-login-lockout.live.spec.ts": [40],
@@ -334,7 +332,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "messenger-keyboard-focus.live.spec.ts": [58, 140],
   "messenger-map-memory.live.spec.ts": [37, 65],
   "messenger-membership-revocation.live.spec.ts": [340],
-  "messenger-realtime.live.spec.ts": [260, 426, 890, 1131, 1368, 1712, 2093],
+  "messenger-realtime.live.spec.ts": [260, 426, 892, 1133, 1372, 1716, 2097],
   "messenger-reconnect-ordering.live.spec.ts": [361],
   "messenger-reconnect.live.spec.ts": [261],
   "messenger-unread-read.live.spec.ts": [322],
@@ -365,7 +363,7 @@ const LIVE_OPERATION_DECLARATIONS: Readonly<Record<string, readonly number[]>> =
   "schedule-hydration-i18n.live.spec.ts": [87, 91],
   "search-dialog-keyboard.live.spec.ts": [9, 62, 212, 219, 226],
   "settings-password-change-rollback.live.spec.ts": [142],
-  "settings-radio-focus.live.spec.ts": [20, 258, 330],
+  "settings-radio-focus.live.spec.ts": [20, 226, 298],
   "settings-tabs-keyboard.live.spec.ts": [5],
   "settings-theme-roundtrip.live.spec.ts": [75],
   "ssr-hydration-i18n.live.spec.ts": [442, 454, 468],

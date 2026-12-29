@@ -19,8 +19,7 @@ from app.services.auth.login_service import LoginService
 from app.services.chat.creation_service import ChatCreationService
 from app.services.chat.query_service import ChatQueryService
 from app.services.news_service import NewsService
-from app.services.search_listing import SearchListingService
-from app.services.user_service import UserService
+from app.services.user.profile_service import UserProfileService
 
 
 class _CustomOverride:
@@ -57,18 +56,15 @@ async def test_container_resolves_services_from_every_provider_and_overrides(
             assert isinstance(
                 await request_container.get(PermissionChecker), PermissionChecker
             )
-            primary_user_service = await request_container.get(UserService)
+            primary_user_service = await request_container.get(UserProfileService)
             primary_news_service = await request_container.get(NewsService)
-            assert isinstance(primary_user_service, UserService)
+            assert isinstance(primary_user_service, UserProfileService)
             assert isinstance(primary_news_service, NewsService)
             assert isinstance(
                 await request_container.get(ChatCreationService), ChatCreationService
             )
             primary_chat_query = await request_container.get(ChatQueryService)
             assert isinstance(await request_container.get(CommandBus), CommandBus)
-            assert isinstance(
-                await request_container.get(SearchListingService), SearchListingService
-            )
 
             primary_session = await request_container.get(AsyncDatabaseSession)
             read_session = await request_container.get(
@@ -77,7 +73,7 @@ async def test_container_resolves_services_from_every_provider_and_overrides(
             assert read_session is not primary_session
 
             read_user_service = await request_container.get(
-                UserService, component=READ_COMPONENT
+                UserProfileService, component=READ_COMPONENT
             )
             read_news_service = await request_container.get(
                 NewsService, component=READ_COMPONENT
@@ -92,7 +88,7 @@ async def test_container_resolves_services_from_every_provider_and_overrides(
                 GetStatsHandler, component=READ_COMPONENT
             )
 
-            assert isinstance(read_user_service, UserService)
+            assert isinstance(read_user_service, UserProfileService)
             assert read_user_service is not primary_user_service
             assert isinstance(read_news_service, NewsService)
             assert read_news_service is not primary_news_service

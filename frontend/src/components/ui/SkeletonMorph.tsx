@@ -22,13 +22,11 @@ interface SkeletonMorphProps {
   skeleton: ReactNode
   /** Actual content to reveal */
   children: ReactNode
-  /** Optional className for the container */
-  className?: string
 }
 
-export function SkeletonMorph({ loaded, skeleton, children, className }: SkeletonMorphProps) {
+export function SkeletonMorph({ loaded, skeleton, children }: SkeletonMorphProps) {
   return (
-    <div className={cn("skeleton-morph-container relative", className)}>
+    <div className="skeleton-morph-container relative">
       {/* When loaded: skeleton exits normal flow (absolute) so content height wins.
           overflow-hidden when absolute prevents skeleton content from inflating page scroll.
           The faded skeleton stays mounted for the dissolve and is then invisible but still

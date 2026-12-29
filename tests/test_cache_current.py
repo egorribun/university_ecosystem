@@ -1,7 +1,6 @@
 """Current news warmup behavior across cold cache generations."""
 
 import asyncio
-from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -11,7 +10,7 @@ import app.models as models
 from app.api.deps.etag import generate_cache_key
 from app.core import database
 from app.core.cache_versioning import news_cache_version
-from app.deps.cache import MemoryCache, NatsKVCache, TieredCache
+from app.deps.cache import MemoryCache, TieredCache
 from app.services import cache_warmup
 from app.services.news_service import NewsService
 
@@ -19,23 +18,7 @@ from app.services.news_service import NewsService
 def _cold_cache(kind):
     if kind == "memory":
         return MemoryCache()
-    if kind == "tiered":
-        return TieredCache(MemoryCache(), MemoryCache())
-
-    class KV:
-        def __init__(self):
-            self.values = {}
-
-        async def get(self, key):
-            value = self.values.get(key)
-            return SimpleNamespace(value=value) if value is not None else None
-
-        async def put(self, key, value):
-            self.values[key] = value
-
-    cache = NatsKVCache("test", 60)
-    cache._kv = KV()
-    return cache
+    return TieredCache(MemoryCache(), MemoryCache())
 
 
 async def _run_warmup(cache, warm_stats=None):
@@ -79,7 +62,7 @@ async def _assert_current_news(cache, async_client, title):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("kind", ["memory", "tiered", "nats"])
+@pytest.mark.parametrize("kind", ["memory", "tiered"])
 async def test_cold_news_warmup_is_consumed_and_still_invalidated(
     kind, async_client, db_session
 ):

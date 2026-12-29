@@ -54,28 +54,21 @@ models.
 | --- | --- |
 | Auth and MFA | `/api/v1/auth/login`, `/api/v1/auth/login/json`, `/api/v1/auth/logout`, `/api/v1/auth/register`, `/api/v1/auth/csrf-cookie`; MFA enrollment/verification under `/api/v1/auth/mfa/{email,totp,recovery-codes,step-up,verify}`; sessions under `/api/v1/auth/sessions` and `GET /api/v1/auth/session/signing-key` |
 | Password | `POST /api/v1/password/forgot`, `POST /api/v1/password/reset` |
-| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email, password, data export, and deletion operations |
+| Users and groups | `/api/v1/users`, `/api/v1/users/me`, `/api/v1/groups`, including profile, avatar, email and password operations, and the administrator's account operations |
 | Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, and image upload operations |
 | Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
 | Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
-| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, `POST /api/v1/notifications/check-schedule`, and notification dead-letter operations |
+| Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, and `POST /api/v1/notifications/check-schedule` |
 | Push | `/api/v1/push/subscribe`, `/api/v1/push/unsubscribe`, `/api/v1/push/topics`, VAPID key, test, release announcements and admin topic operations; at most ten devices per account |
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
-| Performance and media | `/api/v1/cwv/*`, `POST /api/v1/csp-report`, and `GET /api/v1/img/{path}` |
+| Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
-| Admin read routes (both prefixes) | `GET /admin/audit`, `GET /admin/feature-flags`, `GET /api/v1/admin/audit`, and `GET /api/v1/admin/feature-flags` |
+| Admin read routes | `GET /api/v1/admin/audit` and `GET /api/v1/admin/feature-flags` |
 
-The two listed admin read routes appear under both the unversioned root and `/api/v1`. The feature-flags PATCH route at `/admin/feature-flags/{name}` (also `/api/v1/admin/feature-flags/{name}`) is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend GraphQL endpoint is not mounted in the MVP; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
-
-## Personal data export
-
-`POST /api/v1/users/me/export` lists, among the account's data, the access-log
-events in which it is the actor or the subject. `ip_address`, `user_agent` and
-`context` are filled only for the account's own actions. Where somebody else
-acted, for example by finding the person in the member search, they are `null`.
+Only `/api/v1/admin/*` is mounted. The feature-flags PATCH route at `/api/v1/admin/feature-flags/{name}` is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
 
 ## Teacher accounts on lessons
 

@@ -18,6 +18,7 @@ const mocks = vi.hoisted(() => ({
   chatApi: {
     getChats: vi.fn(),
     getChat: vi.fn(),
+    getCurrentChat: vi.fn(),
     getMessages: vi.fn(),
     sendMessage: vi.fn(),
     markRead: vi.fn(),
@@ -163,6 +164,7 @@ beforeEach(async () => {
     next_cursor: null,
   })
   mocks.chatApi.getChat.mockResolvedValue(makeChat("chat-1"))
+  mocks.chatApi.getCurrentChat.mockResolvedValue(makeChat("chat-1"))
   mocks.chatApi.getMessages.mockResolvedValue({
     items: [],
     has_more: false,
@@ -907,7 +909,7 @@ describe("useMessengerController — send message, optimistic ids, and reply sco
         })
     )
 
-    let sendPromise!: Promise<boolean>
+    let sendPromise!: Promise<boolean | string>
     act(() => {
       sendPromise = result.current.handleSendMessage("hello without avatar", [])
     })
@@ -959,9 +961,9 @@ describe("useMessengerController — send message, optimistic ids, and reply sco
           })
       )
 
-    let promiseA!: Promise<boolean>
-    let promiseB!: Promise<boolean>
-    let promiseC!: Promise<boolean>
+    let promiseA!: Promise<boolean | string>
+    let promiseB!: Promise<boolean | string>
+    let promiseC!: Promise<boolean | string>
     act(() => {
       promiseA = result.current.handleSendMessage("concurrent-A", [])
       promiseB = result.current.handleSendMessage("concurrent-B", [])
@@ -1042,7 +1044,7 @@ describe("useMessengerController — send message, optimistic ids, and reply sco
           resolveSecondSend = resolve
         })
     )
-    let secondPromise!: Promise<boolean>
+    let secondPromise!: Promise<boolean | string>
     act(() => {
       secondPromise = result.current.handleSendMessage("pending-second", [])
     })
@@ -1100,7 +1102,7 @@ describe("useMessengerController — send message, optimistic ids, and reply sco
           resolveChat1Send = resolve
         })
     )
-    let sendPromise!: Promise<boolean>
+    let sendPromise!: Promise<boolean | string>
     act(() => {
       sendPromise = result.current.handleSendMessage("reply in chat-1", [])
     })

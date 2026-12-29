@@ -80,15 +80,15 @@ def _valid_manifest_fixture(
         json.loads(CONTRACT_PATH.read_text(encoding="utf-8"))
     )
     assert contract["version"] == 2
-    tier0_source = tmp_path / "services" / "pkg" / "spicedb" / "client.go"
+    tier0_source = tmp_path / "services" / "pkg" / "spiffe" / "auth.go"
     tier0_source.parent.mkdir(parents=True, exist_ok=True)
-    tier0_source.write_text("package spicedb\n", encoding="utf-8")
+    tier0_source.write_text("package spiffe\n", encoding="utf-8")
     # Tier0 inventory is intentionally Git-backed.  Keep the fixture source
     # in the index so the manifest exercises the same tracked HEAD contract as
     # the production validator (coverage artifacts remain untracked evidence).
     assert GIT_EXECUTABLE is not None
     subprocess.run(  # noqa: S603
-        [GIT_EXECUTABLE, "add", "services/pkg/spicedb/client.go"],
+        [GIT_EXECUTABLE, "add", "services/pkg/spiffe/auth.go"],
         cwd=tmp_path,
         check=True,
     )
@@ -200,7 +200,7 @@ def _valid_manifest_fixture(
         "components": components,
         "tier0": {
             "status": "ready",
-            "rules": ["**/spicedb/**"],
+            "rules": ["**/auth.go"],
             "coverage": tier0_metrics,
             "metric_summary": {
                 "lines": {"applicable_files": 1, "not_applicable_files": 0},
@@ -210,7 +210,7 @@ def _valid_manifest_fixture(
             },
             "files": [
                 {
-                    "path": "services/pkg/spicedb/client.go",
+                    "path": "services/pkg/spiffe/auth.go",
                     "component": "go-shared",
                     "metrics": tier0_metrics,
                 }
@@ -254,7 +254,7 @@ def git_evidence_root(tmp_path: Path) -> Path:
         quality_root / "coverage-source-policy.json",
     )
     (quality_root / "ownership-mapping.json").write_text(
-        json.dumps({"tier0_rules": ["**/spicedb/**"]}),
+        json.dumps({"tier0_rules": ["**/auth.go"]}),
         encoding="utf-8",
     )
     return tmp_path

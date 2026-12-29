@@ -8,6 +8,7 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path, PurePosixPath
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -20,13 +21,14 @@ from cryptography.fernet import Fernet
 
 from alembic import command
 from app.auth.security import get_password_hash_sync
+from app.core.db import server_version
 from scripts.quality import migration_downgrade_policy
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.test_helm_staging_contract import _render_staging
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_REVISION = "202611020000"
-CURRENT_HEAD = "202612270001"
+CURRENT_HEAD = "202612280001"
 
 _RUN = os.getenv("RUN_INTEGRATION_TESTS") == "1"
 
@@ -57,8 +59,14 @@ def migration_postgres() -> Iterator[_OwnedMigrationPostgres]:
         yield _OwnedMigrationPostgres(server)
 
 
-# Tables that revision 202612260001 changes or drops.
-_DATA_DROP_TABLES = ("events", "news", "user_profiles", "vector_chunks")
+# Tables that revisions 202612260001 and 202612270010 change or drop.
+_DATA_DROP_TABLES = (
+    "cwv_observations",
+    "events",
+    "news",
+    "user_profiles",
+    "vector_chunks",
+)
 
 
 def _table_shape(engine: sa.Engine, *tables: str) -> list[str]:
@@ -115,6 +123,14 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
         assert plan.boundary_revision == BASELINE_REVISION
         assert plan.boundary_parent == "base"
         assert plan.safe_target == plan.boundary_revision
+
+        # An older server is refused before the first revision creates anything.
+        with (
+            patch.object(server_version, "MINIMUM_POSTGRESQL", (99,)),
+            pytest.raises(RuntimeError, match="PostgreSQL 17 or newer"),
+        ):
+            command.upgrade(config, "head")
+        assert sa.inspect(inspection_engine).get_table_names() == []
 
         # The baseline is applied to an empty database; no earlier revision exists to replay.
         command.upgrade(config, BASELINE_REVISION)
@@ -213,12 +229,36 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).bindparams(sa.bindparam("user_id", type_=sa.Uuid())),
                 {"user_id": user_id},
             )
-        command.upgrade(config, "head")
+            connection.execute(
+                sa.text(
+                    "INSERT INTO cwv_observations ("
+                    "id, metric, unit, value, metric_id, collector_id, "
+                    "navigation_id, session_id, device_class, route_group, "
+                    "observed_at, sampling_bucket, release_sha, "
+                    "frontend_image_digest, deployment_run_id, "
+                    "deployment_run_attempt, envelope_nonce"
+                    ") VALUES ("
+                    ":id, 'LCP', 'ms', 1200.0, 'm1', 'c1', "
+                    "'n1', 's1', 'desktop', 'core', "
+                    "now(), now(), :release_sha, "
+                    ":digest, 1, 1, 'nonce-1'"
+                    ")"
+                ).bindparams(sa.bindparam("id", type_=sa.Uuid())),
+                {
+                    "id": uuid4(),
+                    "release_sha": "a" * 40,
+                    "digest": "sha256:" + "b" * 64,
+                },
+            )
+        command.upgrade(config, "202612270010")
         dropped = _table_shape(inspection_engine, *_DATA_DROP_TABLES)
         assert not [
             item
             for item in dropped
-            if "embedding" in item or "cover_url" in item or "vector_chunks" in item
+            if "embedding" in item
+            or "cover_url" in item
+            or "vector_chunks" in item
+            or "cwv_observations" in item
         ]
         assert set(dropped) < set(data_shape)
         command.downgrade(config, "202612220005")
@@ -228,6 +268,12 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             assert (
                 connection.execute(
                     sa.text("SELECT count(*) FROM vector_chunks")
+                ).scalar_one()
+                == 0
+            )
+            assert (
+                connection.execute(
+                    sa.text("SELECT count(*) FROM cwv_observations")
                 ).scalar_one()
                 == 0
             )
@@ -259,6 +305,38 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
             )
 
         command.upgrade(config, "head")
+        # The account's language goes and comes back; its check is validated
+        # and refuses a language the site does not speak.
+        by_id = sa.bindparam("user_id", type_=sa.Uuid())
+        name_language = sa.text(
+            "UPDATE users SET notification_language = :language WHERE id = :user_id"
+        ).bindparams(by_id)
+        with inspection_engine.begin() as connection:
+            connection.execute(name_language, {"language": "en", "user_id": user_id})
+        command.downgrade(config, "202612270001")
+        with inspection_engine.connect() as connection:
+            assert "notification_language" not in {
+                column["name"] for column in sa.inspect(connection).get_columns("users")
+            }
+        command.upgrade(config, "head")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(
+                sa.text(
+                    "SELECT notification_language FROM users WHERE id = :user_id"
+                ).bindparams(by_id),
+                {"user_id": user_id},
+            ).all() == [(None,)]
+            assert connection.execute(
+                sa.text(
+                    "SELECT convalidated FROM pg_constraint "
+                    "WHERE conname = 'ck_users_notification_language'"
+                )
+            ).all() == [(True,)]
+        with (
+            pytest.raises(sa.exc.IntegrityError, match="ck_users_notification"),
+            inspection_engine.begin() as connection,
+        ):
+            connection.execute(name_language, {"language": "de", "user_id": user_id})
         # The sign-in link goes and comes back without touching the rows.
         command.downgrade(config, "202612260001")
         with inspection_engine.connect() as connection:
@@ -328,6 +406,42 @@ def test_baseline_upgrades_an_empty_database_and_refuses_its_downgrade(
                 ).scalar_one()
                 is None
             )
+
+        # Revision 202612270003 erases the login history and keeps the table: an
+        # instance of an earlier release still writes a row after a sign-in, with
+        # every column it maps.
+        command.downgrade(config, "202612270001")
+        history_shape = _table_shape(inspection_engine, "login_history")
+        earlier_sign_in = sa.text(
+            "INSERT INTO login_history (id, user_id, ip_address, user_agent, "
+            "country, city, latitude, longitude, status, created_at, is_suspicious) "
+            "VALUES (:id, :user_id, '192.0.2.1', 'fixture', 'LV', 'Riga', 56.946, "
+            "24.105, 'success', now(), false)"
+        ).bindparams(
+            sa.bindparam("id", type_=sa.Uuid()),
+            sa.bindparam("user_id", type_=sa.Uuid()),
+        )
+        history_rows = sa.text("SELECT count(*) FROM login_history")
+        history_comment = sa.text(
+            "SELECT obj_description('public.login_history'::regclass, 'pg_class')"
+        )
+        with inspection_engine.begin() as connection:
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        command.upgrade(config, "head")
+        assert _table_shape(inspection_engine, "login_history") == history_shape
+        with inspection_engine.begin() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
+            assert "erased" in connection.execute(history_comment).scalar_one()
+            # The earlier instance goes on writing during the rolling update.
+            connection.execute(earlier_sign_in, {"id": uuid4(), "user_id": user_id})
+        # The downgrade takes back the comment only; it deletes no row.
+        command.downgrade(config, "202612270001")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_comment).scalar_one() is None
+            assert connection.execute(history_rows).scalar_one() == 1
+        command.upgrade(config, "head")
+        with inspection_engine.connect() as connection:
+            assert connection.execute(history_rows).scalar_one() == 0
 
         # The current head must match the current models without suppressing differences.
         command.check(config)

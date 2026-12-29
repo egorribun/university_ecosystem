@@ -55,11 +55,6 @@ export function shouldResetUploadError(uploadState: UploadState, uploadPending: 
   return isUploadErrorState(uploadState) && !uploadPending
 }
 
-/** Stable translation contract for the upload submit button. */
-export function getUploadSubmitLabelKey(uploadPending: boolean): string {
-  return uploadPending ? "events:detail.upload.submit.pending" : "events:detail.upload.submit.label"
-}
-
 /** Serialize the pending state for stable DOM/test automation contracts. */
 export function getPendingFileAttribute(isPendingFile: boolean): "true" | "false" {
   return isPendingFile ? "true" : "false"

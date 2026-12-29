@@ -45,19 +45,8 @@
     "loadError": "Could not load the teacher names."
   },
   "notifications": {
-    "title": "Notification queue",
-    "subtitle": "Retry or purge notifications that landed in the dead-letter queue.",
-    "total": "Total jobs: {{count}}",
-    "empty": "No dead-lettered jobs at the moment.",
-    "paginationLimitReached": "The API offset limit means only the first {{available}} of {{total}} queue jobs can be browsed here.",
-    "errors": {
-      "fetch": "Failed to load the dead-letter queue.",
-      "action": "Unable to update the queue."
-    },
-    "confirmPurge": {
-      "title": "Delete dead-letter jobs?",
-      "message": "Delete the selected dead-letter jobs? This action cannot be undone."
-    },
+    "title": "Notifications",
+    "subtitle": "Manage user push notification topics and platform release announcements.",
     "topics": {
       "title": "User topics",
       "description": "Load a user and adjust their push notification topics.",
@@ -86,37 +75,12 @@
       "sent_many": "Version {{version}} announced to {{count}} users.",
       "sent_other": "Version {{version}} announced to {{count}} users.",
       "alreadyAnnounced": "Version {{version}} was already announced; nobody new needed the notification.",
-      "caughtUp": "Version {{version}} was already announced; {{count}} users who missed it were notified.",
+      "caughtUp_one": "Version {{version}} was already announced; {{count}} user who missed it was notified.",
+      "caughtUp_few": "Version {{version}} was already announced; {{count}} users who missed it were notified.",
+      "caughtUp_many": "Version {{version}} was already announced; {{count}} users who missed it were notified.",
+      "caughtUp_other": "Version {{version}} was already announced; {{count}} users who missed it were notified.",
       "error": "Failed to announce the release.",
       "rateLimited": "Too many announcements. Try again later."
-    },
-    "actions": {
-      "retrySelected": "Retry selected",
-      "purgeSelected": "Delete selected",
-      "retry": "Retry",
-      "purge": "Delete",
-      "retryJob": "Retry job {{id}}",
-      "purgeJob": "Delete job {{id}}"
-    },
-    "table": {
-      "aria": "Dead-letter queue",
-      "selectAll": "Select all jobs",
-      "selectRow": "Select job {{id}}",
-      "columns": {
-        "kind": "Type",
-        "record": "Record ID",
-        "locale": "Locale",
-        "enqueued": "Enqueued at",
-        "attempts": "Attempts",
-        "lastError": "Last error",
-        "actions": "Actions"
-      },
-      "noError": "No error recorded",
-      "localeFallback": "Any"
-    },
-    "kinds": {
-      "event": "Event",
-      "news": "News"
     }
   },
   "audit": {

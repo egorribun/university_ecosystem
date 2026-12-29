@@ -38,7 +38,6 @@ describe("settings Dialog closure paths", () => {
     ["sm", "max-w-[30rem]"],
     ["md", "max-w-[40rem]"],
     ["lg", "max-w-[52rem]"],
-    ["xl", "max-w-[64rem]"],
   ])("keeps the %s cap whether or not fullWidth is set", (maxWidth, cap) => {
     for (const fullWidth of [true, false]) {
       const view = render(

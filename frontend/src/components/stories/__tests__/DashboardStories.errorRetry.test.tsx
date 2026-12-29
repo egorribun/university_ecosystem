@@ -8,10 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { LanguageProvider } from "@/contexts/LanguageContext"
-import {
-  createDashboardStoriesQueryKey,
-  dashboardStoriesQueryKey,
-} from "@/hooks/useDashboardStories"
+import { createDashboardStoriesQueryKey } from "@/hooks/useDashboardStories"
 import i18n from "@/i18n/config"
 import { testUser } from "@/tests/mocks/handlers"
 import { server } from "@/tests/mocks/server"
@@ -234,7 +231,7 @@ describe("DashboardStories error and retry", () => {
     )
 
     await act(async () => {
-      await queryClient.refetchQueries({ queryKey: dashboardStoriesQueryKey })
+      await queryClient.refetchQueries({ queryKey: createDashboardStoriesQueryKey("en") })
     })
 
     await waitFor(() => {

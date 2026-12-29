@@ -13,15 +13,7 @@ import type { UserState } from "@/types/Auth"
  * auth store as sync-lane updates, right after a passive effect of the mount.
  */
 
-vi.mock("@/db/lazy", () => ({
-  getDatabase: vi.fn(),
-  getDatabaseLazily: vi.fn(),
-}))
-
 import api from "@/api/client"
-import { getDatabaseLazily } from "@/db/lazy"
-
-const getDatabaseMock = vi.mocked(getDatabaseLazily)
 
 const groups = [
   { id: "group-a", name: "A" },
@@ -54,11 +46,7 @@ function seededClient(): QueryClient {
 
 describe("useScheduleData identity changes with the real auth store", () => {
   beforeEach(() => {
-    getDatabaseMock.mockReset()
     vi.spyOn(api, "get").mockImplementation(() => new Promise(() => {}))
-    getDatabaseMock.mockResolvedValue({
-      schedule: { bulkUpsert: vi.fn().mockResolvedValue(undefined) },
-    } as never)
     useAuthStore.setState({ user: studentA, loading: false })
   })
 

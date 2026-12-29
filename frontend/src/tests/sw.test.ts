@@ -429,7 +429,7 @@ describe("background sync integration", () => {
     const waitUntil = createWaitUntil()
 
     const syncEvent = Object.assign(new Event("sync"), {
-      tag: syncTags.navigation,
+      tag: syncTags.offlineMutations,
       waitUntil,
     }) as SyncEvent
 
@@ -602,8 +602,10 @@ describe("service worker offline queues", () => {
 })
 
 describe("service worker push handling", () => {
-  test("in-app push notifications send toast messages to visible clients", async () => {
+  test("confirmed targeted push shows notification and refreshes open windows", async () => {
     const scope = self as unknown as TestServiceWorkerScope
+    const recipientUserId = "00000000-0000-4000-8000-000000000001"
+    const notificationId = "018f10c0-0000-7000-8000-000000000042"
     const postMessage = vi.fn()
     scope.clients.matchAll = vi.fn(async () => [
       {
@@ -611,6 +613,12 @@ describe("service worker push handling", () => {
         visibilityState: "visible",
       } as unknown as WindowClient,
     ])
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ id: recipientUserId }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      })
+    )
 
     const pushListener = getListener("push")
     const waitUntil = createWaitUntil()
@@ -621,7 +629,11 @@ describe("service worker push handling", () => {
           title: "Campus alert",
           body: "Tap to view",
           url: "/alerts",
-          data: { type: "in-app" },
+          data: {
+            type: "news.published",
+            notificationId,
+            recipientUserId,
+          },
         }),
       },
       waitUntil,
@@ -632,17 +644,23 @@ describe("service worker push handling", () => {
       await pending
     }
 
-    expect(postMessage).toHaveBeenCalledWith(
+    expect(scope.registration.showNotification).toHaveBeenCalledExactlyOnceWith(
+      "Campus alert",
       expect.objectContaining({
-        type: "PUSH_NOTIFICATION",
-        toast: expect.objectContaining({
-          title: "Campus alert",
-          body: "Tap to view",
+        body: "Tap to view",
+        data: expect.objectContaining({
           url: "/alerts",
+          type: "news.published",
+          notificationId,
+          recipientUserId,
         }),
       })
     )
-    expect(scope.registration.showNotification).not.toHaveBeenCalled()
+    expect(postMessage).toHaveBeenCalledExactlyOnceWith({
+      type: "PUSH_NOTIFICATION",
+      notificationId,
+      recipientUserId,
+    })
   })
 })
 
@@ -813,35 +831,6 @@ describe("service worker media cache controls", () => {
     await expect(response.text()).resolves.toBe("cached-delta-val")
   })
 
-  test("idempotent report deduplication skips duplicates", async () => {
-    const offline = await import("@/sw/offline")
-    const idb = await import("idb")
-    const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.REPORT)
-
-    await offline.storePendingReport({
-      url: "https://example.com/nav",
-      reportUrl: "https://example.com/api/report",
-      timestamp: Date.now(),
-      payload: { action: "click" },
-      method: "PUT",
-    })
-
-    const firstReports = await offline.readPendingReports()
-    expect(firstReports).toHaveLength(1)
-
-    await offline.storePendingReport({
-      url: "https://example.com/nav",
-      reportUrl: "https://example.com/api/report",
-      timestamp: Date.now(),
-      payload: { action: "click" },
-      method: "PUT",
-    })
-
-    const secondReports = await offline.readPendingReports()
-    expect(secondReports).toHaveLength(1)
-  })
-
   test("IndexedDB upgrade from version 3 creates dedupeKey index", async () => {
     const offline = await import("@/sw/offline")
     const idb = await import("idb")
@@ -874,23 +863,25 @@ describe("service worker media cache controls", () => {
     db4.close()
   })
 
-  test("the worker retains unbound news interactions without fetching", async () => {
+  test("the worker retains unbound reports without fetching", async () => {
     const offline = await import("@/sw/offline")
     const idb = await import("idb")
     const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.NEWS_INTERACTION)
+    await db.clear(offline.STORES.REPORT)
 
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/1/like",
+      reportUrl: "https://example.com/api/news/1/like",
       method: "POST",
       payload: { value: true },
     })
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/2/like",
+      reportUrl: "https://example.com/api/news/2/like",
       method: "POST",
       payload: { value: true },
     })
-    const before = await db.getAll(offline.STORES.NEWS_INTERACTION)
+    const before = await db.getAll(offline.STORES.REPORT)
 
     server.use(
       http.post("https://example.com/api/news/1/like", () => HttpResponse.json({ ok: true })),
@@ -903,13 +894,12 @@ describe("service worker media cache controls", () => {
     scope.navigator.setOnline(true)
     const fetchMock = vi.spyOn(globalThis, "fetch")
 
-    // Clear navigation and reports to isolate news interaction queue test
+    // Clear navigations to isolate the report queue
     await db.clear(offline.STORES.NAVIGATION)
-    await db.clear(offline.STORES.REPORT)
 
     await offline.processOfflineQueues()
 
-    const remaining = await db.getAll(offline.STORES.NEWS_INTERACTION)
+    const remaining = await db.getAll(offline.STORES.REPORT)
     expect(fetchMock).not.toHaveBeenCalled()
     expect(remaining).toEqual(before)
   })
@@ -1029,12 +1019,11 @@ describe("service worker media cache controls", () => {
     await expect(offline.processPendingReports()).resolves.toBeUndefined()
   })
 
-  test("storePendingReport keeps its default method and the worker holds unbound GET news", async () => {
+  test("storePendingReport keeps its default method and the worker holds an unbound GET report", async () => {
     const offline = await import("@/sw/offline")
     const idb = await import("idb")
     const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
     await db.clear(offline.STORES.REPORT)
-    await db.clear(offline.STORES.NEWS_INTERACTION)
 
     // Test default POST method when not specified
     await offline.storePendingReport({
@@ -1046,8 +1035,12 @@ describe("service worker media cache controls", () => {
     expect(reports[0]!.method).toBe("POST")
 
     // A legacy GET is also held because its origin session is unknown.
-    await db.add(offline.STORES.NEWS_INTERACTION, {
+    // Clear navigations and the report above to isolate
+    await db.clear(offline.STORES.NAVIGATION)
+    await db.clear(offline.STORES.REPORT)
+    await db.add(offline.STORES.REPORT, {
       url: "https://example.com/api/news/get-test",
+      reportUrl: "https://example.com/api/news/get-test",
       method: "GET",
       payload: { value: true },
     })
@@ -1056,14 +1049,10 @@ describe("service worker media cache controls", () => {
     const scope = self as unknown as TestServiceWorkerScope
     scope.navigator.setOnline(true)
 
-    // Clear navigation and reports to isolate
-    await db.clear(offline.STORES.NAVIGATION)
-    await db.clear(offline.STORES.REPORT)
-
     await offline.processOfflineQueues()
 
     expect(fetchMock).not.toHaveBeenCalled()
-    expect(await db.getAll(offline.STORES.NEWS_INTERACTION)).toEqual([
+    expect(await db.getAll(offline.STORES.REPORT)).toEqual([
       expect.objectContaining({ method: "GET", payload: { value: true } }),
     ])
 

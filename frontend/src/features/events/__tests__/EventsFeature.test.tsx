@@ -523,14 +523,14 @@ describe("EventsFeature dataset prefetch, total badge, and cross-tab isolation",
     rerender(<EventsFeature />)
 
     expect(screen.getByRole("tabpanel").querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
-    expect(screen.getByRole("heading", { name: enEvents.states.empty })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: enEvents.states.none })).toBeInTheDocument()
 
     listQuery.isFetchingNextPage = false
     listQuery.hasNextPage = false
     rerender(<EventsFeature />)
 
     expect(screen.getByRole("tabpanel").querySelectorAll('[aria-busy="true"]')).toHaveLength(0)
-    expect(screen.getByRole("heading", { name: enEvents.states.empty })).toBeInTheDocument()
+    expect(screen.getByRole("heading", { name: enEvents.states.none })).toBeInTheDocument()
   })
 
   it("keeps the active-tab empty state visible even when cached My Events data reports another page", () => {
@@ -538,6 +538,22 @@ describe("EventsFeature dataset prefetch, total badge, and cross-tab isolation",
     listQuery.events = []
     listQuery.hasNextPage = false
     myQuery.data = makeMyPage([makeEvent({ id: "m1" })], null, "cursor-1", true)
+
+    render(<EventsFeature />)
+
+    expect(screen.getByRole("heading", { name: enEvents.states.none })).toBeInTheDocument()
+  })
+
+  it.each([
+    ["a search", { q: "chess" }],
+    ["a place", { loc: "Room 204" }],
+    ["a category", { cat: "sport" }],
+    ["a period", { dr: "today" }],
+    ["the upcoming sort", { sort: "upcoming" }],
+  ])("blames %s for an empty list", (_, search) => {
+    routerState.search = { tab: "active", ...search }
+    listQuery.events = []
+    listQuery.hasNextPage = false
 
     render(<EventsFeature />)
 

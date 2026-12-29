@@ -34,7 +34,6 @@ const baseProps = {
   likesCount: 42,
   bookmarked: false,
   isAdmin: false,
-  saving: false,
   deleting: false,
   sharing: false,
   onShare: vi.fn(),
@@ -232,8 +231,8 @@ describe("NewsDetailHeader", () => {
     expect(activeBookmarkIcon).toHaveClass("fill-brand", "text-brand")
   })
 
-  it("disables both admin actions while either save or delete is pending", () => {
-    const { rerender } = render(<NewsDetailHeader {...baseProps} isAdmin saving />)
+  it("disables both admin actions while delete is pending", () => {
+    const { rerender } = render(<NewsDetailHeader {...baseProps} isAdmin deleting />)
     const editButton = screen.getByLabelText("news:aria.editNews")
     const deleteButton = screen.getByLabelText("news:aria.deleteNews")
 
@@ -241,10 +240,6 @@ describe("NewsDetailHeader", () => {
     expect(deleteButton).toBeDisabled()
     expect(editButton).toHaveClass("inline-flex", "min-h-11", "min-w-11", "matte-chip")
     expect(deleteButton).toHaveClass("text-(--error-text)", "hover:text-(--error-text)")
-
-    rerender(<NewsDetailHeader {...baseProps} isAdmin deleting />)
-    expect(editButton).toBeDisabled()
-    expect(deleteButton).toBeDisabled()
 
     rerender(<NewsDetailHeader {...baseProps} isAdmin />)
     expect(editButton).toBeEnabled()

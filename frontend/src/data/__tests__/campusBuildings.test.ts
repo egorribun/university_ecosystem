@@ -4,12 +4,19 @@ import {
   BUILDING_COLORS,
   BUILDING_IDS,
   extractFloorFromRoomId,
-  findRoom,
-  getBuildingById,
   getCampusBuildings,
 } from "@/data/campusBuildings"
 import enMapData from "@/i18n/locales/en/map.json"
 import ruMapData from "@/i18n/locales/ru/map.json"
+
+const buildingById = (letter: string, locale?: string) =>
+  getCampusBuildings(locale).find((building) => building.letter === letter)
+
+const roomById = (id: string, locale?: string) =>
+  getCampusBuildings(locale)
+    .flatMap((building) => building.floors)
+    .flatMap((floor) => floor.rooms)
+    .find((room) => room.id === id)
 
 describe("campusBuildings palette and localization", () => {
   it("provides distinct color tokens and localized addresses for every building", () => {
@@ -41,10 +48,10 @@ describe("campusBuildings palette and localization", () => {
   })
 
   it("resolves regional locale subtags to their base language metadata", () => {
-    const ruDirect = getBuildingById("ГУК", "ru")
-    const ruRegional = getBuildingById("ГУК", "ru-RU")
-    const ruMixedCase = getBuildingById("ГУК", "RU-ru")
-    const enRegional = getBuildingById("ГУК", "en-US")
+    const ruDirect = buildingById("ГУК", "ru")
+    const ruRegional = buildingById("ГУК", "ru-RU")
+    const ruMixedCase = buildingById("ГУК", "RU-ru")
+    const enRegional = buildingById("ГУК", "en-US")
 
     expect(ruDirect?.name).toBe(ruMapData.buildings["ГУК"].name)
     expect(ruDirect?.address).toBe(ruMapData.buildings["ГУК"].address)
@@ -54,8 +61,8 @@ describe("campusBuildings palette and localization", () => {
     expect(enRegional?.address).toBe(enMapData.buildings["ГУК"].address)
     expect(ruRegional?.name).not.toBe(enRegional?.name)
 
-    expect(findRoom("ГУК-101", "ru-RU")?.room.name).toBe(ruMapData.rooms["ГУК-101"].name)
-    expect(findRoom("ГУК-101", "en-US")?.room.name).toBe(enMapData.rooms["ГУК-101"].name)
+    expect(roomById("ГУК-101", "ru-RU")?.name).toBe(ruMapData.rooms["ГУК-101"].name)
+    expect(roomById("ГУК-101", "en-US")?.name).toBe(enMapData.rooms["ГУК-101"].name)
   })
 
   it("falls back to English metadata for omitted, empty, or unsupported locales", () => {
@@ -102,10 +109,10 @@ describe("campusBuildings palette and localization", () => {
 
     expect(enStructureIds).toEqual(expectedEn)
     expect(ruStructureIds).toEqual(expectedRu)
-    expect(getBuildingById("ГУК", "en-US")?.structureId).toBe("bldg. 8")
-    expect(getBuildingById("ГУК", "ru-RU")?.structureId).toBe("стр. 8")
-    expect(getBuildingById("ГУК")?.structureId).toBe("bldg. 8")
-    expect(getBuildingById("ГУК", "fr-FR")?.structureId).toBe("bldg. 8")
+    expect(buildingById("ГУК", "en-US")?.structureId).toBe("bldg. 8")
+    expect(buildingById("ГУК", "ru-RU")?.structureId).toBe("стр. 8")
+    expect(buildingById("ГУК")?.structureId).toBe("bldg. 8")
+    expect(buildingById("ГУК", "fr-FR")?.structureId).toBe("bldg. 8")
   })
 })
 

@@ -430,7 +430,9 @@ async def test_unsubscribe_and_send_test_cover_missing_client_and_optional_paylo
     db.get.return_value = target
     subscriptions_result = MagicMock()
     subscriptions_result.scalars.return_value.all.return_value = [
-        SimpleNamespace(endpoint="endpoint", id=uuid.uuid4())
+        SimpleNamespace(
+            endpoint="endpoint", id=uuid.uuid4(), user_id=user.id, session_id=None
+        )
     ]
     db.execute = AsyncMock(return_value=subscriptions_result)
     settings = MagicMock(

@@ -9,67 +9,55 @@ import { reducedMotionInitial, reducedMotionTransition } from "@/utils/reducedMo
 interface RadioGroupProps extends Omit<React.HTMLAttributes<HTMLDivElement>, "onChange"> {
   value?: string
   onChange?: (event: React.ChangeEvent<HTMLInputElement> | null, value: string) => void
-  disabled?: boolean
   name?: string
-  row?: boolean
 }
 
 const RadioGroupContext = React.createContext<{
   value?: string
   onChange: (value: string) => void
-  disabled?: boolean
   name?: string
 } | null>(null)
 
 const RadioGroup = React.forwardRef<HTMLDivElement, RadioGroupProps>(
-  ({ className, value, onChange, disabled, name, row, ...props }, ref) => {
+  ({ className, value, onChange, name, ...props }, ref) => {
     const handleValueChange = (val: string) => {
       onChange?.(null, val)
     }
 
     return (
-      <RadioGroupContext.Provider value={{ value, onChange: handleValueChange, disabled, name }}>
-        <div
-          ref={ref}
-          role="radiogroup"
-          className={cn(row ? "flex flex-row flex-wrap gap-4" : "grid gap-2", className)}
-          {...props}
-        />
+      <RadioGroupContext.Provider value={{ value, onChange: handleValueChange, name }}>
+        <div ref={ref} role="radiogroup" className={cn("grid gap-2", className)} {...props} />
       </RadioGroupContext.Provider>
     )
   }
 )
 RadioGroup.displayName = "RadioGroup"
 
-interface RadioGroupItemProps extends Omit<React.InputHTMLAttributes<HTMLInputElement>, "type"> {
+interface RadioGroupItemProps extends Omit<
+  React.InputHTMLAttributes<HTMLInputElement>,
+  "type" | "className" | "disabled"
+> {
   value?: string
 }
 
 const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
-  ({ className, value, disabled, ...props }, ref) => {
+  ({ value, ...props }, ref) => {
     const prefersReduced = useMediaQuery("(prefers-reduced-motion: reduce)")
     const context = React.useContext(RadioGroupContext)
     if (!context) throw new Error("RadioGroupItem must be used within a RadioGroup")
 
     const isSelected = context.value === value
-    const isDisabled = context.disabled || disabled
 
     return (
       // Keep the item phrasing-only for wrapping FormControlLabel consumers.
       // Each input and its decorative peer share their own accessible target.
-      <span
-        className={cn(
-          "relative inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center",
-          isDisabled && "cursor-not-allowed opacity-medium grayscale"
-        )}
-      >
+      <span className="relative inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center">
         <input
           type="radio"
           ref={ref}
           className="peer sr-only"
           value={value}
           checked={isSelected}
-          disabled={isDisabled}
           name={context.name}
           onChange={() => value && context.onChange(value)}
           {...props}
@@ -81,8 +69,7 @@ const RadioGroupItem = React.forwardRef<HTMLInputElement, RadioGroupItemProps>(
             "border-(--border-control) bg-surface",
             "hover:border-brand",
             "peer-focus-visible:shadow-focus",
-            isSelected && "border-brand",
-            className
+            isSelected && "border-brand"
           )}
         >
           <AnimatePresence>

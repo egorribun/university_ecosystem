@@ -338,6 +338,15 @@ Inline ---
     expect(container.innerHTML).not.toMatch(/javascript:/i)
   })
 
+  it("rejects external Markdown image URLs and shows their alt text", () => {
+    render(
+      <NewsDetailBody content={"# Title\n\n![Campus photo](https://external.example/photo.png)"} />
+    )
+
+    expect(screen.queryByRole("img")).not.toBeInTheDocument()
+    expect(screen.getByText("Campus photo")).toBeInTheDocument()
+  })
+
   it("renders rich inline tokens and tight, loose, ordered, and aligned Markdown blocks", () => {
     const content = [
       '## \\*Accessible\\* **heading** `code` ![Campus &amp; City](/static/news_images/campus.png "Campus photo") [Guide](https://example.edu/guide "Read guide")',

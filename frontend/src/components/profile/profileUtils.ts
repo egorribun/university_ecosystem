@@ -178,12 +178,12 @@ export function buildVCardString(user: {
   full_name?: string | null
   email?: string | null
   institute?: string | null
-  department?: string | null
+  profile_department?: string | null
   position?: string | null
-  status?: string | null
+  profile_status?: string | null
 }): string {
-  const organization = user.institute || user.department
-  const title = user.position || user.status
+  const organization = user.institute || user.profile_department
+  const title = user.position || user.profile_status
   const sanitizedEmail = user.email ? user.email.replace(/[\r\n]/g, "") : ""
   const sanitizedPageUrl =
     typeof window !== "undefined" ? window.location.href.replace(/[\r\n]/g, "") : ""

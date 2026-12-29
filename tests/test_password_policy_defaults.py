@@ -15,7 +15,7 @@ from zxcvbn import zxcvbn
 
 import app.models as models
 from app.auth import security
-from app.auth.security import get_password_hash, verify_and_update_password
+from app.auth.security import argon2_hasher, get_password_hash, verify_password
 from app.core.config.mixins.mfa_settings import MfaSettingsMixin
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -74,10 +74,8 @@ async def test_set_and_change_paths_hash_only_policy_compliant_passwords() -> No
 async def test_legacy_short_hash_still_verifies_without_a_policy_check() -> None:
     legacy_hash = await get_password_hash(LEGACY_SHORT, validate_policy=False)
 
-    verified, rehashed = await verify_and_update_password(LEGACY_SHORT, legacy_hash)
-
-    assert verified is True
-    assert rehashed is None
+    assert await verify_password(LEGACY_SHORT, legacy_hash) is True
+    assert argon2_hasher.check_needs_rehash(legacy_hash) is False
 
 
 async def test_existing_user_with_legacy_password_can_still_log_in(

@@ -158,11 +158,16 @@ describe("campus long date and time", () => {
   it("renders the long date and time in the given zone regardless of the host zone", () => {
     const moscow = formatCampusDateTime("2024-06-15T12:00:00Z", "en-US", "Europe/Moscow")
     expect(moscow).toContain("June 15, 2024")
-    expect(moscow).toMatch(/03:00\sPM/u)
+    // The English version reads the 24-hour clock too (owner decision 174).
+    expect(moscow).toMatch(/at 15:00$/u)
 
     const utc = formatCampusDateTime("2024-06-15T12:00:00Z", "en-US", "UTC")
     expect(utc).toContain("June 15, 2024")
-    expect(utc).toMatch(/12:00\sPM/u)
+    expect(utc).toMatch(/at 12:00$/u)
+  })
+
+  it("writes the hour after midnight as 00 on the English 24-hour clock", () => {
+    expect(formatCampusDateTime("2024-06-15T00:05:00Z", "en-US", "UTC")).toMatch(/at 00:05$/u)
   })
 
   it("renders Russian month names and a 24-hour time for the ru-RU locale", () => {

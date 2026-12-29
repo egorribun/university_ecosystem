@@ -3,7 +3,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import hmac
-import importlib.util
 import time
 from ipaddress import ip_address, ip_network
 from typing import TYPE_CHECKING, Any
@@ -196,12 +195,6 @@ _DB_POOL_OVERFLOW = _get_or_create_metric(
     "Number of overflow connections beyond pool size",
 )
 
-_DB_POOL_CHECKEDIN = _get_or_create_metric(
-    Gauge,
-    "db_pool_checkedin",
-    "Number of connections currently available in the pool",
-)
-
 _CPU_LOAD = _get_or_create_metric(
     Gauge,
     "cpu_load_percent",
@@ -240,34 +233,6 @@ OUTBOX_CDC_EVENTS_DISPATCHED = _get_or_create_metric(
     labelnames=["event_type", "status"],
 )
 
-NATS_JETSTREAM_CONSUMER_LAG = _get_or_create_metric(
-    Gauge,
-    "nats_jetstream_consumer_lag",
-    "NATS JetStream consumer unacknowledged message lag",
-    labelnames=["stream", "consumer"],
-)
-
-NATS_JETSTREAM_ACKS_TOTAL = _get_or_create_metric(
-    Counter,
-    "nats_jetstream_acks_total",
-    "Total NATS JetStream message ACKs",
-    labelnames=["stream", "consumer"],
-)
-
-NATS_JETSTREAM_NAKS_TOTAL = _get_or_create_metric(
-    Counter,
-    "nats_jetstream_naks_total",
-    "Total NATS JetStream message NAKs",
-    labelnames=["stream", "consumer"],
-)
-
-_GPU_LOAD = _get_or_create_metric(
-    Gauge,
-    "gpu_load_percent",
-    "GPU load percentage",
-    labelnames=("index", "name"),
-)
-
 # Business metrics for product analytics
 _LOGIN_SUCCESS = _get_or_create_metric(
     Counter,
@@ -297,58 +262,11 @@ _NOTIFICATIONS_FAILED = _get_or_create_metric(
     labelnames=("type", "reason"),
 )
 
-_EVENT_REGISTRATIONS = _get_or_create_metric(
-    Counter,
-    "event_registrations_total",
-    "Total event registrations",
-)
-
-_ACTIVE_USERS = _get_or_create_metric(
-    Gauge,
-    "active_users_count",
-    "Number of currently active users",
-    labelnames=("period",),
-)
-
-_MFA_ADOPTION = _get_or_create_metric(
-    Gauge,
-    "mfa_enabled_users_total",
-    "Number of users with MFA enabled",
-)
-
-_PRESENCE_EVENTS = _get_or_create_metric(
-    Counter,
-    "websocket_presence_events_total",
-    "Total presence events broadcast over websockets",
-    labelnames=("state", "source"),
-)
-
-_PRESENCE_THROTTLED = _get_or_create_metric(
-    Counter,
-    "websocket_presence_throttled_total",
-    "Total presence events throttled before broadcast",
-    labelnames=("state", "source"),
-)
-
 _CSP_REPORTS = _get_or_create_metric(
     Counter,
     "csp_reports_total",
     "Total CSP violation reports received",
     labelnames=("outcome",),
-)
-
-_CHAT_MESSAGES_TOTAL = _get_or_create_metric(
-    Counter,
-    "chat_messages_total",
-    "Total chat messages processed",
-    labelnames=("channel",),
-)
-
-_WS_CONNECTIONS_ACTIVE = _get_or_create_metric(
-    Gauge,
-    "websocket_connections_active",
-    "Number of currently active websocket connections",
-    labelnames=("path",),
 )
 
 # Circuit breaker metrics
@@ -373,28 +291,6 @@ _BACKGROUND_TASK_ERRORS = _get_or_create_metric(
     "background_task_errors_total",
     "Total background task failures by task class name",
     labelnames=("task_name",),
-)
-
-# ── Revocation & ABAC Metrics ──────────────────────────────────────────────
-_SPICEDB_WATCH_EVENTS = _get_or_create_metric(
-    Counter,
-    "spicedb_watch_events_total",
-    "Total SpiceDB Watch stream relationship events received",
-    labelnames=("event_type",),
-)
-
-_WS_HUB_SESSIONS_REVOKED = _get_or_create_metric(
-    Counter,
-    "ws_hub_sessions_revoked_total",
-    "Total WebSocket hub user sessions revoked due to permission updates",
-    labelnames=("reason",),
-)
-
-_ABAC_ACCESS_DENIED = _get_or_create_metric(
-    Counter,
-    "abac_access_denied_total",
-    "Total ABAC access denials by policy rule",
-    labelnames=("rule",),
 )
 
 
@@ -433,64 +329,10 @@ def record_notification_failed(notification_type: str, reason: str) -> None:
         _NOTIFICATIONS_FAILED.labels(type=notification_type, reason=reason).inc()
 
 
-def record_event_registration() -> None:
-    """Record an event registration."""
-    if _EVENT_REGISTRATIONS is not None:
-        _EVENT_REGISTRATIONS.inc()
-
-
-def set_active_users(count: int, period: str = "daily") -> None:
-    """Set the active users count for a period."""
-    if _ACTIVE_USERS is not None:
-        _ACTIVE_USERS.labels(period=period).set(float(count))
-
-
-def set_mfa_adoption(count: int) -> None:
-    """Set the MFA adoption count."""
-    if _MFA_ADOPTION is not None:
-        _MFA_ADOPTION.set(float(count))
-
-
-def record_presence_event(state: str, source: str) -> None:
-    """Record a presence broadcast event."""
-    if _PRESENCE_EVENTS is not None:
-        _PRESENCE_EVENTS.labels(state=state, source=source).inc()
-
-
-def record_presence_throttled(state: str, source: str) -> None:
-    """Record a throttled presence event."""
-    if _PRESENCE_THROTTLED is not None:
-        _PRESENCE_THROTTLED.labels(state=state, source=source).inc()
-
-
 def record_csp_report(outcome: str) -> None:
     """Record a CSP report processing outcome."""
     if _CSP_REPORTS is not None:
         _CSP_REPORTS.labels(outcome=outcome).inc()
-
-
-def record_chat_message(channel: str) -> None:
-    """Record a chat message event."""
-    if _CHAT_MESSAGES_TOTAL is not None:
-        _CHAT_MESSAGES_TOTAL.labels(channel=channel).inc()
-
-
-def set_ws_connections_active(path: str, count: int) -> None:
-    """Set the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).set(float(count))
-
-
-def inc_ws_connections(path: str) -> None:
-    """Increment the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).inc()
-
-
-def dec_ws_connections(path: str) -> None:
-    """Decrement the active websocket connections count for a path."""
-    if _WS_CONNECTIONS_ACTIVE is not None:
-        _WS_CONNECTIONS_ACTIVE.labels(path=path).dec()
 
 
 def record_cache_hit(backend: str = "redis") -> None:
@@ -521,33 +363,6 @@ def record_circuit_breaker_trip(service: str) -> None:
     """Record a circuit breaker trip (transition to open state)."""
     if _CIRCUIT_BREAKER_TRIPS is not None:
         _CIRCUIT_BREAKER_TRIPS.labels(service=service).inc()
-
-
-def record_spicedb_watch_event(event_type: str = "update") -> None:
-    """Record a SpiceDB watch stream event."""
-    if _SPICEDB_WATCH_EVENTS is not None:
-        try:
-            _SPICEDB_WATCH_EVENTS.labels(event_type=event_type).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-            logger.debug("Failed to record SpiceDB watch event", exc_info=True)
-
-
-def record_ws_hub_session_revoked(reason: str = "access_revoked") -> None:
-    """Record a WebSocket hub session revocation event."""
-    if _WS_HUB_SESSIONS_REVOKED is not None:
-        try:
-            _WS_HUB_SESSIONS_REVOKED.labels(reason=reason).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-            logger.debug("Failed to record ws_hub session revoked", exc_info=True)
-
-
-def record_abac_access_denied(rule: str = "unknown") -> None:
-    """Record an ABAC access denial event by rule (e.g. 'subnet', 'schedule')."""
-    if _ABAC_ACCESS_DENIED is not None:
-        try:
-            _ABAC_ACCESS_DENIED.labels(rule=rule).inc()
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-            logger.debug("Failed to record ABAC access denied", exc_info=True)
 
 
 _CONFIGURED_ATTR = "_metrics_configured"
@@ -874,11 +689,6 @@ def _record_pool_metrics() -> None:
             if _DB_POOL_OVERFLOW is not None:
                 _DB_POOL_OVERFLOW.set(float(overflow))
 
-        if hasattr(pool, "checkedin"):
-            checked_in = pool.checkedin()
-            if _DB_POOL_CHECKEDIN is not None:
-                _DB_POOL_CHECKEDIN.set(float(checked_in))
-
     except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         logger.debug("Failed to collect pool metrics", exc_info=True)
 
@@ -906,18 +716,6 @@ async def _record_db_metrics() -> None:
             _DB_HEALTH.set(1 if success else 0)
 
 
-def _load_gputil() -> Any:
-    spec = importlib.util.find_spec("GPUtil")
-    if spec is None:
-        return None
-    module = importlib.util.module_from_spec(spec)
-    loader = spec.loader
-    if loader is None:
-        return None
-    loader.exec_module(module)
-    return module
-
-
 def _record_system_metrics() -> None:
     if _CPU_LOAD is not None:
         try:
@@ -926,20 +724,6 @@ def _record_system_metrics() -> None:
             _CPU_LOAD.set(float(psutil.cpu_percent(interval=None)))
         except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
             logger.debug("Failed to collect CPU metrics", exc_info=True)
-    if _GPU_LOAD is not None:
-        try:
-            module = _load_gputil()
-            if module is None:
-                _GPU_LOAD.clear()
-                return
-            gpus = module.getGPUs()
-            _GPU_LOAD.clear()
-            for gpu in gpus:
-                _GPU_LOAD.labels(index=str(gpu.id), name=str(gpu.name)).set(
-                    float(getattr(gpu, "load", 0.0)) * 100.0
-                )
-        except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-            logger.debug("Failed to collect GPU metrics", exc_info=True)
 
 
 async def refresh_runtime_metrics() -> None:
@@ -950,8 +734,6 @@ async def refresh_runtime_metrics() -> None:
 async def metrics_endpoint(request: Request) -> Response:
     if not settings.enable_metrics_endpoint:
         return PlainTextResponse("Not Found", status_code=404)
-
-    _ensure_notification_queue_metrics_registry()
 
     if _metrics_auth_config_is_invalid():
         return PlainTextResponse("Metrics misconfigured", status_code=503)
@@ -974,37 +756,6 @@ async def metrics_endpoint(request: Request) -> Response:
     response.headers["Cache-Control"] = "no-store"
     response.headers["Pragma"] = "no-cache"
     return response
-
-
-def _ensure_notification_queue_metrics_registry() -> None:
-    """Ensure notification queue metrics are registered on the default registry."""
-
-    if REGISTRY is None:
-        return
-
-    try:
-        from app.core import observability
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-        return
-
-    try:
-        metrics: Any = observability.get_notification_queue_metrics()
-    except RuntimeError:
-        return
-
-    if metrics.registry is REGISTRY:
-        return
-
-    fresh: Any = observability.reinitialize_notification_queue_metrics(
-        registry=REGISTRY
-    )
-
-    try:
-        from app.services import notification_queue
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-        return
-
-    notification_queue._queue_metrics = fresh
 
 
 def configure_metrics(app: FastAPI) -> None:
@@ -1082,15 +833,6 @@ def configure_metrics(app: FastAPI) -> None:
         )
 
     app.add_middleware(PrometheusRequestMetricsMiddleware)
-    try:
-        from app.core.observability import get_notification_queue_metrics
-    except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
-        get_notification_queue_metrics = None  # type: ignore[assignment]
-    if get_notification_queue_metrics is not None:
-        try:
-            get_notification_queue_metrics()
-        except RuntimeError:
-            pass
     app.add_api_route(
         "/metrics",
         metrics_endpoint,

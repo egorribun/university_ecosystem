@@ -91,15 +91,14 @@ describe("Layout", () => {
   })
 
   it("renders online content without an offline warning", () => {
-    const { container } = render(
-      <Layout className="custom-layout">
+    render(
+      <Layout>
         <span>Page content</span>
       </Layout>
     )
 
     expect(screen.getByText("Page content")).toBeInTheDocument()
     expect(screen.queryByText("offlineIndicator.offline")).not.toBeInTheDocument()
-    expect(container.firstElementChild).toHaveClass("custom-layout")
     expect(translation.useTranslation).toHaveBeenCalledWith("system")
   })
 

@@ -58,6 +58,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     email_mfa_enabled_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True, index=True
     )
+    # Language of this account's mails and pushes, "ru" or "en". NULL until a
+    # sign-in or a switch on the site names one. Not called ``language``:
+    # resolve_locale reads that attribute ahead of the request's own header.
+    notification_language: Mapped[str | None] = mapped_column(String(), nullable=True)
 
     __table_args__ = (
         # Restored by the MVP baseline and the only unique lower(email)
@@ -68,6 +72,10 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("users", "hashed_password", 256),
         # A pending address replaces users.email (254 characters) once confirmed.
         max_length_check("users", "pending_email", 254),
+        CheckConstraint(
+            "notification_language IN ('ru','en')",
+            name="ck_users_notification_language",
+        ),
     )
 
     role: Mapped[UserRole] = mapped_column(
@@ -225,16 +233,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         passive_deletes=True,
         lazy="noload",
     )
-    # order_by on a relationship triggers a full-scan sort every time
-    # the collection is accessed.  Use lazy="noload" and load explicitly with
-    # an ordered query when login history is actually needed.
-    login_history = relationship(
-        "LoginHistory",
-        back_populates="user",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="noload",
-    )
     # Chat membership is an explicit bidirectional relation.  Do not use a
     # dynamically generated backref here: its implicit ``lazy="select"``
     # strategy performs synchronous IO when accessed from an async request.
@@ -347,7 +345,8 @@ class UserProfile(Base):
     department: Mapped[str | None] = mapped_column(String(256), nullable=True)
 
     # Not a column: revision 202612260001 dropped it. The protected
-    # compliance_service.py still reads the name; its owner patch removes both.
+    # compliance_service.py still reads the name, and only the owner changes that
+    # file, so the name goes together with it.
     cover_url: ClassVar[None] = None
 
     # Hot-path name search indexes restored by the MVP baseline.

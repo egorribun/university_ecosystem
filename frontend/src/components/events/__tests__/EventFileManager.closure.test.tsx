@@ -28,7 +28,9 @@ vi.mock("@/utils/telemetryContext", () => ({
 }))
 
 import { EventFileManager } from "@/components/events/EventFileManager"
-import type { Event, EventFile } from "@/types/Event"
+import type { Event } from "@/types/Event"
+
+type EventFile = NonNullable<Event["files"]>[number]
 
 const baseEvent: Event = {
   id: "evt-closure",

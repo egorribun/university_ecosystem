@@ -1,4 +1,4 @@
-import { useEffect, useCallback, useRef, useState } from "react"
+import { useEffect, useCallback, useState } from "react"
 import useMediaQuery from "@/hooks/useMediaQuery"
 
 interface UseScheduleKeyboardNavOptions {
@@ -42,7 +42,6 @@ export function useScheduleKeyboardNav({
   enabled = true,
 }: UseScheduleKeyboardNavOptions) {
   const [activeCell, setActiveCell] = useState<CellPosition | null>(null)
-  const gridRef = useRef<HTMLDivElement | null>(null)
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const moveTo = useCallback(
@@ -171,11 +170,4 @@ export function useScheduleKeyboardNav({
     document.addEventListener("keydown", handleKeyDown)
     return () => document.removeEventListener("keydown", handleKeyDown)
   }, [handleKeyDown])
-
-  return {
-    activeCell,
-    setActiveCell,
-    gridRef,
-    clearSelection: () => setActiveCell(null),
-  }
 }

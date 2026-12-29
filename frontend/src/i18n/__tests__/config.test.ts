@@ -72,7 +72,9 @@ describe("i18n config", () => {
         instance.t("settings:emailConfirm.success.body", {
           email: "a&b<c>@example.test",
         })
-      ).toBe("Your account now uses a&b<c>@example.test.")
+      ).toBe(
+        "Your account now uses a&b<c>@example.test. You've been signed out of all sessions. Sign in again with your new address."
+      )
     })
 
     it("renders without suspending React trees when an instance is not yet ready", () => {

@@ -2,7 +2,7 @@
 {{- $applicationSecretName := include "university-ecosystem.applicationSecretName" . -}}
 {{- $connectionsSecretName := required "connections.existingSecret must be set" .Values.connections.existingSecret -}}
 {{- $wsHubSecrets := list
-  (dict "id" "application" "secretName" $applicationSecretName "keys" (list "jwt-secret" "ws-hub-internal-secret"))
+  (dict "id" "application" "secretName" $applicationSecretName "keys" (list "ws-hub-internal-secret"))
   (dict "id" "connections" "secretName" $connectionsSecretName "keys" (list
     (required "connections.natsURLKey must be set" .Values.connections.natsURLKey)
     (required "connections.natsAuthTokenKey must be set" .Values.connections.natsAuthTokenKey)
@@ -87,8 +87,6 @@ spec:
               value: {{ printf ":%v" .Values.wsHub.metrics.port | quote }}
             - name: VITE_ENVIRONMENT
               value: {{ .Values.global.environment | quote }}
-            - name: JWT_SECRET_FILE
-              value: {{ printf "/run/secrets/%s/jwt-secret" $applicationSecretName | quote }}
             - name: WS_HUB_INTERNAL_SECRET_FILE
               value: {{ printf "/run/secrets/%s/ws-hub-internal-secret" $applicationSecretName | quote }}
             - name: INTERNAL_AUTH_TOKEN_FILE
@@ -143,8 +141,6 @@ spec:
               value: {{ .Values.wsHub.config.clientMessageRateLimit | quote }}
             - name: WS_CLIENT_MSG_BURST
               value: {{ .Values.wsHub.config.clientMessageBurst | quote }}
-            - name: WS_TICKET_TTL_SECONDS
-              value: {{ .Values.wsHub.config.ticketTTLSeconds | quote }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               value: {{ .Values.wsHub.config.otelEndpoint | quote }}
             - name: OTEL_EXPORTER_OTLP_INSECURE
@@ -153,8 +149,6 @@ spec:
               value: {{ .Values.wsHub.config.jetstream.enabled | quote }}
             - name: NATS_STREAM_CHAT
               value: {{ .Values.wsHub.config.jetstream.chatStream | quote }}
-            - name: NATS_STREAM_NOTIFICATIONS
-              value: {{ .Values.wsHub.config.jetstream.notificationsStream | quote }}
             # Late-starting replicas replay room revocations this far back. The
             # validate-config check keeps it at or above the access-token lifetime.
             - name: WS_REVOCATION_REPLAY_WINDOW_SECONDS

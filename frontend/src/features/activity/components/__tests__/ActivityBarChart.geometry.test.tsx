@@ -314,18 +314,6 @@ describe("ActivityBarChart texts", () => {
     ).toEqual(["Subject", "Value"])
   })
 
-  it("prefers an explicit title over the default heading", () => {
-    const { getByText, queryByText } = renderChart(
-      <ActivityBarChart
-        ariaLabel="Grades"
-        title="Custom title"
-        data={[{ label: "Math", value: 4, max: 5 }]}
-      />
-    )
-    expect(getByText("Custom title")).toBeInTheDocument()
-    expect(queryByText("Grades by subject")).not.toBeInTheDocument()
-  })
-
   it("explains an empty chart", () => {
     const requested: string[] = []
     const { getByText, container } = renderChart(

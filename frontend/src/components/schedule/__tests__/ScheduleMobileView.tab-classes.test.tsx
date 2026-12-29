@@ -53,7 +53,6 @@ const baseProps: Props = {
   getLessonTypeLabel: (value?: string | null) => value ?? "Lesson",
   currentLesson: null,
   currentProgress: 0,
-  notesMap: new Map<string, boolean>(),
 }
 
 describe("ScheduleMobileView day tab classes", () => {

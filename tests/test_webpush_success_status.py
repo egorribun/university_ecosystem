@@ -15,7 +15,6 @@ from sqlalchemy import select
 from app.models import NotificationDelivery, PushSubscription
 from app.services import webpush as service
 from app.services.notifications import delivery
-from app.services.notifications.stats import aggregate_notification_delivery_stats
 from scripts import live_push_worker_observation as observation
 
 PRIVATE = "private-endpoint-token-user-payload"
@@ -177,8 +176,4 @@ async def test_real_send_status_reaches_existing_delivery_row_and_stats(
     row = (await db_session.execute(select(NotificationDelivery))).scalars().one()
     assert row.status == "sent"
     assert row.status_code == 201
-    stats = await aggregate_notification_delivery_stats(db_session)
-    sent = next(item for item in stats if item["channel"] == "webpush")
-    assert sent["status"] == "sent" and sent["count"] == 1
-    assert "status_code" not in sent
     session.close.assert_called_once()

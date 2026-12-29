@@ -91,8 +91,8 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
     # _MAX_LIMIT=200 in pagination.py and _MAX_PAGE_SIZE in user_repository.py.
     _LIST_MAX_LIMIT: int = 200
 
-    # OFFSET pagination is O(N) on the database; prefer list_after
-    # which uses keyset (cursor) pagination for O(log N) performance.
+    # OFFSET pagination is O(N) on the database; prefer keyset (cursor)
+    # pagination for O(log N) performance.
     async def list(
         self, *, skip: int = 0, limit: int = 100, order_by: Any = None
     ) -> Sequence[DTOT]:
@@ -103,53 +103,6 @@ class ReadOnlyRepository[T: Base, DTOT: BaseModel](abc.ABC):
         result = await self.db.execute(stmt)
         objs = result.scalars().all()
         return [self._to_dto(obj) for obj in objs]
-
-    async def list_after(
-        self,
-        *,
-        after_id: Any = None,
-        limit: int = 50,
-        order_column: Any = None,
-        extra_filters: Sequence[Any] | None = None,
-    ) -> Sequence[DTOT]:
-        """Keyset pagination — O(log N) vs O(N) for OFFSET-based paging.
-
-        Returns up to *limit* rows ordered by *order_column* (defaults
-        to ``model.id``).  When *after_id* is provided the query adds a WHERE clause
-        ``order_column > <value of order_column for after_id>`` so that the result
-        set starts immediately after the given row, skipping no rows in the process.
-
-        Design notes:
-        - The cursor value is resolved with a correlated scalar subquery so the
-          caller only needs to pass the opaque ``after_id`` (typically the last
-          ``id`` from the previous page) rather than decoding a cursor string.
-        - ``extra_filters`` accepts additional SQLAlchemy column expressions so
-          callers can add tenant/user filters without subclassing.
-        - Requires an index on ``order_column`` (or a composite index that starts
-          with ``order_column``) for the O(log N) guarantee.
-        """
-        col = order_column if order_column is not None else self._id_column()
-        capped = min(max(limit, 1), self._LIST_MAX_LIMIT)
-        stmt = select(self.model).order_by(col.asc()).limit(capped)
-        if extra_filters:
-            for f in extra_filters:
-                stmt = stmt.where(f)
-        if after_id is not None:
-            # Resolve cursor value in a separate scalar query
-            # so the planner sees a literal parameter in the main WHERE clause
-            # instead of a correlated subquery.  Correlated subqueries can
-            # prevent index-only scans on composite indexes; a literal value
-            # is always sargable and allows the optimizer to use the full range.
-            cursor_val = await self.db.scalar(
-                select(col).where(self._id_column() == self._cast_id(after_id))
-            )
-            if cursor_val is None:
-                # Cursor row not found: caller passed a deleted/invalid after_id.
-                # Return empty rather than full first page to avoid surprising callers.
-                return []
-            stmt = stmt.where(col > cursor_val)
-        result = await self.db.execute(stmt)
-        return [self._to_dto(obj) for obj in result.scalars()]
 
     async def count(self) -> int:
         stmt = select(func.count()).select_from(self.model)

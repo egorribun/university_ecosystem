@@ -17,7 +17,6 @@ interface ImportMetaEnv {
   readonly VITE_LHCI_ENABLE_MESSENGER?: string
   readonly VITE_ENABLE_WEB_VITALS?: string
   readonly VITE_WEB_VITALS_ENDPOINT?: string
-  readonly VITE_CWV_TRUSTED_RUM?: string
   readonly VITE_E2E_MODE?: string
   readonly VITE_RELEASE?: string
   readonly VITE_SENTRY_RELEASE?: string

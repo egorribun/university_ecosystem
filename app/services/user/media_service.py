@@ -106,7 +106,8 @@ class UserMediaService:
         """Clean the old avatar object after anonymization has committed.
 
         ``cover_url`` is always ``None``: the protected compliance_service.py
-        still passes it, and its owner patch removes the parameter.
+        still passes it, and only the owner changes that file, so the parameter
+        goes together with it.
         """
         await self._cleanup_after_commit(
             avatar_url, owner_id=owner_id, media_kind="avatar"
@@ -167,7 +168,9 @@ class UserMediaService:
         if failure is not None:
             raise failure.with_traceback(failure_traceback)
 
-    async def upload_avatar(self, user: UserLike, file: UploadFile) -> UserDTO:
+    async def upload_avatar(
+        self, user: UserLike, file: UploadFile, *, locale: str | None = None
+    ) -> UserDTO:
         user_identity = extract_user_id(user)
         # Fetch the row-locked ORM user WITH profile/preferences/education_path
         # eager-loaded. Required because update_user_attributes() below mutates
@@ -180,7 +183,9 @@ class UserMediaService:
             raise EntityNotFound("User", user_identity)
 
         old_url = db_user.profile.avatar_url if db_user.profile else None
-        file_url = await save_upload(file, "avatars", f"user_{user_identity}_avatar")
+        file_url = await save_upload(
+            file, "avatars", f"user_{user_identity}_avatar", locale=locale
+        )
         await self._commit_avatar_change(
             db_user,
             user_identity,

@@ -93,7 +93,6 @@
     "next": "Next lesson starts in {{duration}}"
   },
   "week": {
-    "label": "Week",
     "odd": "Odd",
     "even": "Even",
     "both": "Both"
@@ -126,8 +125,7 @@
   },
   "dayComplete": "Great day! All lessons complete",
   "summary": {
-    "noMoreToday": "No more lessons today",
-    "progress": "completed"
+    "noMoreToday": "No more lessons today"
   },
   "toolbar": {
     "prevWeek": "Previous week",
@@ -135,7 +133,6 @@
     "thisWeek": "This week",
     "goToToday": "Go to current week",
     "weekOffset": "Week {{offset}}",
-    "week": "Week",
     "export": "Export",
     "settings": "Settings",
     "today": "Today",
@@ -168,7 +165,6 @@
     "teacherAccountsError": "Could not load teacher accounts.",
     "room": "Room",
     "lessonType": "Lesson type",
-    "day": "Day",
     "startTime": "Start time",
     "endTime": "End time",
     "invalidTimeRange": "End time must be after start time",
@@ -186,7 +182,6 @@
     "addDescription": "Fill in the details to add a new lesson to the schedule."
   },
   "buttons": {
-    "edit": "Edit",
     "close": "Close",
     "add": "Add lesson"
   },
@@ -201,13 +196,9 @@
     "compactMode": "Compact cards",
     "showPast": "Show past lessons"
   },
-  "list": {
-    "noLessons": "No lessons this week"
-  },
   "snackbar": {
     "updated": "Changes saved",
     "updateError": "Couldn't save changes",
-    "fillAllFields": "Please fill in all fields",
     "added": "Lesson added",
     "addError": "Couldn't add the lesson",
     "deleted": "Lesson removed",
@@ -228,25 +219,12 @@
     "googleCalendarUnavailable": "Calendar export is unavailable. Check the selected group, week, schedule and campus time zone.",
     "googleCalendarEmpty": "No displayed lesson occurs in the selected week with the current filters.",
     "googleCalendarInvalidTime": "The first lesson of the filtered week has no valid start and end time.",
-    "pdfTitle": "Schedule",
     "lessonFallback": "Lesson",
     "typePrefix": "Type: {{type}}"
-  },
-  "notes": {
-    "hasNote": "Has a note"
-  },
-  "reminder": {
-    "title": "Upcoming lesson",
-    "body": "{{subject}} — in {{minutes}} min"
   },
   "error": {
     "loadFailed": "Failed to load schedule",
     "retry": "Retry"
-  },
-  "window": {
-    "coffee": "Coffee break",
-    "study": "Time to study",
-    "long": "Long break"
   },
   "countdown": {
     "ariaLabel": "{{mins}} {{secs}} remaining",
@@ -262,12 +240,5 @@
     "unitMinutes": "minutes",
     "tensOfSeconds": "tens of seconds",
     "unitSeconds": "seconds"
-  },
-  "drag": {
-    "handle": "Drag lesson"
-  },
-  "offline": {
-    "badge": "Offline · data from {{time}}",
-    "synced": "Data synced"
   }
 }

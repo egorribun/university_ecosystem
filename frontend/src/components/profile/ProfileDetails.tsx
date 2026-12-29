@@ -1,4 +1,3 @@
-import type { RefObject } from "react"
 import { useTranslation } from "react-i18next"
 import { Copy } from "lucide-react"
 import { DetailRow } from "./DetailRow"
@@ -9,8 +8,6 @@ type ProfileDetailsProps = {
   onEmailClick?: () => void
   onTelegramClick?: () => void
   copyDisabled?: boolean
-  emailButtonRef?: RefObject<HTMLButtonElement | null>
-  telegramButtonRef?: RefObject<HTMLButtonElement | null>
 }
 
 // The 44px target overlaps the row through a negative block margin, so the
@@ -24,8 +21,6 @@ export const ProfileDetails = ({
   onEmailClick,
   onTelegramClick,
   copyDisabled,
-  emailButtonRef,
-  telegramButtonRef,
 }: ProfileDetailsProps) => {
   const { t } = useTranslation(["profile"])
   const isStudent = user?.role === "student"
@@ -39,7 +34,6 @@ export const ProfileDetails = ({
         value={
           user?.email ? (
             <button
-              ref={emailButtonRef}
               type="button"
               onClick={onEmailClick}
               disabled={copyDisabled}
@@ -59,7 +53,6 @@ export const ProfileDetails = ({
           label={t("profile:form.telegram")}
           value={
             <button
-              ref={telegramButtonRef}
               type="button"
               onClick={onTelegramClick}
               disabled={copyDisabled}

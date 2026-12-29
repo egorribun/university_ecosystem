@@ -29,10 +29,12 @@
   },
   "states": {
     "empty": "No events match your filters",
+    "none": "No events yet",
     "emptyHint": {
       "active": "Try browsing past events",
       "archive": "Check out upcoming events",
-      "my": "Register for events that interest you"
+      "my": "Register for events that interest you",
+      "myStaff": "Event registration is available to students only."
     }
   },
   "tabs": {
@@ -75,12 +77,10 @@
     "location_en": "Location (English)",
     "speaker": "Speaker",
     "image": "Image",
-    "participants": "Participants",
     "uploadImage": "Upload image",
     "replaceImage": "Replace image",
     "start": "Start",
     "end": "End",
-    "dates": "Event dates",
     "requiredLegend": "* — required fields",
     "sections": {
       "main": "Basics",
@@ -112,22 +112,16 @@
     "aria": {
       "actions": "Event actions"
     },
-    "alt": {
-      "qr": "Event QR code"
-    },
     "actions": {
       "register": "Register",
-      "unregister": "Cancel registration",
-      "openQr": "Show QR code",
-      "closeQr": "Close"
+      "unregister": "Cancel registration"
     },
     "statuses": {
       "ended": "Event ended",
       "live": "Live",
       "soon": "Soon",
       "registered": "Registered",
-      "open": "Open",
-      "in": "In {{time}}"
+      "open": "Open"
     },
     "participants": "Participants: {{count}}",
     "messages": {
@@ -144,9 +138,6 @@
       "delete": {
         "title": "Delete event?",
         "description": "This action cannot be undone. Confirm deletion."
-      },
-      "qr": {
-        "title": "QR Code"
       }
     }
   },
@@ -175,9 +166,7 @@
       "aboutUpdated": "Description updated",
       "aboutUpdateFailed": "Couldn't update the description",
       "linkCopied": "Link copied",
-      "shareFailed": "Could not share the event. You can copy the link from the address bar.",
-      "deleted": "Event deleted",
-      "deleteFailed": "Couldn't delete the event"
+      "shareFailed": "Could not share the event. You can copy the link from the address bar."
     },
     "upload": {
       "errors": {

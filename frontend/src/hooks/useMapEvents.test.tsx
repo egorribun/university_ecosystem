@@ -45,7 +45,6 @@ function wrapperWithLanguage(client: QueryClient, language: "en" | "ru") {
 
 const mockEventsState = vi.hoisted(() => ({
   events: [] as unknown[],
-  isLoading: false,
   hasNextPage: false,
   isFetchingNextPage: false,
   fetchNextPage: vi.fn(),
@@ -54,21 +53,14 @@ const mockEventsState = vi.hoisted(() => ({
 vi.mock("@/api/hooks/events", () => ({
   useEventsListQuery: () => ({
     events: mockEventsState.events,
-    isLoading: mockEventsState.isLoading,
     hasNextPage: mockEventsState.hasNextPage,
     isFetchingNextPage: mockEventsState.isFetchingNextPage,
     fetchNextPage: mockEventsState.fetchNextPage,
   }),
 }))
 
-const stubEventsHook = (
-  events: unknown[],
-  isLoading = false,
-  hasNextPage = false,
-  isFetchingNextPage = false
-) => {
+const stubEventsHook = (events: unknown[], hasNextPage = false, isFetchingNextPage = false) => {
   mockEventsState.events = events
-  mockEventsState.isLoading = isLoading
   mockEventsState.hasNextPage = hasNextPage
   mockEventsState.isFetchingNextPage = isFetchingNextPage
 }
@@ -76,31 +68,19 @@ const stubEventsHook = (
 afterEach(() => {
   vi.restoreAllMocks()
   mockEventsState.events = []
-  mockEventsState.isLoading = false
   mockEventsState.hasNextPage = false
   mockEventsState.isFetchingNextPage = false
   mockEventsState.fetchNextPage = vi.fn()
 })
 
-describe("useMapEvents — empty / loading", () => {
-  it("returns empty events and propagates isLoading", () => {
-    stubEventsHook([], true)
-    const client = newClient()
-    const { result } = renderHook(() => useMapEvents(), {
-      wrapper: wrapper(client),
-    })
-    expect(result.current.events).toEqual([])
-    expect(result.current.isLoading).toBe(true)
-  })
-
+describe("useMapEvents — empty", () => {
   it("returns empty events when the upstream returns []", () => {
-    stubEventsHook([], false)
+    stubEventsHook([])
     const client = newClient()
     const { result } = renderHook(() => useMapEvents(), {
       wrapper: wrapper(client),
     })
     expect(result.current.events).toEqual([])
-    expect(result.current.isLoading).toBe(false)
   })
 })
 
@@ -108,7 +88,7 @@ describe("useMapEvents — cursor pagination", () => {
   it("exposes and requests the next event page when a cursor is available", () => {
     const fetchNextPage = vi.fn()
     mockEventsState.fetchNextPage = fetchNextPage
-    stubEventsHook([], false, true)
+    stubEventsHook([], true)
 
     const client = newClient()
     const { result } = renderHook(() => useMapEvents(), {
@@ -124,7 +104,7 @@ describe("useMapEvents — cursor pagination", () => {
   it("does not request another page when exhausted or already fetching", () => {
     const fetchNextPage = vi.fn()
     mockEventsState.fetchNextPage = fetchNextPage
-    stubEventsHook([], false, false)
+    stubEventsHook([], false)
 
     const client = newClient()
     const exhausted = renderHook(() => useMapEvents(), {
@@ -135,7 +115,7 @@ describe("useMapEvents — cursor pagination", () => {
     expect(fetchNextPage).not.toHaveBeenCalled()
     exhausted.unmount()
 
-    stubEventsHook([], false, true, true)
+    stubEventsHook([], true, true)
     const loading = renderHook(() => useMapEvents(), {
       wrapper: wrapper(client),
     })
@@ -354,7 +334,9 @@ describe("useMapEvents — building resolution", () => {
     const ev = result.current.events[0]!
     expect(ev.id).toBe("translated-en")
     expect(ev.buildingId).toBe("ГУК")
-    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.geoCoords).toEqual(
+      campusData.getCampusBuildings("en").find((b) => b.letter === "ГУК")!.geoCoords
+    )
     expect(ev.location).toBe("Main Building 305")
   })
 
@@ -405,7 +387,9 @@ describe("useMapEvents — building resolution", () => {
     expect(result.current.events).toHaveLength(1)
     const ev = result.current.events[0]!
     expect(ev.buildingId).toBe("ГУК")
-    expect(ev.geoCoords).toEqual(campusData.getBuildingById("ГУК", "en")!.geoCoords)
+    expect(ev.geoCoords).toEqual(
+      campusData.getCampusBuildings("en").find((b) => b.letter === "ГУК")!.geoCoords
+    )
     expect(ev.location).toBe("ГУК-305")
   })
 

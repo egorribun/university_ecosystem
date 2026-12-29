@@ -124,7 +124,7 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
   assert.match(viewer, /useFocusTrap<.*>\(\s*\{\s*active:\s*activeStoryIndex !== null/u)
   assert.match(
     viewer,
-    /setOverlayState\(STORY_VIEWER_OVERLAY_ID,\s*\{\s*blurred:\s*false,\s*scrollLocked:\s*true\s*\}\)/u
+    /setOverlayState\(STORY_VIEWER_OVERLAY_ID,\s*\{\s*scrollLocked:\s*true\s*\}\)/u
   )
   assert.match(dashboardStories, /event\.key === ["']Escape["']/u)
   assert.match(dashboardStories, /document\.visibilityState === ["']hidden["']/u)

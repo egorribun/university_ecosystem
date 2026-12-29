@@ -51,10 +51,6 @@ async def test_invalidate_for_update_full_pipeline():
     with (
         patch("app.deps.cache.get_cache", return_value=mock_redis_cache),
         patch("app.services.ws_hub_client._get_client", return_value=mock_ws_client),
-        patch("app.core.metrics.record_spicedb_watch_event") as mock_record_watch,
-        patch(
-            "app.core.metrics.record_ws_hub_session_revoked"
-        ) as mock_record_revocation,
     ):
         await _invalidate_for_update(mock_update, cache)
 
@@ -96,10 +92,6 @@ async def test_invalidate_for_update_full_pipeline():
             action="disconnect",
             reason="access_revoked",
         )
-
-        # 4. Metrics recording check
-        mock_record_watch.assert_called_once_with(event_type="update")
-        mock_record_revocation.assert_called_once_with(reason="access_revoked")
 
     # Should handle malformed update shapes gracefully
     malformed_update = MagicMock()
@@ -322,10 +314,6 @@ async def test_permission_grant_touch_evicts_caches_without_disconnecting_user()
     with (
         patch("app.deps.cache.get_cache", return_value=mock_redis_cache),
         patch("app.services.ws_hub_client._get_client", return_value=mock_ws_client),
-        patch("app.core.metrics.record_spicedb_watch_event") as mock_record_watch,
-        patch(
-            "app.core.metrics.record_ws_hub_session_revoked"
-        ) as mock_record_revocation,
     ):
         await _invalidate_for_update(mock_update, cache)
 
@@ -334,8 +322,6 @@ async def test_permission_grant_touch_evicts_caches_without_disconnecting_user()
         "auth:perms:user-1*", "auth:perms:user-1"
     )
     mock_ws_client.publish_control_event.assert_not_awaited()
-    mock_record_watch.assert_called_once_with(event_type="update")
-    mock_record_revocation.assert_not_called()
 
 
 @pytest.mark.anyio
@@ -361,10 +347,6 @@ async def test_non_user_subject_delete_evicts_resource_caches_without_disconnect
     with (
         patch("app.deps.cache.get_cache", return_value=mock_redis_cache),
         patch("app.services.ws_hub_client._get_client", return_value=mock_ws_client),
-        patch("app.core.metrics.record_spicedb_watch_event") as mock_record_watch,
-        patch(
-            "app.core.metrics.record_ws_hub_session_revoked"
-        ) as mock_record_revocation,
     ):
         await _invalidate_for_update(mock_update, cache)
 
@@ -373,5 +355,3 @@ async def test_non_user_subject_delete_evicts_resource_caches_without_disconnect
     assert ("user-1", "chat", "chat-other", "read") in cache
     mock_redis_cache.invalidate.assert_awaited_once_with("auth:perms:*:chat-9")
     mock_ws_client.publish_control_event.assert_not_awaited()
-    mock_record_watch.assert_called_once_with(event_type="update")
-    mock_record_revocation.assert_not_called()

@@ -59,9 +59,6 @@ def _valid_production_settings() -> dict[str, object]:
         "idempotency_hmac_secret": secrets.token_urlsafe(48),
         "event_file_scanner_enabled": True,
         "event_file_scanner_host": "clamd.invalid",
-        "minio_secure": True,
-        "elasticsearch_url": "https://search.settings.invalid",
-        "elasticsearch_password": "",
         "smtp_host": "relay.invalid",
         "smtp_port": 587,
         "smtp_security": "starttls",
@@ -113,10 +110,7 @@ def _clear_secret_file_inputs(monkeypatch: pytest.MonkeyPatch) -> None:
         "AUDIT_LOG_SECRET_FILE",
         "CACHE_REDIS_URL_FILE",
         "CSRF_HMAC_SECRET_FILE",
-        "CWV_MANUAL_TESTER_USER_IDS_FILE",
-        "CWV_RUM_SIGNING_SECRET_FILE",
         "DATABASE_URL_FILE",
-        "ELASTICSEARCH_PASSWORD_FILE",
         "IDEMPOTENCY_HMAC_SECRET_FILE",
         "INTERNAL_AUTH_TOKEN_FILE",
         "INTERNAL_HMAC_SECRET_FILE",
@@ -161,7 +155,6 @@ def test_full_settings_enforces_production_integration_secrets_from_environment(
     """Production policy follows the composed Settings environment field."""
     monkeypatch.setenv("CI", "false")
     monkeypatch.setenv("GITHUB_ACTIONS", "false")
-    monkeypatch.delenv("ELASTICSEARCH_PASSWORD", raising=False)
     _clear_secret_file_inputs(monkeypatch)
 
     settings_inputs = _valid_production_settings()
@@ -177,8 +170,9 @@ def test_full_settings_enforces_production_integration_secrets_from_environment(
         env_file = tmp_path / "production.env"
         env_file.write_text("ENVIRONMENT=production\n", encoding="utf-8")
         settings_inputs["_env_file"] = env_file
+    settings_inputs["spicedb_preshared_key"] = "development-preshared-key"
 
-    with pytest.raises(ValueError, match="ELASTICSEARCH_PASSWORD is required"):
+    with pytest.raises(ValueError, match="SPICEDB_PRESHARED_KEY must not use"):
         Settings(**settings_inputs)
 
 
@@ -187,15 +181,13 @@ def test_full_settings_accepts_complete_non_development_configuration(
     environment: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """All production settings validate when only the ES password is supplied."""
+    """All production settings validate from a complete input."""
     monkeypatch.setenv("ENVIRONMENT", environment)
     monkeypatch.setenv("CI", "false")
     monkeypatch.setenv("GITHUB_ACTIONS", "false")
-    monkeypatch.delenv("ELASTICSEARCH_PASSWORD", raising=False)
     _clear_secret_file_inputs(monkeypatch)
 
     settings_inputs = _valid_production_settings()
-    settings_inputs["elasticsearch_password"] = secrets.token_urlsafe(32)
     settings_inputs["_env_file"] = None
 
     settings = Settings(**settings_inputs)
@@ -203,7 +195,6 @@ def test_full_settings_accepts_complete_non_development_configuration(
     assert settings.environment == environment
     assert settings.algorithm == "RS256"
     assert settings.database_url.startswith("postgresql+asyncpg://")
-    assert settings.elasticsearch_password == settings_inputs["elasticsearch_password"]
     assert settings.smtp_host == "relay.invalid"
     assert settings.smtp_port == 587
     assert settings.smtp_security == "starttls"
@@ -220,14 +211,12 @@ def test_full_settings_preserves_development_and_test_integration_behavior(
     monkeypatch.setenv("ENVIRONMENT", environment)
     monkeypatch.setenv("CI", "false")
     monkeypatch.setenv("GITHUB_ACTIONS", "false")
-    monkeypatch.delenv("ELASTICSEARCH_PASSWORD", raising=False)
     _clear_secret_file_inputs(monkeypatch)
 
     settings = Settings(
         environment=environment,
         database_url="sqlite+aiosqlite:///./settings-local.db",
         secret_key=secrets.token_urlsafe(48),
-        elasticsearch_password="",
         _env_file=None,
     )
 
@@ -240,7 +229,6 @@ def test_full_settings_preserves_development_and_test_integration_behavior(
         environment=environment,
         database_url="sqlite+aiosqlite:///./settings-local.db",
         secret_key=secrets.token_urlsafe(48),
-        elasticsearch_password="",
         smtp_host="127.0.0.1",
         smtp_port=1025,
         smtp_security="none",
@@ -259,7 +247,6 @@ def _api_smtp_settings_inputs(
     monkeypatch.setenv("GITHUB_ACTIONS", "false")
     values = _valid_production_settings()
     values.update(
-        elasticsearch_password=secrets.token_urlsafe(32),
         app_process_role="api",
         revocation_redis_access_enabled=True,
         _env_file=None,

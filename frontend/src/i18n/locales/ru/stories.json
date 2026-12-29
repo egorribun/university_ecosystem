@@ -11,7 +11,6 @@
     "ctaUrl": "Ссылка действия",
     "publishedAt": "Дата публикации",
     "expiresAt": "Дата окончания",
-    "submit": "Опубликовать сторис",
     "success": "Сторис успешно создана.",
     "previewAlt": "Предпросмотр обложки сторис",
     "previewTitleFallback": "Заголовок",
@@ -36,23 +35,6 @@
       "updateTimer": "Обновить таймер",
       "unpublish": "Снять публикацию",
       "clearCover": "Убрать файл"
-    },
-    "timeLeft": {
-      "label": "Истекает через {{time}}",
-      "unknown": "Время истечения неизвестно",
-      "expired": "Истёк срок публикации",
-      "days_one": "{{count}} день",
-      "days_few": "{{count}} дня",
-      "days_many": "{{count}} дней",
-      "days_other": "{{count}} дней",
-      "hours_one": "{{count}} час",
-      "hours_few": "{{count}} часа",
-      "hours_many": "{{count}} часов",
-      "hours_other": "{{count}} часов",
-      "minutes_one": "{{count}} минуту",
-      "minutes_few": "{{count}} минуты",
-      "minutes_many": "{{count}} минут",
-      "minutes_other": "{{count}} минут"
     }
   },
   "errors": {
@@ -63,7 +45,6 @@
     "unpublishFailed": "Не удалось снять публикацию.",
     "deleteFailed": "Не удалось удалить сторис.",
     "required": "Заполните обязательные поля для русской версии.",
-    "invalidFileType": "Выберите файл изображения поддерживаемого типа.",
     "invalidDate": "Выберите корректные даты.",
     "expirationAfterPublish": "Дата окончания должна быть позже даты публикации."
   }

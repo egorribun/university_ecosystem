@@ -13,9 +13,10 @@ const BOOKMARKS_KEY = "news:bookmarks"
 const NEWS_LIST_ACCOUNT_PREFIX = "news:list:account:"
 const EVENT_REGISTRATION_PREFIX = "event:reg:"
 const EVENT_QR_PREFIX = "event:qr:"
-// The last track the removed Spotify integration stored (releases up to 1.0.1).
-// Nothing writes it now, so it is dropped on start and by every account wipe.
-const RETIRED_NOW_PLAYING_KEY = "spotify:now-playing:last"
+// What removed features stored (releases up to 1.0.1): the last Spotify track and
+// the buffers of the live push pop-ups. Nothing writes these now, so they are
+// dropped on start and by every account wipe.
+const RETIRED_KEY_PREFIXES = ["spotify:now-playing:last", "livePushToastBuffer"]
 
 /** The key every account shared before recent searches were stored per account. */
 export const SHARED_RECENT_SEARCHES_KEY = RECENT_SEARCHES_KEY
@@ -43,13 +44,8 @@ export const eventRegistrationKey = (eventId: string, userId: number | string) =
 export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
   `${EVENT_QR_PREFIX}${eventId}:${userId ?? "anon"}`
 
-// idb-keyval
+// idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
-
-/** One account's note for one lesson; the id is what the notes hook keys its state by. */
-export const lessonNoteId = (owner: string, lesson: string) => JSON.stringify([owner, lesson])
-/** Notes saved before they were scoped to an account were keyed by lesson alone. */
-export const lessonNoteKey = (noteId: string) => `${LESSON_NOTE_PREFIX}v2:${noteId}`
 
 type LocalFamily = {
   prefix: string
@@ -60,7 +56,7 @@ type LocalFamily = {
 const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
   { prefix: RECENT_SEARCHES_KEY, isOwnedBy: (key, owner) => key === recentSearchesKey(owner) },
   { prefix: BOOKMARKS_KEY, isOwnedBy: (key, owner) => key === bookmarksKey(owner) },
-  { prefix: RETIRED_NOW_PLAYING_KEY, isOwnedBy: () => false },
+  ...RETIRED_KEY_PREFIXES.map((prefix) => ({ prefix, isOwnedBy: () => false })),
   {
     prefix: NEWS_LIST_ACCOUNT_PREFIX,
     isOwnedBy: (key, owner) => key.startsWith(newsListOwnerPrefix(owner)),
@@ -72,21 +68,24 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
  * recent searches, bookmarks, the offline news list snapshots (every language)
- * and event registration flags with their QR tokens.
+ * and event registration flags with their QR tokens. `keepKey` stays too.
+ * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */
-export function clearAccountLocalStorage(keepOwner: string | null): void {
+export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: string): boolean {
   try {
     const stale: string[] = []
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
     for (const key of keys) {
-      if (key === null) continue
+      if (key === null || key === keepKey) continue
       const family = LOCAL_STORAGE_FAMILIES.find(({ prefix }) => key.startsWith(prefix))
       if (family && !(keepOwner !== null && family.isOwnedBy(key, keepOwner))) stale.push(key)
     }
     for (const key of stale) localStorage.removeItem(key)
+    return stale.length > 0
   } catch {
     // Storage is blocked: there is nothing stored to clear.
+    return false
   }
 }
 
@@ -95,7 +94,9 @@ export function clearRetiredLocalStorage(): void {
   try {
     const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index))
     for (const key of keys) {
-      if (key?.startsWith(RETIRED_NOW_PLAYING_KEY)) localStorage.removeItem(key)
+      if (key !== null && RETIRED_KEY_PREFIXES.some((prefix) => key.startsWith(prefix))) {
+        localStorage.removeItem(key)
+      }
     }
   } catch {
     // Storage is blocked: there is nothing stored to clear.
@@ -110,5 +111,5 @@ export function isStaleLessonNoteKey(key: IDBValidKey, keepOwner: string | null)
   if (typeof key !== "string" || !key.startsWith(LESSON_NOTE_PREFIX)) return false
   if (keepOwner === null) return true
   const ownerPrefix = JSON.stringify([keepOwner]).slice(0, -1)
-  return !key.startsWith(lessonNoteKey(`${ownerPrefix},`))
+  return !key.startsWith(`${LESSON_NOTE_PREFIX}v2:${ownerPrefix},`)
 }

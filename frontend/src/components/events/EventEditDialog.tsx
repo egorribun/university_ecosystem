@@ -47,11 +47,6 @@ type EventEditDialogProps = {
 
 const TRANSLATION_NAMESPACES = ["events", "common"] as const
 
-export function normalizeDatetimeLocal(value: string | null | undefined): string {
-  if (value === undefined || value === null) return ""
-  return value.slice(0, 16)
-}
-
 type LocalizedField = "title" | "description" | "event_type" | "location"
 
 export function EventEditDialog({

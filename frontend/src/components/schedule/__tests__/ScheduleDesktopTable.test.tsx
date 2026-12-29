@@ -11,8 +11,7 @@ import { expectInlineStyle } from "@/tests/helpers/expectInlineStyle"
  *  - LessonCard is rendered WITHOUT `onOpen` → it has NO role → query cards via
  *    getByLabelText, never getByRole("button"). Delete buttons ARE real <button>.
  *  - aria-labels use an en-dash `–` (U+2013) in the time range, NOT a hyphen.
- *  - compactMode MUST be false (reset in beforeEach) for the note indicator +
- *    details row to render.
+ *  - compactMode MUST be false (reset in beforeEach) for the details row to render.
  *  - authProvider:false — the component reads `user` from props, not AuthContext.
  */
 import { readFileSync } from "node:fs"
@@ -124,7 +123,6 @@ function baseProps(overrides: Partial<Props> = {}): Props {
     onDeleteLesson: vi.fn(),
     getLessonTypeColor: () => "var(--lt-lecture-badge)",
     getLessonTypeLabel: (val) => val ?? "Lecture",
-    notesMap: new Map<string, boolean>(),
     ...overrides,
   }
 }
@@ -159,7 +157,7 @@ beforeEach(() => {
   )
   // scheduleUIStore persists hiddenWeekdays + compactMode to localStorage; reset
   // to defaults so all 6 days are visible and cards render non-compact (required
-  // for the note indicator + details row).
+  // for the details row).
   useScheduleUIStore.setState({ hiddenWeekdays: [], compactMode: false })
 })
 
@@ -474,6 +472,16 @@ describe("ScheduleDesktopTable", () => {
     expect(grid).toHaveAttribute("aria-rowcount", "1")
   })
 
+  it.each([
+    [[], "No schedule added yet"],
+    [ALL_LESSONS, "All lessons are hidden by current filters"],
+  ])("does not ask a chosen group to be chosen: %#", async (rawSchedule, description) => {
+    await renderTable(baseProps({ schedule: [], rawSchedule, hasSelectedGroup: true }))
+
+    expect(screen.getByText(description, { exact: false })).toBeInTheDocument()
+    expect(screen.queryByText("Select a group to view schedule")).toBeNull()
+  })
+
   it("renders OfflineFallback (not EmptyState) when offline with no cached schedule", async () => {
     const refresh = vi.fn()
     await renderTable(baseProps({ schedule: [], rawSchedule: [], isOnline: false, refresh }))
@@ -488,20 +496,6 @@ describe("ScheduleDesktopTable", () => {
     // First button is OfflineFallback's solid "Retry" → onClick calls onRetry (refresh).
     fireEvent.click(buttons[0]!)
     expect(refresh).toHaveBeenCalledTimes(1)
-  })
-
-  it("renders a note indicator only on lessons present in notesMap", async () => {
-    await renderTable(baseProps({ notesMap: new Map<string, boolean>([["l1", true]]) }))
-
-    // compactMode false (beforeEach) → note indicator <span title="Has a note"> renders.
-    expect(screen.getAllByTitle("Has a note")).toHaveLength(1)
-
-    const l1Card = document.getElementById("lesson-card-l1")!
-    expect(within(l1Card).getByTitle("Has a note")).toBeInTheDocument()
-
-    // l2/l3 not in notesMap → notesMap.get(...) ?? false → no indicator.
-    const l2Card = document.getElementById("lesson-card-l2")!
-    expect(within(l2Card).queryByTitle("Has a note")).toBeNull()
   })
 
   it("hides weekday columns present in hiddenWeekdays (store-driven)", async () => {

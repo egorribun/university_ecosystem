@@ -10,7 +10,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from app.core import events
-from app.core.events import AttachmentCleanupRequested, EventBus, UserCreated
+from app.core.events import AttachmentCleanupRequested, EventBus, EventUpdated
 from app.services import event_handlers
 
 # ---------------------------------------------------------------------------
@@ -25,14 +25,14 @@ def test_deferral_carries_a_fixed_message() -> None:
 @pytest.mark.asyncio
 async def test_durable_publish_without_a_handler_is_rejected_exactly() -> None:
     with pytest.raises(RuntimeError) as error:
-        await EventBus().publish(UserCreated(email="a@example.test"), durable=True)
+        await EventBus().publish(EventUpdated(title="a@example.test"), durable=True)
 
     assert str(error.value) == "No durable event handler registered"
 
 
 @pytest.mark.asyncio
 async def test_a_later_failure_wins_over_an_earlier_deferral() -> None:
-    event = UserCreated(email="a@example.test")
+    event = EventUpdated(title="a@example.test")
     bus = EventBus()
 
     async def defer(_event: object) -> None:
@@ -53,11 +53,11 @@ async def test_a_later_failure_wins_over_an_earlier_deferral() -> None:
 
 @pytest.mark.asyncio
 async def test_all_handlers_succeeding_is_not_a_deferral() -> None:
-    event = UserCreated(email="a@example.test")
+    event = EventUpdated(title="a@example.test")
     bus = EventBus()
     seen: list[str] = []
 
-    async def ok(evt: UserCreated) -> None:
+    async def ok(evt: EventUpdated) -> None:
         seen.append(evt.event_id)
 
     bus.subscribe(event.event_type, ok)
@@ -107,7 +107,7 @@ async def test_slow_external_delivery_is_awaited_and_logged_with_its_identity() 
 
 @pytest.mark.asyncio
 async def test_other_durable_timeouts_fail_with_a_fixed_message() -> None:
-    event = UserCreated(email="a@example.test")
+    event = EventUpdated(title="a@example.test")
     bus = EventBus()
     started = asyncio.Event()
     release = asyncio.Event()

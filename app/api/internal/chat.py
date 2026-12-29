@@ -1,11 +1,12 @@
-"""Internal endpoint: room-join authorization for the WebSocket hub.
+"""Internal endpoints the WebSocket hub calls.
 
-The Go ws-hub calls this endpoint before permitting a user to join a chat
-room over WebSocket.  The check is intentionally simple and read-only —
+``check-participant`` is asked before the Go ws-hub permits a user to join a
+chat room over WebSocket.  The check is intentionally simple and read-only —
 it only answers "is user X a participant of chat Y?", returning 200 or 403.
 The hub caches a 403 as a denial, so a caller without the internal token is
 answered 401 before it reaches this route.
-No session creation or mutation takes place here.
+``presence-changes`` receives who connected to or left a hub process
+(docs/adr/ADR-067).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ from fastapi import APIRouter, HTTPException, Query, status
 
 from app.core.protocols import AsyncDatabaseSession
 from app.repositories.chat_repository import ChatRepository
+from app.schemas.presence import HubPresenceReport
+from app.services.presence_service import apply_hub_report
 
 router = APIRouter(prefix="/chat", tags=["internal-chat"])
 
@@ -49,3 +52,17 @@ async def check_participant(
             },
         )
     return {"participant": True}
+
+
+@router.post(
+    "/presence-changes",
+    status_code=status.HTTP_204_NO_CONTENT,
+    include_in_schema=False,
+)
+@inject
+async def presence_changes(
+    db: FromDishka[AsyncDatabaseSession],
+    report: HubPresenceReport,
+) -> None:
+    """Record last_seen and announce the changes a ws-hub process reports."""
+    await apply_hub_report(db, report.changes)

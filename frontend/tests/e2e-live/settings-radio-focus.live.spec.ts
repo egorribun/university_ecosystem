@@ -80,8 +80,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
         `color-mix(in srgb, ${color} ${percentage}%, transparent)`
       const shadow = (geometry: string, color: string, percentage: number) =>
         `${geometry} ${mix(color, percentage)}`
-      const gradient = (direction: string, stops: string[]) =>
-        `linear-gradient(${direction}, ${stops.join(", ")})`
       const cases = [
         {
           name: "bg-surface-tint",
@@ -99,19 +97,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           expected: [shadow("0 1px 3px", "black", 10), shadow("0 1px 2px", "black", 5)].join(", "),
         },
         {
-          name: "raw-shadow-inner-premium",
-          property: "box-shadow",
-          expected: shadow("inset 0 1px 0", "white", 10),
-        },
-        {
-          name: "grad-news-hero",
-          property: "background-image",
-          expected: gradient("180deg", [
-            "transparent 30%",
-            `${mix("var(--color-stone-900)", 70)} 95%`,
-          ]),
-        },
-        {
           name: "msg-header-bg",
           property: "background-color",
           expected: mix(dark ? "var(--color-graphite-900)" : "white", 90),
@@ -127,23 +112,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "raw-shadow-md",
           property: "box-shadow",
           expected: [shadow("0 4px 12px", "black", 10), shadow("0 2px 4px", "black", 5)].join(", "),
-        },
-        {
-          name: "raw-shadow-premium",
-          property: "box-shadow",
-          expected: [shadow("0 20px 50px", "black", 10), shadow("0 8px 16px", "black", 5)].join(
-            ", "
-          ),
-        },
-        {
-          name: "raw-shadow-premium-lift",
-          property: "box-shadow",
-          expected: shadow("0 20px 40px -12px", "var(--primary-main)", 20),
-        },
-        {
-          name: "raw-shadow-up",
-          property: "box-shadow",
-          expected: shadow("0 -4px 12px", "black", 5),
         },
         {
           name: "shadow-glow-error",
@@ -237,10 +205,10 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           "background-color",
           `color-mix(in srgb, ${panelBase} 70%, transparent)`
         ),
-        glow: read("box-shadow", "var(--shadow-glow-primary)"),
+        glow: read("box-shadow", "var(--shadow-glow-error)"),
         glowExpected: read(
           "box-shadow",
-          "0 0 12px color-mix(in srgb, var(--primary-main) 20%, transparent)"
+          "0 0 12px color-mix(in srgb, var(--error-text) 20%, transparent)"
         ),
         opacity: read("opacity", "var(--opacity-dim)"),
         focus: read("box-shadow", "var(--raw-shadow-focus)"),
@@ -271,7 +239,7 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 20 : 19)
+      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 15 : 14)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")

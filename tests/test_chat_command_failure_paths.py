@@ -92,7 +92,6 @@ def _mock_attachment_service():
         }
     )
     svc.cleanup_files = AsyncMock()
-    svc.collect_urls = AsyncMock(return_value=[])
     return svc
 
 
@@ -129,7 +128,6 @@ def _mock_chat(
 def _patch_ws(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     """Replace the module-level ws_manager (consuming-module patch)."""
     ws = MagicMock()
-    ws.is_online = MagicMock(return_value=False)
     ws.broadcast_to_chat = AsyncMock()
     monkeypatch.setattr(cs_module, "ws_manager", ws)
     return ws
@@ -1535,7 +1533,6 @@ def _install_cancellable_static_storage(monkeypatch, storage_root: Path):
     monkeypatch.setattr(files_module, "_get_storage_backend", lambda: backend)
     monkeypatch.setattr(files_module, "_magic_mime_detector", None)
     monkeypatch.setattr(files_module, "scan_for_malware", _no_static_scan)
-    monkeypatch.setattr(attachment_module, "scan_for_malware", _no_static_scan)
     return backend
 
 

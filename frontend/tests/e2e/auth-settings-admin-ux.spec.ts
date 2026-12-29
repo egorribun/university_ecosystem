@@ -404,20 +404,13 @@ test.describe("admin pages", () => {
     expect(Math.abs(stories.x - users.x)).toBeLessThanOrEqual(1)
   })
 
-  test("the notification queue keeps icons on their labels' line", async ({ page }) => {
+  test("the notifications page fits release fields to the phone column", async ({ page }) => {
     const mock = await useMockApi(page, { language: "ru" })
     mock.state.profile.role = "admin"
     await mock.login(page)
     await page.setViewportSize({ width: 390, height: 780 })
-    await openAdminPage(page, /Очередь уведомлений|Notification queue/i, /\/admin\/notifications$/)
+    await openAdminPage(page, /^(Уведомления|Notifications)$/i, /\/admin\/notifications$/)
 
-    for (const name of ["Повторить выбранные", "Удалить выбранные"]) {
-      const button = page.getByRole("button", { name })
-      await expect(button).toBeVisible()
-      expect(
-        Math.abs((await centreY(button.locator("svg"))) - (await centreY(button.getByText(name))))
-      ).toBeLessThanOrEqual(2)
-    }
     // On a phone the version field fills its column like the notes below it.
     const version = await box(page.getByRole("textbox", { name: "Версия" }))
     const notes = await box(page.getByRole("textbox", { name: /Заметки о релизе \(русский/u }))

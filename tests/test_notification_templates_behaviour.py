@@ -143,7 +143,7 @@ def test_scenario_context_get_url_defaults_to_root() -> None:
 def test_schedule_change_full_and_empty_russian_payloads() -> None:
     empty = _render_required("schedule.change", {}, locale="ru")
     assert empty == {
-        "title": "Изменение пары",
+        "title": "Изменение занятия",
         "body": "Проверьте расписание для актуальной информации.",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -172,7 +172,7 @@ def test_schedule_change_full_and_empty_russian_payloads() -> None:
         locale="ru",
     )
     assert full == {
-        "title": "Изменение пары: Алгебра",
+        "title": "Изменение занятия: Алгебра",
         "body": "Перенос\nВторой корпус\n10.05 10:30 · ауд. 305 · Иванов · ИВТ-101",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -194,9 +194,9 @@ def test_schedule_change_full_and_empty_russian_payloads() -> None:
 @pytest.mark.parametrize(
     ("key", "value", "expected_title", "expected_body", "expected_data_key"),
     [
-        ("subject_name", "Физика", "Изменение пары: Физика", None, "subject"),
-        ("title", "Химия", "Изменение пары: Химия", None, "subject"),
-        ("name", "История", "Изменение пары: История", None, "subject"),
+        ("subject_name", "Физика", "Изменение занятия: Физика", None, "subject"),
+        ("title", "Химия", "Изменение занятия: Химия", None, "subject"),
+        ("name", "История", "Изменение занятия: История", None, "subject"),
         ("group_name", "ПИ-201", None, "ПИ-201", "group"),
         ("group_title", "ПИ-202", None, "ПИ-202", "group"),
         ("change", "Отмена", None, "Отмена", None),
@@ -259,7 +259,7 @@ def test_schedule_reminder_full_empty_and_html_room_payloads(
 
     empty = _render_required("schedule.reminder", {}, locale="ru")
     assert empty == {
-        "title": "Скоро пара",
+        "title": "Скоро занятие",
         "body": "Проверьте расписание для подробностей.",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -286,7 +286,7 @@ def test_schedule_reminder_full_empty_and_html_room_payloads(
         locale="ru",
     )
     assert full == {
-        "title": "Скоро пара: Алгебра",
+        "title": "Скоро занятие: Алгебра",
         "body": "Начало: 10.05 · 10:30\nЛекция · ауд. 305 · Иванов · ИВТ-101",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -318,9 +318,9 @@ def test_schedule_reminder_full_empty_and_html_room_payloads(
 @pytest.mark.parametrize(
     ("key", "value", "expected_title", "expected_body", "expected_data_key"),
     [
-        ("subject_name", "Физика", "Скоро пара: Физика", None, "subject"),
-        ("title", "Химия", "Скоро пара: Химия", None, "subject"),
-        ("name", "История", "Скоро пара: История", None, "subject"),
+        ("subject_name", "Физика", "Скоро занятие: Физика", None, "subject"),
+        ("title", "Химия", "Скоро занятие: Химия", None, "subject"),
+        ("name", "История", "Скоро занятие: История", None, "subject"),
         ("group", "ПИ-101", None, "ПИ-101", "group"),
         ("group_name", "ПИ-201", None, "ПИ-201", "group"),
         ("group_title", "ПИ-202", None, "ПИ-202", "group"),
@@ -400,7 +400,7 @@ def test_schedule_reminder_resolves_identifier_aliases(key: str) -> None:
 def test_news_full_empty_and_truncation_payloads() -> None:
     empty = _render_required("news.new", {}, locale="ru")
     assert empty == {
-        "title": "Новая новость",
+        "title": "Новая публикация",
         "body": "Откройте новость, чтобы узнать подробности.",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -424,7 +424,7 @@ def test_news_full_empty_and_truncation_payloads() -> None:
         locale="ru",
     )
     assert full == {
-        "title": "Новая новость: Открытие",
+        "title": "Новость: Открытие",
         "body": "Новый корпус\nПресс-служба",
         "icon": "/maskable-icon-192.png",
         "badge": "/maskable-icon-192.png",
@@ -452,9 +452,9 @@ def test_news_full_empty_and_truncation_payloads() -> None:
 @pytest.mark.parametrize(
     ("key", "value", "expected_title", "expected_body", "expected_data_key"),
     [
-        ("title", "Анонс", "Новая новость: Анонс", None, "headline"),
-        ("subject", "Событие", "Новая новость: Событие", None, "headline"),
-        ("name", "Выпуск", "Новая новость: Выпуск", None, "headline"),
+        ("title", "Анонс", "Новость: Анонс", None, "headline"),
+        ("subject", "Событие", "Новость: Событие", None, "headline"),
+        ("name", "Выпуск", "Новость: Выпуск", None, "headline"),
         ("body", "Текст новости", None, "Текст новости", "summary"),
         ("excerpt", "Кратко", None, "Кратко", "summary"),
         ("description", "Описание", None, "Описание", "summary"),

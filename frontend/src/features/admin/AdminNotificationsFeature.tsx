@@ -1,50 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useState } from "react"
 import type { ChangeEvent } from "react"
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
-import { RotateCcw, Trash2, Loader2 } from "lucide-react"
-import { cn } from "@/utils/cn"
-import {
-  Alert,
-  Button,
-  TextField,
-  SectionCard,
-  CircularProgress,
-  StatusMessage,
-} from "@/components/settings"
-import { ConfirmDialog } from "@/components/ui/ConfirmDialog"
+import { Loader2 } from "lucide-react"
+import { Alert, Button, TextField, SectionCard, StatusMessage } from "@/components/settings"
 
-import {
-  fetchAdminUserTopics,
-  purgeDeadLetterJobs,
-  retryDeadLetterJobs,
-  updateAdminUserTopics,
-} from "@/api/notifications"
-// Refactor inline ["admin", "notifications", "dead-letter"]
-// queryKey to factory. queryKey shape PRESERVED EXACTLY for cache identity.
-//  deferral for the AdminNotifications page.
-import {
-  ADMIN_DEAD_LETTER_MAX_OFFSET,
-  ADMIN_DEAD_LETTER_PAGE_SIZE,
-  adminDeadLetterQueueQueryKey,
-  adminDeadLetterQueueQueryOptions,
-  getAdminDeadLetterPageCount,
-  hasNextAdminDeadLetterPage,
-} from "@/api/hooks/adminNotifications"
+import { fetchAdminUserTopics, updateAdminUserTopics } from "@/api/notifications"
 import PageFadeIn from "@/components/motion/PageFadeIn"
-import { AdminTableScroll } from "./components/AdminTableScroll"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
-import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
-import { useLocaleFormatters } from "@/i18n/formatters"
-import { formatCampusDate } from "@/utils/campusTimezone"
 import { NOTIFICATION_TOPIC_LABEL_KEYS, normalizeNotificationTopic } from "@/notifications/contract"
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
     const detail = error.response?.data as { detail?: unknown } | undefined
     const message = detail && typeof detail.detail === "string" ? detail.detail : undefined
-    if (message) return message
+    // The transport's own message is English and names no cause.
+    return message || fallback
   }
   if (error instanceof Error && error.message) {
     return error.message
@@ -52,52 +23,21 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback
 }
 
-const formatJobKind = (kind: string, t: ReturnType<typeof useTranslation>["t"]) => {
-  switch (kind) {
-    case "event":
-      return t("admin:notifications.kinds.event")
-    case "news":
-      return t("admin:notifications.kinds.news")
-    default:
-      return kind
-  }
-}
-
 const normalizeTopicKey = (value: string): string => value.trim().toLowerCase()
 
-const tableHeaderClassName = "px-4 py-3 text-xs font-medium text-text-secondary"
 const checkboxClassName =
   "h-4 w-4 rounded border-border-strong bg-surface text-brand accent-brand focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-offset-2"
-const rowActionClassName =
-  "inline-flex min-h-[44px] min-w-[44px] items-center justify-center rounded-lg transition-colors disabled:opacity-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2"
 
 /**
- * AdminNotificationsFeature — orchestrator.
+ * AdminNotificationsFeature — orchestrator for admin user push topics and
+ * platform release announcements.
  *
- * Migrated from `pages/AdminNotifications.tsx` (560 lines) to match the
- * features/activity/ pattern. The page is now a thin
- * <Layout><FeatureErrorBoundary> wrapper; the feature owns content + state.
- * Helper functions (getErrorMessage / formatJobKind / normalizeTopicKey) moved
- * with the feature.
- *
- * Data layer: TanStack Query factory at @/api/hooks/adminNotifications
- * (adminDeadLetterQueueQueryOptions + adminDeadLetterQueueQueryKey). Cache
- * identity preserved at queryKey shape ["admin", "notifications", "dead-letter"].
- *  (features/admin/ structure migration).
- *
- * Tier 4 (separate SW): signal propagation polish for
- * fetchDeadLetterQueue — see @/api/hooks/adminNotifications queryFn comment.
+ * The page wrapper owns <Layout><FeatureErrorBoundary>; the feature owns
+ * content and state for loading/updating user push topics and renders
+ * <ReleaseAnnouncementCard />.
  */
 export function AdminNotificationsFeature() {
   const { t } = useTranslation(["admin", "common"])
-  const { localeCode } = useLocaleFormatters()
-  const timeZone = useCampusDisplayTimezone()
-  const queryClient = useQueryClient()
-  const [selected, setSelected] = useState<Set<string>>(new Set())
-  const [deadLetterOffset, setDeadLetterOffset] = useState(0)
-  const [purgeConfirmationIds, setPurgeConfirmationIds] = useState<string[] | null>(null)
-  const purgeConfirmationLock = useRef(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [topicsUserIdInput, setTopicsUserIdInput] = useState("")
   const [topicsData, setTopicsData] = useState<Awaited<
     ReturnType<typeof fetchAdminUserTopics>
@@ -121,78 +61,6 @@ export function AdminNotificationsFeature() {
     },
     []
   )
-
-  const listQuery = useQuery({
-    ...adminDeadLetterQueueQueryOptions({
-      limit: ADMIN_DEAD_LETTER_PAGE_SIZE,
-      offset: deadLetterOffset,
-    }),
-    placeholderData: keepPreviousData,
-  })
-  const jobs = listQuery.data?.items ?? []
-  const currentJobIds = new Set(jobs.map((job) => job.id))
-  const selectedIds = Array.from(selected).filter((id) => currentJobIds.has(id))
-
-  const resetSelection = () => setSelected(new Set())
-
-  const onActionError = (error: unknown) => {
-    setActionError(getErrorMessage(error, t("admin:notifications.errors.action")))
-  }
-
-  const retryMutation = useMutation({
-    mutationFn: async (jobIds: string[]) => {
-      await retryDeadLetterJobs(jobIds)
-    },
-    onMutate: () => {
-      setActionError(null)
-    },
-    onSuccess: () => {
-      resetSelection()
-      void queryClient.invalidateQueries({ queryKey: adminDeadLetterQueueQueryKey })
-    },
-    onError: onActionError,
-  })
-
-  const purgeMutation = useMutation({
-    mutationFn: async (jobIds: string[]) => {
-      await purgeDeadLetterJobs(jobIds)
-    },
-    onMutate: () => {
-      setActionError(null)
-    },
-    onSuccess: () => {
-      resetSelection()
-      void queryClient.invalidateQueries({ queryKey: adminDeadLetterQueueQueryKey })
-    },
-    onError: onActionError,
-    onSettled: () => {
-      setPurgeConfirmationIds(null)
-      purgeConfirmationLock.current = false
-    },
-  })
-
-  const toggleSelect = (jobId: string) => {
-    setActionError(null)
-    setSelected((previous) => {
-      const next = new Set(previous)
-      if (next.has(jobId)) {
-        next.delete(jobId)
-      } else {
-        next.add(jobId)
-      }
-      return next
-    })
-  }
-
-  const handleSelectAll = () => {
-    const items = jobs
-    setSelected((previous) => {
-      if (items.every((item) => previous.has(item.id))) {
-        return new Set()
-      }
-      return new Set(items.map((item) => item.id))
-    })
-  }
 
   const resetTopicFeedback = () => {
     setTopicsError(null)
@@ -252,234 +120,6 @@ export function AdminNotificationsFeature() {
       setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsData, topicsState])
-
-  const handleRetrySelected = () => {
-    retryMutation.mutate(selectedIds)
-  }
-
-  const disablePurgeRequest = () =>
-    retryMutation.isPending || purgeMutation.isPending || purgeConfirmationLock.current
-
-  const handlePurgeSelected = () => {
-    setPurgeConfirmationIds(selectedIds)
-  }
-
-  const handlePurgeRow = (jobId: string) => {
-    setPurgeConfirmationIds([jobId])
-  }
-
-  const handleConfirmPurge = () => {
-    if (!purgeConfirmationIds?.length || disablePurgeRequest()) return
-
-    const idsToPurge = purgeConfirmationIds.filter((id) => currentJobIds.has(id))
-    if (idsToPurge.length === 0) {
-      setPurgeConfirmationIds(null)
-      return
-    }
-
-    purgeConfirmationLock.current = true
-    purgeMutation.mutate(idsToPurge)
-  }
-
-  // Also pending while the query waits for the persisted cache, before any request.
-  const isLoading = listQuery.isPending
-  const hasError = listQuery.isError
-  const total = listQuery.data?.total ?? 0
-  const pageCount = getAdminDeadLetterPageCount(total)
-  const currentPage = Math.floor(deadLetterOffset / ADMIN_DEAD_LETTER_PAGE_SIZE) + 1
-  const maxBrowsableJobs = ADMIN_DEAD_LETTER_MAX_OFFSET + ADMIN_DEAD_LETTER_PAGE_SIZE
-
-  const canClampPage = listQuery.isSuccess && !listQuery.isPlaceholderData
-
-  useEffect(() => {
-    // Only current-page success can prove shrinkage; errors and the previous
-    // page's placeholder do not provide an authoritative total.
-    if (!canClampPage) return
-    const lastOffset = Math.min(
-      ADMIN_DEAD_LETTER_MAX_OFFSET,
-      Math.max(0, (pageCount - 1) * ADMIN_DEAD_LETTER_PAGE_SIZE)
-    )
-    if (deadLetterOffset > lastOffset) setDeadLetterOffset(lastOffset)
-  }, [canClampPage, deadLetterOffset, pageCount])
-
-  const disableActions =
-    listQuery.isFetching ||
-    selectedIds.length === 0 ||
-    retryMutation.isPending ||
-    purgeMutation.isPending ||
-    purgeConfirmationIds !== null
-
-  const renderContent = () => {
-    if (isLoading) {
-      return (
-        <div className="flex justify-center py-12">
-          <CircularProgress />
-        </div>
-      )
-    }
-
-    if (hasError) {
-      return (
-        <Alert severity="error" className="mt-4">
-          {getErrorMessage(listQuery.error, t("admin:notifications.errors.fetch"))}
-        </Alert>
-      )
-    }
-
-    if (!jobs.length) {
-      return (
-        <Alert severity="info" className="mt-4">
-          {t("admin:notifications.empty")}
-        </Alert>
-      )
-    }
-
-    const allSelected = jobs.every((job) => selected.has(job.id))
-    const tableLabel = t("admin:notifications.table.aria") ?? "Dead-letter queue"
-
-    return (
-      <div className="mt-4 overflow-hidden rounded-xl border border-border-subtle bg-surface">
-        <AdminTableScroll label={tableLabel}>
-          <table className="w-full text-left border-collapse" aria-label={tableLabel}>
-            <thead>
-              <tr className="border-b border-border-subtle">
-                <th scope="col" className="px-4 py-3">
-                  <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
-                    <input
-                      type="checkbox"
-                      className={checkboxClassName}
-                      checked={allSelected}
-                      disabled={listQuery.isFetching}
-                      onChange={handleSelectAll}
-                      aria-label={t("admin:notifications.table.selectAll") ?? "Select all"}
-                    />
-                  </label>
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.kind")}
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.record")}
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.locale")}
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.enqueued")}
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.attempts")}
-                </th>
-                <th scope="col" className={tableHeaderClassName}>
-                  {t("admin:notifications.table.columns.lastError")}
-                </th>
-                <th scope="col" className={cn(tableHeaderClassName, "text-right")}>
-                  {t("admin:notifications.table.columns.actions")}
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-border-subtle">
-              {jobs.map((job) => {
-                const isSelected = selected.has(job.id)
-                return (
-                  <tr
-                    key={job.id}
-                    className={cn(
-                      "transition-colors hover:bg-surface-hover",
-                      isSelected && "bg-brand/[calc(var(--opacity-subtle)*100%)]"
-                    )}
-                  >
-                    <td className="px-4 py-3">
-                      <label className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center">
-                        <input
-                          type="checkbox"
-                          className={checkboxClassName}
-                          checked={isSelected}
-                          disabled={listQuery.isFetching}
-                          onChange={() => toggleSelect(job.id)}
-                          aria-label={
-                            t("admin:notifications.table.selectRow", { id: job.id }) ?? "Select"
-                          }
-                        />
-                      </label>
-                    </td>
-                    <td className="px-4 py-3 text-sm text-text-primary">
-                      {formatJobKind(job.kind, t)}
-                    </td>
-                    <td className="max-w-(--w-label-sm) truncate px-4 py-3 font-mono text-sm text-text-primary">
-                      {job.record_id}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-text-secondary">
-                      {job.locale ?? t("admin:notifications.table.localeFallback")}
-                    </td>
-                    <td className="px-4 py-3 text-sm text-text-secondary whitespace-nowrap">
-                      {formatCampusDate(
-                        job.enqueued_at,
-                        { dateStyle: "medium", timeStyle: "short" },
-                        localeCode,
-                        timeZone
-                      )}
-                    </td>
-                    <td className="px-4 py-3 text-sm font-medium tabular-nums text-text-primary">
-                      {job.attempts}
-                    </td>
-                    <td className="max-w-(--w-label-md) px-4 py-3 text-sm text-text-secondary">
-                      <span
-                        className="block max-w-(--w-label-sm) truncate"
-                        title={job.last_error ?? ""}
-                      >
-                        {job.last_error ?? t("admin:notifications.table.noError")}
-                      </span>
-                    </td>
-                    <td className="px-4 py-3 text-right whitespace-nowrap">
-                      <div className="flex justify-end gap-1">
-                        <button
-                          type="button"
-                          onClick={() => retryMutation.mutate([job.id])}
-                          disabled={
-                            listQuery.isFetching ||
-                            retryMutation.isPending ||
-                            purgeMutation.isPending ||
-                            purgeConfirmationIds !== null
-                          }
-                          className={cn(
-                            rowActionClassName,
-                            "text-text-secondary hover:bg-surface-hover hover:text-text-primary focus-visible:ring-brand"
-                          )}
-                          title={t("admin:notifications.actions.retry")}
-                          aria-label={t("admin:notifications.actions.retry")}
-                        >
-                          <RotateCcw className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handlePurgeRow(job.id)}
-                          disabled={
-                            listQuery.isFetching ||
-                            retryMutation.isPending ||
-                            purgeMutation.isPending ||
-                            purgeConfirmationIds !== null
-                          }
-                          className={cn(
-                            rowActionClassName,
-                            "text-error-text hover:bg-error-bg focus-visible:ring-error-text"
-                          )}
-                          title={t("admin:notifications.actions.purge")}
-                          aria-label={t("admin:notifications.actions.purge")}
-                        >
-                          <Trash2 className="h-4 w-4" aria-hidden="true" />
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </AdminTableScroll>
-      </div>
-    )
-  }
 
   return (
     <div className="w-full pb-12">
@@ -610,104 +250,8 @@ export function AdminNotificationsFeature() {
           <div className="mt-6">
             <ReleaseAnnouncementCard />
           </div>
-
-          <SectionCard className="mt-6 gap-0">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div>
-                <h2 className="text-base font-semibold tracking-tight text-text-primary">
-                  {t("admin:notifications.total", { count: total })}
-                </h2>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  onClick={handleRetrySelected}
-                  disabled={disableActions}
-                  variant="outline"
-                  className="flex-1 sm:flex-initial"
-                  // The icon slot keeps the icon on the label's line.
-                  leadingIcon={<RotateCcw className="h-4 w-4" aria-hidden="true" />}
-                >
-                  {t("admin:notifications.actions.retrySelected")}
-                </Button>
-                <Button
-                  onClick={handlePurgeSelected}
-                  disabled={disableActions}
-                  variant="outline"
-                  className="flex-1 text-error-text hover:bg-error-bg sm:flex-initial"
-                  leadingIcon={<Trash2 className="h-4 w-4" aria-hidden="true" />}
-                >
-                  {t("admin:notifications.actions.purgeSelected")}
-                </Button>
-              </div>
-            </div>
-
-            {actionError && (
-              <Alert severity="error" className="mt-4">
-                {actionError}
-              </Alert>
-            )}
-
-            {total > maxBrowsableJobs && (
-              <Alert severity="warning" className="mt-4">
-                {t("admin:notifications.paginationLimitReached", {
-                  available: maxBrowsableJobs,
-                  total,
-                })}
-              </Alert>
-            )}
-            {renderContent()}
-            {total > ADMIN_DEAD_LETTER_PAGE_SIZE && (
-              <div className="mt-4 flex items-center justify-between gap-3">
-                <span aria-live="polite" className="text-sm text-text-secondary">
-                  {t("common:pagination.pageOf", { current: currentPage, total: pageCount })}
-                </span>
-                <div className="flex gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setSelected(new Set())
-                      setDeadLetterOffset((offset) =>
-                        Math.max(0, offset - ADMIN_DEAD_LETTER_PAGE_SIZE)
-                      )
-                    }}
-                    disabled={deadLetterOffset === 0 || listQuery.isFetching}
-                  >
-                    {t("common:pagination.prevPage")}
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      setSelected(new Set())
-                      setDeadLetterOffset((offset) =>
-                        Math.min(ADMIN_DEAD_LETTER_MAX_OFFSET, offset + ADMIN_DEAD_LETTER_PAGE_SIZE)
-                      )
-                    }}
-                    disabled={
-                      !hasNextAdminDeadLetterPage(deadLetterOffset, jobs.length, total) ||
-                      listQuery.isFetching
-                    }
-                  >
-                    {t("common:pagination.nextPage")}
-                  </Button>
-                </div>
-              </div>
-            )}
-          </SectionCard>
         </div>
       </PageFadeIn>
-      <ConfirmDialog
-        open={purgeConfirmationIds !== null}
-        title={t("admin:notifications.confirmPurge.title")}
-        message={t("admin:notifications.confirmPurge.message")}
-        confirmText={t("admin:notifications.actions.purge")}
-        cancelText={t("common:buttons.cancel")}
-        variant="danger"
-        onConfirm={handleConfirmPurge}
-        onCancel={() => setPurgeConfirmationIds(null)}
-        isLoading={purgeMutation.isPending}
-      />
     </div>
   )
 }

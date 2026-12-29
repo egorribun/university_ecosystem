@@ -108,10 +108,3 @@ export const pushConsentStorage = new StorageItem<"granted" | "denied">("push-no
 // the push code and by the sign-out that has to work without it (push/sessionPush.ts).
 export const pushSubStorage = new StorageItem<unknown>("push:last_payload")
 export const pushOwnerStorage = new StorageItem<string>("push:last_owner")
-// Only non-PII fields may be stored here.
-// NEVER add: email, phone, role, permissions, address.
-// See: OWASP WSTG-SESS-09 — sensitive data in localStorage.
-// The actual profile cache (ecosystem.profile.cache.vN) is written by
-// useProfileSync.ts which enforces its own allowlist; this key is kept for
-// legacy consumers only and must not be written with sensitive user data.
-export const profileCacheStorage = new StorageItem<unknown>("sub-profile-cache")

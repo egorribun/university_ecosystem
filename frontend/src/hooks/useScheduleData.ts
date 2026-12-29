@@ -32,13 +32,18 @@ import {
   monthDayNumbers,
 } from "@/components/schedule/scheduleUtils"
 import { detectConflicts } from "@/utils/scheduleConflicts"
-import { nowParity } from "@/utils/scheduleUtils"
-import { getDatabaseLazily, type ScheduleDoc } from "@/db/lazy"
+import {
+  calendarDateParity,
+  calendarWeekStart,
+  nowParity,
+  offsetWeekStart,
+} from "@/utils/scheduleUtils"
 import { useScheduleConfig } from "./useScheduleConfig"
 import { useScheduleTime } from "./useScheduleTime"
 import { useScheduleClock } from "./useScheduleClock"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
-import { getCampusClockParts } from "@/utils/campusTimezone"
+import { getCampusClockParts, getCampusToday } from "@/utils/campusTimezone"
+import { useWeekOffset } from "@/stores/scheduleUIStore"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { getQueryCacheIdentity } from "@/app/queryClient"
 import {
@@ -48,6 +53,17 @@ import {
   isCurrentBrowserSession,
 } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+
+type Parity = "odd" | "even"
+
+/**
+ * The person's own parity: chosen by hand for every week (`weekStart` null), or
+ * that of a date picked in the mini-calendar, for the week of that date only.
+ */
+type ParityChoice = { parity: Parity; weekStart: number | null }
+
+const parityInWeek = (choice: ParityChoice | null, weekStart: number) =>
+  choice && (choice.weekStart ?? weekStart) === weekStart ? choice.parity : null
 
 export type ScheduleUpdateReceipt = {
   schedule: Lesson[]
@@ -127,17 +143,29 @@ export function useScheduleData() {
   const nowTick = useScheduleClock()
   const timeZone = useCampusTimezone()
   const automaticParity = timeZone ? nowParity(nowTick, timeZone) : null
-  const [parityOverride, setParityOverride] = useState<"odd" | "even" | null>(null)
-  const currentParity = parityOverride ?? automaticParity
+  const weekOffset = useWeekOffset()
+  const shownWeekStart = offsetWeekStart(getCampusToday(nowTick, timeZone), weekOffset)
+  const [parityChoice, setParityChoice] = useState<ParityChoice | null>(null)
+  const currentParity = parityInWeek(parityChoice, shownWeekStart) ?? automaticParity
   // Even choosing the current value is an explicit choice, not automatic mode.
-  const setCurrentParity = useCallback<Dispatch<SetStateAction<"odd" | "even">>>(
+  const setCurrentParity = useCallback<Dispatch<SetStateAction<Parity>>>(
     (next) => {
-      setParityOverride((previous) => {
-        const effectivePrevious = previous ?? automaticParity ?? "odd"
-        return typeof next === "function" ? next(effectivePrevious) : next
+      setParityChoice((previous) => {
+        const effectivePrevious = parityInWeek(previous, shownWeekStart) ?? automaticParity ?? "odd"
+        const parity = typeof next === "function" ? next(effectivePrevious) : next
+        return { parity, weekStart: null }
       })
     },
-    [automaticParity]
+    [automaticParity, setParityChoice, shownWeekStart]
+  )
+  const showDateParity = useCallback(
+    (date: Date) => {
+      setParityChoice({
+        parity: calendarDateParity(date.getFullYear(), date.getMonth(), date.getDate()),
+        weekStart: calendarWeekStart(date),
+      })
+    },
+    [setParityChoice]
   )
 
   // ── Config (i18n weekdays + lesson types) ──────────
@@ -261,56 +289,6 @@ export function useScheduleData() {
     () => normalizeLessons(groupScheduleRaw),
     [groupScheduleRaw, normalizeLessons]
   )
-
-  // ── Persist Schedule to RxDB for Offline Access ─────
-  useEffect(() => {
-    if (!anonymous && activeGroupId && groupScheduleRaw.length > 0) {
-      let active = true
-      const ownsSession = captureSessionEpoch()
-      const scope = scheduleQueryScope
-      const revision = scope?.revision()
-      getDatabaseLazily()
-        .then((db) => {
-          if (
-            !active ||
-            !ownsSession() ||
-            !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) ||
-            (scope && revision !== undefined && !scope.isCurrent(revision))
-          )
-            return
-          const docs: ScheduleDoc[] = groupScheduleRaw.map((lesson: Record<string, unknown>) => ({
-            id: String(lesson.id ?? ""),
-            group_id: activeGroupId,
-            subject:
-              typeof lesson.subject === "string"
-                ? lesson.subject
-                : lesson.subject && typeof lesson.subject === "object" && "name" in lesson.subject
-                  ? String((lesson.subject as { name?: unknown }).name ?? "")
-                  : String(lesson.subject ?? ""),
-            teacher:
-              typeof lesson.teacher === "string"
-                ? lesson.teacher
-                : lesson.teacher && typeof lesson.teacher === "object" && "name" in lesson.teacher
-                  ? String((lesson.teacher as { name?: unknown }).name ?? "")
-                  : String(lesson.teacher ?? ""),
-            room: typeof lesson.room === "string" ? lesson.room : String(lesson.room ?? ""),
-            building:
-              typeof lesson.building === "string" ? lesson.building : String(lesson.building ?? ""),
-            weekday: String(lesson.weekday ?? ""),
-            start_time: String(lesson.start_time ?? ""),
-            end_time: String(lesson.end_time ?? ""),
-            parity: String(lesson.parity ?? "both"),
-            lesson_type: String(lesson.lesson_type ?? "lecture"),
-            updated_at: new Date().toISOString(),
-          }))
-          db.schedule.bulkUpsert(docs).catch(() => {})
-        })
-        .catch(() => {})
-      return () => {
-        active = false
-      }
-    }
-  }, [activeGroupId, anonymous, confirmedOwner, groupScheduleRaw, isHydrated, scheduleQueryScope])
 
   // ── Auto-select group based on user role ───────────
   // Dispatch only for an empty selection: a no-op update stays queued and can
@@ -464,6 +442,7 @@ export function useScheduleData() {
     setSelectedGroup,
     currentParity,
     setCurrentParity,
+    showDateParity,
     schedule: filteredSchedule,
     rawSchedule: groupSchedule,
     isLoading: groupsQuery.isLoading || scheduleQuery.isLoading,

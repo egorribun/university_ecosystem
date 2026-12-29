@@ -131,13 +131,13 @@ async def test_get_events_cursor_page_builds_next_cursor_without_total(
         EventSearchResultDTO(event=_event(), participant_count=3, user_attendance=None),
     ]
 
-    result = await service.get_events(cursor="opaque", limit=1, locale="en")
+    cursor = f"1800000000000000:{uuid4()}"
+    result = await service.get_events(cursor=cursor, limit=1, locale="en")
 
     assert result.total is None
     assert result.has_more is True
     assert result.next_cursor is not None
     repo.count_search_events.assert_not_awaited()
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 
@@ -156,7 +156,6 @@ async def test_get_events_non_active_first_page_uses_total_count(event_service_c
     assert kwargs["event_type"] == ""
     assert kwargs["location"] == ""
     assert kwargs["is_active"] is False
-    repo.count_upcoming.assert_not_awaited()
     repo.count.assert_not_awaited()
 
 
@@ -288,12 +287,9 @@ async def test_delete_event_keeps_committed_deletion_when_image_storage_fails(
 
     uow.commit.side_effect = commit
 
-    with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()),
-        patch(
-            "app.services.event_service.delete_unreferenced_owned_event_image",
-            side_effect=fail_image_delete,
-        ),
+    with patch(
+        "app.services.event_service.delete_unreferenced_owned_event_image",
+        side_effect=fail_image_delete,
     ):
         deleted = await service.delete_event(event.id)
 
@@ -390,7 +386,6 @@ def collaborators():
             f"{_SERVICE}.events_cache_version",
             new=MagicMock(increment=AsyncMock()),
         ),
-        patch(f"{_SERVICE}.record_event_registration"),
         patch(
             f"{_SERVICE}.attendance_tokens.issue_token",
             side_effect=lambda attendance: f"proof-{attendance.id}",
@@ -580,7 +575,7 @@ async def test_retitling_an_event_does_not_recheck_its_stored_times(
 
 
 @pytest.mark.asyncio
-async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
+async def test_deleted_event_loses_its_row_and_reports_leftovers(
     event_service_closure,
 ):
     service, _, repo = event_service_closure
@@ -589,7 +584,6 @@ async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
     repo.get_event_file_urls.return_value = ["/static/event_files/agenda.pdf"]
 
     with (
-        patch("app.services.search_indexer.remove_document", new=AsyncMock()) as remove,
         patch(
             f"{_SERVICE}.delete_unreferenced_owned_event_image",
             side_effect=OSError("disk"),
@@ -599,7 +593,7 @@ async def test_deleted_event_leaves_the_search_index_and_reports_leftovers(
     ):
         assert await service.delete_event(event.id) is True
 
-    remove.assert_awaited_once_with("events", event.id)
+    repo.delete.assert_awaited_once_with(event.id)
     assert [
         (e["event"], e["log_level"], e["exception_type"], e["object_ref"])
         for e in events

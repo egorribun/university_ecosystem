@@ -5,6 +5,8 @@
  * We map those values to color-coded categories.
  */
 
+import { resolveCategoryMeta } from "@/utils/categoryMeta"
+
 export type EventCategory =
   "lecture" | "seminar" | "conference" | "workshop" | "social" | "sport" | "other"
 
@@ -78,8 +80,7 @@ export function inferEventCategory(eventType: string | null | undefined): EventC
 
 /** Get display metadata for a category */
 export function getCategoryMeta(category: EventCategory) {
-  const rule = RULES.find((r) => r.id === category) ?? FALLBACK
-  return { labelKey: rule.labelKey, color: rule.color }
+  return resolveCategoryMeta(category, RULES, FALLBACK)
 }
 
 /** All available categories for filter UI */

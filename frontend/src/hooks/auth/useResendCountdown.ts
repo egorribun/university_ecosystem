@@ -14,11 +14,12 @@ export function useResendCountdown(availableAt: string | null | undefined): numb
     setNow(Date.now())
   }, [availableAt])
 
+  // Each tick arms the next one, also a tick that leaves the number unchanged.
   useEffect(() => {
     if (seconds === 0) return
     const timer = window.setTimeout(() => setNow(Date.now()), 1000)
     return () => window.clearTimeout(timer)
-  }, [seconds])
+  }, [now, seconds])
 
   return seconds
 }

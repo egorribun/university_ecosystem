@@ -9,7 +9,6 @@ import { AuthProvider } from "./contexts/AuthContext"
 import { MessengerShellProvider } from "./contexts/MessengerShellProvider"
 import { LanguageProvider } from "./contexts/LanguageContext"
 import { GlobalHapticsListener } from "./components/ui/GlobalHapticsListener"
-import { RxDBProvider } from "./db/RxDBContext"
 
 interface AppProvidersProps {
   children: ReactNode
@@ -31,17 +30,15 @@ export function getAppProvidersSnapshot(): null {
 
 function ProvidersInner({ children }: AppProvidersProps) {
   return (
-    <RxDBProvider autoInitialize={false}>
-      <LiveRegionProvider>
-        <AppShellProvider>
-          <AuthProvider>
-            <MessengerShellProvider>
-              <ErrorBoundary>{children}</ErrorBoundary>
-            </MessengerShellProvider>
-          </AuthProvider>
-        </AppShellProvider>
-      </LiveRegionProvider>
-    </RxDBProvider>
+    <LiveRegionProvider>
+      <AppShellProvider>
+        <AuthProvider>
+          <MessengerShellProvider>
+            <ErrorBoundary>{children}</ErrorBoundary>
+          </MessengerShellProvider>
+        </AuthProvider>
+      </AppShellProvider>
+    </LiveRegionProvider>
   )
 }
 

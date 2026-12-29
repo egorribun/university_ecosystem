@@ -132,7 +132,6 @@ _PII_FIELD_NAMES = frozenset(
         "revocation_redis_url",
         "rate_limit_storage_uri",
         "nats_url",
-        "cwv_manual_tester_user_ids",
         "internal_signature",
         "x_internal_signature",
         "otp",
@@ -876,14 +875,8 @@ def is_logger_enabled(logger: Any, level: int) -> bool:
     return bool(logger.isEnabledFor(level))
 
 
-def clear_context() -> None:
-    """Clear all bound context variables."""
-    structlog.contextvars.clear_contextvars()
-
-
 __all__ = [
     "bind_context",
-    "clear_context",
     "configure_logging",
     "get_logger",
     "get_stdlib_logger",

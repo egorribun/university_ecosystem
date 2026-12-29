@@ -48,7 +48,7 @@ function expectSingleReplayMessageHandlers(container: {
       listener({
         data: {
           type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-          store: "pending-mutations",
+          store: "pending-reports",
           reason: "status-403",
         },
         source: controller,
@@ -57,7 +57,7 @@ function expectSingleReplayMessageHandlers(container: {
     }
     expect(reply).toHaveBeenCalledExactlyOnceWith(null)
     expect(report).toHaveBeenCalledExactlyOnceWith({
-      store: "pending-mutations",
+      store: "pending-reports",
       reason: "status-403",
     })
   } finally {
@@ -1144,10 +1144,14 @@ describe("registerServiceWorker", () => {
         return registration
       })
 
+      // Every step here is a promise: all of them run without a clock.
+      const promisesSettled = async () => {
+        for (let step = 0; step < 50; step += 1) await Promise.resolve()
+      }
       await fresh.listening()
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await promisesSettled()
       fresh.change("installed")
-      await new Promise((resolve) => setTimeout(resolve, 0))
+      await promisesSettled()
       expect(settled).toBe(false)
 
       fresh.change("activated")

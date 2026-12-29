@@ -363,6 +363,11 @@ os.environ.setdefault(
     f"pytest-kek:{base64.urlsafe_b64encode(b'k' * 32).decode('ascii').rstrip('=')}",
 )
 os.environ.setdefault("MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID", "pytest-kek")
+os.environ.setdefault(
+    "MFA_TRUSTED_DEVICE_HMAC_KEYS",
+    f"test-primary:{base64.urlsafe_b64encode(b't' * 32).decode('ascii').rstrip('=')}",
+)
+os.environ.setdefault("MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID", "test-primary")
 
 Path(os.environ.get("STATIC_DIR", "app/test-static")).mkdir(parents=True, exist_ok=True)
 
@@ -375,7 +380,6 @@ pytest_plugins = [
     "tests.fixtures.auth.mfa_fixtures",
     "tests.fixtures.services.service_fixtures",
     "tests.fixtures.services.notification_fixtures",
-    "tests.fixtures.services.websocket_fixtures",
 ]
 
 
@@ -659,11 +663,10 @@ async def clear_redis_between_tests(
     This prevents rate limits and cache data from leaking between tests.
     """
     await mock_global_redis.flushall()
-    from app.core.ratelimit import clear_delay_memory, clear_memory_state
+    from app.core.ratelimit import clear_memory_state
     from app.core.ratelimit.circuit_breaker import get_circuit_breaker
 
     clear_memory_state()
-    clear_delay_memory()
     # The rate-limit circuit breaker is a process-wide singleton.  Mutation
     # clean-test unions run many otherwise independent tests in one process;
     # an earlier Redis-failure scenario must not force later memory/Redis
@@ -783,10 +786,6 @@ def link_dishka_auth_to_legacy_auth():
         (
             auth_deps.get_current_user_optional,
             auth_deps.get_current_user_optional_from_dishka,
-        ),
-        (
-            auth_deps.get_current_admin_user,
-            auth_deps.get_current_admin_user_from_dishka,
         ),
     )
     original = app.dependency_overrides
@@ -934,7 +933,7 @@ def mock_spicedb_permissions():
     from app.api.deps.auth import get_permission_checker
 
     app.dependency_overrides[get_permission_checker] = lambda: mock_checker
-    # GraphQL context resolves PermissionChecker directly from Dishka, while
+    # Some callers resolve PermissionChecker directly from Dishka, while
     # REST handlers use the legacy get_permission_checker dependency. Keep the
     # same fail-safe mock on both entry points so tests that temporarily swap a
     # narrow provider container cannot leak an authorization gap into a later
@@ -1602,13 +1601,6 @@ def injected_request(**provided: Any) -> Any:
     )
 
 
-@pytest.fixture
-def injected_request_factory():
-    """Fixture form of :func:`injected_request` for tests that prefer injection."""
-
-    return injected_request
-
-
 async def call_injected(endpoint: Any, *args: Any, **kwargs: Any) -> Any:
     """Call a ``@inject`` endpoint directly, wiring the container for it.
 
@@ -1812,7 +1804,9 @@ class _ProvidableTypes(dict):
         "app.services.schedule_service",
         "app.services.group_service",
         "app.services.notification_service",
-        "app.services.user_service",
+        "app.services.user.compliance_service",
+        "app.services.user.media_service",
+        "app.services.user.profile_service",
         "app.services.chat.query_service",
         "app.services.chat.creation_service",
         "app.services.chat.command_service",
@@ -1839,35 +1833,6 @@ class _ProvidableTypes(dict):
 
 
 _PROVIDABLE_TYPES = _ProvidableTypes()
-
-
-@pytest.fixture
-def dishka_override(app):
-    """Install container overrides for a test, restoring them at teardown.
-
-    The fixture form of :func:`dishka_overrides`, for tests that used to write
-    ``app.dependency_overrides[get_x_service] = lambda: svc`` and have no
-    convenient place for a ``with`` block.  Call it as
-    ``dishka_override(NewsService=service)``; repeated calls accumulate.
-    """
-
-    from app.core.di_provider import create_dishka_container
-
-    previous = getattr(app.state, "dishka_container", None)
-    installed: dict[str, Any] = {}
-
-    def install(**provides: Any) -> None:
-        installed.update(provides)
-        app.state.dishka_container = create_dishka_container(
-            overrides=(
-                *test_session_overrides(app),
-                *_override_providers(**installed),
-            )
-        )
-
-    yield install
-
-    app.state.dishka_container = previous
 
 
 _ACTIVE_DISHKA_OVERRIDES: dict[str, Any] = {}

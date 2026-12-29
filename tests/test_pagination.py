@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import app.models as models
 from app.repositories.unit_of_work import uow_from_session
 from app.utils.pagination import (
-    decode_cursor,
     decode_datetime_cursor,
     encode_datetime_cursor,
 )
@@ -356,12 +355,6 @@ class TestPaginatedNewsSchema:
 
 class TestGenericPagination:
     """Tests for generic paginate_cursor function."""
-
-    def test_decode_cursor_failures(self):
-        """Test decode_cursor with invalid inputs."""
-        assert decode_cursor("") == ""
-        assert decode_cursor("invalid-base64") == ""
-        assert decode_cursor("!!!!") == ""
 
     def test_decode_datetime_cursor_edges(self):
         """Test decode_datetime_cursor with edge cases."""

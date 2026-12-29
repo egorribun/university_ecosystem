@@ -23,14 +23,6 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { createTestQueryClient, renderWithRouter } from "@/tests/helpers/renderWithRouter"
 import { testUser } from "@/tests/mocks/handlers"
 import type { User } from "@/types/User"
-import { lessonNoteId } from "@/utils/accountLocalData"
-
-interface SavedNoteRow {
-  id: string
-  lesson_id: string
-  text: string
-  updated_at: number
-}
 
 interface ScheduleFixtureState {
   authUser: User | null
@@ -65,7 +57,6 @@ interface ScheduleFixtureState {
   mobile: boolean
   reducedMotion: boolean
   isolateTranslations: boolean
-  savedNotes: SavedNoteRow[]
 }
 
 const DEFAULT_USER: User = {
@@ -149,7 +140,6 @@ function createDefaultState(): ScheduleFixtureState {
     mobile: false,
     reducedMotion: true,
     isolateTranslations: false,
-    savedNotes: [],
   }
 }
 
@@ -270,26 +260,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 vi.mock("@/hooks/useScrollToElement", () => ({
   useScrollToElement: vi.fn(),
 }))
-
-// Bounded: a load that restarts without end stops at an open that never settles.
-const databaseOpens = vi.hoisted(() => ({ count: 0 }))
-vi.mock("@/db/lazy", () => {
-  const open = async () => ({
-    schedule: { bulkUpsert: async () => undefined },
-    notes: {
-      find: (query?: { selector?: { id?: { $in?: string[] } } }) => ({
-        exec: async () => {
-          const requested = new Set(query?.selector?.id?.$in ?? [])
-          return fixture.getSnapshot().savedNotes.filter((row) => requested.has(row.id))
-        },
-      }),
-    },
-  })
-  return {
-    getDatabaseLazily: (): unknown =>
-      ++databaseOpens.count > 1000 ? new Promise(() => {}) : open(),
-  }
-})
 
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -418,7 +388,6 @@ function openGoogleCalendarMenuItem() {
 
 describe("Schedule page orchestration and filtering", () => {
   beforeEach(() => {
-    databaseOpens.count = 0
     localStorage.clear()
     localStorage.setItem("ue:language", "en")
     acceptBrowserSessionGeneration()
@@ -426,7 +395,6 @@ describe("Schedule page orchestration and filtering", () => {
     useAuthStore.setState({ user: DEFAULT_USER, loading: false })
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -441,7 +409,6 @@ describe("Schedule page orchestration and filtering", () => {
     useAuthStore.setState({ user: null, loading: true })
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -547,38 +514,6 @@ describe("Schedule page orchestration and filtering", () => {
 
     const panel = screen.getByRole("tabpanel")
     expect(within(panel).queryByText("Great day! All lessons complete")).not.toBeInTheDocument()
-  })
-
-  it("loads note indicators for lessons that arrive after the initial schedule render", async () => {
-    const incomingLesson: Lesson = {
-      ...MONDAY_LESSON,
-      id: "lesson-with-note",
-      subject: "Quantum Mechanics",
-    }
-    updateFixture({
-      schedule: [MONDAY_LESSON],
-      rawSchedule: [MONDAY_LESSON],
-      savedNotes: [
-        {
-          id: lessonNoteId(DEFAULT_USER.id, incomingLesson.id),
-          lesson_id: incomingLesson.id,
-          text: "Bring lab notebook",
-          updated_at: 1_700_000_000_000,
-        },
-      ],
-    })
-
-    await renderSchedule()
-    expect(screen.queryByTitle("Has a note")).not.toBeInTheDocument()
-
-    act(() => {
-      updateFixture({
-        schedule: [incomingLesson],
-        rawSchedule: [incomingLesson],
-      })
-    })
-
-    expect(await screen.findByTitle("Has a note")).toBeInTheDocument()
   })
 
   it("suppresses open scoped dialogs when identity becomes unconfirmed without a group change", async () => {

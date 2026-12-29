@@ -9,7 +9,7 @@ from fastapi import FastAPI
 
 import app.core.lifespan as lifecycle
 import app.workers.cdc_outbox as cdc
-from app.core.events import UserCreated
+from app.core.events import EventUpdated
 
 # The operator-facing message is the deferral contract; pin it exactly so a
 # reworded or truncated fragment cannot silently drop the remediation advice.
@@ -101,7 +101,7 @@ async def test_keepalive_reports_only_the_successful_delivery_checkpoint() -> No
     with (
         patch.object(worker._decoder, "decode", return_value=record),
         patch.object(
-            worker, "dispatch_insert_record", new=AsyncMock(return_value=UserCreated())
+            worker, "dispatch_insert_record", new=AsyncMock(return_value=EventUpdated())
         ),
     ):
         await worker.process_wal_message(b"insert")

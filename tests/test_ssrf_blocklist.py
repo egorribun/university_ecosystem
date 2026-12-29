@@ -9,7 +9,6 @@ import pytest
 from app.core.ssrf import (
     validate_and_resolve,
     validate_public_https_url,
-    validate_url_not_internal,
 )
 
 
@@ -32,7 +31,7 @@ class TestSSRFBlocklist:
     )
     def test_blocks_internal_ips(self, url: str) -> None:
         with pytest.raises(ValueError, match="SSRF blocked"):
-            validate_url_not_internal(url)
+            validate_and_resolve(url)
 
     @pytest.mark.parametrize(
         "url",
@@ -46,26 +45,7 @@ class TestSSRFBlocklist:
         # Exercise the real address classifier without depending on live DNS.
         public_answer = [(2, 1, 6, "", ("93.184.216.34", 443))]
         with patch("app.core.ssrf.socket.getaddrinfo", return_value=public_answer):
-            assert (validate_url_not_internal(url)) is None
-
-    def test_rejects_empty_hostname(self) -> None:
-        with pytest.raises(ValueError, match="no hostname"):
-            validate_url_not_internal("not-a-url")
-
-    def test_dns_failure_is_fail_closed(self) -> None:
-        """DNS failure MUST raise ValueError (fail-closed).
-
-        Previously this was fail-open (silently returned), allowing SSRF when
-        an attacker controlled a hostname with intermittent DNS responses.
-        """
-        import socket
-
-        with patch(
-            "app.core.ssrf.socket.getaddrinfo",
-            side_effect=socket.gaierror("Name resolution failed"),
-        ):
-            with pytest.raises(ValueError, match="DNS resolution failed"):
-                validate_url_not_internal("https://attacker-controlled.example.com/")
+            assert validate_and_resolve(url) == [("93.184.216.34", 443)]
 
     @pytest.mark.parametrize(
         "url",
@@ -195,49 +175,28 @@ class TestSSRFErrorDetailsAndBoundaries:
     def test_public_https_url_allows_valid_port_boundaries(self, url: str) -> None:
         assert validate_public_https_url(url) is None
 
-    def test_check_resolved_reports_offending_address_value(self) -> None:
-        import socket
-
-        from app.core.ssrf import _check_resolved
-
-        resolved = [
+    @pytest.mark.parametrize(
+        ("answers", "expected_message"),
+        [
             (
-                socket.AF_INET,
-                socket.SOCK_STREAM,
-                socket.IPPROTO_TCP,
-                "",
-                ("bad-ip", 443),
-            )
-        ]
-        with pytest.raises(ValueError) as exc_info:
-            _check_resolved("example.test", resolved)
-        message = str(exc_info.value)
-        assert "'bad-ip'" in message
-        assert "not a valid IP" in message
-
-    def test_validate_url_not_internal_exact_messages(self) -> None:
-        import socket
-
-        with pytest.raises(ValueError) as exc_info:
-            validate_url_not_internal("not-a-url")
-        assert str(exc_info.value) == "URL has no hostname"
-
-        resolved = [
+                [(2, 1, 6, "", ("10.0.0.1", 443))],
+                "SSRF blocked: example.test resolves to internal IP 10.0.0.1",
+            ),
             (
-                socket.AF_INET,
-                socket.SOCK_STREAM,
-                socket.IPPROTO_TCP,
-                "",
-                ("10.0.0.1", 443),
-            )
-        ]
-        with patch("app.core.ssrf.socket.getaddrinfo", return_value=resolved):
+                [(2, 1, 6, "", ("bad-ip", 443))],
+                "SSRF blocked: unparseable address from DNS for example.test",
+            ),
+            ([], "SSRF blocked: no valid addresses for example.test"),
+        ],
+        ids=["internal", "unparseable", "empty"],
+    )
+    def test_validate_and_resolve_exact_messages(
+        self, answers: list, expected_message: str
+    ) -> None:
+        with patch("app.core.ssrf.socket.getaddrinfo", return_value=answers):
             with pytest.raises(ValueError) as exc_info:
-                validate_url_not_internal("https://example.test/")
-        assert (
-            str(exc_info.value)
-            == "SSRF blocked: example.test resolves to internal IP 10.0.0.1"
-        )
+                validate_and_resolve("https://example.test/")
+        assert str(exc_info.value) == expected_message
 
     def test_validate_and_resolve_default_http_port_and_empty_host_message(
         self,

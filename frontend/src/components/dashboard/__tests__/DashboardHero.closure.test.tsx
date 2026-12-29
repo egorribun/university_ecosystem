@@ -79,8 +79,6 @@ const baseProps = {
   hh: "09",
   mm: "15",
   dateStr: "Monday, 3 August",
-  isNarrow: false,
-  prefersReducedMotion: false,
 }
 
 describe("DashboardHero closure", () => {
@@ -131,16 +129,10 @@ describe("DashboardHero closure", () => {
     expect(document.querySelector(".animate-dash-colon-blink")).toBeNull()
   })
 
-  it("renders the reduced narrow fallback without optional decorations", () => {
+  it("renders the fallback without optional decorations", () => {
     // Sunday 2 August 2026 still belongs to ISO week 31 (odd).
     const { container } = render(
-      <DashboardHero
-        {...baseProps}
-        time={new Date(2026, 7, 2, 9, 15)}
-        user={null}
-        isNarrow
-        prefersReducedMotion
-      />
+      <DashboardHero {...baseProps} time={new Date(2026, 7, 2, 9, 15)} user={null} />
     )
 
     expect(screen.getByRole("heading", { name: "Good morning!" })).toBeInTheDocument()

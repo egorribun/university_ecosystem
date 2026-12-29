@@ -8,7 +8,7 @@ from httpx import AsyncClient
 from pydantic import ValidationError
 
 import app.models as models
-from app.api.deps import get_current_admin_user
+from app.api.deps import get_current_admin_user_from_dishka
 from app.main import app
 from app.schemas import schemas
 from tests.conftest import install_dishka_override
@@ -67,7 +67,7 @@ async def test_news_patch_rejects_null_required_field_before_the_service(
     admin.role = "admin"
     service = AsyncMock()
     install_dishka_override(app, NewsService=service)
-    app.dependency_overrides[get_current_admin_user] = lambda: admin
+    app.dependency_overrides[get_current_admin_user_from_dishka] = lambda: admin
 
     response = await async_client.patch(f"/news/{uuid.uuid4()}", json={field: None})
 

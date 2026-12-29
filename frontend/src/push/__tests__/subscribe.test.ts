@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { PROFILE_CACHE_STORAGE_KEY } from "@/hooks/auth/useProfileSync"
 
 vi.unmock("@/push/subscribe")
 
@@ -111,7 +112,7 @@ describe("subscribe", () => {
     })
 
     it("uses only the confirmed authenticated user, never the profile cache, for topics", () => {
-      vi.spyOn(storageMod.profileCacheStorage, "get").mockReturnValue({ data: { id: "owner-a" } })
+      localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
       const topics = { shared: ["system"], perUser: { "owner-a": ["news"], "owner-b": ["events"] } }
 
       authStore.setState({ user: { id: "owner-b" }, loading: false })
@@ -147,6 +148,7 @@ describe("subscribe", () => {
         mod.parseStoredTopics({ shared: undefined, topics: [" legacy ", "legacy", ""] })
       ).toEqual(["legacy"])
       expect(mod.parseStoredTopics([" topic ", null, "", "topic"])).toEqual(["topic"])
+      expect(mod.parseStoredTopics(['"topic"'])).toEqual(['"topic"'])
       expect(mod.parseStoredTopics(42)).toBeUndefined()
       expect(mod.parseStoredTopics({ shared: ["fallback"] }, { userId: " " })).toEqual(["fallback"])
       expect(mod.parseStoredTopics({}, { userId: {} as any })).toBeUndefined()
@@ -398,14 +400,6 @@ describe("subscribe", () => {
       expect(mod.hasPushConsent()).toBe(false)
     })
 
-    it("names the storage entry that holds push consent", () => {
-      mod.setPushConsent(true)
-
-      expect(JSON.parse(localStorage.getItem(mod.PUSH_CONSENT_STORAGE_KEY) ?? "null")).toBe(
-        "granted"
-      )
-    })
-
     it("does not look up a service worker before browser permission is granted", async () => {
       vi.stubGlobal("Notification", { permission: "default" })
 
@@ -579,6 +573,21 @@ describe("subscribe", () => {
   })
 
   describe("resolveServiceWorkerRegistration", () => {
+    // The on-demand registration belongs to the production build, as in main.tsx.
+    beforeEach(() => {
+      vi.stubEnv("PROD", true)
+    })
+
+    it("does not register a worker outside a production build", async () => {
+      // The development server serves no `/sw.js`.
+      vi.stubEnv("PROD", false)
+      mockSWContainer.ready = Promise.resolve(null)
+
+      await expect(mod.resolveServiceWorkerRegistration()).resolves.toBeNull()
+      expect(registerServiceWorker).not.toHaveBeenCalled()
+      expect(mockSWContainer.getRegistration).toHaveBeenCalledTimes(2)
+    })
+
     it("returns immediate registration if provided", async () => {
       const dummyReg: any = {}
       const res = await mod.resolveServiceWorkerRegistration(dummyReg)
@@ -686,6 +695,19 @@ describe("subscribe", () => {
         "Failed to get service worker registration after timeout",
         () => expect(mod.resolveServiceWorkerRegistration()).resolves.toBeNull()
       )
+    })
+
+    it("registers the worker itself once readiness has not arrived in two seconds", async () => {
+      const { registerServiceWorker } = await import("../register-sw")
+      mockSWContainer.ready = new Promise(() => {})
+
+      const pending = mod.resolveServiceWorkerRegistration()
+      await vi.advanceTimersByTimeAsync(1_999)
+      expect(registerServiceWorker).not.toHaveBeenCalled()
+      await vi.advanceTimersByTimeAsync(1)
+
+      await expect(pending).resolves.toBeNull()
+      expect(registerServiceWorker).toHaveBeenCalledOnce()
     })
   })
 
@@ -1704,112 +1726,11 @@ describe("subscribe", () => {
     })
   })
 
-  describe("unsubscribePush", () => {
-    const seedPushLocals = () => {
-      mod.setPushConsent(true)
-      localStorage.setItem("push:last_payload", JSON.stringify({ endpoint: "http://endpoint" }))
-      localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
-      localStorage.setItem("push:last_topics", JSON.stringify(["news"]))
-    }
-    const expectPushLocalsCleared = () => {
-      expect(mod.hasPushConsent()).toBe(false)
-      expect(localStorage.getItem("push:last_payload")).toBeNull()
-      expect(localStorage.getItem("push:last_owner")).toBeNull()
-      expect(mod.getPersistedTopics()).toBeUndefined()
-    }
-
-    it("unsubscribes and cleans up local storage flags", async () => {
-      const unsubscribeSpy = vi.fn().mockResolvedValue(true)
-      const mockSub = {
-        endpoint: "http://endpoint",
-        unsubscribe: unsubscribeSpy,
-      }
-      const mockReg = {
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue(mockSub),
-        },
-      }
-      mockSWContainer.getRegistration.mockResolvedValue(mockReg)
-
-      seedPushLocals()
-
-      const result = await mod.unsubscribePush()
-      expect(result).toBe(true)
-      expect(deleteSubscription).toHaveBeenCalledWith("http://endpoint")
-      expect(unsubscribeSpy).toHaveBeenCalled()
-      expectPushLocalsCleared()
-    })
-
-    it("still unsubscribes locally when server deletion fails", async () => {
-      const unsubscribeSpy = vi.fn().mockResolvedValue(true)
-      const mockSub = {
-        endpoint: "http://endpoint",
-        unsubscribe: unsubscribeSpy,
-      }
-      const mockReg = {
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue(mockSub),
-        },
-      }
-      mockSWContainer.getRegistration.mockResolvedValue(mockReg)
-      vi.mocked(deleteSubscription).mockRejectedValue(new Error("server unavailable"))
-
-      await withExpectedConsole("warn", "Failed to delete push subscription on server", () =>
-        expect(mod.unsubscribePush()).resolves.toBe(false)
-      )
-      expect(unsubscribeSpy).toHaveBeenCalledOnce()
-    })
-
-    it("clears local state and returns false when service workers are unavailable", async () => {
-      seedPushLocals()
-      vi.stubGlobal("navigator", {})
-      const registration = { pushManager: { getSubscription: vi.fn() } }
-
-      await expect(mod.unsubscribePush({ registration })).resolves.toBe(false)
-      expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
-      expectPushLocalsCleared()
-    })
-
-    it("clears local state and returns true when no active subscription exists", async () => {
-      seedPushLocals()
-      const mockReg = {
-        pushManager: {
-          getSubscription: vi.fn().mockResolvedValue(null),
-        },
-      }
-
-      await expect(mod.unsubscribePush({ registration: mockReg })).resolves.toBe(true)
-      expectPushLocalsCleared()
-    })
-
-    it("clears local state and returns false when registration cannot be resolved", async () => {
-      mockSWContainer.getRegistration.mockResolvedValue(null)
-      await expect(mod.unsubscribePush()).resolves.toBe(false)
-    })
-
-    it("preserves consent on request and handles endpoint-free subscriptions", async () => {
-      mod.setPushConsent(true)
-      localStorage.setItem("push:last_topics", JSON.stringify(["news"]))
-      const subscription = { endpoint: "", unsubscribe: vi.fn().mockResolvedValue(true) }
-      const registration = {
-        pushManager: { getSubscription: vi.fn().mockResolvedValue(subscription) },
-      }
-
-      await expect(
-        mod.unsubscribePush({ registration, preserveConsent: true, preserveTopics: true })
-      ).resolves.toBe(true)
-
-      expect(deleteSubscription).not.toHaveBeenCalled()
-      expect(mod.hasPushConsent()).toBe(true)
-      expect(mod.getPersistedTopics()).toEqual(["news"])
-    })
-  })
-
   describe("softSyncPushSubscription", () => {
     it("never sends another account's cached topics during an ownership transfer", async () => {
       const { useAuthStore } = await import("@/stores/useAuthStore")
       useAuthStore.setState({ user: { id: "owner-b" } as any, loading: false })
-      vi.spyOn(storageMod.profileCacheStorage, "get").mockReturnValue({ data: { id: "owner-a" } })
+      localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
       localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
       localStorage.setItem(
         "push:last_topics",
@@ -1824,8 +1745,9 @@ describe("subscribe", () => {
         pushManager: { getSubscription: vi.fn().mockResolvedValue(mockSub), subscribe: vi.fn() },
       }
       vi.stubGlobal("Notification", { permission: "granted" })
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "a2V5")
 
-      await mod.softSyncPushSubscription({ registration: mockReg, vapidPublicKey: "a2V5" })
+      await mod.softSyncPushSubscription({ registration: mockReg })
 
       expect(saveSubscription).toHaveBeenCalledWith(mockSub.toJSON(), undefined)
       expect(saveSubscription).not.toHaveBeenCalledWith(expect.anything(), [])
@@ -1930,12 +1852,11 @@ describe("subscribe", () => {
   describe("softSyncPushSubscription", () => {
     it("returns null when the sync task fails before subscription creation", async () => {
       vi.stubGlobal("Notification", { permission: "granted" })
+      vi.stubEnv("VITE_VAPID_PUBLIC_KEY", "%")
       const mockReg = { pushManager: { getSubscription: vi.fn() } }
 
       await withExpectedConsole("error", "Failed to soft sync push subscription", () =>
-        expect(
-          mod.softSyncPushSubscription({ registration: mockReg, vapidPublicKey: "%" })
-        ).resolves.toBeNull()
+        expect(mod.softSyncPushSubscription({ registration: mockReg })).resolves.toBeNull()
       )
     })
   })
@@ -2341,9 +2262,7 @@ describe("subscribe", () => {
     describe("fail-closed identity", () => {
       it("does not persist during cold boot even when a cached profile names an owner", async () => {
         setIdentity(null, true)
-        vi.spyOn(storageMod.profileCacheStorage, "get").mockReturnValue({
-          data: { id: "owner-a" },
-        })
+        localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ data: { id: "owner-a" } }))
         const registration = makeReg()
 
         await expect(ensure(registration)).resolves.toBeNull()
@@ -2355,12 +2274,11 @@ describe("subscribe", () => {
 
       it("does not persist while a real user is still loading", async () => {
         setIdentity("owner-a", true)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
         const registration = makeReg()
 
         await expect(ensure(registration)).resolves.toBeNull()
-        await expect(
-          mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-        ).resolves.toBeNull()
+        await expect(mod.softSyncPushSubscription({ registration })).resolves.toBeNull()
 
         expect(saveSubscription).not.toHaveBeenCalled()
       })
@@ -2369,12 +2287,11 @@ describe("subscribe", () => {
         "does not persist for the settled %s placeholder identity",
         async (placeholder) => {
           setIdentity(placeholder)
+          vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
           const registration = makeReg()
 
           await expect(ensure(registration)).resolves.toBeNull()
-          await expect(
-            mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-          ).resolves.toBeNull()
+          await expect(mod.softSyncPushSubscription({ registration })).resolves.toBeNull()
 
           expect(registration.pushManager.getSubscription).not.toHaveBeenCalled()
           expect(saveSubscription).not.toHaveBeenCalled()
@@ -2386,14 +2303,13 @@ describe("subscribe", () => {
       it("rebinds an A-owned endpoint to B without ever sending topics implicitly", async () => {
         const subscription = makeSub()
         const registration = makeReg(subscription)
+        vi.stubEnv("VITE_VAPID_PUBLIC_KEY", KEY)
         setIdentity("owner-a")
         await ensure(registration, { topics: ["news"] })
         expect(mod.getPersistedTopics({ userId: "owner-a" })).toEqual(["news"])
 
         setIdentity("owner-b")
-        await expect(
-          mod.softSyncPushSubscription({ registration, vapidPublicKey: KEY })
-        ).resolves.toBe(subscription)
+        await expect(mod.softSyncPushSubscription({ registration })).resolves.toBe(subscription)
 
         expect(saveSubscription).toHaveBeenCalledTimes(2)
         expect(saveSubscription).toHaveBeenLastCalledWith(subscription.toJSON(), undefined)
@@ -2624,19 +2540,6 @@ describe("subscribe", () => {
         vi.mocked(saveSubscription).mockResolvedValueOnce({ topics: ["news", "system"] } as any)
         await ensure(registration, { topics: ["news"] })
         expect(mod.getPersistedTopics({ userId: "owner-a" })).toEqual(["news", "system"])
-      })
-
-      it("passes explicit soft-sync topics through unchanged", async () => {
-        const subscription = makeSub()
-        setIdentity("owner-a")
-
-        await mod.softSyncPushSubscription({
-          registration: makeReg(subscription),
-          vapidPublicKey: KEY,
-          topics: ["news"],
-        })
-
-        expect(saveSubscription).toHaveBeenCalledWith(subscription.toJSON(), ["news"])
       })
     })
 

@@ -25,14 +25,11 @@ export const queueStores = {
   readPendingNavigations: offline.readPendingNavigations,
   storePendingReport: offline.storePendingReport,
   readPendingReports: offline.readPendingReports,
-  storePendingMutation: offline.storePendingMutation,
-  readPendingMutations: offline.readPendingMutations,
 }
 
 export const queueProcessors = {
   processPendingNavigations: offline.processPendingNavigations,
   processPendingReports: offline.processPendingReports,
-  processPendingMutations: offline.processPendingMutations,
   processAllQueues: offline.processOfflineQueues,
 }
 
@@ -41,8 +38,6 @@ export const queueSanitizers = {
 }
 
 export const queueSyncTags = {
-  navigation: "navigation-sync",
-  newsInteraction: "news-interaction:sync",
   offlineMutations: "sync-offline-mutations",
 }
 
@@ -152,12 +147,7 @@ self.addEventListener("message", (event) => {
 // Background Sync Listener
 self.addEventListener("sync", (event) => {
   const syncEvent = event as ExtendableEvent & { tag: string }
-  if (
-    syncEvent.tag === queueSyncTags.newsInteraction ||
-    syncEvent.tag === queueSyncTags.navigation ||
-    syncEvent.tag === queueSyncTags.offlineMutations ||
-    syncEvent.tag === "offline-mutations-sync"
-  ) {
+  if (syncEvent.tag === queueSyncTags.offlineMutations) {
     syncEvent.waitUntil(processOfflineQueues())
   }
 })

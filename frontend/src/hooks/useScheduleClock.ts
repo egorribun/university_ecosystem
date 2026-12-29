@@ -1,9 +1,7 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
+import { useIsClient } from "@/hooks/useIsClient"
 
 const TICKER_INTERVAL_MS = 30_000
-const subscribeToHydration = () => () => undefined
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
 
 /**
  * Share an actual minute-granular instant without creating a second active ticker.
@@ -14,7 +12,7 @@ const getServerSnapshot = () => false
  * clock keeps ticking.
  */
 export function useScheduleClock(enabled = true): Date {
-  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const [nowTick, setNowTick] = useState(
     () => new Date((!isClient && globalThis.__ssrNowGetter__?.()) || Date.now())
   )

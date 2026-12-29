@@ -92,7 +92,7 @@ describe("useActivityData attendance period label", () => {
 
   it("resolves singular _one and heatmap plural keys in English and Russian", async () => {
     await i18n.changeLanguage("en")
-    expect(i18n.t("activity:motivation.streakDays", { count: 1 })).toBe("1 day streak")
+    expect(i18n.t("activity:motivation.streakDays", { count: 1 })).toBe("1-day streak")
     expect(i18n.t("activity:sections.participation.summaryGroups", { count: 1 })).toBe("1 club")
     expect(i18n.t("activity:sections.participation.eventsCount", { count: 1, value: 1 })).toBe(
       "1 event"

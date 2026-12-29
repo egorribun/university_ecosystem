@@ -125,7 +125,7 @@ def query(user_id, kind):
     )
 
 
-async def call_summary(handler, user_id, *, language="en", etag=None, skip=False):
+async def call_summary(handler, user_id, *, language="en", etag=None):
     request = Request(
         {
             "type": "http",
@@ -146,7 +146,6 @@ async def call_summary(handler, user_id, *, language="en", etag=None, skip=False
         request=request,
         response=response,
         period="30d",
-        skip_cache=skip,
         if_none_match=etag,
         user=SimpleNamespace(id=user_id),
     )
@@ -214,7 +213,9 @@ async def test_mixed_cache_batches_only_missing_and_bypass_leaves_cache_untouche
         )
         for kind in KINDS
     ]
-    await call_summary(handler, user_id, skip=True)
+    await handler.handle_summary(
+        tuple(replace(query(user_id, k), skip_cache=True) for k in KINDS)
+    )
     after = [
         await stats_cache.get_cached_stats(
             cache=cache, kind=kind, user_id=user_id, period_key="30d"

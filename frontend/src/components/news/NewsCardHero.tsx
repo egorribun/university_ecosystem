@@ -1,4 +1,5 @@
 import SmartImage from "@/components/media/SmartImage"
+import { useIsClient } from "@/hooks/useIsClient"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
@@ -7,15 +8,7 @@ import { cn } from "@/utils/cn"
 import { formatRelativeTime } from "@/utils/date"
 import { getNewsHeroId, clearNewsHeroId } from "@/utils/newsTransition"
 import { Cloud, FileText as ArticleIcon } from "lucide-react"
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react"
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 interface NewsCardHeroProps {
@@ -29,10 +22,6 @@ interface NewsCardHeroProps {
   priority?: boolean
 }
 
-const subscribeToHydration = () => () => undefined
-const getClientSnapshot = () => true
-const getServerSnapshot = () => false
-
 const NewsCardHero = ({
   id,
   image_url,
@@ -43,7 +32,7 @@ const NewsCardHero = ({
 }: NewsCardHeroProps) => {
   const { t, i18n } = useTranslation(["news", "common"])
   const isOnline = useOnlineStatus()
-  const isClient = useSyncExternalStore(subscribeToHydration, getClientSnapshot, getServerSnapshot)
+  const isClient = useIsClient()
   const timeZone = useCampusDisplayTimezone()
   const [ready, setReady] = useState(!image_url)
   const containerRef = useRef<HTMLDivElement>(null)

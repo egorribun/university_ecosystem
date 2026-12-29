@@ -5,7 +5,13 @@ const mocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/client", () => ({
-  default: { defaults: { baseURL: mocks.apiDefaults.baseURL } },
+  default: {
+    defaults: {
+      get baseURL() {
+        return mocks.apiDefaults.baseURL
+      },
+    },
+  },
 }))
 
 import { resolveBackendOrigin, buildAvatarUrl } from "@/utils/avatar"
@@ -134,44 +140,29 @@ describe("avatar utilities", () => {
     })
 
     it("prepends origin and appends uid for relative URL", () => {
-      const result = buildAvatarUrl("/avatars/photo.jpg", "42", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
-      expect(result).toContain("https://example.com")
+      const result = buildAvatarUrl("/avatars/photo.jpg", "42")
+      expect(result).toContain("http://localhost:3000")
       expect(result).toContain("/avatars/photo.jpg")
       expect(result).toContain("uid=42")
     })
 
     it("adds leading slash to relative URL without one", () => {
-      const result = buildAvatarUrl("avatars/photo.jpg", "42", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl("avatars/photo.jpg", "42")
       expect(result).toContain("/avatars/photo.jpg")
     })
 
     it("appends uid as query parameter", () => {
-      const result = buildAvatarUrl("/avatar.jpg", "user-99", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl("/avatar.jpg", "user-99")
       expect(result).toContain("uid=user-99")
     })
 
     it("handles numeric uid", () => {
-      const result = buildAvatarUrl("/avatar.jpg", 123, {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl("/avatar.jpg", 123)
       expect(result).toContain("uid=123")
     })
 
     it("handles URL that already has query parameters", () => {
-      const result = buildAvatarUrl("/avatar.jpg?size=large", "42", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl("/avatar.jpg?size=large", "42")
       expect(result).toContain("uid=42")
       expect(result).toContain("size=large")
     })
@@ -181,18 +172,12 @@ describe("avatar utilities", () => {
       // and triggers the catch block in appendUid.
       // Space is usually handled/encoded by URL, so we can use invalid characters for URL parsing or backslash.
       // An invalid URL template such as "http://invalid domain:::" or similar could fail.
-      const result = buildAvatarUrl(":::invalid-url-path", "123", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl(":::invalid-url-path", "123")
       expect(result).toContain("uid=123")
     })
 
     it("handles relative URL appendUid parse failure with query parameters", () => {
-      const result = buildAvatarUrl(":::invalid-url-path?size=large", "123", {
-        baseURL: "/api",
-        locationOrigin: "https://example.com",
-      })
+      const result = buildAvatarUrl(":::invalid-url-path?size=large", "123")
       expect(result).toContain("uid=123")
       expect(result).toContain("size=large")
     })
@@ -207,12 +192,9 @@ describe("avatar utilities", () => {
       }
       vi.stubGlobal("URL", RejectingURL)
 
-      expect(
-        buildAvatarUrl("/force-invalid", "a user", {
-          baseURL: "/api",
-          locationOrigin: "https://example.com",
-        })
-      ).toBe("https://example.com/force-invalid?uid=a%20user")
+      expect(buildAvatarUrl("/force-invalid", "a user")).toBe(
+        "http://localhost:3000/force-invalid?uid=a%20user"
+      )
     })
 
     it("uses an ampersand in the appendUid fallback when a query already exists", () => {
@@ -227,12 +209,9 @@ describe("avatar utilities", () => {
       }
       vi.stubGlobal("URL", RejectingURL)
 
-      expect(
-        buildAvatarUrl("/force-invalid?size=large", "42", {
-          baseURL: "/api",
-          locationOrigin: "https://example.com",
-        })
-      ).toBe("https://example.com/force-invalid?size=large&uid=42")
+      expect(buildAvatarUrl("/force-invalid?size=large", "42")).toBe(
+        "http://localhost:3000/force-invalid?size=large&uid=42"
+      )
     })
 
     it("adds the leading slash itself when URL parsing is unavailable", () => {
@@ -245,30 +224,34 @@ describe("avatar utilities", () => {
         }
       )
 
-      expect(
-        buildAvatarUrl("avatars/photo.jpg", 42, {
-          baseURL: "/api",
-          locationOrigin: "https://example.com",
-        })
-      ).toBe("https://example.com/avatars/photo.jpg?uid=42")
+      expect(buildAvatarUrl("avatars/photo.jpg", 42)).toBe(
+        "http://localhost:3000/avatars/photo.jpg?uid=42"
+      )
     })
 
     it("treats a path that merely contains an absolute URL as relative", () => {
-      expect(
-        buildAvatarUrl("/media/proxy?src=https://cdn.example.com/a.jpg", 7, {
-          baseURL: "/api",
-          locationOrigin: "https://example.com",
-        })
-      ).toBe("https://example.com/media/proxy?src=https%3A%2F%2Fcdn.example.com%2Fa.jpg&uid=7")
+      expect(buildAvatarUrl("/media/proxy?src=https://cdn.example.com/a.jpg", 7)).toBe(
+        "http://localhost:3000/media/proxy?src=https%3A%2F%2Fcdn.example.com%2Fa.jpg&uid=7"
+      )
     })
 
     it("returns the relative URL when no backend origin is available", () => {
-      expect(
-        buildAvatarUrl("avatar.jpg", "42", {
-          baseURL: "",
-          locationOrigin: null as unknown as string,
+      mocks.apiDefaults.baseURL = ""
+      const originalWindow = global.window
+      try {
+        Object.defineProperty(global, "window", {
+          value: undefined,
+          writable: true,
+          configurable: true,
         })
-      ).toBe("/avatar.jpg?uid=42")
+        expect(buildAvatarUrl("avatar.jpg", "42")).toBe("/avatar.jpg?uid=42")
+      } finally {
+        Object.defineProperty(global, "window", {
+          value: originalWindow,
+          writable: true,
+          configurable: true,
+        })
+      }
     })
   })
 })

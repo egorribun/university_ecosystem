@@ -885,7 +885,7 @@ describe("useMessengerController", () => {
       )
 
       const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
-      const deliveries: Promise<boolean>[] = []
+      const deliveries: Promise<boolean | string>[] = []
       let unmounted = false
       try {
         await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
@@ -946,7 +946,7 @@ describe("useMessengerController", () => {
       mocks.chatApi.sendMessage.mockReturnValueOnce(firstSend).mockReturnValueOnce(secondSend)
 
       const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
-      const deliveries: Promise<boolean>[] = []
+      const deliveries: Promise<boolean | string>[] = []
       let unmounted = false
       try {
         await waitFor(() => expect(result.current.activeChat?.id).toBe("chat-1"))
@@ -1924,7 +1924,7 @@ describe("concurrent HTTP send ordering", () => {
     const { result, unmount } = renderHook(() => useMessengerController(), {
       wrapper: localWrapper,
     })
-    const deliveries: Promise<boolean>[] = []
+    const deliveries: Promise<boolean | string>[] = []
     const startSend = (content: string) => {
       act(() => {
         deliveries.push(result.current.handleSendMessage(content, []))
@@ -2027,7 +2027,7 @@ describe("concurrent HTTP send ordering", () => {
     const localWrapper = ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     )
-    const deliveries: Promise<boolean>[] = []
+    const deliveries: Promise<boolean | string>[] = []
     let unmount: (() => void) | undefined
 
     try {
@@ -2279,5 +2279,34 @@ describe("concurrent HTTP send ordering", () => {
     } finally {
       await dispose()
     }
+  })
+})
+
+describe("chat list errors", () => {
+  it("reports a chat list that never arrived", async () => {
+    mocks.chatApi.getChats.mockRejectedValue(new Error("down"))
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+
+    await waitFor(() => expect(result.current.chatsError).toBe(true))
+  })
+
+  it("keeps the list on screen when a reread fails", async () => {
+    const chat = { id: "chat-1", participants: [{ id: "current-user-id" }, { id: "peer" }] }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [chat],
+      has_more: false,
+      next_cursor: null,
+    })
+    const { result } = renderHook(() => useMessengerController(), { wrapper })
+    await waitFor(() => expect(result.current.contacts).toHaveLength(1))
+
+    mocks.chatApi.getChats.mockRejectedValue(new Error("down"))
+    await act(async () => {
+      await result.current.refetchChats()
+    })
+
+    await waitFor(() => expect(activeQueryClient.getQueryState(["chats"])?.status).toBe("error"))
+    expect(result.current.chatsError).toBe(false)
+    expect(result.current.contacts).toHaveLength(1)
   })
 })

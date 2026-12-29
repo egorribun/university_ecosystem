@@ -140,7 +140,7 @@ describe("theme colour utilities", () => {
         "bg-panel-bg",
         "text-error",
         "border-warning-text/[calc(var(--opacity-medium)*100%)]",
-        "bg-panel",
+        "bg-surface",
       ])
     ).toEqual([null, null, null, expect.any(String), expect.any(String)])
   })

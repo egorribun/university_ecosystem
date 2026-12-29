@@ -480,7 +480,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
           id: optimisticId,
           content,
           user_id: user?.id ?? "",
-          user_name: user?.full_name ?? "You",
+          user_name: user?.full_name || i18n.t("messenger:senderYou"),
           created_at: new Date().toISOString(),
         }
         editCache(write.queryKey, (data) => {
@@ -599,12 +599,9 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     onSettled: (_data, _error, _variables, context) => void refreshAfter(context),
   })
 
-  const likeMutate = likeMutation.mutate
   const likeMutateAsync = likeMutation.mutateAsync
   const commentMutateAsync = commentMutation.mutateAsync
-  const updateCommentMutate = updateCommentMutation.mutate
   const updateCommentMutateAsync = updateCommentMutation.mutateAsync
-  const deleteCommentMutate = deleteCommentMutation.mutate
   const deleteCommentMutateAsync = deleteCommentMutation.mutateAsync
 
   return {
@@ -619,7 +616,6 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       (waitingOn === newsId && interactionsQuery.isFetching),
     isLoadingMoreCommentsError: interactionsQuery.isFetchNextPageError,
     loadMoreComments,
-    toggleLike: useCallback(() => likeMutate({ ownsSession: captureSessionEpoch() }), [likeMutate]),
     toggleLikeAsync: useCallback(
       () => likeMutateAsync({ ownsSession: captureSessionEpoch() }),
       [likeMutateAsync]
@@ -628,28 +624,16 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       (content: string) => commentMutateAsync({ content, ownsSession: captureSessionEpoch() }),
       [commentMutateAsync]
     ),
-    updateComment: useCallback(
-      (commentId: string, content: string) =>
-        updateCommentMutate({ commentId, content, ownsSession: captureSessionEpoch() }),
-      [updateCommentMutate]
-    ),
     updateCommentAsync: useCallback(
       (commentId: string, content: string) =>
         updateCommentMutateAsync({ commentId, content, ownsSession: captureSessionEpoch() }),
       [updateCommentMutateAsync]
-    ),
-    deleteComment: useCallback(
-      (commentId: string) => deleteCommentMutate({ commentId, ownsSession: captureSessionEpoch() }),
-      [deleteCommentMutate]
     ),
     deleteCommentAsync: useCallback(
       (commentId: string) =>
         deleteCommentMutateAsync({ commentId, ownsSession: captureSessionEpoch() }),
       [deleteCommentMutateAsync]
     ),
-    isLiking: likeMutation.isPending,
     isCommenting: commentMutation.isPending,
-    isUpdatingComment: updateCommentMutation.isPending,
-    isDeletingComment: deleteCommentMutation.isPending,
   }
 }

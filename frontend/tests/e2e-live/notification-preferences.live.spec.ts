@@ -513,7 +513,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
       createdProfile.email,
       diagnosticProject(testInfo.project.name)
     )
-    const quietHours = page.getByRole("switch", { name: "Включить тихий период" })
+    const quietHours = page.getByRole("switch", { name: "Включить тихие часы" })
     const startTime = page.getByLabel("С", { exact: true })
     const endTime = page.getByLabel("До", { exact: true })
 
@@ -564,7 +564,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
 
     await page.reload()
     await expandPushAccordion(page)
-    await expect(page.getByRole("switch", { name: "Включить тихий период" })).toBeChecked()
+    await expect(page.getByRole("switch", { name: "Включить тихие часы" })).toBeChecked()
     await expect(page.getByLabel("С", { exact: true })).toHaveValue("21:35")
     await expect(page.getByLabel("До", { exact: true })).toHaveValue("06:45")
 
@@ -621,7 +621,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
 
     await page.reload()
     await expandPushAccordion(page)
-    const quietHoursAfterOptOut = page.getByRole("switch", { name: "Включить тихий период" })
+    const quietHoursAfterOptOut = page.getByRole("switch", { name: "Включить тихие часы" })
     await expect(quietHoursAfterOptOut).not.toBeChecked()
     const optedOutProfile = await readProfile(page, diagnosticProject(testInfo.project.name))
     expect(optedOutProfile.dnd_enabled).toBe(false)

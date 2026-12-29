@@ -17,9 +17,16 @@ export type SubmitMfaChallengePayload = {
   challengeToken?: string
 }
 
+/**
+ * How a password sign-in ended: a challenge still to answer, "signed-in", or
+ * null when the call signed nobody in (one is running, or another tab took over).
+ * The user reaches the auth store only after React has rendered it.
+ */
+export type LoginOutcome = PendingMfaState | "signed-in" | null
+
 export type AuthContextType = {
   isAuth: boolean
-  login: (email: string, password: string, trustDevice?: boolean) => Promise<PendingMfaState | null>
+  login: (email: string, password: string, trustDevice?: boolean) => Promise<LoginOutcome>
   /** Resolves `true` when this tab signed its account out. */
   logout: (options?: LogoutOptions) => Promise<boolean>
   user: UserState

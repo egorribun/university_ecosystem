@@ -14,7 +14,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
 ## Current secret-scanning inventory
 
 **Secret-scanning inventory.**
-- The current baseline contains 238 identities, after the
+- The current baseline contains 232 identities, after the
   [62 deleted-source identities were retired](adr/ADR-047-risk-based-quality-policy.md#deleted-source-baseline-retirement-2026-11-02).
 - The detect-secrets disposition working tree contains 524 approved records.
   The cap is 525: the freeze change appends one more record, the commit identity of the frozen
@@ -88,6 +88,7 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
   - [ADR-061 per-mutant equivalent registry](adr/ADR-061-per-mutant-equivalent-registry.md)
   - [ADR-063 login lockout by email and client address](adr/ADR-063-login-lockout-email-and-client-address.md)
+  - [ADR-066 news and events are searched in PostgreSQL](adr/ADR-066-search-in-postgresql.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

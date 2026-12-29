@@ -41,7 +41,7 @@ RUNTIME_ROLE_BY_SERVICE = {
 # The disposable test-runner stack keeps the bootstrap superuser. Its integration
 # suite creates roles, extensions and fixtures, and it is never deployed. Converting
 # it needs an owner decision, so this exception is named rather than implied.
-TEST_RUNNER_SUPERUSER_EXCEPTIONS = {("docker-compose.test.yml", "tests")}
+TEST_RUNNER_SUPERUSER_EXCEPTIONS: set[tuple[str, str]] = set()
 _ROLE_URL = re.compile(r"postgresql\+asyncpg://([^:/@]+):")
 _WHOLE_VARIABLE = re.compile(r"\$\{([A-Z][A-Z0-9_]*):\?[^}]*\}")
 
@@ -352,6 +352,12 @@ def test_bootstrap_narrows_append_only_tables_to_their_runtime_write_sets() -> N
         "REVOKE UPDATE, DELETE, TRUNCATE ON public.stored_events FROM ue_app;",
         "GRANT UPDATE (processed_at, error_count, last_error, status) "
         "ON public.stored_events TO ue_app;",
+        "REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_chain_heads FROM ue_app;",
+        "REVOKE UPDATE, DELETE, TRUNCATE ON public.audit_chain_heads FROM ue_worker;",
+        "GRANT UPDATE (last_sequence, last_hash, signature) "
+        "ON public.audit_chain_heads TO ue_app;",
+        "GRANT UPDATE (last_sequence, last_hash, signature) "
+        "ON public.audit_chain_heads TO ue_worker;",
         "REVOKE UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_app;",
         "REVOKE INSERT, UPDATE, DELETE, TRUNCATE ON public.tenants FROM ue_worker;",
         "REVOKE ALL ON public.alembic_version FROM ue_app;",

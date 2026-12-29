@@ -129,15 +129,14 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 
 func TestNewHub_UsesConfiguredJetStreamAndRateSettings(t *testing.T) {
 	cfg := &config.Config{
-		BroadcastBufferSize:     7,
-		MaxClients:              9,
-		BroadcastWorkers:        3,
-		InternalSecret:          strings.Repeat("cfg-", 16),
-		ClientMsgRateLimit:      2,
-		ClientMsgRateBurst:      4,
-		NatsStreamChat:          "chat-stream",
-		NatsStreamNotifications: "notification-stream",
-		EnableJetStream:         true,
+		BroadcastBufferSize: 7,
+		MaxClients:          9,
+		BroadcastWorkers:    3,
+		InternalSecret:      strings.Repeat("cfg-", 16),
+		ClientMsgRateLimit:  2,
+		ClientMsgRateBurst:  4,
+		NatsStreamChat:      "chat-stream",
+		EnableJetStream:     true,
 	}
 	h := mustNewTestHub(t, nil, slog.New(slog.NewTextHandler(os.Stderr, nil)), nil, cfg, nil)
 	t.Cleanup(h.Stop)
@@ -148,7 +147,6 @@ func TestNewHub_UsesConfiguredJetStreamAndRateSettings(t *testing.T) {
 	assert.Equal(t, 2.0, h.clientMsgRateLimit)
 	assert.Equal(t, 4, h.clientMsgRateBurst)
 	assert.Equal(t, "chat-stream", h.streamChat)
-	assert.Equal(t, "notification-stream", h.streamNotif)
 	assert.True(t, h.enableJetStream)
 }
 

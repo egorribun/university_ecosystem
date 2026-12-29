@@ -15,52 +15,16 @@ from app.services.audit_service import SecureAuditService
 router = APIRouter(prefix="/audit", tags=["admin-audit"])
 
 # TD-W5-03: Whitelist for audit filter params prevents enumeration of
-# arbitrary DB column values and self-documents the data model. The parameters
-# stay plain strings in OpenAPI (an enum there is a breaking request change);
-# the admin UI's filter selects read the same sets from
+# arbitrary DB column values and self-documents the data model. Only
+# resource_type="profile" with actions read, export, and delete is written to
+# data_access_logs by application code (app/api/users.py and
+# app/services/user/compliance_service.py). The parameters stay plain strings
+# in OpenAPI (an enum there is a breaking request change); the admin UI's
+# filter selects read the same sets from
 # frontend/src/features/admin/auditFilterOptions.json, which
 # tests/test_admin_audit_closure.py pins to these sets.
-_ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset(
-    {"event", "profile", "semester", "file", "chat", "news", "notification", "session"}
-)
-_ALLOWED_ACTIONS: frozenset[str] = frozenset(
-    {
-        "auth.login.success",
-        "auth.login.failure",
-        "auth.logout",
-        "auth.logout.revoked",
-        "auth.register",
-        "auth.token.refresh",
-        "mfa.enroll.start",
-        "mfa.enroll.complete",
-        "mfa.verify.success",
-        "mfa.verify.failure",
-        "mfa.disable",
-        "mfa.recovery_code.used",
-        "password.change",
-        "password.reset.request",
-        "password.reset.complete",
-        "users.profile.update",
-        "users.email.change",
-        "users.avatar.upload",
-        "users.delete",
-        "admin.user.create",
-        "admin.user.modify",
-        "admin.user.delete",
-        "admin.role.change",
-        "access.denied",
-        "access.rate_limit",
-        "data.view",
-        "data.export",
-        "data.modify",
-        "data.delete",
-        # Values emitted by app.services.data_access.log_data_access and
-        # batch_log_data_access for profile reads, exports, and deletions.
-        "read",
-        "export",
-        "delete",
-    }
-)
+_ALLOWED_RESOURCE_TYPES: frozenset[str] = frozenset({"profile"})
+_ALLOWED_ACTIONS: frozenset[str] = frozenset({"read", "export", "delete"})
 
 
 @router.get("", response_model=schemas.AuditLogListOut)

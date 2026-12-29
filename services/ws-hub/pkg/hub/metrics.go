@@ -32,8 +32,8 @@ var (
 		Help: "Total number of WebSocket messages delivered to clients.",
 	})
 
-	// CacheInvalidationsTotal counts successful calls to the auth-cache
-	// invalidation endpoint (/internal/cache/invalidate).
+	// CacheInvalidationsTotal counts successful auth-cache invalidations and
+	// room-membership revocations processed from NATS.
 	CacheInvalidationsTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "ws_hub_cache_invalidations_total",
 		Help: "Total number of successful auth-cache invalidations.",

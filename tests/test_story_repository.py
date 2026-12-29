@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.stories import Story
 from app.repositories import story_repository
-from app.repositories.story_repository import StoryRepository, get_story_repository
+from app.repositories.story_repository import StoryRepository
 
 
 @pytest.fixture
@@ -48,15 +48,6 @@ async def _add_story(
     db.add(story)
     await db.flush()
     return story
-
-
-@pytest.mark.asyncio
-async def test_get_story_repository_factory_returns_instance(db_session):
-    built = get_story_repository(db_session)
-    assert isinstance(built, StoryRepository)
-    assert built.db is db_session
-    assert built.model is Story
-    assert built.dto_class.__name__ == "StoryDTO"
 
 
 @pytest.mark.asyncio
@@ -114,57 +105,6 @@ async def test_get_active_respects_skip_and_limit(repo, db_session):
     assert [s.title for s in page] == ["a1"]
 
 
-@pytest.mark.asyncio
-async def test_count_active_counts_active_nonexpired_including_future_published(
-    repo, db_session
-):
-    now = datetime.now(UTC)
-    await _add_story(
-        repo.db,
-        title="a",
-        published_at=now - timedelta(hours=1),
-        expires_at=now + timedelta(hours=10),
-    )
-    # count_active does NOT filter on published_at, so a future-published active
-    # story IS counted (unlike get_active).
-    await _add_story(
-        repo.db,
-        title="future-active",
-        published_at=now + timedelta(hours=1),
-        expires_at=now + timedelta(hours=10),
-    )
-    await _add_story(
-        repo.db,
-        title="expired",
-        published_at=now - timedelta(hours=5),
-        expires_at=now - timedelta(hours=1),
-    )
-    await _add_story(
-        repo.db,
-        title="inactive",
-        is_active=False,
-        published_at=now,
-        expires_at=now + timedelta(hours=10),
-    )
-    assert await repo.count_active() == 2
-
-
-@pytest.mark.asyncio
-async def test_deactivate_hit_and_miss(repo, db_session):
-    now = datetime.now(UTC)
-    story = await _add_story(
-        repo.db,
-        title="d",
-        published_at=now,
-        expires_at=now + timedelta(hours=10),
-    )
-    assert await repo.deactivate(story.id) is True
-    fetched = await repo.get(story.id)
-    assert fetched is not None
-    assert fetched.is_active is False
-    assert await repo.deactivate(uuid.uuid4()) is False
-
-
 _FROZEN_NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
 
 
@@ -196,7 +136,6 @@ async def test_a_story_is_live_from_publication_up_to_but_not_at_expiry(
         "published now",
         "expires later today",
     ]
-    assert await repo.count_active() == 2
 
 
 @pytest.mark.asyncio
@@ -217,5 +156,4 @@ async def test_the_first_page_holds_twenty_stories(repo):
 
 @pytest.mark.asyncio
 async def test_an_empty_table_has_no_stories_to_count_or_to_update(repo):
-    assert await repo.count_active() == 0
     assert await repo.get_for_time_update(uuid.uuid4()) is None

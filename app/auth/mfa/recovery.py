@@ -126,7 +126,6 @@ async def verify_recovery_code(db: AsyncSession, *, user: User, code: str) -> bo
 
     if matched_record is not None:
         matched_record.is_used = True
-        matched_record.used_at = _utcnow()
         await db.flush()
         _audit.log(
             SecurityEvent.MFA_RECOVERY_CODE_USED,

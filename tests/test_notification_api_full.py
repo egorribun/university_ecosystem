@@ -382,7 +382,7 @@ class TestParseDatetime:
 
 
 # ---------------------------------------------------------------------------
-# Helper functions — _coerce_bool, _coerce_int
+# Helper functions — _coerce_bool
 # ---------------------------------------------------------------------------
 
 
@@ -416,47 +416,6 @@ class TestCoerceBool:
 
         assert _coerce_bool([1]) is True  # truthy list
         assert _coerce_bool([]) is False  # empty list
-
-
-class TestCoerceInt:
-    def test_none(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int(None) == 0
-        assert _coerce_int(None, default=5) == 5
-
-    def test_bool(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int(True) == 1
-        assert _coerce_int(False) == 0
-
-    def test_int(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int(42) == 42
-
-    def test_float(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int(3.7) == 3
-
-    def test_string(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int("42") == 42
-        assert _coerce_int("3.7") == 3
-
-    def test_string_empty(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int("") == 0
-
-    def test_string_invalid(self):
-        from app.api.notifications import _coerce_int
-
-        assert _coerce_int("abc") == 0
-        assert _coerce_int("abc", default=99) == 99
 
 
 # ---------------------------------------------------------------------------

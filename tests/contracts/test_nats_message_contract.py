@@ -5,8 +5,6 @@ Existing coverage: chat.direct message schema.
 Additions:
   - chat.message_sent event (OutboxWorker → ws-hub)
   - chat.deleted event
-  - user.created domain event
-  - notification.sent event
   - task envelope schema validation (id, name, args, kwargs, trace_context)
 
 WHY pact-python on non-Windows only: pact requires a native Pact binary that
@@ -94,27 +92,6 @@ def _nats_chat_deleted_handler(
     return payload
 
 
-def _nats_user_created_handler(
-    msg: str | bytes | None, context: dict[str, Any]
-) -> dict[str, Any]:
-    assert msg is not None
-    payload = json.loads(msg)
-    assert "user_id" in payload
-    assert "email" in payload
-    return payload
-
-
-def _nats_notification_sent_handler(
-    msg: str | bytes | None, context: dict[str, Any]
-) -> dict[str, Any]:
-    assert msg is not None
-    payload = json.loads(msg)
-    assert "notification_id" in payload
-    assert "user_id" in payload
-    assert "notification_type" in payload
-    return payload
-
-
 def _nats_task_envelope_handler(
     msg: str | bytes | None, context: dict[str, Any]
 ) -> dict[str, Any]:
@@ -135,10 +112,6 @@ def _nats_router_handler(
     payload = json.loads(msg)
     if "participant_id" in payload:
         return _nats_chat_deleted_handler(msg, context)
-    elif "email" in payload:
-        return _nats_user_created_handler(msg, context)
-    elif "notification_type" in payload:
-        return _nats_notification_sent_handler(msg, context)
     elif "args" in payload:
         return _nats_task_envelope_handler(msg, context)
     elif "chat_id" in payload:
@@ -199,34 +172,7 @@ def test_nats_message_contracts(pact: Pact) -> None:
         .with_metadata({"nats_subject": "chat.deleted"})
     )
 
-    # 4. user.created
-    (
-        pact.upon_receiving("a user.created domain event", "Async")
-        .with_body(
-            {
-                "user_id": match.like("user-uuid-new"),
-                "email": match.like("newuser@university.test"),
-            },
-            "application/json",
-        )
-        .with_metadata({"nats_subject": "user.created"})
-    )
-
-    # 5. notification.sent
-    (
-        pact.upon_receiving("a notification.sent event", "Async")
-        .with_body(
-            {
-                "notification_id": match.like("notif-uuid-001"),
-                "user_id": match.like("user-uuid-001"),
-                "notification_type": match.like("push"),
-            },
-            "application/json",
-        )
-        .with_metadata({"nats_subject": "notification.sent"})
-    )
-
-    # 6. tasks.*
+    # 4. tasks.*
     (
         pact.upon_receiving("a generic NATS task envelope", "Async")
         .with_body(

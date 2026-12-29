@@ -14,7 +14,6 @@ import { logDebug } from "@/app/logger"
 import {
   createCustomMetric,
   initWebVitals,
-  isSameOriginEndpoint,
   reportBootstrapTTI,
   reportOfflineDeadLetter,
   resetWebVitalsForTesting,
@@ -493,21 +492,13 @@ describe("webVitals", () => {
     expect(createCustomMetric("EMPTY_LABEL", 1, [0, 0], "")).toHaveProperty("label", "")
   })
 
-  it("fails closed for malformed same-origin URLs", () => {
-    expect(isSameOriginEndpoint("/api/v1/cwv")).toBe(true)
-    expect(isSameOriginEndpoint("http://[invalid")).toBe(false)
-    expect(isSameOriginEndpoint("https://metrics.example/v1")).toBe(false)
-  })
-
   it("does not report an offline dead letter before a reporter is initialized", () => {
     const sendBeacon = vi.fn(() => true)
     const fetchMock = vi.fn(() => Promise.resolve(new Response(null, { status: 204 })))
     vi.stubGlobal("navigator", { ...navigator, sendBeacon })
     vi.stubGlobal("fetch", fetchMock)
 
-    expect(reportOfflineDeadLetter({ store: "pending-mutations", reason: "status-403" })).toBe(
-      false
-    )
+    expect(reportOfflineDeadLetter({ store: "pending-reports", reason: "status-403" })).toBe(false)
     expect(sendBeacon).not.toHaveBeenCalled()
     expect(fetchMock).not.toHaveBeenCalled()
     expect(logDebug).not.toHaveBeenCalled()
@@ -528,9 +519,7 @@ describe("webVitals", () => {
       )
       expect(fetchMock).not.toHaveBeenCalled()
 
-      expect(reportOfflineDeadLetter({ store: "pending-mutations", reason: "status-403" })).toBe(
-        true
-      )
+      expect(reportOfflineDeadLetter({ store: "pending-reports", reason: "status-403" })).toBe(true)
       expect(fetchMock).toHaveBeenCalledExactlyOnceWith("/metrics/web-vitals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -541,14 +530,14 @@ describe("webVitals", () => {
           id: "OFFLINE_DEAD_LETTER-1700000000000",
           rating: "poor",
           navigationType: "reload",
-          label: "pending-mutations:status-403",
+          label: "pending-reports:status-403",
         }),
         keepalive: true,
         credentials: "omit",
       })
 
       resetWebVitalsForTesting()
-      expect(reportOfflineDeadLetter({ store: "pending-mutations", reason: "status-403" })).toBe(
+      expect(reportOfflineDeadLetter({ store: "pending-reports", reason: "status-403" })).toBe(
         false
       )
       expect(fetchMock).toHaveBeenCalledOnce()

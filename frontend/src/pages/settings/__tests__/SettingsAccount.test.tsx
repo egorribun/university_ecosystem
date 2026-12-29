@@ -13,7 +13,10 @@ const { authState, apiState, avatarState } = vi.hoisted(() => ({
     setUser: vi.fn(),
   },
   apiState: { put: vi.fn() },
-  avatarState: { inputRef: { current: null as HTMLInputElement | null } },
+  avatarState: {
+    inputRef: { current: null as HTMLInputElement | null },
+    setSnackbar: null as unknown,
+  },
 }))
 
 vi.mock("react-i18next", () => ({
@@ -29,17 +32,21 @@ vi.mock("@/api/client", () => ({
 }))
 
 vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
-  useAvatarUpload: () => ({
-    avatarSrc: "https://example.test/avatar.png",
-    handleError: vi.fn(),
-    triggerPick: vi.fn(),
-    busy: false,
-    remove: vi.fn(),
-    inputRef: avatarState.inputRef,
-    upload: vi.fn(),
-  }),
+  useAvatarUpload: (setSnackbar: unknown) => {
+    avatarState.setSnackbar = setSnackbar
+    return {
+      avatarSrc: "https://example.test/avatar.png",
+      handleError: vi.fn(),
+      triggerPick: vi.fn(),
+      busy: false,
+      remove: vi.fn(),
+      inputRef: avatarState.inputRef,
+      upload: vi.fn(),
+    }
+  },
 }))
 
+import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { SettingsAccount } from "../SettingsAccount"
 
 // No toast and nothing announced: only the Snackbar's empty live region remains.
@@ -103,10 +110,25 @@ describe("SettingsAccount", () => {
 
     await userAction.click(screen.getByRole("button", { name: "Award" }))
     const dialog = screen.getByRole("dialog", { name: "Award" })
+    const labelledBy = dialog.getAttribute("aria-labelledby")
+    const describedBy = dialog.getAttribute("aria-describedby")
+    expect(labelledBy).toBeTruthy()
+    expect(describedBy).toBeTruthy()
+    expect(labelledBy).not.toBe(describedBy)
+    const titleEl = document.getElementById(labelledBy!)
+    const descEl = document.getElementById(describedBy!)
+    expect(titleEl).not.toBeNull()
+    expect(descEl).not.toBeNull()
+    expect(dialog).toContainElement(titleEl)
+    expect(dialog).toContainElement(descEl)
+    expect(titleEl).toHaveTextContent("Award")
+    expect(descEl).toHaveTextContent("Royal Society")
     expect(within(dialog).getByText("Royal Society")).toBeInTheDocument()
-    expect(
-      within(dialog).getByRole("link", { name: "profile:dialog.achievement.openLink" })
-    ).toHaveAttribute("href", "https://example.org/award")
+    const link = within(dialog).getByRole("link", { name: "profile:dialog.achievement.openLink" })
+    expect(link).toHaveAttribute("href", "https://example.org/award")
+    expect(link).toHaveAttribute("target", "_blank")
+    expect(link).toHaveAttribute("rel", "noopener noreferrer")
+    expect(descEl).toContainElement(link)
     await userAction.click(
       within(dialog).getByRole("button", { name: "profile:dialog.achievement.close" })
     )
@@ -115,7 +137,56 @@ describe("SettingsAccount", () => {
     await userAction.click(screen.getByRole("button", { name: "Mentor" }))
     const plain = screen.getByRole("dialog", { name: "Mentor" })
     expect(within(plain).queryByText("profile:fields.organizer")).not.toBeInTheDocument()
+    expect(within(plain).queryByText("profile:form.achievementDate")).not.toBeInTheDocument()
     expect(within(plain).queryByRole("link")).not.toBeInTheDocument()
+  })
+
+  it("omits the date section for a whitespace-only date and closes on Escape", async () => {
+    authState.user = {
+      ...user,
+      profile_detail: {
+        ...user.profile_detail,
+        achievements: "Blank date | Archive |    ",
+      },
+    }
+    const userAction = userEvent.setup()
+    render(view())
+
+    await userAction.click(screen.getByRole("button", { name: "Blank date" }))
+    const dialog = screen.getByRole("dialog", { name: "Blank date" })
+    expect(within(dialog).getByText("Archive")).toBeInTheDocument()
+    expect(within(dialog).queryByText("profile:form.achievementDate")).not.toBeInTheDocument()
+
+    await userAction.keyboard("{Escape}")
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+  })
+
+  it("dates an achievement given as a moment by the campus calendar", async () => {
+    authState.user = {
+      ...user,
+      profile_detail: {
+        ...user.profile_detail,
+        achievements: "Night win|Council|2026-04-30T22:30:00Z",
+      },
+    } as User
+    const userAction = userEvent.setup()
+    render(<CampusTimezoneProvider timeZone="Europe/Moscow">{view()}</CampusTimezoneProvider>)
+
+    await userAction.click(screen.getByRole("button", { name: "Night win" }))
+
+    const dialog = screen.getByRole("dialog", { name: "Night win" })
+    expect(within(dialog).getByText("May 1, 2026")).toBeInTheDocument()
+  })
+
+  it("gives the avatar upload the page's message bar", () => {
+    const setSnackbar = vi.fn()
+    render(
+      <LazyMotion features={domAnimation}>
+        <SettingsAccount setSnackbar={setSnackbar} />
+      </LazyMotion>
+    )
+
+    expect(avatarState.setSnackbar).toBe(setSnackbar)
   })
 
   it("closes an achievement dialog from its backdrop", async () => {
@@ -340,6 +411,15 @@ describe("SettingsAccount", () => {
       rejectWrite!(new Error("clipboard denied"))
     })
     expectNoProfileFeedback()
+  })
+
+  it("says that copying failed where the browser has no clipboard", async () => {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined })
+    render(view())
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
+    })
+    expect(screen.getByTestId("profile-save-feedback")).toHaveTextContent(/error/iu)
   })
 
   it("ignores a completed clipboard write after the session changes", async () => {

@@ -19,6 +19,10 @@ from app.services.event_service import EventService
 from app.utils.pagination import encode_datetime_cursor
 
 
+def _translate(text, old, new):
+    return None if text is None else text.translate(str.maketrans(old, new))
+
+
 @pytest.fixture
 async def ranked_database(db_session):
     def compile_binary(element, compiler, **kwargs):
@@ -32,6 +36,10 @@ async def ranked_database(db_session):
 
     def install(driver, _record=None):
         driver.create_function("plainto_tsquery", 2, lambda _language, query: query)
+        driver.create_function(
+            "to_tsquery", 2, lambda _language, query: query.removesuffix(":*")
+        )
+        driver.create_function("translate", 3, _translate)
         driver.create_function("ts_rank", 2, lambda score, _query: float(score or 0))
         driver.create_function("fts_match", 2, lambda _document, _query: 1)
 
@@ -189,7 +197,7 @@ async def strict_ranked_database(ranked_database):
 
     def tsquery(language, query):
         # PostgreSQL reads configuration names without case.
-        return query if language and language.lower() == "simple" else None
+        return query if language and language.lower() == "russian" else None
 
     def match(document, query):
         if document is None or query is None:
@@ -203,6 +211,12 @@ async def strict_ranked_database(ranked_database):
 
     def install(driver, _record=None):
         driver.create_function("plainto_tsquery", 2, tsquery)
+        driver.create_function(
+            "to_tsquery",
+            2,
+            lambda language, query: tsquery(language, query.removesuffix(":*")),
+        )
+        driver.create_function("translate", 3, _translate)
         driver.create_function("fts_match", 2, match)
         driver.create_function("ts_rank", 2, text_rank)
 

@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 import pytest_asyncio
 from asgi_lifespan import LifespanManager
@@ -179,15 +177,8 @@ async def configure_rate_limit(_rate_limit_redis_client):
 
 
 @pytest.fixture
-def mock_background_tasks(monkeypatch):
+def mock_background_tasks():
     """Mock out background tasks and migrations."""
-
-    def _noop(*args, **kwargs):
-        mock = MagicMock()
-        mock.stop = lambda: None
-        return mock
-
-    monkeypatch.setattr("app.services.notification_queue.start_worker", _noop)
     # Add other mocks from conftest.py...
     yield
 

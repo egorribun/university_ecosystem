@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, NoReturn
 
 import nats.errors
-from fastapi import BackgroundTasks, Request, status
+from fastapi import Request, status
 
 from app.auth.security import (
     argon2_hasher,
@@ -52,7 +52,6 @@ class CredentialValidator:
         password: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
     ) -> UserAuthDTO:
         """
         Validates credentials and returns the User object.
@@ -93,7 +92,7 @@ class CredentialValidator:
 
             user_locale = resolve_locale(request=request, user=user)
             await self._handle_invalid_password(
-                user, normalized_email, request, user_locale, bg_tasks, device
+                user, normalized_email, request, user_locale, device
             )
 
         # Failures recorded while this login waited for its hash slot may have
@@ -234,10 +233,9 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        bg_tasks: BackgroundTasks,
         device: DeviceClaim | None = None,
     ) -> NoReturn:
-        client_ip, user_agent = self.session_manager.extract_client_info(request)
+        client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
             email, user.id, client_ip, device
         )
@@ -257,13 +255,6 @@ class CredentialValidator:
             reason="invalid_credentials",
         )
         metrics.record_login_failure(reason="invalid_credentials")
-        bg_tasks.add_task(
-            self.session_manager.record_login_history_bg,
-            user.id,
-            client_ip,
-            user_agent,
-            "failure",
-        )
 
         if lock_until:
             self.audit.log(
@@ -280,7 +271,7 @@ class CredentialValidator:
             # Do not send a security notification to an address the account has
             # not proven it controls.
             if user.email_verified_at is not None:
-                await self._alert_owner_once(user, email, locale)
+                await self._alert_owner_once(user, email)
             self._raise_lockout_response(locale, retry_after)
 
         from app.api.validation import raise_unauthorized
@@ -291,13 +282,13 @@ class CredentialValidator:
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    async def _alert_owner_once(self, user: Any, email: str, locale: str) -> None:
+    async def _alert_owner_once(self, user: Any, email: str) -> None:
         """E-mail the owner unless one was already sent in the cooldown period."""
         if not await self.lockout_service.claim_owner_alert(email, user.id):
             return
         queued = False
         try:
-            await self._trigger_lockout_alert(email, user.full_name or "", locale)
+            await self._trigger_lockout_alert(email, user.full_name or "")
             queued = True
         except (OSError, RuntimeError, nats.errors.Error) as exc:
             # The broker is unavailable (RuntimeError: JetStream is not ready).
@@ -308,9 +299,9 @@ class CredentialValidator:
             if not queued:
                 await self.lockout_service.release_owner_alert(email)
 
-    async def _trigger_lockout_alert(
-        self, email: str, full_name: str, locale: str
-    ) -> None:
+    async def _trigger_lockout_alert(self, email: str, full_name: str) -> None:
         from app.tasks.email import send_lockout_alert
 
-        await send_lockout_alert.kick(email, full_name, locale)
+        # No language goes along: the mail takes the owner's, which the worker
+        # finds by the address, not that of this attempt.
+        await send_lockout_alert.kick(email, full_name)

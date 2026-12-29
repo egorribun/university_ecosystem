@@ -816,9 +816,6 @@ async def test_event_image_cleanup_preserves_another_authors_shared_reference(
         )
         assert result.image_url == replacement_url
     else:
-        from app.services import search_indexer
-
-        monkeypatch.setattr(search_indexer, "remove_document", AsyncMock())
         assert await event_service.delete_event(owner_event.id) is True
 
     await db_session.refresh(referencing_event)
@@ -881,9 +878,6 @@ async def test_event_image_cleanup_retains_file_when_reference_query_fails(
             )
             assert result.image_url == replacement_url
         else:
-            from app.services import search_indexer
-
-            monkeypatch.setattr(search_indexer, "remove_document", AsyncMock())
             assert await event_service.delete_event(event.id) is True
     finally:
         sa_event.remove(sync_engine, "before_cursor_execute", fail_reference_lookup)

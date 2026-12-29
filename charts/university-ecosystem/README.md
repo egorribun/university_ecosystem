@@ -18,7 +18,8 @@ Security policies apply. Before rendering or installing the application:
    set `global.imageTag` to the exact Git SHA used to build those images.
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
-4. Make PostgreSQL, S3 object storage, Temporal, OTLP, Elasticsearch, SpiceDB, and flagd
+4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
+   S3 object storage, Temporal, OTLP, SpiceDB, and flagd
    reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
@@ -162,8 +163,8 @@ body-limit scope and data-plane memory budget above, it needs a non-spoofable
 per-client rate and burst policy and a safe per-client connection policy, each
 covered by rendered contracts. No manual override exists. Route values continue
 to assign API/auth traffic to the Go Gateway, public JWKS to the backend,
-`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend GraphQL
-HTTP route is excluded from the MVP.
+`/ws/ticket` to the Go Gateway, and `/ws/chat` to ws-hub. The backend has no
+GraphQL route.
 
 This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gateway.envoyproxy.io/v1.9/tasks/traffic/request-buffering/),
 [local-rate-limit](https://gateway.envoyproxy.io/v1.9/tasks/traffic/local-rate-limit/),
@@ -172,24 +173,18 @@ This review uses the pinned [Envoy Gateway v1.9 request-buffering](https://gatew
 [ClientTrafficPolicy API](https://gateway.envoyproxy.io/v1.9/api/extension_types/),
 and [v1.9.5 release notes](https://gateway.envoyproxy.io/news/releases/notes/v1.9.5/).
 
-CWV release metadata is configured only through the typed top-level `cwv`
-tree. Its release SHA and frontend digest must exactly match the immutable
-release inputs; `backend.env.CWV_*` overrides are not part of the deployment
-contract.
-
 ## Existing Secret contract
 
 `university-application` must contain:
 
 - `jwt-secret`, `jwt-rsa-private-key`, `jwt-rsa-public-key`; <!-- pragma: allowlist secret -->
 - `internal-hmac-secret`, `ws-hub-internal-secret`, `csrf-hmac-secret`; <!-- pragma: allowlist secret -->
-- `spicedb-preshared-key`, `elasticsearch-password`;
+- `spicedb-preshared-key`;
 - `audit-log-secret`, `idempotency-hmac-secret`; <!-- pragma: allowlist secret -->
 - `mfa-email-otp-hmac-keys`, `mfa-email-otp-active-hmac-key-id`;
 - `mfa-email-delivery-keks`, `mfa-email-delivery-active-kek-id`;
 - `mfa-trusted-device-hmac-keys`, `mfa-trusted-device-active-hmac-key-id`;
-- `cwv-manual-tester-user-ids`, `minio-access-key`, `minio-secret-key`, and
-  `temporal-api-key`.
+- `minio-access-key`, `minio-secret-key`, and `temporal-api-key`.
 
 `university-connections` must contain `database-url`, `migration-database-url`,
 `redis-backend-url`, `redis-gateway-url`, `rate-limit-storage-uri`, `redis-revocation-url`,
@@ -264,10 +259,8 @@ backup-restore gates pass.
 When `fileProcessor.config.minioEndpoint` names an endpoint outside the release
 namespace, the chart requires owner-verified TCP/443 CIDRs in
 `networkPolicy.fileProcessorHTTPSEgress.egressCIDRs` and refuses to render
-without them. The in-cluster MinIO service must use port 9000. The
-same rule applies to `networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs` when
-`backend.config.elasticsearchURL` is external. CIDR prefixes must be /8 to /32
-for IPv4 and /16 to /128 for IPv6.
+without them. The in-cluster MinIO service must use port 9000. CIDR prefixes
+must be /8 to /32 for IPv4 and /16 to /128 for IPv6.
 
 JWT consumers share one explicit contract. The backend signs RS256 tokens with
 the audience from `gateway.config.jwtAudience` and the canonical issuer from

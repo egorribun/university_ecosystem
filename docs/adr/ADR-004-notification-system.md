@@ -48,6 +48,25 @@ an ended sign-in a click leads to the sign-in page and then to the named
 section, or to the start page if the address could name a chat or a person. A
 normal sign-out removes the subscription, so nothing is sent afterwards.
 
+### Language of a push
+The account keeps its language in `users.notification_language` (`ru` or `en`,
+checked by the database). The first sign-in that names one stores it, and the
+language switch in the settings changes it through `PUT /users/me`; a later
+sign-in does not. The switch is sent in the background a moment after the last
+choice, so that a quick series saves once: offline it goes out when the
+connection returns, as long as the tab stays open, and a failure is not shown.
+Erasing an account clears the value.
+
+A push is written in the stored language. An account without one is judged by
+its sign-ins: the sign-in that registered the browser
+(`active_sessions.accept_language` of `push_subscriptions.session_id`), else the
+account's newest sign-in that named Russian or English. Those rows are purged
+once their access token has expired, which is why the account keeps its own.
+Where nothing is known, the stored Russian text is sent, and a test push keeps
+the administrator's language. The lookup reads a whole delivery batch at once,
+and only when the text also exists in another language. `users` is under
+row-level security, so a job outside a request reads it inside a tenant scope.
+
 ### Repository Pattern
 `NotificationRepository` provides:
 - `get_for_user()` with unread filtering

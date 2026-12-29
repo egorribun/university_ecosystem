@@ -27,21 +27,9 @@ const renderMotion = (ui: React.ReactElement) =>
 // --------------------------------------------------------------------------- #
 
 describe("Button", () => {
-  it("keeps compact and icon controls at least 44px tall and wide", () => {
-    const { rerender } = render(<Button size="sm">I</Button>)
+  it("keeps compact controls at least 44px tall and wide", () => {
+    render(<Button size="sm">I</Button>)
     expect(screen.getByRole("button", { name: "I" })).toHaveClass("min-h-11", "min-w-11")
-
-    rerender(
-      <Button size="icon" aria-label="Icon action">
-        <span aria-hidden>+</span>
-      </Button>
-    )
-    expect(screen.getByRole("button", { name: "Icon action" })).toHaveClass(
-      "h-11",
-      "w-11",
-      "min-h-11",
-      "min-w-11"
-    )
   })
 
   it("renders an enabled solid button and fires onClick", () => {
@@ -99,15 +87,6 @@ describe("Button", () => {
       "data-haptic",
       "light"
     )
-  })
-
-  it("maps haptics: string passthrough, true→light, false→omitted", () => {
-    const { rerender } = render(<Button haptics="heavy">a</Button>)
-    expect(screen.getByRole("button")).toHaveAttribute("data-haptic", "heavy")
-    rerender(<Button haptics>b</Button>)
-    expect(screen.getByRole("button")).toHaveAttribute("data-haptic", "light")
-    rerender(<Button haptics={false}>c</Button>)
-    expect(screen.getByRole("button")).not.toHaveAttribute("data-haptic")
   })
 
   it("preserves the diagnostic display name", () => {
@@ -185,9 +164,9 @@ describe("Card", () => {
     expect(screen.getByText("body")).toBeInTheDocument()
   })
 
-  it("renders polymorphic as=section with padding + hoverable", () => {
+  it("renders polymorphic as=section with padding", () => {
     const { container } = render(
-      <Card as="section" padding="lg" hoverable>
+      <Card as="section" padding="lg">
         x
       </Card>
     )
@@ -384,7 +363,7 @@ describe("TextField", () => {
 })
 
 // --------------------------------------------------------------------------- #
-// RadioGroup — selection, onChange, disabled, context guard                    #
+// RadioGroup — selection, onChange, context guard                              #
 // --------------------------------------------------------------------------- #
 
 describe("RadioGroup", () => {
@@ -408,7 +387,7 @@ describe("RadioGroup", () => {
   it("marks the selected item and fires onChange(null, value) on click", () => {
     const onChange = vi.fn()
     renderMotion(
-      <RadioGroup value="b" onChange={onChange} name="g" row>
+      <RadioGroup value="b" onChange={onChange} name="g">
         <RadioGroupItem value="a" />
         <RadioGroupItem value="b" />
       </RadioGroup>
@@ -418,15 +397,6 @@ describe("RadioGroup", () => {
     expect(radios[1]!).toBeChecked()
     fireEvent.click(radios[0]!)
     expect(onChange).toHaveBeenCalledWith(null, "a")
-  })
-
-  it("disables items when the group is disabled", () => {
-    renderMotion(
-      <RadioGroup value="a" disabled>
-        <RadioGroupItem value="a" />
-      </RadioGroup>
-    )
-    expect(screen.getByRole("radio")).toBeDisabled()
   })
 
   it("throws when RadioGroupItem is used outside a RadioGroup", () => {
@@ -448,12 +418,15 @@ describe("Select", () => {
   it("shows the placeholder, opens on click, and selects via mouseDown", () => {
     const onValueChange = vi.fn()
     renderMotion(
-      <Select
-        options={SELECT_OPTIONS}
-        onValueChange={onValueChange}
-        placeholder="Pick"
-        aria-label="fruit"
-      />
+      <>
+        <span id="fruit-label">fruit</span>
+        <Select
+          options={SELECT_OPTIONS}
+          onValueChange={onValueChange}
+          placeholder="Pick"
+          aria-labelledby="fruit-label"
+        />
+      </>
     )
     const trigger = screen.getByRole("combobox", { name: "fruit" })
     expect(trigger).toHaveTextContent("Pick")
@@ -468,13 +441,23 @@ describe("Select", () => {
   })
 
   it("renders the selected option's label", () => {
-    renderMotion(<Select options={SELECT_OPTIONS} value="c" aria-label="f" />)
+    renderMotion(
+      <>
+        <span id="f-label">f</span>
+        <Select options={SELECT_OPTIONS} value="c" aria-labelledby="f-label" />
+      </>
+    )
     expect(screen.getByRole("combobox")).toHaveTextContent("Cherry")
   })
 
   it("keyboard: ArrowDown opens, ArrowDown moves, Enter selects", () => {
     const onValueChange = vi.fn()
-    renderMotion(<Select options={SELECT_OPTIONS} onValueChange={onValueChange} aria-label="f" />)
+    renderMotion(
+      <>
+        <span id="f-label">f</span>
+        <Select options={SELECT_OPTIONS} onValueChange={onValueChange} aria-labelledby="f-label" />
+      </>
+    )
     const trigger = screen.getByRole("combobox")
     fireEvent.keyDown(trigger, { key: "ArrowDown" }) // open (activeIndex 0)
     expect(trigger).toHaveAttribute("aria-expanded", "true")
@@ -484,7 +467,12 @@ describe("Select", () => {
   })
 
   it("keyboard: Home/End/ArrowUp/type-ahead navigate, Escape closes", () => {
-    renderMotion(<Select options={SELECT_OPTIONS} aria-label="f" />)
+    renderMotion(
+      <>
+        <span id="f-label">f</span>
+        <Select options={SELECT_OPTIONS} aria-labelledby="f-label" />
+      </>
+    )
     const trigger = screen.getByRole("combobox")
     fireEvent.keyDown(trigger, { key: "ArrowDown" }) // open
     fireEvent.keyDown(trigger, { key: "End" })
@@ -496,7 +484,12 @@ describe("Select", () => {
   })
 
   it("is a no-op when disabled", () => {
-    renderMotion(<Select options={SELECT_OPTIONS} disabled aria-label="f" />)
+    renderMotion(
+      <>
+        <span id="f-label">f</span>
+        <Select options={SELECT_OPTIONS} disabled aria-labelledby="f-label" />
+      </>
+    )
     const trigger = screen.getByRole("combobox")
     expect(trigger).toBeDisabled()
     fireEvent.keyDown(trigger, { key: "ArrowDown" }) // disabled → returns

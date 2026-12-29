@@ -20,6 +20,7 @@ import {
   sanitizeArticleUrl,
 } from "@/utils/sanitizeArticleHtml"
 import { lexArticle } from "@/utils/articleLexer"
+import { hasMarkdownSyntax } from "@/utils/markdownSyntax"
 import { escapeTextAngles } from "@/utils/htmlTags"
 import {
   getRawHtmlTag,
@@ -69,24 +70,6 @@ const DROPPED_RAW_CONTENT_TAGS = new Set([
   "title",
   "xmp",
 ])
-
-/**
- * Detects whether content uses Markdown syntax.
- * If no Markdown features detected, applies legacy plain-text rendering
- * (drop-cap on first paragraph, > pull-quotes).
- */
-function hasMarkdownSyntax(text: string): boolean {
-  return (
-    /^#{1,6}\s/m.test(text) ||
-    /\*[^*]+\*/m.test(text) ||
-    /^[-*+]\s/m.test(text) ||
-    /^\d+\.\s/m.test(text) ||
-    /\[.+\]\(.+\)/m.test(text) ||
-    /^```/m.test(text) ||
-    /\|.*\|.*\|/m.test(text) ||
-    /^---+$/m.test(text)
-  )
-}
 
 /**
  * Legacy plain-text renderer — preserves behavior for

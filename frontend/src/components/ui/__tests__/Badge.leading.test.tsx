@@ -4,22 +4,11 @@ import { describe, expect, it } from "vitest"
 import { Badge } from "@/components/ui/Badge"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
-const SIZES = [
-  ["pill", "xs"],
-  ["pill", "sm"],
-  ["pill", "md"],
-  ["circle", "xs"],
-  ["circle", "sm"],
-  ["circle", "md"],
-] as const
+const SIZES = ["xs", "sm"] as const
 
 describe("Badge line height", () => {
-  it.each(SIZES)("keeps leading-none on the %s %s badge beside its text size", (shape, size) => {
-    const { container } = render(
-      <Badge shape={shape} size={size}>
-        probe
-      </Badge>
-    )
+  it.each(SIZES)("keeps leading-none on the %s badge beside its text size", (size) => {
+    const { container } = render(<Badge size={size}>probe</Badge>)
     const badge = container.firstElementChild as HTMLElement
     expect(badge).toHaveClass("leading-none")
     expectBaseUtility(badge, "line-height", "1")

@@ -5,6 +5,9 @@
 Accepted (owner decision, 2026-12-22). Supersedes
 [ADR-056](ADR-056-account-lockout-keyed-on-email.md).
 
+Note of 2026-12-27: the personal-data export that the text below mentions was
+removed ([ADR-065](ADR-065-remove-own-data-export-and-account-deletion.md)).
+
 ## Date
 
 2026-12-22
@@ -65,9 +68,9 @@ Guesses that pass the first check together are decided one at a time under the
 per-email lock. A wrong password that finds a lock already active records nothing
 and is answered by the same code as a correct password that finds it: the same
 status, body and `Retry-After` (the remaining time of that lock), the same audit
-event and metric, no login history entry and no e-mail. Only guesses decided
-while no lock is active therefore say anything about the password, and sending
-them in parallel yields no more such answers than sending them one by one.
+event and metric and no e-mail. Only guesses decided while no lock is active
+therefore say anything about the password, and sending them in parallel yields
+no more such answers than sending them one by one.
 
 An outdated password hash is upgraded only after a login is accepted, so a locked
 login neither computes a new hash nor writes the account.
@@ -135,7 +138,13 @@ limit a single address could cause 29 messages a day. The first lock of a period
 always sends. The limit is a marker row in the lockout history (`ip_address` set
 to `owner-alert`), written under the per-email lock and removed again if the
 message cannot be queued. A broker outage is logged and does not change the
-login's answer; the next failure that starts a lock tries again. No rule counts it and a successful login does not
+login's answer; the next failure that starts a lock tries again. The message is
+written in the owner's language, chosen as for a push
+([ADR-004](ADR-004-notification-system.md)) and Russian where unknown, never in
+that of the attempt, which may not be the owner's. The mail worker finds it by
+the address, so the login does no extra work and the queued job carries what the
+previous release's worker accepts: API and workers can be replaced in either
+order. No rule counts it and a successful login does not
 delete it. A history window shorter than a day shortens the pause with it,
 because the marker is pruned with the history.
 

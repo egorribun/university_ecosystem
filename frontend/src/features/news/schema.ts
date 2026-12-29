@@ -1,9 +1,6 @@
 import * as v from "valibot"
 
-import { searchChoice, searchText } from "@/utils/searchParams"
-import { MAX_IMAGE_UPLOAD_BYTES } from "@/constants/uploads"
-
-const ACCEPTED_IMAGE_TYPES = ["image/jpeg", "image/jpg", "image/png", "image/webp"]
+import { isImageUploadSize, isImageUploadType } from "@/constants/uploads"
 
 /** Mirrors the backend `_NewsInput` bounds in `app/schemas/news.py`. */
 export const NEWS_TITLE_MAX_LENGTH = 512
@@ -40,34 +37,11 @@ export const newsFormSchema = v.object({
     v.optional(
       v.pipe(
         v.instance(File),
-        v.check((file) => file.size <= MAX_IMAGE_UPLOAD_BYTES, "news:form.validation.imageMaxSize"),
-        v.check(
-          (file) => ACCEPTED_IMAGE_TYPES.includes(file.type),
-          "news:form.validation.imageFormats"
-        )
+        v.check(isImageUploadSize, "news:form.validation.imageMaxSize"),
+        v.check(isImageUploadType, "news:form.validation.imageFormats")
       )
     )
   ),
 })
 
 export type NewsFormValues = v.InferInput<typeof newsFormSchema>
-
-/**
- * News route search-param schema — URL-sync.
- *
- * Mirrors Events' convention (`q/cat/sort/...`) so cross-page UX is
- * consistent: refresh preserves filters, share links preserve filters,
- * and users can bookmark a filtered view.
- *
- * Keys intentionally short — the URL bar has limited screen real estate
- * on mobile and these surface in share-sheet previews.
- *
- *   q    — free-text search query (no length cap — client-side validates)
- *   cat  — category slug | "all" | "saved" (bookmarks view)
- *   sort — "newest" | "popular"
- */
-export const newsSearchSchema = v.object({
-  q: searchText(),
-  cat: searchText(),
-  sort: searchChoice(["newest", "popular"]),
-})

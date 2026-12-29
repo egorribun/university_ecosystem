@@ -9,13 +9,13 @@ import {
 import {
   initOfflineQueue,
   processOfflineQueues,
-  readPendingMutations,
   readPendingReports,
-  storePendingMutation,
   storePendingReport,
   STORES,
+  addRecord,
 } from "../offline"
 import { REPLAY_ACTIVE_ATTEMPT_KEY, REPLAY_LEASE_KEY, REPLAY_LEASE_STORE } from "../replayLease"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("../logger", () => ({ log: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 
@@ -46,16 +46,19 @@ function installWindow(refresh: (message: CredentialMessage) => unknown | Promis
   }
 }
 
-async function queueMutation(label = "operation-1") {
-  await storePendingMutation({
-    url: "/api/v1/profile",
-    method: "PATCH",
-    payload: { displayName: label === "operation-1" ? "queued" : label },
-    mutationId: label,
-    idempotencyKey: `idempotency-${label === "operation-1" ? "1" : label}`,
-    timestamp: Date.now(),
-    sessionNonce: SESSION,
-  })
+async function queueOneReport(label = "operation-1") {
+  await addRecord(
+    STORES.REPORT,
+    reportRecord({
+      url: "/api/v1/profile",
+      method: "PATCH",
+      payload: { displayName: label === "operation-1" ? "queued" : label },
+      label,
+      idempotencyKey: `idempotency-${label === "operation-1" ? "1" : label}`,
+      timestamp: Date.now(),
+      sessionNonce: SESSION,
+    })
+  )
 }
 
 function markedDenial(
@@ -86,7 +89,7 @@ describe("offline replay after a marked CSRF rejection", () => {
 
   it("replays the same queued write once using newly bootstrapped credentials", async () => {
     const client = installWindow(() => freshAnswer())
-    await queueMutation()
+    await queueOneReport()
     const attempts: Array<{
       method: string | undefined
       body: BodyInit | null | undefined
@@ -127,7 +130,7 @@ describe("offline replay after a marked CSRF rejection", () => {
       { type: V2, version: 2, sessionNonce: SESSION, expiresAt: expect.any(Number) },
       [expect.any(MessagePort)]
     )
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("preserves the generated idempotency key and body when replaying a queued report", async () => {
@@ -135,7 +138,6 @@ describe("offline replay after a marked CSRF rejection", () => {
     await storePendingReport({
       url: "/notifications",
       reportUrl: "/api/v1/profile",
-      method: "POST",
       payload: { action: "open" },
       timestamp: Date.now(),
       sessionNonce: SESSION,
@@ -176,9 +178,9 @@ describe("offline replay after a marked CSRF rejection", () => {
     ["the rejected token", { version: 2, csrfToken: INITIAL_CSRF, sessionNonce: SESSION }],
   ])("holds the unchanged row without consuming an attempt after %s", async (_name, answer) => {
     const client = installWindow(() => answer)
-    await queueMutation()
-    await queueMutation("second")
-    const original = await readPendingMutations()
+    await queueOneReport()
+    await queueOneReport("second")
+    const original = await readPendingReports()
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(markedDenial())
@@ -188,18 +190,18 @@ describe("offline replay after a marked CSRF rejection", () => {
     await processOfflineQueues()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
     client.useFreshToken()
     await processOfflineQueues()
     expect(fetchMock).toHaveBeenCalledTimes(3)
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("holds the original record after a second marked denial and stops the pass", async () => {
     const client = installWindow(() => freshAnswer())
-    await queueMutation()
-    await queueMutation("second")
-    const original = await readPendingMutations()
+    await queueOneReport()
+    await queueOneReport("second")
+    const original = await readPendingReports()
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(markedDenial())
@@ -211,18 +213,18 @@ describe("offline replay after a marked CSRF rejection", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(client.postMessage.mock.calls.filter(([message]) => message.type === V2)).toHaveLength(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
     client.useFreshToken()
     await processOfflineQueues()
     expect(fetchMock).toHaveBeenCalledTimes(4)
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it.each([null, "0", "true", "01"])(
     "keeps ordinary 403 behavior for marker %s",
     async (marker) => {
       const client = installWindow(() => freshAnswer())
-      await queueMutation()
+      await queueOneReport()
       const headers = marker === null ? undefined : { "X-CSRF-Rejected": marker }
       const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403, headers }))
       vi.stubGlobal("fetch", fetchMock)
@@ -233,7 +235,7 @@ describe("offline replay after a marked CSRF rejection", () => {
       expect(client.postMessage.mock.calls.filter(([message]) => message.type === V2)).toHaveLength(
         0
       )
-      expect(await readPendingMutations()).toEqual([])
+      expect(await readPendingReports()).toEqual([])
     }
   )
 
@@ -244,7 +246,7 @@ describe("offline replay after a marked CSRF rejection", () => {
     ["an unknown response URL", "", false],
   ])("does not treat a marked %s response as a safe replay", async (_name, url, redirected) => {
     const client = installWindow(() => freshAnswer())
-    await queueMutation()
+    await queueOneReport()
     const fetchMock = vi.fn().mockResolvedValue(markedDenial(url, redirected))
     vi.stubGlobal("fetch", fetchMock)
 
@@ -252,12 +254,12 @@ describe("offline replay after a marked CSRF rejection", () => {
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
     expect(client.postMessage.mock.calls.filter(([message]) => message.type === V2)).toHaveLength(0)
-    expect(await readPendingMutations()).toEqual([])
+    expect(await readPendingReports()).toEqual([])
   })
 
   it("keeps the existing network ambiguity policy after the one permitted retry", async () => {
     installWindow(() => freshAnswer())
-    await queueMutation()
+    await queueOneReport()
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(markedDenial())
@@ -267,9 +269,9 @@ describe("offline replay after a marked CSRF rejection", () => {
     await processOfflineQueues()
 
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    expect(await readPendingMutations()).toEqual([
+    expect(await readPendingReports()).toEqual([
       expect.objectContaining({
-        mutationId: "operation-1",
+        label: "operation-1",
         retryCount: 1,
         nextAttemptAt: expect.any(Number),
       }),
@@ -290,8 +292,8 @@ describe("offline replay after a marked CSRF rejection", () => {
           notifyRequested()
         })
     )
-    await queueMutation()
-    const original = await readPendingMutations()
+    await queueOneReport()
+    const original = await readPendingReports()
     const fetchMock = vi.fn().mockResolvedValue(markedDenial())
     vi.stubGlobal("fetch", fetchMock)
 
@@ -300,12 +302,12 @@ describe("offline replay after a marked CSRF rejection", () => {
     await vi.advanceTimersByTimeAsync(9_000)
     await running
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
 
     release(freshAnswer())
     await new Promise<void>((resolve) => setImmediate(resolve))
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
   })
 
   it("holds the row if an acknowledgment runs after its deadline before the timer fires", async () => {
@@ -315,8 +317,8 @@ describe("offline replay after a marked CSRF rejection", () => {
       monotonicNow += 9_001
       return freshAnswer()
     })
-    await queueMutation()
-    const original = await readPendingMutations()
+    await queueOneReport()
+    const original = await readPendingReports()
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(markedDenial())
@@ -326,7 +328,7 @@ describe("offline replay after a marked CSRF rejection", () => {
     await processOfflineQueues()
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
   })
 
   it("keeps the queued write if its refresh fence transaction aborts", async () => {
@@ -335,8 +337,8 @@ describe("offline replay after a marked CSRF rejection", () => {
       abortFence = true
       return freshAnswer()
     })
-    await queueMutation()
-    const original = await readPendingMutations()
+    await queueOneReport()
+    const original = await readPendingReports()
     const get = FakeIDBObjectStore.prototype.get
     vi.spyOn(FakeIDBObjectStore.prototype, "get").mockImplementation(function (
       this: IDBObjectStore,
@@ -345,7 +347,7 @@ describe("offline replay after a marked CSRF rejection", () => {
       const request = get.call(this, key)
       if (
         abortFence &&
-        this.name === STORES.MUTATION &&
+        this.name === STORES.REPORT &&
         this.transaction.objectStoreNames.contains(REPLAY_LEASE_STORE)
       ) {
         abortFence = false
@@ -359,43 +361,53 @@ describe("offline replay after a marked CSRF rejection", () => {
     await expect(processOfflineQueues()).rejects.toMatchObject({ name: "AbortError" })
 
     expect(fetchMock).toHaveBeenCalledTimes(1)
-    expect(await readPendingMutations()).toEqual(original)
+    expect(await readPendingReports()).toEqual(original)
   })
 
-  it.each(["body", "session", "lease", "lease-expired", "attempt", "attempt-expired"])(
-    "does not replay when the %s changes during forced refresh",
-    async (changed) => {
-      let release!: (answer: unknown) => void
-      const client = installWindow(
-        () =>
-          new Promise((resolve) => {
-            release = resolve
-          })
-      )
-      await queueMutation()
-      const [original] = await readPendingMutations()
-      const fetchMock = vi.fn().mockResolvedValue(markedDenial())
-      vi.stubGlobal("fetch", fetchMock)
+  it.each([
+    "body",
+    "session",
+    "lease",
+    "lease-expired",
+    "lease-missing",
+    "attempt",
+    "attempt-expired",
+    "attempt-missing",
+  ])("does not replay when the %s changes during forced refresh", async (changed) => {
+    let release!: (answer: unknown) => void
+    const client = installWindow(
+      () =>
+        new Promise((resolve) => {
+          release = resolve
+        })
+    )
+    await queueOneReport()
+    const [original] = await readPendingReports()
+    const fetchMock = vi.fn().mockResolvedValue(markedDenial())
+    vi.stubGlobal("fetch", fetchMock)
 
-      const running = processOfflineQueues()
+    const running = processOfflineQueues()
+    try {
+      await vi.waitFor(() =>
+        expect(client.postMessage.mock.calls.some(([message]) => message.type === V2)).toBe(true)
+      )
+      const db = await openDB(
+        NOTIFICATION_INTERACTIONS_DB_NAME,
+        NOTIFICATION_INTERACTIONS_DB_VERSION
+      )
       try {
-        await vi.waitFor(() =>
-          expect(client.postMessage.mock.calls.some(([message]) => message.type === V2)).toBe(true)
-        )
-        const db = await openDB(
-          NOTIFICATION_INTERACTIONS_DB_NAME,
-          NOTIFICATION_INTERACTIONS_DB_VERSION
-        )
-        try {
-          if (changed === "body" || changed === "session") {
-            await db.put(STORES.MUTATION, {
-              ...original,
-              ...(changed === "body"
-                ? { payload: { displayName: "changed" } }
-                : { sessionNonce: "session-b" }),
-            })
+        if (changed === "body" || changed === "session") {
+          await db.put(STORES.REPORT, {
+            ...original,
+            ...(changed === "body"
+              ? { payload: { displayName: "changed" } }
+              : { sessionNonce: "session-b" }),
+          })
+        } else {
+          const id = changed.startsWith("lease") ? REPLAY_LEASE_KEY : REPLAY_ACTIVE_ATTEMPT_KEY
+          if (changed.endsWith("missing")) {
+            await db.delete(REPLAY_LEASE_STORE, id)
           } else {
-            const id = changed.startsWith("lease") ? REPLAY_LEASE_KEY : REPLAY_ACTIVE_ATTEMPT_KEY
             const existing = await db.get(REPLAY_LEASE_STORE, id)
             await db.put(REPLAY_LEASE_STORE, {
               ...existing,
@@ -404,33 +416,33 @@ describe("offline replay after a marked CSRF rejection", () => {
               expiresAt: Date.now() + (changed.endsWith("expired") ? -1 : 60_000),
             })
           }
-        } finally {
-          db.close()
         }
       } finally {
-        release(freshAnswer())
-        await running
+        db.close()
       }
+    } finally {
+      release(freshAnswer())
+      await running
+    }
 
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      const [remaining] = await readPendingMutations()
-      expect(remaining.mutationId).toBe(original.mutationId)
-      expect(remaining.retryCount).toBe(original.retryCount)
-      if (changed === "body") expect(remaining.payload).toEqual({ displayName: "changed" })
-      if (changed === "session") expect(remaining.sessionNonce).toBe("session-b")
-      if (changed === "attempt") {
-        const db = await openDB(
-          NOTIFICATION_INTERACTIONS_DB_NAME,
-          NOTIFICATION_INTERACTIONS_DB_VERSION
-        )
-        try {
-          expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toMatchObject({
-            attemptId: "another-attempt",
-          })
-        } finally {
-          db.close()
-        }
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [remaining] = await readPendingReports()
+    expect(remaining.label).toBe(original.label)
+    expect(remaining.retryCount).toBe(original.retryCount)
+    if (changed === "body") expect(remaining.payload).toEqual({ displayName: "changed" })
+    if (changed === "session") expect(remaining.sessionNonce).toBe("session-b")
+    if (changed === "attempt") {
+      const db = await openDB(
+        NOTIFICATION_INTERACTIONS_DB_NAME,
+        NOTIFICATION_INTERACTIONS_DB_VERSION
+      )
+      try {
+        expect(await db.get(REPLAY_LEASE_STORE, REPLAY_ACTIVE_ATTEMPT_KEY)).toMatchObject({
+          attemptId: "another-attempt",
+        })
+      } finally {
+        db.close()
       }
     }
-  )
+  })
 })

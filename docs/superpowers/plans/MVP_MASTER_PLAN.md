@@ -295,7 +295,7 @@ RPO и RTO этим не сертифицируются (v1.1).
   приёмку повторяют.
 - **Порядок активации.** Кандидат фиксируется через `quality/frozen-rc.json` (`source_sha`).
   Валидатор — `scripts/quality/resolve_frozen_rc_manifest.py`, спецификация —
-  [frozen-rc manifest](../specs/2026-10-19-frozen-rc-manifest.md).
+  [frozen-rc manifest](https://github.com/egorribun/university_ecosystem/blob/e40cf1d0ef3033ae3ee478a54f6c1718894691a3/docs/superpowers/specs/2026-10-19-frozen-rc-manifest.md).
   - Коммит манифеста сам сдвигает HEAD `main`, а `build-release-images.yml` и `release.yml` требуют
     SHA релиза = текущему `main`.
   - Предлагаемый порядок (решение владельца, §9):

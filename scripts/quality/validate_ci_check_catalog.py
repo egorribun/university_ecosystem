@@ -164,12 +164,6 @@ def _repo_file(path: str, repository_root: Path, field: str) -> Path:
     return candidate
 
 
-def _as_string(value: Any, *, field: str) -> str:
-    if not isinstance(value, str) or not value.strip():
-        raise CatalogError(f"{field} must be a non-empty string")
-    return value
-
-
 def _is_retry_candidate(job: dict[str, Any]) -> bool:
     probe = job.copy()
     steps = job.get("steps")

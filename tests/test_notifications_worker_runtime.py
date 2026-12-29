@@ -1,7 +1,6 @@
 """Lifecycle and runtime tests for app/workers/notifications.py.
 
-Targets NotificationsScheduler lifecycle, start_notifications_scheduler,
-and run_worker.
+Targets NotificationsScheduler lifecycle and run_worker.
 """
 
 from __future__ import annotations
@@ -13,10 +12,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 import app.workers.notifications as workers_mod
-from app.workers.notifications import (
-    NotificationsScheduler,
-    start_notifications_scheduler,
-)
+from app.workers.notifications import NotificationsScheduler
 
 # ---------------------------------------------------------------------------
 # NotificationsScheduler unit tests
@@ -228,168 +224,6 @@ async def test_run_forever_no_metrics_on_failure():
             await scheduler.run_forever()
 
 
-# ---------------------------------------------------------------------------
-# start_notifications_scheduler tests
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_creates_and_stops_task():
-    """start_notifications_scheduler returns a stop callable that cancels the task."""
-    # Reset global state
-    workers_mod._scheduler_task = None
-
-    async def fake_run_forever():
-        # Simulate a long-running task that can be cancelled
-        try:
-            await asyncio.sleep(9999)
-        except asyncio.CancelledError:
-            raise
-
-    with (
-        patch.object(
-            NotificationsScheduler, "run_forever", side_effect=fake_run_forever
-        ),
-        patch("app.workers.notifications.settings") as mock_settings,
-    ):
-        mock_settings.notifications_scheduler_poll_seconds = 60
-        mock_settings.notifications_scheduler_window_minutes = 15
-        mock_settings.notifications_scheduler_max_backoff_seconds = 300
-
-        stop_fn = await start_notifications_scheduler(
-            poll_seconds=1,
-            window_minutes=5,
-            max_backoff_seconds=10,
-        )
-        assert callable(stop_fn)
-        task = workers_mod._scheduler_task
-        assert task is not None
-        await asyncio.sleep(0)
-        assert not task.done()
-        await stop_fn()
-        assert task.done()
-        assert task.cancelled()
-        assert workers_mod._scheduler_task is None
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_reuses_existing_task():
-    """If a task is already running, returns a stop for the existing task."""
-
-    # Create a real long-lived task
-    async def long_task():
-        try:
-            await asyncio.sleep(9999)
-        except asyncio.CancelledError:
-            raise
-
-    loop = asyncio.get_running_loop()
-    existing = loop.create_task(long_task())
-    workers_mod._scheduler_task = existing
-
-    try:
-        stop_fn = await start_notifications_scheduler(
-            poll_seconds=1, window_minutes=5, max_backoff_seconds=10
-        )
-        assert callable(stop_fn)
-        # stop_fn should cancel the existing task
-        await stop_fn()
-        assert existing.cancelled() or existing.done()
-    finally:
-        # Clean up
-        if not existing.done():
-            existing.cancel()
-        workers_mod._scheduler_task = None
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_stops_done_task():
-    """A completed scheduler task is replaced by a fresh task that can stop."""
-
-    async def quick_task():
-        return
-
-    loop = asyncio.get_running_loop()
-    done_task = loop.create_task(quick_task())
-    await asyncio.sleep(0)  # Let it complete
-    workers_mod._scheduler_task = done_task
-
-    async def replacement_run_forever() -> None:
-        await asyncio.Event().wait()
-
-    replacement_task: asyncio.Task[None] | None = None
-    try:
-        with patch.object(
-            NotificationsScheduler,
-            "run_forever",
-            side_effect=replacement_run_forever,
-        ) as run_forever:
-            stop_fn = await start_notifications_scheduler(
-                poll_seconds=1, window_minutes=5, max_backoff_seconds=10
-            )
-            replacement_task = workers_mod._scheduler_task
-            assert replacement_task is not None
-            assert replacement_task is not done_task
-
-            await asyncio.sleep(0)
-            run_forever.assert_awaited_once()
-            assert not replacement_task.done()
-
-            await stop_fn()
-            assert replacement_task.done()
-            assert replacement_task.cancelled()
-            assert workers_mod._scheduler_task is None
-
-        assert done_task.done()
-        assert not done_task.cancelled()
-        assert done_task.result() is None
-    finally:
-        if replacement_task is not None and not replacement_task.done():
-            replacement_task.cancel()
-            await asyncio.gather(replacement_task, return_exceptions=True)
-        workers_mod._scheduler_task = None
-
-
-@pytest.mark.asyncio
-async def test_start_notifications_scheduler_uses_settings_defaults():
-    """When no overrides given, settings values are used."""
-    workers_mod._scheduler_task = None
-
-    async def fake_run_forever():
-        try:
-            await asyncio.sleep(9999)
-        except asyncio.CancelledError:
-            raise
-
-    fake_scheduler = MagicMock()
-    fake_scheduler.run_forever = fake_run_forever
-    with (
-        patch(
-            "app.workers.notifications.NotificationsScheduler",
-            return_value=fake_scheduler,
-        ) as scheduler_factory,
-        patch("app.workers.notifications.settings") as mock_settings,
-    ):
-        mock_settings.notifications_scheduler_poll_seconds = 30
-        mock_settings.notifications_scheduler_window_minutes = 10
-        mock_settings.notifications_scheduler_max_backoff_seconds = 120
-
-        stop_fn = await start_notifications_scheduler()
-        task = workers_mod._scheduler_task
-        assert task is not None
-        await asyncio.sleep(0)
-        scheduler_factory.assert_called_once_with(
-            poll_seconds=30,
-            window_minutes=10,
-            max_backoff_seconds=120,
-            metrics=None,
-        )
-        await stop_fn()
-        assert task.done()
-        assert task.cancelled()
-        assert workers_mod._scheduler_task is None
-
-
 @pytest.mark.asyncio
 async def test_wait_for_signals_handler():
     from app.workers.notifications import _wait_for_signals
@@ -527,58 +361,6 @@ async def test_retries_back_off_exponentially_and_reset_after_a_success() -> Non
     # The doubling stops after five failures, well below the configured ceiling.
     delays = [call.args[0] for call in sleep.await_args_list]
     assert delays == [4, 8, 16, 32, 64, 64, 2, 4]
-
-
-@pytest.mark.asyncio
-async def test_started_scheduler_prefers_the_given_values_over_settings() -> None:
-    windows: list[int] = []
-    delays: list[float] = []
-    second_delay = asyncio.Event()
-    real_sleep = asyncio.sleep
-
-    async def failing_generate(_db, *, window_minutes: int) -> int:
-        windows.append(window_minutes)
-        raise RuntimeError("database unavailable")
-
-    async def record_sleep(delay: float) -> None:
-        delays.append(delay)
-        if len(delays) == 2:
-            second_delay.set()
-            await asyncio.Event().wait()
-        await real_sleep(0)
-
-    workers_mod._scheduler_task = None
-    with (
-        patch.object(workers_mod, "async_session", MagicMock()),
-        patch.object(workers_mod, "generate_schedule_reminders", failing_generate),
-        patch("asyncio.sleep", record_sleep),
-    ):
-        stop = await start_notifications_scheduler(
-            poll_seconds=3, window_minutes=11, max_backoff_seconds=10
-        )
-        try:
-            await asyncio.wait_for(second_delay.wait(), timeout=5)
-        finally:
-            await stop()
-
-    assert windows == [11, 11]
-    assert delays == [6, 10]
-
-
-@pytest.mark.asyncio
-async def test_stopping_a_scheduler_that_already_crashed_does_not_raise() -> None:
-    workers_mod._scheduler_task = None
-    crash = AsyncMock(side_effect=RuntimeError("scheduler crashed"))
-    with patch.object(NotificationsScheduler, "run_forever", crash):
-        stop = await start_notifications_scheduler(
-            poll_seconds=1, window_minutes=5, max_backoff_seconds=10
-        )
-        task = workers_mod._scheduler_task
-        await asyncio.wait([task])
-
-        await stop()
-
-    assert workers_mod._scheduler_task is None
 
 
 @pytest.mark.asyncio

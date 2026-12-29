@@ -578,7 +578,9 @@ async def test_upload_and_delete_avatar_handle_missing_profile_and_forward_args(
         assert await service.upload_avatar(actor, upload) is expected_dto
         assert await service.delete_avatar(actor) is expected_dto
 
-    save_mock.assert_awaited_once_with(upload, "avatars", f"user_{OWNER_ID}_avatar")
+    save_mock.assert_awaited_once_with(
+        upload, "avatars", f"user_{OWNER_ID}_avatar", locale=None
+    )
     assert repo.dto_inputs == [db_user, db_user]
 
 
@@ -600,7 +602,7 @@ async def test_profile_media_is_replaced_and_removed_with_its_stored_file(
     (tmp_path / directory).mkdir()
     stored: list[tuple[str, str]] = []
 
-    async def store(_file, subdir: str, prefix: str) -> str:
+    async def store(_file, subdir: str, prefix: str, *, locale=None) -> str:
         stored.append((subdir, prefix))
         name = f"{prefix}_{str(len(stored)) * 32}.png"
         (tmp_path / subdir / name).write_bytes(b"profile media")

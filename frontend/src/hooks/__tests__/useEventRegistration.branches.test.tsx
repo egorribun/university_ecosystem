@@ -65,9 +65,9 @@ describe("useEventRegistration (branches)", () => {
 
   // ---- sync() (lines 109-143) ----
 
-  it("sync(): registered + qr token → persists token + sets registered (113-128, 138-139)", async () => {
+  it("sync(): registered → sets registered and persists flag", async () => {
     mockGet.mockResolvedValue({
-      data: { is_registered: true, participant_count: 8, my_qr_token: "qr-99" },
+      data: { is_registered: true, participant_count: 8 },
     })
 
     const { result } = renderHook(() =>
@@ -82,12 +82,11 @@ describe("useEventRegistration (branches)", () => {
     expect(outcome).toBe("registered")
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(8)
-    expect(result.current.qrToken).toBe("qr-99")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("qr-99")
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
   })
 
-  it("sync(): unregistered → clears qr + removes from storage (129-139)", async () => {
-    localStorage.setItem(`event:qr:${eventId}:123`, "stale")
+  it("sync(): unregistered → removes registration from storage", async () => {
+    localStorage.setItem(`event:reg:${eventId}:123`, "1")
     mockGet.mockResolvedValue({
       data: { is_registered: false, participant_count: 2 },
     })
@@ -103,27 +102,7 @@ describe("useEventRegistration (branches)", () => {
 
     expect(outcome).toBe("unregistered")
     expect(result.current.isRegistered).toBe(false)
-    expect(result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
-  })
-
-  it("sync(): registered but no qr token → registered without persisting (119-121 false)", async () => {
-    mockGet.mockResolvedValue({
-      data: { is_registered: true, participant_count: 5 },
-    })
-
-    const { result } = renderHook(() =>
-      useEventRegistration({ eventId, user: mockUser, initialRegistered: false })
-    )
-
-    let outcome: string | null = null
-    await act(async () => {
-      outcome = await result.current.sync()
-    })
-
-    expect(outcome).toBe("registered")
-    expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBeUndefined()
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
   })
 
   it("sync(): request throws → returns null (140-142)", async () => {
@@ -148,12 +127,11 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(4)
-    expect(result.current.qrToken).toBeUndefined()
   })
 
   // ---- register() (lines 145-189) ----
 
-  it("register(): success persists qr token to localStorage (153-163)", async () => {
+  it("register(): success persists registration flag to localStorage", async () => {
     mockPost.mockResolvedValue({
       data: {
         id: "attendance-7",
@@ -180,25 +158,9 @@ describe("useEventRegistration (branches)", () => {
     })
 
     expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBe("code-7")
     expect(result.current.participantCount).toBe(5)
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("code-7")
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
     expect(onNotify).toHaveBeenCalledWith("events:card.messages.registerSuccess")
-  })
-
-  it("register(): an optional null QR token does not persist an invalid value", async () => {
-    mockPost.mockResolvedValue({ data: { qr_token: null } })
-    const { result } = renderHook(() =>
-      useEventRegistration({ eventId, user: mockUser, initialRegistered: false })
-    )
-
-    await act(async () => {
-      await result.current.register()
-    })
-
-    expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
   })
 
   it("requests push education only after a successful authenticated registration", async () => {
@@ -228,7 +190,7 @@ describe("useEventRegistration (branches)", () => {
     mockIsAxiosError.mockImplementation((e: unknown) => e === axiosErr)
     // After failed POST, the resync GET reports the user is actually registered.
     mockGet.mockResolvedValue({
-      data: { is_registered: true, participant_count: 6, my_qr_token: "recovered" },
+      data: { is_registered: true, participant_count: 6 },
     })
     const onNotify = vi.fn()
 
@@ -389,8 +351,7 @@ describe("useEventRegistration (branches)", () => {
 
   // ---- unregister() (lines 191-232) ----
 
-  it("unregister(): success removes qr from localStorage (199-209)", async () => {
-    localStorage.setItem(`event:qr:${eventId}:123`, "old")
+  it("unregister(): success removes registration flag from localStorage", async () => {
     mockDelete.mockResolvedValue({ data: null })
     const onNotify = vi.fn()
 
@@ -410,9 +371,7 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(9)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
     expect(onNotify).toHaveBeenCalledWith("events:card.messages.unregisterSuccess")
   })
 
@@ -578,7 +537,7 @@ describe("useEventRegistration (branches)", () => {
     expect(stop).toHaveBeenCalledTimes(2)
   })
 
-  it("ignores storage failures during restore, QR recovery, and sync", async () => {
+  it("ignores storage failures during restore and sync", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("storage read failed")
     })
@@ -590,7 +549,7 @@ describe("useEventRegistration (branches)", () => {
     })
     mockGet
       .mockResolvedValueOnce({
-        data: { is_registered: true, participant_count: 4, my_qr_token: "remote-qr" },
+        data: { is_registered: true, participant_count: 4 },
       })
       .mockResolvedValueOnce({ data: { is_registered: false, participant_count: 3 } })
 
@@ -605,7 +564,7 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isRegistered).toBe(false)
   })
 
-  it("ignores storage failures for initial QR tokens and attendance success", async () => {
+  it("ignores storage failures during attendance success", async () => {
     vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
       throw new Error("storage read failed")
     })
@@ -623,7 +582,6 @@ describe("useEventRegistration (branches)", () => {
         eventId,
         user: mockUser,
         initialRegistered: false,
-        initialQrToken: "initial-qr",
       })
     )
 
@@ -642,26 +600,7 @@ describe("useEventRegistration (branches)", () => {
     )
 
     expect(result.current.isRegistered).toBe(false)
-    expect(result.current.qrToken).toBeUndefined()
     expect(readCache).not.toHaveBeenCalled()
-  })
-
-  it("uses the anonymous QR namespace when an anonymous registration succeeds", async () => {
-    mockPost.mockResolvedValue({ data: { qr_token: "anon-qr" } })
-    const { result } = renderHook(() =>
-      useEventRegistration({
-        eventId,
-        user: null,
-        initialRegistered: false,
-      })
-    )
-
-    await act(async () => {
-      await result.current.register()
-    })
-
-    expect(result.current.qrToken).toBe("anon-qr")
-    expect(localStorage.getItem(`event:qr:${eventId}:anon`)).toBe("anon-qr")
   })
 
   it("resets registration state before persisting a new event and user scope", async () => {
@@ -669,14 +608,12 @@ describe("useEventRegistration (branches)", () => {
     const eventB = "event-b"
     const userB = { ...mockUser, id: 456 }
     localStorage.setItem(`event:reg:${eventA}:123`, "1")
-    localStorage.setItem(`event:qr:${eventA}:123`, "qr-A")
 
     type Props = {
       eventId: string
       user: typeof mockUser
       initialRegistered?: boolean
       initialParticipantCount: number
-      initialQrToken?: string
     }
     // The server has not answered yet, so the cached flag is restored.
     const initialProps: Props = {
@@ -684,14 +621,12 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: undefined,
       initialParticipantCount: 8,
-      initialQrToken: "qr-A",
     }
     const { result, rerender } = renderHook((props: Props) => useEventRegistration(props), {
       initialProps,
     })
 
     expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBe("qr-A")
     expect(result.current.participantCount).toBe(8)
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
@@ -700,14 +635,11 @@ describe("useEventRegistration (branches)", () => {
       user: userB,
       initialRegistered: false,
       initialParticipantCount: 2,
-      initialQrToken: undefined,
     })
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(2)
-    expect(result.current.qrToken).toBeUndefined()
     expect(setItem.mock.calls).not.toContainEqual([`event:reg:${eventB}:456`, "1"])
-    expect(setItem.mock.calls).not.toContainEqual([`event:qr:${eventB}:456`, "qr-A"])
   })
 
   it("ignores a stale sync success after the event scope changes", async () => {
@@ -735,14 +667,13 @@ describe("useEventRegistration (branches)", () => {
     })
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(40)
-    expect(result.current.qrToken).toBeUndefined()
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
     let outcome: string | null = "pending"
     await act(async () => {
       request.resolve({
-        data: { is_registered: true, participant_count: 9, my_qr_token: "qr-A" },
+        data: { is_registered: true, participant_count: 9 },
       })
       outcome = await operation
     })
@@ -750,9 +681,7 @@ describe("useEventRegistration (branches)", () => {
     expect(outcome).toBeNull()
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(40)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem("event:reg:event-b:123")).toBeNull()
-    expect(localStorage.getItem("event:qr:event-b:123")).toBeNull()
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -789,7 +718,6 @@ describe("useEventRegistration (branches)", () => {
     })
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(50)
-    expect(result.current.qrToken).toBeUndefined()
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
@@ -802,9 +730,7 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(50)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:456`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:456`)).toBeNull()
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -849,7 +775,6 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(51)
-    expect(result.current.qrToken).toBeUndefined()
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -898,7 +823,7 @@ describe("useEventRegistration (branches)", () => {
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
     await act(async () => {
       syncRequest.resolve({
-        data: { is_registered: true, participant_count: 10, my_qr_token: "qr-A" },
+        data: { is_registered: true, participant_count: 10 },
       })
       await syncRequest.promise
       await Promise.resolve()
@@ -907,7 +832,6 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(52)
-    expect(result.current.qrToken).toBeUndefined()
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -923,7 +847,6 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 8,
-      initialQrToken: "qr-A",
       onNotify,
     }
     const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
@@ -941,12 +864,10 @@ describe("useEventRegistration (branches)", () => {
       user: userB,
       initialRegistered: true,
       initialParticipantCount: 60,
-      initialQrToken: "qr-B",
       onNotify,
     })
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(60)
-    expect(result.current.qrToken).toBe("qr-B")
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
@@ -959,9 +880,7 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(60)
-    expect(result.current.qrToken).toBe("qr-B")
     expect(localStorage.getItem(`event:reg:${eventId}:456`)).toBe("1")
-    expect(localStorage.getItem(`event:qr:${eventId}:456`)).toBe("qr-B")
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -976,7 +895,6 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 9,
-      initialQrToken: "qr-A",
       onNotify,
     }
     const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
@@ -991,12 +909,10 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 61,
-      initialQrToken: "qr-B",
       onNotify,
     })
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(61)
-    expect(result.current.qrToken).toBe("qr-B")
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
@@ -1009,7 +925,6 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(61)
-    expect(result.current.qrToken).toBe("qr-B")
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -1028,7 +943,6 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 10,
-      initialQrToken: "qr-A",
       onNotify,
     }
     const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
@@ -1050,12 +964,10 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 62,
-      initialQrToken: "qr-B",
       onNotify,
     })
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(62)
-    expect(result.current.qrToken).toBe("qr-B")
 
     const setItem = vi.spyOn(Storage.prototype, "setItem")
     const removeItem = vi.spyOn(Storage.prototype, "removeItem")
@@ -1068,7 +980,6 @@ describe("useEventRegistration (branches)", () => {
 
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(62)
-    expect(result.current.qrToken).toBe("qr-B")
     expect(setItem).not.toHaveBeenCalled()
     expect(removeItem).not.toHaveBeenCalled()
     expect(onNotify).not.toHaveBeenCalled()
@@ -1130,7 +1041,6 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(41)
-    expect(result.current.qrToken).toBe("qr-B")
   })
 
   it("tracks unregistration loading only for the current scope", async () => {
@@ -1143,7 +1053,6 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 10,
-      initialQrToken: "qr-A",
       onNotify,
     }
     const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
@@ -1160,12 +1069,10 @@ describe("useEventRegistration (branches)", () => {
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 60,
-      initialQrToken: "qr-B",
       onNotify,
     })
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(60)
-    expect(result.current.qrToken).toBe("qr-B")
     expect.soft(result.current.isLoading).toBe(false)
 
     act(() => {
@@ -1192,7 +1099,6 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(59)
-    expect(result.current.qrToken).toBeUndefined()
   })
 
   it("guards against duplicate concurrent register submissions in the same scope", async () => {
@@ -1222,7 +1128,6 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(3)
-    expect(result.current.qrToken).toBe("qr-A")
   })
 
   it("settles a pending registration after unmount without side effects", async () => {
@@ -1276,39 +1181,21 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isRegistered).toBe(true)
   })
 
-  it("recovers a QR token only from the registered event and user cache", () => {
-    localStorage.setItem(`event:qr:${eventId}:123`, "current-user-qr")
-    localStorage.setItem(`event:qr:${eventId}:456`, "other-user-qr")
-    localStorage.setItem("event:qr:other-event:123", "other-event-qr")
-    const { result } = renderHook(() =>
-      useEventRegistration({ eventId, user: mockUser, initialRegistered: true })
-    )
-
-    expect(result.current.qrToken).toBe("current-user-qr")
-    expect(localStorage.getItem(`event:qr:${eventId}:456`)).toBe("other-user-qr")
-    expect(localStorage.getItem("event:qr:other-event:123")).toBe("other-event-qr")
-  })
-
-  it("removes a stale QR cache only for the unregistered event and user", () => {
-    localStorage.setItem(`event:qr:${eventId}:123`, "expired-qr")
+  it("removes a stale registration cache only for the unregistered event and user", () => {
+    localStorage.setItem(`event:reg:${eventId}:123`, "1")
     localStorage.setItem(`event:reg:${eventId}:456`, "1")
-    localStorage.setItem(`event:qr:${eventId}:456`, "other-user-qr")
     const { result } = renderHook(() =>
       useEventRegistration({ eventId, user: mockUser, initialRegistered: false })
     )
 
     expect(result.current.isRegistered).toBe(false)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
     expect(localStorage.getItem(`event:reg:${eventId}:456`)).toBe("1")
-    expect(localStorage.getItem(`event:qr:${eventId}:456`)).toBe("other-user-qr")
   })
 
-  it("reconciles a refreshed QR token without discarding an omitted participant count", async () => {
-    localStorage.setItem(`event:qr:${eventId}:123`, "previous-qr")
+  it("reconciles registration without discarding an omitted participant count", async () => {
     mockGet.mockResolvedValueOnce({
-      data: { is_registered: true, my_qr_token: "refreshed-qr" },
+      data: { is_registered: true },
     })
     const { result } = renderHook(() =>
       useEventRegistration({
@@ -1318,7 +1205,6 @@ describe("useEventRegistration (branches)", () => {
         initialParticipantCount: 14,
       })
     )
-    expect(result.current.qrToken).toBe("previous-qr")
 
     await act(async () => {
       expect(await result.current.sync()).toBe("registered")
@@ -1327,13 +1213,12 @@ describe("useEventRegistration (branches)", () => {
     expect(mockGet).toHaveBeenCalledExactlyOnceWith(`/events/${eventId}`)
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(14)
-    expect(result.current.qrToken).toBe("refreshed-qr")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("refreshed-qr")
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
   })
 
   it("uses the new event request and cache scope after a rerender", async () => {
     mockGet.mockResolvedValueOnce({
-      data: { is_registered: true, participant_count: 24, my_qr_token: "new-event-qr" },
+      data: { is_registered: true, participant_count: 24 },
     })
     const initialProps: HookProps = { eventId, user: mockUser }
     const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
@@ -1348,11 +1233,8 @@ describe("useEventRegistration (branches)", () => {
     expect(mockGet).toHaveBeenCalledExactlyOnceWith("/events/new-event")
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(24)
-    expect(result.current.qrToken).toBe("new-event-qr")
     expect(localStorage.getItem("event:reg:new-event:456")).toBe("1")
-    expect(localStorage.getItem("event:qr:new-event:456")).toBe("new-event-qr")
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
   })
 
   it("rolls back a pending registration rejected by the server", async () => {
@@ -1375,7 +1257,6 @@ describe("useEventRegistration (branches)", () => {
     expect.soft(result.current.isLoading).toBe(true)
     expect.soft(result.current.isRegistered).toBe(true)
     expect.soft(result.current.participantCount).toBe(13)
-    expect.soft(result.current.qrToken).toBeUndefined()
     expect.soft(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
     expect.soft(onNotify).not.toHaveBeenCalled()
 
@@ -1387,17 +1268,15 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(12)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
     expect(onNotify).toHaveBeenCalledExactlyOnceWith("Event full")
     expect(mockGet).not.toHaveBeenCalled()
   })
 
-  it("keeps registration pending through reconciliation and adopts the server count and QR", async () => {
+  it("keeps registration pending through reconciliation and adopts the server count", async () => {
     const registration = deferred<{ data: { qr_token: string } }>()
     const reconciliation = deferred<{
-      data: { is_registered: boolean; participant_count: number; my_qr_token: string }
+      data: { is_registered: boolean; participant_count: number }
     }>()
     const error = { isAxiosError: true, code: "ERR_NETWORK" }
     mockPost.mockReturnValueOnce(registration.promise)
@@ -1431,7 +1310,7 @@ describe("useEventRegistration (branches)", () => {
 
       await act(async () => {
         reconciliation.resolve({
-          data: { is_registered: true, participant_count: 28, my_qr_token: "reconciled-qr" },
+          data: { is_registered: true, participant_count: 28 },
         })
         await reconciliation.promise
       })
@@ -1439,9 +1318,7 @@ describe("useEventRegistration (branches)", () => {
       expect(result.current.isLoading).toBe(false)
       expect(result.current.isRegistered).toBe(true)
       expect(result.current.participantCount).toBe(28)
-      expect(result.current.qrToken).toBe("reconciled-qr")
       expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-      expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("reconciled-qr")
       expect(onNotify).toHaveBeenCalledExactlyOnceWith("events:card.messages.registerSuccess")
       expect(onEducationRequest).toHaveBeenCalledOnce()
     } finally {
@@ -1449,7 +1326,7 @@ describe("useEventRegistration (branches)", () => {
     }
   })
 
-  it("restores the registered state and QR when pending unregistration is rejected", async () => {
+  it("restores the registered state when pending unregistration is rejected", async () => {
     const request = deferred<{ data: null }>()
     const error = {
       isAxiosError: true,
@@ -1464,7 +1341,6 @@ describe("useEventRegistration (branches)", () => {
         user: mockUser,
         initialRegistered: true,
         initialParticipantCount: 12,
-        initialQrToken: "existing-qr",
         onNotify,
       })
     )
@@ -1480,7 +1356,6 @@ describe("useEventRegistration (branches)", () => {
     expect.soft(result.current.isRegistered).toBe(false)
     expect.soft(result.current.participantCount).toBe(11)
     expect.soft(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-    expect.soft(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("existing-qr")
     expect.soft(onNotify).not.toHaveBeenCalled()
 
     await act(async () => {
@@ -1491,9 +1366,7 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(true)
     expect(result.current.participantCount).toBe(12)
-    expect(result.current.qrToken).toBe("existing-qr")
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("existing-qr")
     expect(onNotify).toHaveBeenCalledExactlyOnceWith("events:card.messages.unregisterFailure")
     expect(mockGet).not.toHaveBeenCalled()
   })
@@ -1501,7 +1374,7 @@ describe("useEventRegistration (branches)", () => {
   it("keeps unregistration pending until reconciliation confirms cancellation", async () => {
     const cancellation = deferred<{ data: null }>()
     const reconciliation = deferred<{
-      data: { is_registered: boolean; participant_count: number; my_qr_token: null }
+      data: { is_registered: boolean; participant_count: number }
     }>()
     const error = { isAxiosError: true, response: { status: 503, data: {} } }
     mockDelete.mockReturnValueOnce(cancellation.promise)
@@ -1514,7 +1387,6 @@ describe("useEventRegistration (branches)", () => {
         user: mockUser,
         initialRegistered: true,
         initialParticipantCount: 12,
-        initialQrToken: "existing-qr",
         onNotify,
       })
     )
@@ -1535,12 +1407,11 @@ describe("useEventRegistration (branches)", () => {
     expect.soft(result.current.isRegistered).toBe(false)
     expect.soft(result.current.participantCount).toBe(11)
     expect.soft(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-    expect.soft(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("existing-qr")
     expect.soft(onNotify).not.toHaveBeenCalled()
 
     await act(async () => {
       reconciliation.resolve({
-        data: { is_registered: false, participant_count: 23, my_qr_token: null },
+        data: { is_registered: false, participant_count: 23 },
       })
       await reconciliation.promise
     })
@@ -1548,9 +1419,7 @@ describe("useEventRegistration (branches)", () => {
     expect(result.current.isLoading).toBe(false)
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(23)
-    expect(result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
     expect(onNotify).toHaveBeenCalledExactlyOnceWith("events:card.messages.unregisterSuccess")
   })
 
@@ -1566,7 +1435,6 @@ describe("useEventRegistration (branches)", () => {
         data: {
           is_registered: registered,
           participant_count: 6,
-          my_qr_token: registered ? "recovered-qr" : null,
         },
       })
       const { result } = renderHook(() =>
@@ -1585,7 +1453,6 @@ describe("useEventRegistration (branches)", () => {
       expect(result.current.isLoading).toBe(false)
       expect(result.current.isRegistered).toBe(registered)
       expect(result.current.participantCount).toBe(6)
-      expect(result.current.qrToken).toBe(registered ? "recovered-qr" : undefined)
     }
   )
 
@@ -1611,24 +1478,19 @@ describe("useEventRegistration (branches)", () => {
         eventId,
         user: null,
         initialRegistered: true,
-        initialQrToken: "anonymous-qr",
       })
     )
 
     expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBe("anonymous-qr")
-    expect(localStorage.length).toBe(1)
-    expect(localStorage.key(0)).toBe(`event:qr:${eventId}:anon`)
-    expect(localStorage.getItem(`event:qr:${eventId}:anon`)).toBe("anonymous-qr")
+    expect(localStorage.length).toBe(0)
   })
 
-  it("clears the previous QR when another card cancels and refreshed props confirm it", async () => {
+  it("updates registration when another card cancels and refreshed props confirm it", async () => {
     const initialProps: HookProps = {
       eventId,
       user: mockUser,
       initialRegistered: true,
       initialParticipantCount: 8,
-      initialQrToken: "original-qr",
     }
     const visibleCard = renderHook((props: HookProps) => useEventRegistration(props), {
       initialProps,
@@ -1641,31 +1503,28 @@ describe("useEventRegistration (branches)", () => {
     })
     expect(otherCard.result.current.isRegistered).toBe(false)
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(visibleCard.result.current.qrToken).toBe("original-qr")
 
     visibleCard.rerender({
       ...initialProps,
       initialRegistered: false,
       initialParticipantCount: 7,
-      initialQrToken: undefined,
     })
 
     expect(visibleCard.result.current.isRegistered).toBe(false)
     expect(visibleCard.result.current.participantCount).toBe(7)
-    expect(visibleCard.result.current.qrToken).toBeUndefined()
   })
 
-  it("removes a QR cached by another card when reconciliation still reports unregistered", async () => {
+  it("removes a registration cached by another card when reconciliation still reports unregistered", async () => {
     const visibleCard = renderHook(() => useEventRegistration({ eventId, user: mockUser }))
     const otherCard = renderHook(() => useEventRegistration({ eventId, user: mockUser }))
     mockPost.mockResolvedValueOnce({ data: { qr_token: "other-card-qr" } })
     await act(async () => {
       await otherCard.result.current.register()
     })
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("other-card-qr")
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
     expect(visibleCard.result.current.isRegistered).toBe(false)
     mockGet.mockResolvedValueOnce({
-      data: { is_registered: false, participant_count: 0, my_qr_token: null },
+      data: { is_registered: false, participant_count: 0 },
     })
 
     await act(async () => {
@@ -1673,16 +1532,15 @@ describe("useEventRegistration (branches)", () => {
     })
 
     expect(visibleCard.result.current.isRegistered).toBe(false)
-    expect(visibleCard.result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
   })
 
-  it("clears QR state when concurrent reconciliations finish registered then unregistered", async () => {
+  it("clears registration state when concurrent reconciliations finish registered then unregistered", async () => {
     const registeredResponse = deferred<{
-      data: { is_registered: boolean; participant_count: number; my_qr_token: string | null }
+      data: { is_registered: boolean; participant_count: number }
     }>()
     const cancelledResponse = deferred<{
-      data: { is_registered: boolean; participant_count: number; my_qr_token: string | null }
+      data: { is_registered: boolean; participant_count: number }
     }>()
     mockGet
       .mockReturnValueOnce(registeredResponse.promise)
@@ -1693,18 +1551,17 @@ describe("useEventRegistration (branches)", () => {
 
     await act(async () => {
       registeredResponse.resolve({
-        data: { is_registered: true, participant_count: 1, my_qr_token: "transient-qr" },
+        data: { is_registered: true, participant_count: 1 },
       })
       cancelledResponse.resolve({
-        data: { is_registered: false, participant_count: 0, my_qr_token: null },
+        data: { is_registered: false, participant_count: 0 },
       })
       expect(await Promise.all([firstSync, secondSync])).toEqual(["registered", "unregistered"])
     })
 
     expect(result.current.isRegistered).toBe(false)
     expect(result.current.participantCount).toBe(0)
-    expect(result.current.qrToken).toBeUndefined()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
+    expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
   })
 
   it.each(["register", "unregister"] as const)(
@@ -1746,25 +1603,21 @@ describe("useEventRegistration (branches)", () => {
     }
   )
 
-  it("restores both registration and its persisted QR after remount", () => {
+  it("restores persisted registration after remount", () => {
     const previous = renderHook(() =>
       useEventRegistration({
         eventId,
         user: mockUser,
         initialRegistered: true,
-        initialQrToken: "persisted-qr",
       })
     )
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("persisted-qr")
     previous.unmount()
 
     const reopened = renderHook(() => useEventRegistration({ eventId, user: mockUser }))
 
     expect(reopened.result.current.isRegistered).toBe(true)
-    expect(reopened.result.current.qrToken).toBe("persisted-qr")
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("persisted-qr")
   })
 
   it("persists cancellation after registration was restored from cache", async () => {
@@ -1773,7 +1626,6 @@ describe("useEventRegistration (branches)", () => {
         eventId,
         user: mockUser,
         initialRegistered: true,
-        initialQrToken: "persisted-qr",
       })
     )
     previous.unmount()
@@ -1785,9 +1637,7 @@ describe("useEventRegistration (branches)", () => {
     })
 
     expect(reopened.result.current.isRegistered).toBe(false)
-    expect(reopened.result.current.qrToken).toBeUndefined()
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
   })
 
   it.each([false, true])(
@@ -1806,7 +1656,6 @@ describe("useEventRegistration (branches)", () => {
         data: {
           is_registered: registered,
           participant_count: registered ? 1 : 0,
-          my_qr_token: registered ? "authoritative-qr" : null,
         },
       })
 
@@ -1818,7 +1667,6 @@ describe("useEventRegistration (branches)", () => {
       expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe(registered ? "1" : null)
       const reopened = renderHook(() => useEventRegistration({ eventId, user: mockUser }))
       expect(reopened.result.current.isRegistered).toBe(registered)
-      expect(reopened.result.current.qrToken).toBe(registered ? "authoritative-qr" : undefined)
     }
   )
 
@@ -1828,7 +1676,6 @@ describe("useEventRegistration (branches)", () => {
         eventId: "saved-event",
         user: mockUser,
         initialRegistered: true,
-        initialQrToken: "saved-qr",
       })
     )
     saved.unmount()
@@ -1837,7 +1684,6 @@ describe("useEventRegistration (branches)", () => {
         eventId: "anonymous-event",
         user: null,
         initialRegistered: true,
-        initialQrToken: "old-anonymous-qr",
       })
     )
     anonymous.unmount()
@@ -1852,11 +1698,8 @@ describe("useEventRegistration (branches)", () => {
     })
 
     expect(result.current.isRegistered).toBe(false)
-    expect(result.current.qrToken).toBeUndefined()
     expect(result.current.isLoading).toBe(false)
-    expect(localStorage.getItem("event:qr:anonymous-event:anon")).toBeNull()
     expect(localStorage.getItem("event:reg:saved-event:123")).toBe("1")
-    expect(localStorage.getItem("event:qr:saved-event:123")).toBe("saved-qr")
   })
 
   it.each([false, true])(
@@ -1867,7 +1710,6 @@ describe("useEventRegistration (branches)", () => {
         user: mockUser,
         initialRegistered,
         initialParticipantCount: initialRegistered ? 9 : 8,
-        initialQrToken: initialRegistered ? "registered-qr" : undefined,
       }
       const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
         initialProps,
@@ -1877,7 +1719,6 @@ describe("useEventRegistration (branches)", () => {
           ...initialProps,
           initialRegistered: true,
           initialParticipantCount: 9,
-          initialQrToken: "registered-qr",
         })
       }
       expect(result.current.isRegistered).toBe(true)
@@ -1887,34 +1728,13 @@ describe("useEventRegistration (branches)", () => {
         ...initialProps,
         initialRegistered: false,
         initialParticipantCount: 8,
-        initialQrToken: undefined,
       })
 
       expect(result.current.isRegistered).toBe(false)
       expect(result.current.participantCount).toBe(8)
-      expect(result.current.qrToken).toBeUndefined()
       expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBeNull()
-      expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
     }
   )
-
-  it("updates a rotated QR token from props while registration stays true", () => {
-    const initialProps: HookProps = {
-      eventId,
-      user: mockUser,
-      initialRegistered: true,
-      initialQrToken: "previous-qr",
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-
-    rerender({ ...initialProps, initialQrToken: "rotated-qr" })
-
-    expect(result.current.isRegistered).toBe(true)
-    expect(result.current.qrToken).toBe("rotated-qr")
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("rotated-qr")
-  })
 
   it("keeps the initially captured registration action valid while its scope is unchanged", async () => {
     mockPost.mockResolvedValueOnce({ data: { qr_token: "captured-action-qr" } })
@@ -1936,46 +1756,8 @@ describe("useEventRegistration (branches)", () => {
     expect(mockPost).toHaveBeenCalledExactlyOnceWith("/events/attendance", { event_id: eventId })
     expect(result.current.registration.isRegistered).toBe(true)
     expect(result.current.registration.participantCount).toBe(5)
-    expect(result.current.registration.qrToken).toBe("captured-action-qr")
     expect(result.current.registration.isLoading).toBe(false)
     expect(localStorage.getItem(`event:reg:${eventId}:123`)).toBe("1")
-  })
-
-  it("clears a persisted QR token on logout and ignores storage removal failures", async () => {
-    mockPost.mockResolvedValue({ data: { qr_token: "logout-qr" } })
-    const initialProps: HookProps = {
-      eventId,
-      user: mockUser,
-      initialRegistered: false,
-    }
-    const { result, rerender } = renderHook((props: HookProps) => useEventRegistration(props), {
-      initialProps,
-    })
-
-    await act(async () => {
-      await result.current.register()
-    })
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("logout-qr")
-
-    rerender({ ...initialProps, user: null })
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBeNull()
-
-    // Re-register and verify a failing removeItem on logout is swallowed cleanly.
-    rerender(initialProps)
-    await act(async () => {
-      await result.current.register()
-    })
-    expect(localStorage.getItem(`event:qr:${eventId}:123`)).toBe("logout-qr")
-
-    const removeSpy = vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
-      throw new Error("storage remove failed")
-    })
-    try {
-      expect(() => rerender({ ...initialProps, user: null })).not.toThrow()
-      expect(removeSpy).toHaveBeenCalledWith(`event:qr:${eventId}:123`)
-    } finally {
-      removeSpy.mockRestore()
-    }
   })
 
   it("ignores a duplicate unregister call while an unregister request is already in flight", async () => {
@@ -2103,7 +1885,7 @@ describe("useEventRegistration (dashboard events widget)", () => {
   it("refreshes the widget when a failed registration turns out to have succeeded", async () => {
     mockPost.mockRejectedValue(serverError())
     mockGet.mockResolvedValue({
-      data: { is_registered: true, participant_count: 6, my_qr_token: "recovered" },
+      data: { is_registered: true, participant_count: 6 },
     })
     const { result, invalidate } = setup(false)
 

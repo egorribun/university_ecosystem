@@ -867,23 +867,6 @@
             "notes": "Source YAML contains retry-like behavior; prove transient-only classification before relaxing this entry."
           }
         },
-        "graphql-drift-check": {
-          "profile": "required-pr-main",
-          "check_name_template": "GraphQL Schema Drift Check",
-          "expected_timeout_minutes": 10,
-          "expected_duration_seconds": 600,
-          "guard": "workflow trigger",
-          "needs": [
-            "pre-commit-check"
-          ],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        },
         "quality": {
           "profile": "required-pr-main",
           "check_name_template": "Code Spell & Markdown Lint",
@@ -1470,7 +1453,7 @@
             },
             {
               "name_pattern": "quality-evidence-${{ github.sha }}-attempt-${{ github.run_attempt }}",
-              "path_pattern": "coverage.xml\nartifacts/coverage/python/coverage.json\nartifacts/coverage/node-actions/lcov.info\nartifacts/coverage/node-actions/coverage-final.json\nartifacts/coverage/node-actions/coverage-provenance.json\nartifacts/coverage/node-actions/coverage-source-snapshot.json\nfrontend/coverage/lcov.info\nfrontend/coverage/coverage-final.json\nartifacts/coverage/go/gateway/coverage.out\nartifacts/coverage/go/ws-hub/coverage.out\nartifacts/coverage/go/file-processor/coverage.out\nartifacts/coverage/go/shared/coverage.out\nartifacts/coverage/go/shared-inputs/logging/coverage.out\nartifacts/coverage/rust/rust-native/llvm.json\nartifacts/coverage/rust/rust-native/branch-llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/branch-llvm.json\nartifacts/coverage/rust/rust-crypto/llvm.json\nartifacts/coverage/rust/rust-crypto/branch-llvm.json\nartifacts/coverage/provenance/python.json\nartifacts/coverage/provenance/go-shared.json\nartifacts/coverage/provenance/api-selection.json\nartifacts/coverage/provenance/aggregate.json\nfrontend/coverage/coverage-provenance.json\nartifacts/coverage/rust/coverage-provenance.json\nartifacts/coverage/go/gateway/coverage-provenance.json\nartifacts/coverage/go/ws-hub/coverage-provenance.json\nartifacts/coverage/go/file-processor/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/logging/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spicedb/coverage-provenance.json\nartifacts/coverage/quality-manifest.json\nartifacts/coverage/quality-manifest.json.sha256\n",
+              "path_pattern": "coverage.xml\nartifacts/coverage/python/coverage.json\nartifacts/coverage/node-actions/lcov.info\nartifacts/coverage/node-actions/coverage-final.json\nartifacts/coverage/node-actions/coverage-provenance.json\nartifacts/coverage/node-actions/coverage-source-snapshot.json\nfrontend/coverage/lcov.info\nfrontend/coverage/coverage-final.json\nartifacts/coverage/go/gateway/coverage.out\nartifacts/coverage/go/ws-hub/coverage.out\nartifacts/coverage/go/file-processor/coverage.out\nartifacts/coverage/go/shared/coverage.out\nartifacts/coverage/go/shared-inputs/logging/coverage.out\nartifacts/coverage/rust/rust-native/llvm.json\nartifacts/coverage/rust/rust-native/branch-llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/llvm.json\nartifacts/coverage/rust/rust-wasm-sanitizer/branch-llvm.json\nartifacts/coverage/rust/rust-crypto/llvm.json\nartifacts/coverage/rust/rust-crypto/branch-llvm.json\nartifacts/coverage/provenance/python.json\nartifacts/coverage/provenance/go-shared.json\nartifacts/coverage/provenance/api-selection.json\nartifacts/coverage/provenance/aggregate.json\nfrontend/coverage/coverage-provenance.json\nartifacts/coverage/rust/coverage-provenance.json\nartifacts/coverage/go/gateway/coverage-provenance.json\nartifacts/coverage/go/ws-hub/coverage-provenance.json\nartifacts/coverage/go/file-processor/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/logging/coverage-provenance.json\nartifacts/coverage/go/shared-inputs/spiffe/coverage-provenance.json\nartifacts/coverage/quality-manifest.json\nartifacts/coverage/quality-manifest.json.sha256\n",
               "required": false,
               "provenance": "run_id_attempt"
             }
@@ -1610,7 +1593,6 @@
             "actionlint",
             "dockerfile-lint",
             "shellcheck",
-            "graphql-drift-check",
             "quality",
             "rust-lint",
             "coverage-policy-gate",
@@ -1755,11 +1737,11 @@
       "events": [
         {
           "event": "push",
-          "guard": "{\"branches\":[\"main\"],\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
+          "guard": "{\"branches\":[\"main\"],\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"app/core/internal_access.py\",\"app/services/presence_service.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
         },
         {
           "event": "pull_request",
-          "guard": "{\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/api/websocket.py\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
+          "guard": "{\"paths\":[\"app/services/ws_hub_client.py\",\"app/core/nats_broker.py\",\"app/core/internal_access.py\",\"app/services/presence_service.py\",\"pyproject.toml\",\"uv.lock\",\"app/api/ws/**\",\"app/services/chat/command_service.py\",\"app/services/chat/notification_service.py\",\"frontend/src/api/schemas/wsMessage.ts\",\"frontend/src/api/schemas/messageLimits.ts\",\"frontend/package.json\",\"frontend/package-lock.json\",\"frontend/scripts/verify-backend-ws-wire.mjs\",\"app/api/health.py\",\"app/main.py\",\"services/ws-hub/pkg/hub/hub.go\",\"services/ws-hub/pkg/hub/**\",\"services/ws-hub/pkg/hub/python_contract_test.go\",\"services/ws-hub/go.mod\",\"services/ws-hub/go.sum\",\"tests/contracts/conftest.py\",\"tests/contracts/test_pact_artifacts.py\",\"tests/contracts/test_ws_hub_contract.py\",\"tests/contracts/test_ws_message_contract.py\",\"tests/contracts/pacts/ws-hub-university-backend.json\",\"tests/contracts/test_gateway_rest_contract.py\",\"tests/contracts/test_file_processor_grpc_contract.py\",\"tests/contracts/test_nats_message_contract.py\",\"tests/contracts/test_payload_migrations.py\",\"app/schemas/**\",\"services/ws-hub/internal/contract/**\",\"services/file-processor/internal/contract/**\",\"services/file-processor/internal/service/**\",\"services/file-processor/go.mod\",\"services/file-processor/go.sum\",\"services/gateway/internal/contracts/**\",\"scripts/quality/verify_pact_provider.py\",\".github/workflows/contract-tests.yml\"]}"
         },
         {
           "event": "workflow_dispatch",

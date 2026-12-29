@@ -127,6 +127,8 @@ describe("Service Worker push handler edge cases", () => {
     it.each([
       { label: "leading prefix", recipientUserId: `prefix-${VALID_USER_ID}` },
       { label: "trailing suffix", recipientUserId: `${VALID_USER_ID}-suffix` },
+      // A pattern test alone would read the array as the id inside it.
+      { label: "array around the id", recipientUserId: [VALID_USER_ID] },
     ])(
       "suppresses targeted native notifications when recipientUserId has a $label",
       async ({ recipientUserId }) => {
@@ -236,82 +238,35 @@ describe("Service Worker push handler edge cases", () => {
         })
       )
     })
-  })
 
-  describe("in-app toast metadata filtering", () => {
-    it("omits non-string severity from toast.data", async () => {
-      const client: MockWindowClient = { visibilityState: "visible", postMessage: vi.fn() }
-      mockClients.matchAll.mockResolvedValue([client])
+    it("falls back to a generic notification when the session profile id is a single-element UUID array", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => ({ id: [VALID_USER_ID] }),
+      })
+      vi.stubGlobal("fetch", fetchMock)
 
       await dispatchPush({
-        title: "Heads up",
-        body: "Body copy",
-        url: "/news",
+        title: "Private alert",
+        body: "Sensitive preview",
         data: {
-          type: "in-app",
-          notificationId: "notif-1",
-          severity: 42,
+          type: "schedule.changed",
+          recipientUserId: VALID_USER_ID,
         },
       })
 
-      expect(client.postMessage).toHaveBeenCalledOnce()
-      const posted = client.postMessage.mock.calls[0]?.[0] as {
-        toast: { data: Record<string, unknown> }
-      }
-      expect(Object.hasOwn(posted.toast.data, "severity")).toBe(false)
-      expect(posted.toast.data).toStrictEqual({
-        url: "/news",
-        type: "in-app",
-        notificationId: "notif-1",
-      })
-    })
-
-    it("omits type from toast.data when notificationData does not carry a string type", async () => {
-      const client: MockWindowClient = { visibilityState: "visible", postMessage: vi.fn() }
-      mockClients.matchAll.mockResolvedValue([client])
-      const nonEnumerableTypeData = Object.defineProperty({ notificationId: "notif-2" }, "type", {
-        value: "in-app",
-        enumerable: false,
-      })
-
-      await dispatchPush({
-        title: "Heads up",
-        body: "Body copy",
-        url: "/events",
-        data: nonEnumerableTypeData,
-      })
-
-      expect(client.postMessage).toHaveBeenCalledOnce()
-      const posted = client.postMessage.mock.calls[0]?.[0] as {
-        toast: { data: Record<string, unknown> }
-      }
-      expect(Object.hasOwn(posted.toast.data, "type")).toBe(false)
-      expect(posted.toast.data).toStrictEqual({
-        url: "/events",
-        notificationId: "notif-2",
-      })
-    })
-
-    it("preserves query parameters and hash fragments in in-app toast URLs", async () => {
-      const client: MockWindowClient = { visibilityState: "visible", postMessage: vi.fn() }
-      mockClients.matchAll.mockResolvedValue([client])
-
-      await dispatchPush({
-        title: "New reply",
-        body: "Someone mentioned you",
-        url: "/messenger?chat=42#rsvp",
-        data: {
-          type: "in-app",
-          notificationId: "notif-3",
-        },
-      })
-
-      expect(client.postMessage).toHaveBeenCalledOnce()
-      const posted = client.postMessage.mock.calls[0]?.[0] as {
-        toast: { url: string; data: Record<string, unknown> }
-      }
-      expect(posted.toast.url).toBe("/messenger?chat=42#rsvp")
-      expect(posted.toast.data.url).toBe("/messenger?chat=42#rsvp")
+      expect(mockRegistration.showNotification).toHaveBeenCalledExactlyOnceWith(
+        getDefaultNotificationTitle(),
+        {
+          body: getDefaultNotificationBody(),
+          icon: DEFAULT_ICON,
+          badge: DEFAULT_ICON,
+          tag: "ue-neutral-notice",
+          renotify: false,
+          data: { url: "/" },
+        }
+      )
     })
   })
 

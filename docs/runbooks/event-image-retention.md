@@ -37,6 +37,11 @@ counts `periodic_task_event_image_cleanup_errors_total`; while every old upload
 is visibly in use it stays quiet. A tenant setting such as `MVP_TENANT_ID` does
 not lift the refusal: rows of another tenant or without a tenant stay hidden.
 
+Where it may delete, it searches again for every 200 uploads right before it
+deletes them. The task is cancelled after 30 seconds, so a run starts no new
+batch once 15 seconds have passed: it logs `event_image_cleanup_out_of_time`
+with the number left, and a later run takes them.
+
 ## Operational consequence
 
 The daily job runs at 02:00 UTC while `EVENT_IMAGE_CLEANUP_ENABLED` is on. It

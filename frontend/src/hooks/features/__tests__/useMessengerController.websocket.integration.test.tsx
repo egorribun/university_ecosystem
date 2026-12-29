@@ -816,7 +816,7 @@ it("keeps HTTP message sending available while a legacy hub has not acknowledged
     await act(async () => socket.open())
     const join = framesOfType(socket, "join").at(-1) as { payload?: { admission_nonce: string } }
     expect(join.payload?.admission_nonce).toMatch(/^[0-9a-f]{32}$/)
-    let delivered = false
+    let delivered: boolean | string = false
     await act(async () => {
       delivered = await session.result.current.handleSendMessage("synthetic", [])
     })

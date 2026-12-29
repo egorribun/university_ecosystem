@@ -386,10 +386,10 @@ describe("AdminAuditFeature closure", () => {
     expect(auditQuery.calls[auditQuery.calls.length - 1]!.pagination.page).toBe(1)
 
     await user.click(screen.getByLabelText("audit.filters.resourceType"))
-    await user.click(screen.getByRole("option", { name: "event" }))
+    await user.click(screen.getByRole("option", { name: "profile" }))
 
     let latestCall = auditQuery.calls[auditQuery.calls.length - 1]!
-    expect(latestCall.filters).toEqual({ resource_type: "event", action: "" })
+    expect(latestCall.filters).toEqual({ resource_type: "profile", action: "" })
     expect(latestCall.pagination).toEqual({ page: 0, rowsPerPage: 50 })
 
     await user.click(screen.getByRole("button", { name: "audit.pagination.next" }))
@@ -399,9 +399,9 @@ describe("AdminAuditFeature closure", () => {
     })
 
     await user.click(screen.getByLabelText("audit.filters.action"))
-    await user.click(screen.getByRole("option", { name: "admin user create" }))
+    await user.click(screen.getByRole("option", { name: "export" }))
     latestCall = auditQuery.calls[auditQuery.calls.length - 1]!
-    expect(latestCall.filters).toEqual({ resource_type: "event", action: "admin.user.create" })
+    expect(latestCall.filters).toEqual({ resource_type: "profile", action: "export" })
     expect(latestCall.pagination).toEqual({ page: 0, rowsPerPage: 50 })
 
     await user.click(screen.getByRole("button", { name: "audit.pagination.next" }))
@@ -421,6 +421,7 @@ describe("AdminAuditFeature closure", () => {
       "audit.filters.all",
       ...AUDIT_RESOURCE_TYPES,
     ])
+    expect(screen.queryByRole("option", { name: "event" })).not.toBeInTheDocument()
     await user.keyboard("{Escape}")
 
     await user.click(screen.getByLabelText("audit.filters.action"))
@@ -428,6 +429,7 @@ describe("AdminAuditFeature closure", () => {
       "audit.filters.all",
       ...AUDIT_ACTIONS.map((action) => action.replace(/\./g, " ")),
     ])
+    expect(screen.queryByRole("option", { name: "data view" })).not.toBeInTheDocument()
   })
 
   it("clears a filter through the unfiltered choice and never sends free text", async () => {
@@ -436,8 +438,8 @@ describe("AdminAuditFeature closure", () => {
     renderFeature()
 
     await user.click(screen.getByLabelText("audit.filters.resourceType"))
-    await user.click(screen.getByRole("option", { name: "news" }))
-    expect(auditQuery.calls[auditQuery.calls.length - 1]!.filters.resource_type).toBe("news")
+    await user.click(screen.getByRole("option", { name: "profile" }))
+    expect(auditQuery.calls[auditQuery.calls.length - 1]!.filters.resource_type).toBe("profile")
 
     await user.click(screen.getByLabelText("audit.filters.resourceType"))
     await user.click(screen.getByRole("option", { name: "audit.filters.all" }))

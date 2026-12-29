@@ -10,20 +10,13 @@ export type NavbarViewport = "phone" | "tablet" | "desktop"
 interface NavbarMorphOptions {
   isScrolled: boolean
   viewport: NavbarViewport
-  prefersReducedMotion: boolean
 }
 
 export interface NavbarMorphState {
   /** Whether navbar is in compact pill mode (after scroll) */
   isCompact: boolean
-  /** Whether on tablet (between mobile and wide) */
-  isTablet: boolean
   /** Whether on phone (narrow mobile) */
   isPhone: boolean
-  /** Whether on wide desktop */
-  isDesktop: boolean
-  /** Whether user prefers reduced motion */
-  prefersReducedMotion: boolean
   /** Priority items shown in tablet mode */
   priorityLinks: NavigationItem[]
   /** Overflow items shown in tablet "more" menu */
@@ -32,7 +25,7 @@ export interface NavbarMorphState {
 
 export function useNavbarMorph(
   menuLinks: NavigationItem[],
-  { isScrolled, viewport, prefersReducedMotion }: NavbarMorphOptions
+  { isScrolled, viewport }: NavbarMorphOptions
 ): NavbarMorphState {
   const isPhone = viewport === "phone"
   const isTablet = viewport === "tablet"
@@ -51,10 +44,7 @@ export function useNavbarMorph(
 
   return {
     isCompact,
-    isTablet,
     isPhone,
-    isDesktop: viewport === "desktop",
-    prefersReducedMotion,
     priorityLinks,
     overflowLinks,
   }

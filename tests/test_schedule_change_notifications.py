@@ -96,9 +96,9 @@ async def test_change_notifies_active_group_members_once(
     assert row.type == "schedule.change"
     assert row.url == "/schedule"
     assert row.dedupe_key.startswith(f"schedule-change:{schedule_id}:")
-    assert row.title == "Изменение пары: Physics"
+    assert row.title == "Изменение занятия: Physics"
     assert row.title_en == "Class change: Physics"
-    assert "Пара перенесена или изменена" in (row.body or "")
+    assert "Занятие перенесено или изменено" in (row.body or "")
     assert "ауд. 202" in (row.body or "")
     assert "The class was rescheduled or changed" in (row.body_en or "")
     assert "room 202" in (row.body_en or "")
@@ -146,7 +146,7 @@ async def test_cancellation_and_group_move_reach_every_affected_group(
         [leaving.id, joining.id, joining.id]
     )
     assert any("The class was cancelled" in (row.body_en or "") for row in rows)
-    assert any("Пара отменена" in (row.body or "") for row in rows)
+    assert any("Занятие отменено" in (row.body or "") for row in rows)
 
 
 @pytest.mark.asyncio
@@ -347,9 +347,7 @@ async def test_delivery_carries_the_exact_localized_change(
         db_session, previous=previous, current=current, schedule_id=schedule_id
     )
 
-    ru_body = (
-        "Пара перенесена или изменена\nПонедельник 09:00–10:30 · ауд. 202 · Dr. Curie"
-    )
+    ru_body = "Занятие перенесено или изменено\nПонедельник 09:00–10:30 · ауд. 202 · Dr. Curie"
     en_body = "The class was rescheduled or changed\nMonday 09:00–10:30 · room 202 · Dr. Curie"
     assert kwargs == {
         # English is the default locale.
@@ -357,7 +355,7 @@ async def test_delivery_carries_the_exact_localized_change(
         "body": en_body,
         "title_translations": {
             "en": "Class change: Physics",
-            "ru": "Изменение пары: Physics",
+            "ru": "Изменение занятия: Physics",
         },
         "body_translations": {"en": en_body, "ru": ru_body},
         "type": "schedule.change",

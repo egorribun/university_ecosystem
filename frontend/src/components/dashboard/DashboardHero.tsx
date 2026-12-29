@@ -16,8 +16,6 @@ interface DashboardHeroProps {
   mm: string
   dateStr: string
   isClockReady?: boolean
-  isNarrow?: boolean
-  prefersReducedMotion?: boolean
   /** Stories slot — rendered inside hero flex-row at ≥1220px */
   storiesSlot?: React.ReactNode
 }

@@ -105,8 +105,8 @@ async def test_only_unresolved_outbox_failures_are_counted() -> None:
                 db.add(
                     FailedOutboxEvent(
                         original_event_id=uuid.uuid4(),
-                        event_type="user.created",
-                        aggregate_type="user",
+                        event_type="news.created",
+                        aggregate_type="news",
                         aggregate_id=str(uuid.uuid4()),
                         payload={},
                         error_message="refused",

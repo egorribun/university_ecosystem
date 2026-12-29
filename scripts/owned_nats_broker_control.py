@@ -351,25 +351,6 @@ def _decode_runtime_inspections(
     return parsed
 
 
-def runtime_nats_configuration_matches(
-    stdout: bytes,
-    *,
-    expected_containers: dict[str, str],
-    project_name: str,
-    expected: EffectiveNatsSettings,
-) -> bool:
-    """Compare only private selected container settings against Compose output."""
-    return (
-        _decode_runtime_inspections(
-            stdout,
-            expected_containers=expected_containers,
-            project_name=project_name,
-            expected=expected,
-        )
-        is not None
-    )
-
-
 def prepare_container_control_request(
     pins: DockerReadPins,
     container_id: str,

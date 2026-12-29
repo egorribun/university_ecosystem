@@ -2,6 +2,7 @@ import { useMemo } from "react"
 import { m } from "framer-motion"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { useTranslation } from "react-i18next"
+import { formatDecimal } from "@/utils/formatDecimal"
 import { motion as motionTokens } from "@/theme/tokens"
 import { Card } from "@/components/ui/Card"
 import { useChartWidth } from "./useChartWidth"
@@ -13,7 +14,6 @@ type ActivityBarChartProps = {
   data: BarData[]
   colorVar?: string
   ariaLabel: string
-  title?: string
 }
 
 const BAR_HEIGHT = 24
@@ -28,9 +28,8 @@ export function ActivityBarChart({
   data,
   colorVar = "var(--activity-grade-accent)",
   ariaLabel,
-  title,
 }: ActivityBarChartProps) {
-  const { t } = useTranslation(["activity"])
+  const { t, i18n } = useTranslation(["activity"])
   const reduce = useMediaQuery("(prefers-reduced-motion: reduce)")
   // The viewBox follows the rendered width, so one user unit is one CSS pixel
   // and the labels and bars keep their size on every screen.
@@ -82,7 +81,7 @@ export function ActivityBarChart({
   return (
     <Card padding="none" className="overflow-clip p-4 md:p-6">
       <h3 className="mb-3 text-sm font-medium text-text-secondary">
-        {title ?? t("activity:charts.gradesBySubject")}
+        {t("activity:charts.gradesBySubject")}
       </h3>
       <svg
         ref={svgRef}
@@ -147,7 +146,9 @@ export function ActivityBarChart({
               fontSize={12}
               fontWeight={600}
             >
-              {bar.max ? `${bar.value.toFixed(1)}/${bar.max}` : bar.value.toFixed(1)}
+              {bar.max
+                ? `${formatDecimal(bar.value, 1, i18n)}/${bar.max}`
+                : formatDecimal(bar.value, 1, i18n)}
             </text>
           </g>
         ))}
@@ -169,7 +170,11 @@ export function ActivityBarChart({
           {data.map((bar, i) => (
             <tr key={`${bar.label}-${i}`}>
               <th scope="row">{bar.label}</th>
-              <td>{bar.max ? `${bar.value.toFixed(1)} / ${bar.max}` : bar.value.toFixed(1)}</td>
+              <td>
+                {bar.max
+                  ? `${formatDecimal(bar.value, 1, i18n)} / ${bar.max}`
+                  : formatDecimal(bar.value, 1, i18n)}
+              </td>
             </tr>
           ))}
         </tbody>

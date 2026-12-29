@@ -116,8 +116,6 @@ export default function Settings() {
             <Tabs
               value={tabIndex}
               onChange={(_, value) => setTab(SETTINGS_TABS[value]!)}
-              variant="scrollable"
-              scrollButtons="auto"
               panelId={settingsPanelId}
               ariaLabel={t("settings:tabs.ariaLabel")}
               className="max-md:-mx-fluid-x max-md:px-fluid-x max-md:scroll-px-fluid-x"

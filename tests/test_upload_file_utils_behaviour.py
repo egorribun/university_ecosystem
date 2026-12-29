@@ -431,7 +431,7 @@ async def test_save_image_rejects_invalid_uploads_with_localized_error() -> None
             "image/png",
             b"\x89PNG\r\n\x1a\ntruncated",
             415,
-            "Invalid image data",
+            "Неподдерживаемый тип файла",
         ),
     ]
     for filename, content_type, data, expected_status, expected_detail in cases:

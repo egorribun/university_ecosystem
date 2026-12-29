@@ -15,7 +15,7 @@ from app.core.lifespan import (
     _start_quarantine_retention_worker,
     _startup_background_workers,
     _startup_database_and_di,
-    _startup_websocket_and_flags,
+    _startup_feature_flags,
     _validate_di_container,
     _verify_database_readiness,
     lifespan,
@@ -38,24 +38,13 @@ async def test_startup_database_and_di_initializes_the_database_and_broker() -> 
 
 
 @pytest.mark.asyncio
-async def test_startup_websocket_and_flags() -> None:
-    app = FastAPI()
-    with (
-        patch("app.api.ws.connection_manager.ConnectionManager") as mock_cm_class,
-        patch(
-            "app.api.ws.presence.start_presence_pubsub", new_callable=AsyncMock
-        ) as mock_pubsub,
-        patch(
-            "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
-        ) as mock_flags,
-    ):
-        mock_cm = MagicMock()
-        mock_cm_class.return_value = mock_cm
+async def test_startup_feature_flags() -> None:
+    with patch(
+        "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
+    ) as mock_flags:
+        await _startup_feature_flags()
 
-        await _startup_websocket_and_flags(app)
-        assert app.state.connection_manager is mock_cm
-        mock_pubsub.assert_awaited_once()
-        mock_flags.assert_awaited_once()
+    mock_flags.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -537,7 +526,6 @@ async def test_periodic_scheduler_loop_jitter_stop() -> None:
             2,
             {
                 "cleanup_notifications_task",
-                "cleanup_dead_letter_jobs_task",
                 "cleanup_privacy_artifacts_task",
                 "cleanup_event_images_task",
             },
@@ -555,12 +543,10 @@ async def test_periodic_scheduler_loop_hours(
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     }
     optional = {
         "cleanup_sessions_task",
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     }
@@ -718,8 +704,8 @@ async def test_lifespan_context_manager() -> None:
             "app.core.lifespan._startup_database_and_di", new_callable=AsyncMock
         ) as mock_db_di,
         patch(
-            "app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock
-        ) as mock_ws_flags,
+            "app.core.lifespan._startup_feature_flags", new_callable=AsyncMock
+        ) as mock_flags_startup,
         patch(
             "app.core.lifespan._validate_di_container", new_callable=AsyncMock
         ) as mock_di_val,
@@ -756,7 +742,7 @@ async def test_lifespan_context_manager() -> None:
         async with lifespan(app):
             # Lifespan context entered
             mock_db_di.assert_awaited_once_with(app)
-            mock_ws_flags.assert_awaited_once_with(app)
+            mock_flags_startup.assert_awaited_once_with()
             mock_di_val.assert_awaited_once_with(app)
             mock_db_ready.assert_awaited_once()
             mock_schema.assert_awaited_once()
@@ -772,7 +758,7 @@ async def test_lifespan_context_manager() -> None:
     # Lifespan hot-reload registered check bypass, warm_cache fails, prewarm fails
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -835,9 +821,6 @@ async def test_shutdown_subsystems() -> None:
         with (
             patch("app.api.health.set_shutdown_flag") as mock_probe,
             patch("app.core.lifespan._SCHEDULER_STOP") as mock_stop_event,
-            patch(
-                "app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock
-            ) as mock_presence,
             patch("app.core.lifespan.webpush.cleanup") as mock_webpush,
             patch(
                 "app.core.lifespan.shutdown_cache", new_callable=AsyncMock
@@ -852,7 +835,6 @@ async def test_shutdown_subsystems() -> None:
                 "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
             ) as mock_spicedb,
             patch("app.core.lifespan.shutdown_observability") as mock_otel,
-            patch("app.services.geolocation.shutdown_geolocation_service") as mock_geo,
             patch(
                 "app.auth.security.close_hibp_client", new_callable=AsyncMock
             ) as mock_hibp,
@@ -868,7 +850,6 @@ async def test_shutdown_subsystems() -> None:
 
             mock_container.close.assert_awaited_once()
             assert app.state._dishka_container_closed is True
-            mock_presence.assert_awaited_once()
             mock_webpush.assert_called_once()
             mock_cache.assert_awaited_once()
             mock_stopper.assert_awaited_once()
@@ -876,7 +857,6 @@ async def test_shutdown_subsystems() -> None:
             mock_ratelimit.assert_awaited_once()
             mock_spicedb.assert_awaited_once()
             mock_otel.assert_called_once()
-            mock_geo.assert_called_once()
             mock_hibp.assert_awaited_once()
     finally:
         # Clean up tasks
@@ -891,14 +871,12 @@ async def test_shutdown_subsystems() -> None:
     with (
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
     ):
         await _shutdown_subsystems(app_empty)
@@ -1039,7 +1017,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     # 9. lifespan catch error in _prewarm_jwt_public_key_cache
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1097,10 +1075,8 @@ async def test_periodic_scheduler_loop_execution() -> None:
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
         patch("app.core.metrics.record_background_task_error") as mock_record,
@@ -1344,10 +1320,8 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -1365,10 +1339,8 @@ async def test_periodic_scheduler_loop_all_hours(
         patch("app.tasks.cleanups.cleanup_password_reset_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_email_change_tokens_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_mfa_challenges_task", AsyncMock()),
-        patch("app.tasks.cleanups.refresh_business_gauges_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_sessions_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_notifications_task", AsyncMock()),
-        patch("app.tasks.cleanups.cleanup_dead_letter_jobs_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_privacy_artifacts_task", AsyncMock()),
         patch("app.tasks.cleanups.cleanup_event_images_task", AsyncMock()),
     ):
@@ -1381,7 +1353,7 @@ async def test_periodic_scheduler_loop_all_hours(
 async def test_lifespan_warm_cache_production() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1414,7 +1386,7 @@ async def test_lifespan_warm_cache_production() -> None:
 async def test_lifespan_warm_cache_testing() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1618,7 +1590,7 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
         patch("app.core.lifespan.validate_api_smtp_configuration"),
         patch("app.core.lifespan._reset_closed_dishka_container"),
         patch("app.core.lifespan._startup_database_and_di", new=startup),
-        patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
+        patch("app.core.lifespan._startup_feature_flags", new=AsyncMock()),
         patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
         patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
         patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
@@ -1749,7 +1721,6 @@ async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
         with (
             patch("app.api.health.set_shutdown_flag"),
             patch("app.core.lifespan._SCHEDULER_STOP"),
-            patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
             patch("app.core.lifespan.webpush.cleanup"),
             patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
             patch(
@@ -1762,7 +1733,6 @@ async def test_shutdown_stops_the_cdc_worker_before_cancelling_tasks() -> None:
                 "app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock
             ),
             patch("app.core.lifespan.shutdown_observability"),
-            patch("app.services.geolocation.shutdown_geolocation_service"),
             patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         ):
             await _shutdown_subsystems(app)
@@ -1784,14 +1754,12 @@ async def test_shutdown_is_unaffected_when_no_cdc_worker_was_started() -> None:
     with (
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
     ):
         await _shutdown_subsystems(app)
@@ -2191,16 +2159,11 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             ("app.api.health.set_shutdown_flag", "readiness"),
             ("app.core.lifespan.webpush.cleanup", "webpush"),
             ("app.core.lifespan.shutdown_observability", "observability"),
-            (
-                "app.services.geolocation.shutdown_geolocation_service",
-                "geolocation",
-            ),
         ):
             monkeypatch.setattr(
                 target, MagicMock(side_effect=lambda name=name: record(name))
             )
         for target, name in (
-            ("app.api.ws.presence.stop_presence_pubsub", "presence"),
             ("app.core.lifespan.shutdown_cache", "cache"),
             ("app.core.feature_flags.shutdown_feature_flags", "flags"),
             ("app.core.ratelimit.stop_memory_cleanup_task", "ratelimit"),
@@ -2243,7 +2206,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "cdc",
             "background-cancelled",
             "container",
-            "presence",
             "webpush",
             "cache",
             "partition",
@@ -2251,7 +2213,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "ratelimit",
             "spicedb",
             "observability",
-            "geolocation",
             "hibp",
         ]
     finally:
@@ -2311,7 +2272,6 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     siblings = {name: MagicMock(kick=AsyncMock()) for name in base_names}
     monkeypatch.setattr(cleanups, "cleanup_stories_task", stalled)
@@ -2348,7 +2308,7 @@ async def test_periodic_scheduler_loop_applies_task_timeout_and_survives_a_timeo
         mock_datetime.now.return_value = fixed_now
         await _periodic_scheduler_loop()
 
-    assert recorded_delays == [300, 300, 300, 300, 300]
+    assert recorded_delays == [300, 300, 300, 300]
     assert stalled.calls == 1
     assert recorded_errors == ["_StalledCleanup"]
     for task in siblings.values():
@@ -2366,12 +2326,10 @@ async def test_periodic_scheduler_loop_deduplicates_within_same_hour_and_runs_sc
         "cleanup_password_reset_tokens_task",
         "cleanup_email_change_tokens_task",
         "cleanup_mfa_challenges_task",
-        "refresh_business_gauges_task",
     )
     six_hour = ("cleanup_sessions_task",)
     hour_two = (
         "cleanup_notifications_task",
-        "cleanup_dead_letter_jobs_task",
         "cleanup_privacy_artifacts_task",
         "cleanup_event_images_task",
     )
@@ -2623,14 +2581,12 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
-        patch("app.services.geolocation.shutdown_geolocation_service"),
         patch("app.auth.security.close_hibp_client", new_callable=AsyncMock),
         patch("app.core.nats_broker.broker.close", new_callable=AsyncMock),
         patch("app.core.nats_broker.set_app"),
@@ -2648,3 +2604,36 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
     assert app.state.background_tasks == set()
     assert task.cancelled()
     mock_dispose_db.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_failed_broker_task_is_reported_under_its_own_name(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A broker task is a wrapper function, so its type names no task."""
+    from app.core import lifespan
+    from app.tasks import cleanups
+
+    stop = asyncio.Event()
+    monkeypatch.setattr(lifespan, "_SCHEDULER_STOP", stop)
+    monkeypatch.setattr(lifespan.random, "uniform", lambda low, high: 0.0)
+
+    async def broker_is_away() -> None:
+        stop.set()
+        raise OSError("broker is away")
+
+    for name in dir(cleanups):
+        if name.endswith("_task"):
+            monkeypatch.setattr(getattr(cleanups, name), "kick", AsyncMock())
+    monkeypatch.setattr(cleanups.cleanup_stories_task, "kick", broker_is_away)
+
+    with (
+        patch.object(lifespan, "_logger") as logger,
+        patch("app.core.metrics.record_background_task_error") as counted,
+    ):
+        await lifespan._periodic_scheduler_loop()
+
+    logger.exception.assert_called_once_with(
+        "Cleanup failed for %s", "cleanup_stories_task"
+    )
+    counted.assert_called_once_with("cleanup_stories_task")

@@ -60,7 +60,6 @@ const baseProps: Props = {
   getLessonTypeLabel: (value?: string | null) => value ?? "Lesson",
   currentLesson: null,
   currentProgress: 0,
-  notesMap: new Map<string, boolean>(),
 }
 
 afterEach(() => {
@@ -81,7 +80,7 @@ describe("ScheduleMobileView edge behaviors", () => {
 
     expect(screen.getByRole("tablist", { name: "Schedule" })).toBeInTheDocument()
 
-    act(() => useScheduleUIStore.getState().setHiddenWeekdays([0, 1, 2]))
+    act(() => useScheduleUIStore.setState({ hiddenWeekdays: [0, 1, 2] }))
     expect(screen.getByRole("status")).toHaveTextContent(
       "All lessons are hidden by current filters"
     )

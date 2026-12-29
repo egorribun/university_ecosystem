@@ -7,6 +7,7 @@ import { afterEach, expect, it, vi } from "vitest"
 import { useForm, type SubmitHandler } from "react-hook-form"
 
 import type { LoginValues } from "@/features/auth/schemas"
+import { useLoginForm } from "@/hooks/auth/useLoginFlow"
 import { LoginCredentialForm } from "./LoginCredentialForm"
 
 type FormStub = Parameters<typeof LoginCredentialForm>[0]["form"]
@@ -16,9 +17,16 @@ type LinkStubProps = {
   className?: string
 }
 
-// Keep the form, native controls, and RHF real; navigation and translated
-// labels are presentation-only dependencies of this hydration regression.
+// Keep the form, native controls, and RHF real; navigation, the signed-out
+// session and translated labels are outside this hydration regression.
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ login: async () => null, pendingMfa: null }),
+  ChallengeLockedError: class extends Error {},
+}))
 vi.mock("@tanstack/react-router", () => ({
+  useNavigate: () => () => undefined,
+  useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
+    select({ location: { search: {} } }),
   Link: ({ to, children, className }: LinkStubProps) => (
     <a href={to} className={className}>
       {children}
@@ -149,4 +157,32 @@ it("hydrates without recovery and handles the first credential click exactly onc
     expect(control).toBeDisabled()
   }
   expect(recoverableErrors).toEqual([])
+})
+
+function SavedAddressHarness() {
+  return <LoginCredentialForm form={useLoginForm()} />
+}
+
+// The server knows nothing about the address this browser remembers.
+it("hydrates the server's empty form, then fills the remembered address", async () => {
+  const recoverableErrors: unknown[] = []
+  container = document.createElement("div")
+  container.innerHTML = renderToString(<SavedAddressHarness />)
+  document.body.append(container)
+  localStorage.setItem("auth:lastEmail", JSON.stringify("saved@example.test"))
+
+  try {
+    await act(async () => {
+      root = hydrateRoot(container!, <SavedAddressHarness />, {
+        onRecoverableError: (error) => recoverableErrors.push(error),
+      })
+    })
+
+    const ui = within(container)
+    expect(recoverableErrors).toEqual([])
+    expect(ui.getByRole("textbox", { name: "auth:fields.email" })).toHaveValue("saved@example.test")
+    expect(ui.getByRole("checkbox", { name: "auth:actions.rememberEmail" })).toBeChecked()
+  } finally {
+    localStorage.clear()
+  }
 })

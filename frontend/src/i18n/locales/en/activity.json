@@ -36,18 +36,14 @@
   },
   "trendUnits": {
     "percentagePoints": "pp",
-    "points_one": "point",
-    "points_few": "points",
-    "points_many": "points",
-    "points_other": "points",
+    "pointsDecimal": "points",
     "events_one": "event",
     "events_few": "events",
     "events_many": "events",
     "events_other": "events"
   },
   "common": {
-    "separator": " \u2022 ",
-    "noData": "No data"
+    "separator": " \u2022 "
   },
   "chartTableHeaders": {
     "date": "Date",
@@ -58,21 +54,16 @@
     "attendance": {
       "title": "Event registrations",
       "summary": "{{present}}/{{total}} {{period}}",
-      "recent": "Recent registrations",
       "lessonFallback": "Event",
       "status": {
         "present": "registered",
         "late": "late",
         "absent": "not registered"
-      },
-      "dialogTitle": "Event registrations",
-      "dialogTotal": "Total: {{present}}/{{total}} {{period}}"
+      }
     },
     "grades": {
       "title": "Performance",
-      "averageLabel": "Average score for the period",
-      "recent": "Recent grades",
-      "dialogTitle": "Grades"
+      "averageLabel": "Average score for the period"
     },
     "participation": {
       "title": "Participation",
@@ -80,23 +71,21 @@
       "eventsCount_few": "{{value}} events",
       "eventsCount_many": "{{value}} events",
       "eventsCount_other": "{{value}} events",
-      "summaryHours_one": "{{count}} h",
-      "summaryHours_few": "{{count}} h",
-      "summaryHours_many": "{{count}} h",
-      "summaryHours_other": "{{count}} h",
+      "summaryHours_one": "{{hours}} h",
+      "summaryHours_few": "{{hours}} h",
+      "summaryHours_many": "{{hours}} h",
+      "summaryHours_other": "{{hours}} h",
       "summaryGroups_one": "{{count}} club",
       "summaryGroups_few": "{{count}} clubs",
       "summaryGroups_many": "{{count}} clubs",
-      "summaryGroups_other": "{{count}} clubs",
-      "recent": "Recent participation",
-      "dialogTitle": "Participation"
+      "summaryGroups_other": "{{count}} clubs"
     }
   },
   "motivation": {
-    "streakDays_one": "{{count}} day streak",
-    "streakDays_few": "{{count}} days streak",
-    "streakDays_many": "{{count}} days streak",
-    "streakDays_other": "{{count}} days streak",
+    "streakDays_one": "{{count}}-day streak",
+    "streakDays_few": "{{count}}-day streak",
+    "streakDays_many": "{{count}}-day streak",
+    "streakDays_other": "{{count}}-day streak",
     "excellent": "Excellent registration activity! Keep it up!",
     "good": "Good progress! A little more consistency.",
     "improving": "Your grades are improving!",
@@ -180,30 +169,5 @@
     "description": "Available sections are shown below. You can retry the missing sources.",
     "retry": "Retry missing data",
     "feedUnavailable": "This section couldn't be loaded."
-  },
-  "dialog": {
-    "close": "Close"
-  },
-  "fallback": {
-    "attendance": {
-      "recent": [
-        { "date": "2025-09-19", "status": "present", "course": "Algebra" },
-        { "date": "2025-09-18", "status": "late", "course": "History" },
-        { "date": "2025-09-17", "status": "present", "course": "Physics" }
-      ]
-    },
-    "grades": {
-      "recent": [
-        { "course": "Algebra", "score": 5, "date": "2025-09-18" },
-        { "course": "Physics", "score": 4, "date": "2025-09-16" },
-        { "course": "Literature", "score": 5, "date": "2025-09-13" }
-      ]
-    },
-    "participation": {
-      "recent": [
-        { "title": "Department hackathon", "date": "2025-09-14", "role": "participant" },
-        { "title": "Basketball tournament", "date": "2025-09-07", "role": "team" }
-      ]
-    }
   }
 }

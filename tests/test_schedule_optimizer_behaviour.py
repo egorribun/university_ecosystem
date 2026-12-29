@@ -10,13 +10,11 @@ from unittest.mock import patch
 import pytest
 import rust_ext
 
-from app.services import schedule_optimizer
 from app.services.schedule_optimizer import (
     ScheduleItemInternal,
     ScheduleOptimizerService,
     _normalize_time_input,
 )
-from tests.helpers.log_events import captured_log_events
 
 
 def _logged_messages(caplog: pytest.LogCaptureFixture, level: int) -> list[str]:
@@ -61,15 +59,6 @@ def test_normalize_time_input_returns_utc_and_exact_rollover_message() -> None:
         "Offset-aware time crosses a UTC day; provide a dated datetime "
         "and an explicit schedule weekday"
     )
-
-
-def test_to_rust_item_ignores_non_int_override_for_uuid() -> None:
-    optimizer = ScheduleOptimizerService()
-    item = _sample_item(uuid.UUID("018f0000-0000-7000-8000-000000000010"))
-
-    rust_item = optimizer._to_rust_item(item, rust_id_override=object())
-
-    assert rust_item.id is None
 
 
 def test_from_rust_item_preserves_native_id() -> None:
@@ -133,98 +122,6 @@ async def test_detect_conflicts_logs_and_wraps_native_error(
     )
 
 
-@pytest.mark.asyncio
-async def test_batch_detect_conflicts_logs_and_wraps_native_error(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    optimizer = ScheduleOptimizerService()
-    cause = RuntimeError("batch boom")
-
-    with (
-        patch("rust_ext.batch_detect_conflicts", side_effect=cause),
-        caplog.at_level(logging.ERROR, logger="app.services.schedule_optimizer"),
-        pytest.raises(RuntimeError) as exc_info,
-    ):
-        await optimizer.batch_detect_conflicts([_sample_item(1)])
-
-    assert str(exc_info.value) == "Schedule batch conflict detection unavailable"
-    assert exc_info.value.__cause__ is cause
-    assert "Native PyO3 batch detection failed: [REDACTED]" in _logged_messages(
-        caplog, logging.ERROR
-    )
-
-
-@pytest.mark.asyncio
-async def test_find_optimal_slot_passes_default_days_and_hours_and_fallback_args() -> (
-    None
-):
-    optimizer = ScheduleOptimizerService()
-    existing = _sample_item(1)
-    expected_days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
-    expected_blocks = [(day, list(range(8, 21))) for day in expected_days]
-    calls: list[tuple[object, object, object]] = []
-
-    def capture_new(
-        duration: object,
-        items: object,
-        blocks: object,
-    ) -> None:
-        calls.append((duration, items, blocks))
-        return None
-
-    with patch("rust_ext.find_optimal_slot", side_effect=capture_new):
-        assert await optimizer.find_optimal_slot(45, [existing]) is None
-
-    assert len(calls) == 1
-    assert calls[0][0] == 45
-    assert isinstance(calls[0][1], list)
-    assert len(calls[0][1]) == 1
-    assert calls[0][1][0].id == 1
-    assert calls[0][2] == expected_blocks
-
-    fallback_calls: list[tuple[object, object, object]] = []
-
-    def capture_fallback(
-        duration: object,
-        items: object,
-        schedule_days: object,
-    ) -> None:
-        fallback_calls.append((duration, items, schedule_days))
-        if len(fallback_calls) == 1:
-            raise TypeError("legacy signature")
-        return None
-
-    with patch("rust_ext.find_optimal_slot", side_effect=capture_fallback):
-        assert await optimizer.find_optimal_slot(45, [existing]) is None
-
-    assert len(fallback_calls) == 2
-    assert fallback_calls[1][0] == 45
-    assert isinstance(fallback_calls[1][1], list)
-    assert len(fallback_calls[1][1]) == 1
-    assert fallback_calls[1][1][0].id == 1
-    assert fallback_calls[1][2] == expected_days
-
-
-@pytest.mark.asyncio
-async def test_find_optimal_slot_logs_and_reraises_native_error(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    optimizer = ScheduleOptimizerService()
-    cause = RuntimeError("slot boom")
-
-    with (
-        patch("rust_ext.find_optimal_slot", side_effect=cause),
-        caplog.at_level(logging.ERROR, logger="app.services.schedule_optimizer"),
-        pytest.raises(RuntimeError) as exc_info,
-    ):
-        await optimizer.find_optimal_slot(45, [_sample_item(1)])
-
-    assert exc_info.value is cause
-    assert "Native PyO3 find_optimal_slot failed: [REDACTED]" in _logged_messages(
-        caplog, logging.ERROR
-    )
-
-
 class _HostAhead(datetime):
     """A naive value as a host five hours ahead of UTC would read it."""
 
@@ -277,53 +174,3 @@ async def test_detected_conflict_is_returned_with_its_own_identity_and_labels() 
         "202",
         "Dr. Hopper",
     )
-
-
-@pytest.mark.parametrize(
-    ("preferred", "days"),
-    [
-        (None, ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]),
-        (["Saturday"], ["Saturday"]),
-    ],
-    ids=["working_week", "preferred"],
-)
-@pytest.mark.asyncio
-async def test_optimal_slot_is_searched_in_daytime_hours_of_the_wanted_days(
-    preferred: list[str] | None, days: list[str]
-) -> None:
-    busy = _sample_item(7)
-    found = rust_ext.ScheduleItem(
-        weekday=days[0], start_time=0, end_time=3600, parity="both", id=None
-    )
-
-    with patch("rust_ext.find_optimal_slot", return_value=found) as native:
-        slot = await ScheduleOptimizerService().find_optimal_slot(90, [busy], preferred)
-
-    (duration, existing, blocks), _ = native.call_args
-    assert duration == 90
-    assert [item.id for item in existing] == [7]
-    assert blocks == [(day, list(range(8, 21))) for day in days]
-    assert slot is not None
-    assert (slot.weekday, slot.room, slot.teacher) == (days[0], "Auto", "Auto")
-
-
-@pytest.mark.asyncio
-async def test_failed_slot_search_is_reported_with_its_cause() -> None:
-    failure = RuntimeError("native failure")
-
-    with (
-        patch("rust_ext.find_optimal_slot", side_effect=failure),
-        captured_log_events(schedule_optimizer) as events,
-        pytest.raises(RuntimeError) as raised,
-    ):
-        await ScheduleOptimizerService().find_optimal_slot(60, [])
-
-    assert raised.value is failure
-    assert events == [
-        {
-            "event": "Native PyO3 find_optimal_slot failed: %s",
-            "positional_args": (failure,),
-            "exc_info": True,
-            "log_level": "error",
-        }
-    ]

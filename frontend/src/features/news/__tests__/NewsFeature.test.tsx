@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NewsItem } from "@/api/news"
 import enCommon from "@/i18n/locales/en/common.json"
 import enNews from "@/i18n/locales/en/news.json"
+import enSchedule from "@/i18n/locales/en/schedule.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 
 type NewsURLParams = {
@@ -21,6 +22,7 @@ const { state, mockResetEtagCache } = vi.hoisted(() => ({
     bookmarks: new Set<string>(),
     urlParams: {} as NewsURLParams,
     setParam: vi.fn(),
+    setParams: vi.fn(),
     query: {
       news: [] as NewsItem[],
       queryKey: ["news", "list", { language: "en", limit: 12 }] as readonly unknown[],
@@ -70,7 +72,7 @@ vi.mock("@/hooks/useURLState", () => ({
   useURLState: () => ({
     params: state.urlParams,
     setParam: state.setParam,
-    setParams: vi.fn(),
+    setParams: state.setParams,
   }),
 }))
 
@@ -122,7 +124,7 @@ const activeClients: QueryClient[] = []
 
 function renderNewsFeature(client = new QueryClient()) {
   activeClients.push(client)
-  const i18n = createLazyI18n({ news: enNews, common: enCommon })
+  const i18n = createLazyI18n({ news: enNews, common: enCommon, schedule: enSchedule })
   const view = render(
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={client}>
@@ -140,6 +142,7 @@ beforeEach(() => {
   state.bookmarks = new Set()
   state.urlParams = {}
   state.setParam = vi.fn()
+  state.setParams = vi.fn()
   state.query = {
     news: ARTICLES,
     queryKey: ["news", "list", { language: "en", limit: 12 }],
@@ -193,6 +196,16 @@ describe("NewsFeature", () => {
 
     fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.cancel }))
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("clears the search and the category, and keeps the order, from the empty list", () => {
+    state.urlParams = { q: "no such news", cat: "education", sort: "popular" }
+
+    renderNewsFeature()
+    fireEvent.click(screen.getByRole("button", { name: "Reset filters" }))
+
+    expect(state.setParams).toHaveBeenCalledExactlyOnceWith({ q: "", cat: undefined })
+    expect(screen.getByRole("button", { name: enNews.categories.all })).toHaveFocus()
   })
 
   it("hides the empty-list create action for non-admin users", () => {

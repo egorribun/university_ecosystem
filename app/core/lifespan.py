@@ -58,17 +58,11 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     nats_broker.set_app(app)
 
 
-async def _startup_websocket_and_flags(app: FastAPI) -> None:
-    """Stage 2: WebSocket management and feature flag recovery."""
-    from app.api.ws.connection_manager import ConnectionManager
-    from app.api.ws.presence import start_presence_pubsub
+async def _startup_feature_flags() -> None:
+    """Stage 2: feature flag recovery."""
     from app.core.feature_flags import initialize_feature_flags
 
-    _cm = ConnectionManager()
-    app.state.connection_manager = _cm
-
     await initialize_feature_flags()
-    await start_presence_pubsub()
 
 
 async def _verify_database_readiness() -> None:
@@ -340,7 +334,6 @@ async def _periodic_scheduler_loop() -> None:
       blocking for up to 3600 s.
     """
     from app.tasks.cleanups import (
-        cleanup_dead_letter_jobs_task,
         cleanup_email_change_tokens_task,
         cleanup_event_images_task,
         cleanup_mfa_challenges_task,
@@ -349,7 +342,6 @@ async def _periodic_scheduler_loop() -> None:
         cleanup_privacy_artifacts_task,
         cleanup_sessions_task,
         cleanup_stories_task,
-        refresh_business_gauges_task,
     )
 
     async def _kick(task: Any) -> None:
@@ -357,7 +349,8 @@ async def _periodic_scheduler_loop() -> None:
             async with asyncio.timeout(300):
                 await task.kick()
         except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
-            task_name = type(task).__name__
+            # A broker task is a wrapper function: its type is just "function".
+            task_name = getattr(task, "__name__", type(task).__name__)
             _logger.exception("Cleanup failed for %s", task_name)
             # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
@@ -395,7 +388,6 @@ async def _periodic_scheduler_loop() -> None:
                 cleanup_password_reset_tokens_task,
                 cleanup_email_change_tokens_task,
                 cleanup_mfa_challenges_task,
-                refresh_business_gauges_task,
             ]
 
             if now_utc.hour % 6 == 0:
@@ -404,7 +396,6 @@ async def _periodic_scheduler_loop() -> None:
                 tasks.extend(
                     [
                         cleanup_notifications_task,
-                        cleanup_dead_letter_jobs_task,
                         cleanup_privacy_artifacts_task,
                         cleanup_event_images_task,
                     ]
@@ -534,7 +525,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         # 1. Bootstrapping
         await _startup_database_and_di(app)
-        await _startup_websocket_and_flags(app)
+        await _startup_feature_flags()
 
         # 2. Validation
         await _validate_di_container(app)
@@ -582,7 +573,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
 async def _shutdown_subsystems(app: FastAPI) -> None:
     """Graceful termination of all fanned-out components and pools."""
     from app.api.health import set_shutdown_flag
-    from app.api.ws.presence import stop_presence_pubsub
     from app.auth.security import close_hibp_client
     from app.core import nats_broker
     from app.core.database import dispose_database
@@ -590,7 +580,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.core.ratelimit import stop_memory_cleanup_task
     from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
-    from app.services.geolocation import shutdown_geolocation_service
 
     # Signal K8s readiness probe to return
     # 503 so the LB drains in-flight connections before we start tearing down.
@@ -631,7 +620,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         cleanup.callback(nats_broker.set_app, None)
         cleanup.push_async_callback(nats_broker.broker.close)
         cleanup.push_async_callback(close_hibp_client)
-        cleanup.callback(shutdown_geolocation_service)
         cleanup.callback(shutdown_observability)
         cleanup.push_async_callback(close_global_spicedb_channel)
         cleanup.push_async_callback(stop_memory_cleanup_task)
@@ -643,7 +631,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
 
         cleanup.push_async_callback(shutdown_cache)
         cleanup.callback(webpush.cleanup)
-        cleanup.push_async_callback(stop_presence_pubsub)
 
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)

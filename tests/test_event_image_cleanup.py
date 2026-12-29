@@ -74,6 +74,7 @@ def _visible_session(search: AsyncMock) -> MagicMock:
     session = MagicMock()
     session.stream_scalars = search
     session.get_bind.return_value.dialect.name = "sqlite"
+    # The one visible event.
     session.scalar = AsyncMock(return_value=uuid.uuid4())
     return session
 
@@ -114,6 +115,94 @@ async def test_only_old_unreferenced_event_images_are_deleted(db_session) -> Non
     assert deleted == 1
     assert backend.deleted == [orphan]
     assert backend.listed == [(EVENT_IMAGE_PREFIX, 5000)]
+
+
+@pytest.mark.asyncio
+async def test_an_image_attached_while_the_job_deletes_is_kept(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 1)
+    first, attached_meanwhile = _key(), _key()
+    db_session.add(_event(None))
+    await db_session.commit()
+
+    class _Attaching(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            db_session.add(_event(f"/api/v1/img/{attached_meanwhile}"))
+            await db_session.commit()
+
+    backend = _Attaching(
+        [StoredObject(first, OLD), StoredObject(attached_meanwhile, OLD)]
+    )
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [first]
+
+
+@pytest.mark.asyncio
+async def test_uploads_are_searched_again_in_batches(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 2)
+    searched: list[int] = []
+    search = event_image_cleanup._without_references
+
+    async def counting(db: AsyncSession, candidates: list[StoredObject]):
+        searched.append(len(candidates))
+        return await search(db, candidates)
+
+    monkeypatch.setattr(event_image_cleanup, "_without_references", counting)
+    db_session.add(_event(None))
+    await db_session.commit()
+    backend = _Backend([StoredObject(_key(), OLD) for _ in range(5)])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 5
+    # All candidates once, then every batch right before it is deleted.
+    assert searched == [5, 2, 2, 1]
+
+
+@pytest.mark.asyncio
+async def test_no_batch_is_started_once_the_time_of_the_task_runs_short(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_DELETE_BATCH", 2)
+    clock = [100.0]
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: clock[0])
+
+    class _Slow(_Backend):
+        async def delete_file(self, file_url: str) -> None:
+            await super().delete_file(file_url)
+            clock[0] += 7.5
+
+    db_session.add(_event(None))
+    await db_session.commit()
+    keys = [_key() for _ in range(7)]
+    backend = _Slow([StoredObject(key, OLD) for key in keys])
+
+    with captured_log_events(event_image_cleanup) as events:
+        deleted = await cleanup_orphan_event_images(
+            db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+        )
+
+    # The first batch ends at 15 s exactly, so the second still starts.
+    assert deleted == 4
+    assert backend.deleted == keys[:4]
+    assert [
+        (e["event"], e["log_level"], e.get("count", e.get("remaining"))) for e in events
+    ] == [
+        ("event_image_orphans_removed", "info", 2),
+        ("event_image_orphans_removed", "info", 2),
+        ("event_image_cleanup_out_of_time", "warning", 3),
+    ]
 
 
 @pytest.mark.asyncio
@@ -208,7 +297,8 @@ async def test_owned_session_binds_the_tenant_or_bypass_for_the_scan(
 
     assert deleted == 1
     expected = (str(tenant), False) if tenant is not None else ("", True)
-    assert seen == [expected]
+    # The first search and the one before the batch is deleted.
+    assert seen == [expected, expected]
     assert (get_current_tenant(), get_bypass_rls()) == ("", False)
 
 
@@ -302,7 +392,7 @@ async def test_nothing_is_deleted_without_proof_of_complete_visibility(
 async def test_an_unfiltered_postgresql_session_still_reclaims() -> None:
     session = _visible_session(AsyncMock(return_value=_NoValues()))
     session.get_bind.return_value.dialect.name = "postgresql"
-    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4()])
+    session.scalar = AsyncMock(side_effect=[False, uuid.uuid4(), None])
     key = _key()
     backend = _Backend([StoredObject(key, OLD)])
 
@@ -323,9 +413,9 @@ SEARCHED = frozenset(
     active_sessions.accept_language active_sessions.jti
     active_sessions.signing_key active_sessions.user_agent
     attachments.file_type attachments.filename attachments.url
+    audit_chain_heads.aggregate_id audit_chain_heads.aggregate_type
+    audit_chain_heads.last_hash audit_chain_heads.signature
     chats.demo_seed_key chats.name
-    cwv_observations.envelope_nonce cwv_observations.navigation_id
-    cwv_observations.session_id
     data_access_logs.resource_id data_access_logs.signature
     data_access_logs.user_agent
     dead_letter_jobs.error_message dead_letter_jobs.job_type
@@ -336,7 +426,7 @@ SEARCHED = frozenset(
     events.about events.about_en events.description events.description_en
     events.event_type events.event_type_en events.image_url events.location
     events.location_en events.speaker events.title events.title_en
-    failed_login_attempts.email failed_login_attempts.user_agent
+    failed_login_attempts.email
     failed_outbox_events.aggregate_id failed_outbox_events.aggregate_type
     failed_outbox_events.error_message failed_outbox_events.event_type
     failed_outbox_events.payload failed_outbox_events.resolution_note
@@ -344,7 +434,6 @@ SEARCHED = frozenset(
     groups.demo_seed_key groups.faculty groups.name
     invite_codes.code invite_codes.role
     known_login_devices.token_hash
-    login_history.city login_history.user_agent
     messages.content messages.forwarded_from_name
     mfa_challenges.payload mfa_challenges.session_identifier
     mfa_email_deliveries.message_id
@@ -354,7 +443,6 @@ SEARCHED = frozenset(
     news_media_assets.storage_url
     notification_deliveries.channel notification_deliveries.detail
     notification_deliveries.status
-    notification_queue_jobs.last_error
     notifications.body notifications.body_en notifications.dedupe_key
     notifications.title notifications.title_en notifications.type
     notifications.url
@@ -380,7 +468,8 @@ SEARCHED = frozenset(
     user_profiles.department user_profiles.full_name
     user_profiles.position user_profiles.status user_profiles.telegram
     user_push_topics.topics
-    users.demo_seed_key users.email users.hashed_password users.pending_email
+    users.demo_seed_key users.email users.hashed_password
+    users.notification_language users.pending_email
     """.split()
 )
 
@@ -528,6 +617,17 @@ async def test_a_refused_run_reports_only_the_uploads_nothing_mentions(
     assert backend.deleted == []
 
 
+# Text columns that PostgreSQL keeps although no model maps them any more: the
+# search covers them until a revision drops them.
+RETAINED_SEARCHED = frozenset(
+    {
+        "failed_login_attempts.user_agent",
+        "login_history.city",
+        "login_history.user_agent",
+    }
+)
+
+
 def _names(found: tuple) -> set[str]:
     return {
         f"{table.name}.{column.name}" for table, columns in found for column in columns
@@ -563,8 +663,15 @@ def test_a_new_column_is_searched_before_anyone_names_it() -> None:
 def test_postgresql_tables_without_a_model_are_searched_too(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The retired queue table and the removed login history have no model;
+    # PostgreSQL still keeps and searches them.
+    postgresql_names = (
+        SEARCHED | RETAINED_SEARCHED | {"notification_queue_jobs.last_error"}
+    )
     assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED
-    assert _names(event_image_cleanup._reference_tables("postgresql")) == SEARCHED
+    assert (
+        _names(event_image_cleanup._reference_tables("postgresql")) == postgresql_names
+    )
 
     def _with_retained_table(
         metadata: sa.MetaData, *, dialect_name: str
@@ -588,7 +695,8 @@ def test_postgresql_tables_without_a_model_are_searched_too(
     event_image_cleanup._reference_tables.cache_clear()
     try:
         retained = (
-            _names(event_image_cleanup._reference_tables("postgresql")) - SEARCHED
+            _names(event_image_cleanup._reference_tables("postgresql"))
+            - postgresql_names
         )
         assert retained == {"retired_notes.body", "retired_notes.meta"}
         assert _names(event_image_cleanup._reference_tables("sqlite")) == SEARCHED

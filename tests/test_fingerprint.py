@@ -117,27 +117,6 @@ class TestSessionFingerprint:
         assert result["ip_address"] == "192.168.1.1"
         assert result["fingerprint_hash"] == "abc123"
 
-    def test_from_dict(self):
-        data = {
-            "user_agent": "Chrome/120",
-            "accept_language": "en-US",
-            "ip_address": "192.168.1.1",
-            "fingerprint_hash": "abc123",
-        }
-        fp = SessionFingerprint.from_dict(data)
-        assert fp.user_agent == "Chrome/120"
-        assert fp.accept_language == "en-US"
-        assert fp.ip_address == "192.168.1.1"
-        assert fp.fingerprint_hash == "abc123"
-
-    def test_from_dict_missing_fields(self):
-        data = {}
-        fp = SessionFingerprint.from_dict(data)
-        assert fp.user_agent == ""
-        assert fp.accept_language == ""
-        assert fp.ip_address == ""
-        assert fp.fingerprint_hash == ""
-
 
 class TestGetClientIp:
     """Tests for _get_client_ip function."""
@@ -317,76 +296,6 @@ class TestSuspiciousActivityDetector:
         assert result.severity == "high"
         assert result.event_type == "fingerprint_mismatch"
 
-    def test_check_rapid_location_change_same_ip(self):
-        detector = SuspiciousActivityDetector()
-
-        result = detector.check_rapid_location_change(
-            user_id=self._uid(1),
-            session_id=self._uid(1),
-            previous_ip="1.2.3.4",
-            current_ip="1.2.3.4",
-            time_elapsed_seconds=10,
-        )
-        assert result is None
-
-    def test_check_rapid_location_change_slow_change(self):
-        detector = SuspiciousActivityDetector()
-
-        result = detector.check_rapid_location_change(
-            user_id=self._uid(1),
-            session_id=self._uid(1),
-            previous_ip="1.2.3.4",
-            current_ip="5.6.7.8",
-            time_elapsed_seconds=120,  # More than 60 seconds
-        )
-        assert result is None
-
-    def test_check_rapid_location_change_detected(self):
-        detector = SuspiciousActivityDetector()
-
-        result = detector.check_rapid_location_change(
-            user_id=self._uid(1),
-            session_id=self._uid(1),
-            previous_ip="1.2.3.4",
-            current_ip="5.6.7.8",
-            time_elapsed_seconds=30,  # Less than 60 seconds
-        )
-
-        assert result is not None
-        assert result.event_type == "rapid_ip_change"
-        assert result.severity == "medium"
-        record = result.to_log_record()
-        assert record["elapsed_seconds"] == 30
-        assert {"previous_ip", "current_ip"}.isdisjoint(record)
-
-    def test_get_recent_events(self):
-        detector = SuspiciousActivityDetector()
-        fp1 = SessionFingerprint("A", "en", "1.1.1.1", "h1")
-        fp2 = SessionFingerprint("B", "en", "1.1.1.1", "h2")
-        uid1 = uuid.UUID("00000000-0000-0000-0000-000000000001")
-        uid2 = uuid.UUID("00000000-0000-0000-0000-000000000002")
-
-        detector.check_fingerprint_mismatch(uid1, uid1, fp1, fp2)
-        detector.check_rapid_location_change(uid2, uid2, "1.1.1.1", "2.2.2.2", 10)
-
-        all_events = detector.get_recent_events()
-        assert len(all_events) == 2
-
-        user_1_events = detector.get_recent_events(user_id=uid1)
-        assert len(user_1_events) == 1
-
-    def test_get_recent_events_limit(self):
-        detector = SuspiciousActivityDetector()
-        fp1 = SessionFingerprint("A", "en", "1.1.1.1", "h1")
-        fp2 = SessionFingerprint("B", "en", "1.1.1.1", "h2")
-
-        for i in range(10):
-            uid = uuid.UUID(f"00000000-0000-0000-0000-{i:012d}")
-            detector.check_fingerprint_mismatch(uid, uid, fp1, fp2)
-
-        events = detector.get_recent_events(limit=5)
-        assert len(events) == 5
-
 
 class TestGlobalDetector:
     """Tests for get_suspicious_activity_detector function."""
@@ -479,20 +388,6 @@ def test_mismatch_is_logged_at_the_level_of_its_severity(
     assert event.timestamp.utcoffset() == timedelta(0)
 
 
-def test_oldest_event_leaves_the_history_when_it_is_full(monkeypatch):
-    monkeypatch.setattr(SuspiciousActivityDetector, "_MAX_EVENTS", 2)
-    detector = SuspiciousActivityDetector()
-    users = [uuid.uuid4() for _ in range(3)]
-
-    for user_id in users:
-        detector.check_fingerprint_mismatch(
-            user_id, uuid.uuid4(), _fingerprint("a"), _fingerprint("b", agent="x")
-        )
-
-    assert [event.user_id for event in detector.get_recent_events()] == users[1:]
-    assert detector.get_recent_events(users[0]) == []
-
-
 @pytest.mark.parametrize(
     ("header", "language"),
     [
@@ -536,45 +431,6 @@ def test_the_hash_follows_the_browser_and_the_language():
     assert len({first.fingerprint_hash, of("two", "en").fingerprint_hash}) == 2
     assert len({first.fingerprint_hash, of("one", "de").fingerprint_hash}) == 2
     assert of("a" * 501, "en").user_agent == "a" * 500
-
-
-@pytest.mark.parametrize(("elapsed", "reported"), [(60.0, True), (60.5, False)])
-def test_an_address_change_is_reported_up_to_a_minute(elapsed, reported):
-    detector = SuspiciousActivityDetector()
-
-    with captured_log_events(fingerprint_module) as events:
-        event = detector.check_rapid_location_change(
-            uuid.UUID(int=7),
-            uuid.UUID(int=8),
-            "192.0.2.1",
-            "192.0.2.2",
-            elapsed,
-        )
-
-    if not reported:
-        assert (event, events) == (None, [])
-        return
-    assert event.session_id == uuid.UUID(int=8)
-    assert event.timestamp.utcoffset() == timedelta(0)
-    assert event.details == {
-        "previous_ip": "192.0.2.1",
-        "current_ip": "192.0.2.2",
-        "elapsed_seconds": 60.0,
-    }
-    assert events == [
-        {
-            "event": "Rapid IP change detected",
-            "log_level": "info",
-            "extra": {
-                "event": "suspicious_activity",
-                "user_id": uuid.UUID(int=7),
-                "event_type": "rapid_ip_change",
-                "severity": "medium",
-                "timestamp": event.timestamp.isoformat(),
-                "elapsed_seconds": 60.0,
-            },
-        }
-    ]
 
 
 def test_a_mismatch_event_names_the_session_it_happened_in():

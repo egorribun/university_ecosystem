@@ -37,7 +37,7 @@ describe("AuthProvider MFA state machine", () => {
       })
 
       expect(challenge).not.toBeNull()
-      expect(challenge?.reason).toBe("login")
+      expect(challenge).toMatchObject({ reason: "login" })
 
       await waitFor(() => expect(result.current.pendingMfa?.reason).toBe("login"), {
         timeout: 15000,

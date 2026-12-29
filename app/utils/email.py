@@ -284,6 +284,31 @@ def build_lockout_email_content(
     return subject, plain, html
 
 
+def build_mfa_reset_email_content(
+    full_name: str = "", *, locale: str | None = None
+) -> tuple[str, str, str]:
+    """Say that an administrator reset the second factor. No link and no code."""
+    resolved_locale = resolve_locale(locale=locale)
+    name_suffix = f", {escape(full_name)}" if full_name else ""
+    subject = translate("email.mfa_reset.subject", locale=resolved_locale)
+    heading = translate("email.mfa_reset.heading", locale=resolved_locale)
+    greeting = translate(
+        "email.mfa_reset.greeting", locale=resolved_locale, name=name_suffix
+    )
+    body = translate("email.mfa_reset.body", locale=resolved_locale)
+    action = translate("email.mfa_reset.action", locale=resolved_locale)
+
+    html = (
+        f'<div style="font-family:Onest,Arial,sans-serif">\n'
+        f"  <h2>{heading}</h2>\n"
+        f"  <p>{greeting}</p>\n"
+        f"  <p>{body}</p>\n"
+        f"  <p>{action}</p>\n"
+        f"</div>\n"
+    )
+    return subject, f"{body}\n\n{action}", html
+
+
 def send_lockout_email(
     to_email: str, full_name: str = "", *, locale: str | None = None
 ) -> None:

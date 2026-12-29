@@ -84,8 +84,6 @@ const MessageSchema = v.object({
   ),
 })
 
-export type ParsedMessage = v.InferOutput<typeof MessageSchema>
-
 // ── Per-type variant schemas ──────────────────────────────────────────────────
 
 const PongSchema = v.object({ type: v.literal("pong") })

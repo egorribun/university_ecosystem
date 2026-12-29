@@ -388,7 +388,7 @@ test.describe("Messenger Chat Workflow", () => {
     const addReactionBtn = page.getByLabel("Добавить реакцию").first()
     await expect(addReactionBtn).toBeVisible({ timeout: 8_000 })
     await addReactionBtn.click()
-    const thumbsUpOption = page.getByLabel("Отреагировать 👍")
+    const thumbsUpOption = page.getByLabel("Поставить реакцию 👍")
     await expect(thumbsUpOption).toBeVisible({ timeout: 5_000 })
     await thumbsUpOption.click()
     await expect

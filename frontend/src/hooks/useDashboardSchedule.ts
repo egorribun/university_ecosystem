@@ -138,9 +138,3 @@ export const useDashboardSchedule = (
 
   return useQuery(queryOptions)
 }
-
-export const prefetchDashboardSchedule = (
-  queryClient: QueryClient,
-  role: User["role"] | null | undefined,
-  groupId: string | number | null | undefined
-) => queryClient.prefetchQuery(createScheduleQueryOptions(queryClient, role, groupId))

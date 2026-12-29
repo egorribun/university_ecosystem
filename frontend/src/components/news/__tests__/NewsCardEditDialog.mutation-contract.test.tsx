@@ -134,7 +134,7 @@ describe("NewsCardEditDialog mutation contracts", () => {
     )
 
     const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
-    expect(fileInput).toHaveAttribute("accept", "image/*")
+    expect(fileInput).toHaveAttribute("accept", "image/jpeg,image/png,image/webp")
     expect(fileInput).toHaveAttribute("type", "file")
     expect(fileInput).toHaveValue("")
     expect(fileInput).toHaveAttribute("hidden")

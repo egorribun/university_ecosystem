@@ -12,7 +12,7 @@ from app.repositories.news_repository import NewsRepository
 from app.repositories.notification_repository import NotificationRepository
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
 from app.repositories.story_repository import StoryRepository
-from app.repositories.unit_of_work import UnitOfWork, get_unit_of_work, uow_from_session
+from app.repositories.unit_of_work import UnitOfWork, uow_from_session
 from app.repositories.user_repository import UserRepository
 
 
@@ -122,15 +122,6 @@ async def test_uow_session_property():
 
     with pytest.raises(RuntimeError, match="UnitOfWork not initialized"):
         _ = uow.session
-
-
-@pytest.mark.asyncio
-async def test_get_unit_of_work():
-    """Test factory function."""
-    session_factory = MagicMock()
-    uow = get_unit_of_work(session_factory)
-    assert isinstance(uow, UnitOfWork)
-    assert uow._session_factory == session_factory
 
 
 @pytest.mark.asyncio

@@ -3,6 +3,7 @@
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import structlog
 
 # Targets
 import app.core.spicedb as spicedb_module
@@ -10,61 +11,16 @@ from app.core.di.chat import ChatProvider
 from app.core.di.content import ContentProvider
 from app.core.di.cqrs import CQRSProvider
 from app.core.di.infrastructure import InfrastructureProvider
-from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
-from app.core.health import check_database_connectivity, check_spicedb_health
+from app.core.health import check_spicedb_health
 from app.core.logging import (
     add_otel_context,
     bind_context,
-    clear_context,
     configure_logging,
     is_logger_enabled,
 )
 from app.core.middleware.content_size import ContentSizeLimitMiddleware
-
-
-# 1. app/core/di/search.py
-@pytest.mark.asyncio
-async def test_search_provider_with_password():
-    provider = SearchProvider()
-    from app.core.config import settings
-
-    with (
-        patch("app.core.config.settings", spec=settings) as mock_settings,
-        patch("app.services.search.SearchService.close", AsyncMock()) as mock_close,
-    ):
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = "password"  # pragma: allowlist secret
-
-        gen = provider.search_service()
-        svc = await gen.__anext__()
-        assert svc is not None
-
-        with pytest.raises(StopAsyncIteration):
-            await gen.__anext__()
-        mock_close.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_search_provider_no_password():
-    provider = SearchProvider()
-    from app.core.config import settings
-
-    with (
-        patch("app.core.config.settings", spec=settings) as mock_settings,
-        patch("app.services.search.SearchService.close", AsyncMock()),
-    ):
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = ""
-
-        gen = provider.search_service()
-        svc = await gen.__anext__()
-        assert svc is not None
-        with pytest.raises(StopAsyncIteration):
-            await gen.__anext__()
 
 
 # 2. app/core/di/cqrs.py
@@ -110,7 +66,6 @@ def test_chat_provider():
     notifications = MagicMock()
     cache = MagicMock()
 
-    assert provider.chat_repository(db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db) is not None
     assert provider.chat_query_service(uow) is not None
@@ -134,7 +89,6 @@ async def test_infrastructure_provider():
         # audit
         assert provider.audit_service() is not None
         assert provider.secure_audit_service() is not None
-        assert provider.suspicious_activity_detector() is not None
         assert provider.redis_session_service() is not None
         assert provider._session_factory() is not None
 
@@ -183,34 +137,6 @@ async def test_infrastructure_provider():
             with pytest.raises(StopAsyncIteration):
                 await gen_nats.__anext__()
 
-    # fraud_detection_service
-    with patch("app.core.config.settings", spec=settings) as mock_settings:
-        mock_settings.cache_redis_url = "redis://localhost"
-        mock_client = MagicMock()
-        mock_client.aclose = AsyncMock()
-        with patch("redis.asyncio.from_url", return_value=mock_client) as mock_from_url:
-            gen_fraud = provider.fraud_detection_service()
-            svc = await gen_fraud.__anext__()
-            assert svc is not None
-            mock_from_url.assert_called_once()
-            with pytest.raises(StopAsyncIteration):
-                await gen_fraud.__anext__()
-            mock_client.aclose.assert_called_once()
-
-    # session_backend
-    with patch(
-        "app.auth.redis_session.get_session_backend", AsyncMock()
-    ) as mock_backend:
-        await provider.session_backend()
-        mock_backend.assert_called_once()
-
-    # geolocation_service
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance", AsyncMock()
-    ) as mock_geo:
-        await provider.geolocation_service()
-        mock_geo.assert_called_once()
-
 
 # 6. app/core/di/users.py
 def test_users_provider():
@@ -220,12 +146,10 @@ def test_users_provider():
     notifications = MagicMock()
     db = MagicMock()
 
-    assert provider.user_service(uow, audit, notifications) is not None
     assert provider.user_profile_service(uow, audit, notifications) is not None
     assert provider.user_compliance_service(uow, audit) is not None
     assert provider.user_media_service(uow) is not None
     assert provider.user_repository(db) is not None
-    assert provider.active_session_repository(db) is not None
     assert provider.session_service(uow) is not None
 
     # unit_of_work
@@ -274,21 +198,6 @@ async def test_spicedb_provider(monkeypatch):
 
 
 # 9. app/core/health.py
-@pytest.mark.asyncio
-async def test_check_database_connectivity_failures():
-    db = AsyncMock()
-
-    # 1. TimeoutError
-    db.execute.side_effect = TimeoutError()
-    res = await check_database_connectivity(db, timeout_ms=10)
-    assert res is False
-
-    # 2. General Exception
-    db.execute.side_effect = ValueError("conn failure")
-    res2 = await check_database_connectivity(db, timeout_ms=10)
-    assert res2 is False
-
-
 @pytest.mark.asyncio
 async def test_check_spicedb_health_variants():
     # 1. channel is None
@@ -382,7 +291,7 @@ def test_is_logger_enabled():
 
     # context management
     bind_context(request_id="123")
-    clear_context()
+    structlog.contextvars.clear_contextvars()
 
 
 # 11. app/core/middleware/content_size.py
@@ -501,34 +410,7 @@ async def test_spicedb_module_core():
     # Reset global state for isolation
     spicedb_module._global_channel = None
 
-    # Mock synchronous authzed Client/InsecureClient
-    with (
-        patch("app.core.spicedb.Client", MagicMock()),
-        patch("app.core.spicedb.InsecureClient", MagicMock()),
-    ):
-        # 1. SpiceDBClient sync without token warning
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "localhost:50051"
-            mock_settings.spicedb_preshared_key = ""
-            mock_settings.spicedb_insecure = True
-
-            client = spicedb_module.SpiceDBClient()
-            assert client.get_client() is not None
-
-            assert spicedb_module.get_spicedb_client() is not None
-
-        # 2. SpiceDBClient sync with SSL
-        with patch("app.core.spicedb.settings") as mock_settings:
-            mock_settings.spicedb_endpoint = "dns:///localhost:443"
-            mock_settings.spicedb_preshared_key = "secret"
-            mock_settings.spicedb_insecure = False
-
-            with patch("grpcutil.bearer_token_credentials") as mock_creds:
-                client = spicedb_module.SpiceDBClient()
-                client.get_client()
-                mock_creds.assert_called_once()
-
-    # 3. get_async_spicedb_channel insecure
+    # get_async_spicedb_channel insecure
     with patch("app.core.spicedb.settings") as mock_settings:
         mock_settings.spicedb_endpoint = "localhost:50051"
         mock_settings.spicedb_preshared_key = "secret"
@@ -550,6 +432,3 @@ async def test_spicedb_module_core():
             await spicedb_module.close_global_spicedb_channel()
             mock_channel.close.assert_called_once()
             assert spicedb_module._global_channel is None
-
-            # Clear singleton lru_cache to avoid contaminating other tests
-            spicedb_module.get_spicedb_client.cache_clear()

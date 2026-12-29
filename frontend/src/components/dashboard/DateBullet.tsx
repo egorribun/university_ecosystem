@@ -29,6 +29,7 @@ export function DateBullet({ date, locale, size, descriptionId }: DateBulletProp
           year: "numeric",
           hour: "2-digit",
           minute: "2-digit",
+          hour12: false,
         },
         locale,
         timeZone

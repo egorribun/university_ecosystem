@@ -1,20 +1,16 @@
 {
-  "pageTitle": "My Profile",
   "aria": {
     "page": "Profile",
     "copyEmail": "Copy email",
     "copyTelegram": "Copy Telegram handle",
     "avatarFallback": "User avatar"
   },
-  "menu": {
-    "copy": "Copy"
-  },
   "buttons": {
     "viewQR": "Show QR",
     "edit": "Edit"
   },
   "labels": {
-    "course": "Course",
+    "course": "Year of study",
     "recordBook": "Record book",
     "institute": "Institute",
     "educationLevel": "Education level",
@@ -52,7 +48,7 @@
     "recordBookNumber": "Record book number",
     "status": "Status",
     "institute": "Institute",
-    "course": "Course",
+    "course": "Year of study",
     "educationLevel": "Education level",
     "track": "Specialization",
     "program": "Education program",
@@ -75,20 +71,12 @@
     "saving": "Saving…",
     "cancel": "Cancel"
   },
-  "chips": {
-    "teacher": "Teacher",
-    "student": "Student",
-    "admin": "Administrator",
-    "course": "Course {{value}}"
-  },
   "dialog": {
     "qr": {
       "title": "QR code",
       "hint": "Point your camera — the contact will be added automatically"
     },
     "achievement": {
-      "organizer": "Organizer: {{issuer}}",
-      "date": "Date: {{date}}",
       "openLink": "Open link",
       "close": "Close"
     }

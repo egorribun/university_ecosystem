@@ -281,7 +281,7 @@ def _make_claimed(
 
 def _make_stored_event(
     *,
-    event_type: str = "user.created",
+    event_type: str = "event.updated",
     payload: dict[str, object] | None = None,
     error_count: int = 0,
 ) -> StoredEvent:
@@ -350,11 +350,11 @@ def test_claimed_event_from_stored_event_copies_all_fields() -> None:
     event_id = uuid.uuid4()
     agg_uuid = uuid.uuid4()
     created_at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-    payload: dict[str, object] = {"user_id": "u-1"}
+    payload: dict[str, object] = {"event_id_entity": "u-1"}
     metadata: dict[str, object] = {"correlation_id": "corr-1"}
     stored = StoredEvent(
         id=event_id,
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id="agg-123",
         aggregate_id_uuid=agg_uuid,
@@ -367,7 +367,7 @@ def test_claimed_event_from_stored_event_copies_all_fields() -> None:
 
     claimed = outbox._ClaimedEvent.from_stored_event(stored)
     assert claimed.id == event_id
-    assert claimed.event_type == "user.created"
+    assert claimed.event_type == "event.updated"
     assert claimed.aggregate_type == "User"
     assert claimed.aggregate_id == "agg-123"
     assert claimed.aggregate_id_uuid == agg_uuid
@@ -920,8 +920,10 @@ async def test_persist_event_outcome_success_sets_utc_and_metrics(
     assert row.processed_at is not None
     assert row.processed_at.tzinfo is UTC
     assert row.status == "processed"
-    assert duration.calls == [({"event_type": "user.created"}, 0.25)]
-    assert processed.calls == [({"event_type": "user.created", "status": "success"}, 1)]
+    assert duration.calls == [({"event_type": "event.updated"}, 0.25)]
+    assert processed.calls == [
+        ({"event_type": "event.updated", "status": "success"}, 1)
+    ]
     assert dlq_total.calls == []
 
 
@@ -975,8 +977,8 @@ async def test_persist_event_outcome_retry_defaults_truncates_logs_and_counts(
     assert row_long.last_error == "x" * 500
     assert dlq_total.calls == []
     assert processed.calls == [
-        ({"event_type": "user.created", "status": "failed"}, 1),
-        ({"event_type": "user.created", "status": "failed"}, 1),
+        ({"event_type": "event.updated", "status": "failed"}, 1),
+        ({"event_type": "event.updated", "status": "failed"}, 1),
     ]
     assert _records(module_events, "error") == [
         (
@@ -984,7 +986,7 @@ async def test_persist_event_outcome_retry_defaults_truncates_logs_and_counts(
             {
                 "extra": {
                     "error_type": "ValueError",
-                    "event_type": "user.created",
+                    "event_type": "event.updated",
                     "error_count": 1,
                 }
             },
@@ -994,7 +996,7 @@ async def test_persist_event_outcome_retry_defaults_truncates_logs_and_counts(
             {
                 "extra": {
                     "error_type": "RuntimeError",
-                    "event_type": "user.created",
+                    "event_type": "event.updated",
                     "error_count": 1,
                 }
             },
@@ -1026,9 +1028,9 @@ async def test_persist_event_outcome_dlq_success_and_poison_pill_metrics(
     assert deferred_dlq == 0
     assert db_dlq.commit_calls == 1
     assert len(db_dlq.added) == 1
-    assert dlq_total.calls == [({"event_type": "user.created"}, 1)]
+    assert dlq_total.calls == [({"event_type": "event.updated"}, 1)]
     assert processed.calls == [
-        ({"event_type": "user.created", "status": "dead_lettered"}, 1)
+        ({"event_type": "event.updated", "status": "dead_lettered"}, 1)
     ]
 
     processed.calls.clear()
@@ -1221,7 +1223,7 @@ async def test_move_to_dlq_invalid_mfa_error_message_and_truncation_log(
 
     module_events.clear()
     db = _FakeDb()
-    row = _make_stored_event(event_type="user.created", error_count=3)
+    row = _make_stored_event(event_type="event.updated", error_count=3)
     await worker._move_to_dlq(cast(AsyncSession, db), row, "e" * 2500)
 
     assert len(db.added) == 1
@@ -1237,7 +1239,7 @@ async def test_move_to_dlq_invalid_mfa_error_message_and_truncation_log(
             {
                 "extra": {
                     "event_id": str(row.id),
-                    "event_type": "user.created",
+                    "event_type": "event.updated",
                     "dlq_entry_id": str(dlq_entry.id),
                 }
             },
@@ -1267,10 +1269,10 @@ async def test_dispatch_event_exact_permanent_error_messages(
 
     invalid_tenant = StoredEvent(
         id=uuid.uuid4(),
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="agg-1",
-        payload={"user_id": "u-1", "email": "a@example.test"},
+        payload={"event_id_entity": "u-1", "title": "a@example.test"},
         metadata_={"tenant_id": "not-a-uuid"},
     )
     with pytest.raises(outbox.PermanentOutboxError) as tenant_exc:
@@ -1376,10 +1378,10 @@ async def test_dispatch_event_logs_exact_reconstruct_error_and_restores_scope(
     caller_tenant = str(uuid.UUID("22222222-2222-4222-8222-222222222222"))
     stored = StoredEvent(
         id=uuid.uuid4(),
-        event_type="UserCreated",
+        event_type="EventUpdated",
         aggregate_type="User",
         aggregate_id="agg-err",
-        payload={"user_id": "u-1", "email": "a@example.test"},
+        payload={"event_id_entity": "u-1", "title": "a@example.test"},
         metadata_={"tenant_id": str(uuid.UUID("11111111-1111-4111-8111-111111111111"))},
     )
 
@@ -1396,7 +1398,7 @@ async def test_dispatch_event_logs_exact_reconstruct_error_and_restores_scope(
     assert _records(module_events, "error") == [
         (
             ("Failed to reconstruct event",),
-            {"event_type": "UserCreated", "error_type": "ValueError"},
+            {"event_type": "EventUpdated", "error_type": "ValueError"},
         )
     ]
 
@@ -1675,7 +1677,7 @@ async def test_event_without_identity_metadata_keeps_the_id_from_its_payload(
     bus = _FakeBus()
     monkeypatch.setattr(outbox, "event_bus", bus)
     stored = _make_stored_event(
-        event_type="user.created", payload={"event_id": "evt-from-payload"}
+        event_type="event.updated", payload={"event_id": "evt-from-payload"}
     )
 
     await outbox.OutboxWorker()._dispatch_event(stored)

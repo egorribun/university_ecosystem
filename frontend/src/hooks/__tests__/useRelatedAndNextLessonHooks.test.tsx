@@ -128,24 +128,19 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
   })
 
   describe("useRelatedEvents", () => {
-    it("returns related events correctly, checking event_type_en fallback and limit bounds", () => {
+    it("returns related events correctly, checking event_type_en fallback and fixed cap", () => {
       const mockEvents = [
         { id: "1", event_type: "lecture", title: "L1" },
         { id: "2", event_type_en: "lecture", title: "L2" },
         { id: "3", event_type: "seminar", title: "S1" },
         { id: "4", event_type: "lecture", title: "L3" },
+        { id: "5", event_type: "seminar", title: "S2" },
       ]
       mockGetQueriesData.mockReturnValue([["events-query-key", { pages: [{ items: mockEvents }] }]])
 
-      // Limit of 2: will return 2 sameCategory
-      const { result } = renderHook(() => useRelatedEvents("1", "lecture", 2))
-      expect(result.current).toHaveLength(2)
-      expect(result.current![0]!.id).toBe("2")
-      expect(result.current![1]!.id).toBe("4")
-
-      // Limit of 4: will return all sameCategory + remaining
-      const { result: res2 } = renderHook(() => useRelatedEvents("1", "lecture", 4))
-      expect(res2.current.length).toBeGreaterThanOrEqual(3)
+      // Fixed limit of 3: same-category matches first, filled with remaining up to 3.
+      const { result } = renderHook(() => useRelatedEvents("1", "lecture"))
+      expect(result.current.map((event) => event.id)).toEqual(["2", "4", "3"])
     })
 
     it("skips cache entries without pages and pages without items", () => {
@@ -222,7 +217,7 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
       mockUseRouterState.mockReturnValue("/login")
       let { result } = renderHook(() => useRouteType())
       expect(result.current.isCompactPage).toBe(true)
-      expect(result.current.isAuth).toBe(true)
+      expect(result.current.hideFooter).toBe(false)
 
       mockUseRouterState.mockReturnValue("/messenger")
       result = renderHook(() => useRouteType()).result
@@ -231,7 +226,6 @@ describe("useNextLesson, useRelatedEvents, useRelatedNews, useRouteType hooks", 
 
       mockUseRouterState.mockReturnValue("/settings")
       result = renderHook(() => useRouteType()).result
-      expect(result.current.isSettings).toBe(true)
       expect(result.current.isCompactPage).toBe(false)
       expect(result.current.hideFooter).toBe(false)
       expect(result.current).not.toHaveProperty("isProfile")

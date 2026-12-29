@@ -26,6 +26,7 @@ from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.services.audit_service import AuditService, SecurityEvent, auditable
 from app.services.auth_service import attach_pending_email
+from app.services.mfa_reset_notice import queue_mfa_reset_notice
 from app.services.notification_service import NotificationService
 from app.services.user.logic import update_user_attributes
 
@@ -59,6 +60,7 @@ _SELF_PROFILE_UPDATE_FIELDS: frozenset[str] = frozenset(
         "program",
         "record_book_number",
         "profile_detail",
+        "notification_language",
         "preferences",
         "education_path",
     }
@@ -87,17 +89,8 @@ class UserProfileService:
         pending = await self.uow.auth.get_active_email_change_request(user_id)
         return pending.new_email if pending else None
 
-    async def get_user_by_id(self, user_id: uuid.UUID | str) -> UserDTO | None:
-        return await self.repo.get(user_id)
-
-    async def get_user_by_email(self, email: str) -> UserDTO | None:
-        return await self.repo.get_by_email(email)
-
     async def get_auth_user_by_email(self, email: str) -> UserAuthDTO | None:
         return await self.repo.get_auth_by_email(email)
-
-    async def get_auth_user_by_id(self, user_id: uuid.UUID | str) -> UserAuthDTO | None:
-        return await self.repo.get_auth_by_id(user_id)
 
     @auditable(SecurityEvent.USER_PROFILE_UPDATE, user_id_param="user")
     async def update_user_profile(
@@ -144,7 +137,6 @@ class UserProfileService:
 
     async def get_users(
         self,
-        request: Request,
         current_user: UserDTO | None = None,
         filters: schemas.UserSearchFilter | None = None,
         *,
@@ -320,6 +312,12 @@ class UserProfileService:
                     reset_stats.session_revocations
                 )
             await self.uow.commit()
+
+        # Only a committed reset is told; a queue outage leaves it in place.
+        if reset_requested:
+            await queue_mfa_reset_notice(
+                user_id=updated_user.id, email=updated_user.email
+            )
 
         # Best-effort SpiceDB sync after the commit; a failure never fails the update.
         await sync_group_participant(updated_user.id, old_group_id, new_group_id)

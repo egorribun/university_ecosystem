@@ -14,11 +14,7 @@ vi.mock("@/api/generated", () => ({
   listNotificationsApiV1NotificationsGet: vi.fn(),
   markAllReadApiV1NotificationsReadAllPost: vi.fn(),
   markReadSingleApiV1NotificationsNotifIdReadPatch: vi.fn(),
-  listNotificationDeadLetters: vi.fn(),
-  purgeNotificationDeadLetters: vi.fn(),
-  retryNotificationDeadLetters: vi.fn(),
   subscribeApiV1PushSubscribePost: vi.fn(),
-  sendTestApiV1PushTestPost: vi.fn(),
   updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch: vi.fn(),
   meApiV1UsersMeGet: vi.fn(),
 }))
@@ -34,7 +30,6 @@ import {
   clearNotifications,
   deleteSubscription,
   fetchAdminUserTopics,
-  fetchDeadLetterQueue,
   fetchNotificationsList,
   fetchPushTopics,
   fetchSessionUserId,
@@ -42,10 +37,7 @@ import {
   isReleaseVersion,
   markAllNotificationsRead,
   markNotificationRead,
-  purgeDeadLetterJobs,
-  retryDeadLetterJobs,
   saveSubscription,
-  sendTest,
   updateAdminUserTopics,
   updatePushTopics,
 } from "../notifications"
@@ -84,11 +76,11 @@ describe("fetchNotificationsList", () => {
       },
     } as never)
 
-    const result = await fetchNotificationsList({ cursor: null, limit: 20 })
+    const result = await fetchNotificationsList({ cursor: null })
     expect(result.unread_count).toBe(1)
     expect(result.items[0]?.title).toBe("Hi")
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
-      query: { cursor: undefined, limit: 20 },
+      query: { cursor: undefined },
       throwOnError: true,
     })
   })
@@ -103,14 +95,14 @@ describe("fetchNotificationsList", () => {
     })
   })
 
-  it("normalizes an omitted cursor while preserving an explicit limit", async () => {
+  it("normalizes an omitted cursor", async () => {
     vi.mocked(gen.listNotificationsApiV1NotificationsGet).mockResolvedValue({
       data: { items: [], unread_count: 0, has_more: false, next_cursor: null },
     } as never)
 
-    await fetchNotificationsList({ limit: 5 })
+    await fetchNotificationsList({})
     expect(gen.listNotificationsApiV1NotificationsGet).toHaveBeenCalledWith({
-      query: { cursor: undefined, limit: 5 },
+      query: { cursor: undefined },
       throwOnError: true,
     })
   })
@@ -409,7 +401,7 @@ describe("updatePushTopics", () => {
   })
 })
 
-describe("deleteSubscription + sendTest", () => {
+describe("deleteSubscription", () => {
   it("deleteSubscription posts the endpoint and surfaces failures", async () => {
     await deleteSubscription("https://push.example/y")
     expect(gen.unsubscribeApiV1PushUnsubscribePost).toHaveBeenCalledWith({
@@ -443,14 +435,6 @@ describe("deleteSubscription + sendTest", () => {
 
     await expect(fetchSessionUserId()).resolves.toBe("42")
     expect(gen.meApiV1UsersMeGet).toHaveBeenCalledWith({ throwOnError: true })
-  })
-
-  it("sendTest returns data + throws when empty", async () => {
-    vi.mocked(gen.sendTestApiV1PushTestPost).mockResolvedValue({ data: { sent: 2 } } as never)
-    expect(await sendTest()).toEqual({ sent: 2 })
-    vi.mocked(gen.sendTestApiV1PushTestPost).mockResolvedValue({ data: undefined } as never)
-    await expect(sendTest()).rejects.toThrow("Failed to send test notification")
-    expect(gen.sendTestApiV1PushTestPost).toHaveBeenCalledWith({ throwOnError: true })
   })
 })
 
@@ -601,48 +585,6 @@ describe("admin topics", () => {
     await expect(updateAdminUserTopics(UUID, ["events"])).rejects.toMatchObject({
       name: "ApiResponseValidationError",
       message: expect.stringContaining(`/api/v1/push/admin/topics/${UUID}`),
-    })
-  })
-})
-
-describe("dead-letter queue (generated client)", () => {
-  it("fetchDeadLetterQueue validates + forwards params/signal", async () => {
-    vi.mocked(gen.listNotificationDeadLetters).mockResolvedValue({
-      data: { items: [], total: 0 },
-    } as never)
-    const controller = new AbortController()
-    const result = await fetchDeadLetterQueue({ limit: 10, offset: 0 }, controller.signal)
-    expect(result).toEqual({ items: [], total: 0 })
-    expect(gen.listNotificationDeadLetters).toHaveBeenCalledWith({
-      query: { limit: 10, offset: 0 },
-      signal: controller.signal,
-      throwOnError: true,
-    })
-  })
-
-  it("reports the dead-letter endpoint when its response is malformed", async () => {
-    vi.mocked(gen.listNotificationDeadLetters).mockResolvedValue({
-      data: { items: [{ id: "job-1" }], total: 1 },
-    } as never)
-
-    await expect(fetchDeadLetterQueue()).rejects.toMatchObject({
-      name: "ApiResponseValidationError",
-      message: expect.stringContaining("GET /api/v1/notifications/admin/dead-letter"),
-    })
-  })
-
-  it("retry + purge post the job ids", async () => {
-    vi.mocked(gen.retryNotificationDeadLetters).mockResolvedValue({ data: {} } as never)
-    vi.mocked(gen.purgeNotificationDeadLetters).mockResolvedValue({ data: {} } as never)
-    await retryDeadLetterJobs(["j1"])
-    await purgeDeadLetterJobs(["j2"])
-    expect(gen.retryNotificationDeadLetters).toHaveBeenCalledWith({
-      body: { job_ids: ["j1"] },
-      throwOnError: true,
-    })
-    expect(gen.purgeNotificationDeadLetters).toHaveBeenCalledWith({
-      body: { job_ids: ["j2"] },
-      throwOnError: true,
     })
   })
 })

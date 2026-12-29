@@ -258,7 +258,7 @@ test("live notification preferences cover every topic, owner scope, and post-rel
   assert.ok(endTimeSaveStart >= 0 && quietHoursReloadStart > endTimeSaveStart)
   assert.match(
     quietHoursReload,
-    /getByRole\("switch", \{ name: "Включить тихий период" \}\)\)\.toBeChecked\(\)/u
+    /getByRole\("switch", \{ name: "Включить тихие часы" \}\)\)\.toBeChecked\(\)/u
   )
   assert.match(quietHoursReload, /getByLabel\("С", \{ exact: true \}\)\)\.toHaveValue\("21:35"\)/u)
   assert.match(quietHoursReload, /getByLabel\("До", \{ exact: true \}\)\)\.toHaveValue\("06:45"\)/u)

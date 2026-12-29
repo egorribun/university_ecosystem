@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { ReactNode } from "react"
 
@@ -205,7 +205,8 @@ const makeController = (overrides: Record<string, unknown> = {}) => ({
   handleRemoveMember: vi.fn(),
   isRenamingGroup: false,
   isAddingMember: false,
-  isRemovingMember: false,
+  actionError: null,
+  dismissActionError: vi.fn(),
   ...overrides,
 })
 
@@ -369,6 +370,19 @@ describe("MessengerFeature", () => {
       paddingBottom: "calc(var(--bn-h, 4rem) + env(safe-area-inset-bottom, 0px) + var(--space-2))",
     })
     expect((desktop.container.firstElementChild as HTMLElement).style.paddingBottom).toBe("0px")
+  })
+
+  it("announces why an action on a chat was refused and lets it be closed", () => {
+    const dismissActionError = vi.fn()
+    mockController.mockReturnValue(
+      makeController({ actionError: "Вы не участник этого чата", dismissActionError })
+    )
+    render(<MessengerFeature />)
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("Вы не участник этого чата")
+    fireEvent.click(within(alert).getByRole("button"))
+    expect(dismissActionError).toHaveBeenCalledOnce()
   })
 
   it("mobile + no chat selected → sidebar only (chat area hidden)", () => {

@@ -10,7 +10,6 @@ from dishka import Provider, Scope, provide
 
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
-from app.repositories.chat_repository import ChatRepository
 from app.repositories.unit_of_work import UnitOfWork
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.chat.command_service import (
@@ -25,10 +24,6 @@ from app.services.chat.query_service import ChatQueryService
 
 
 class ChatProvider(Provider):
-    @provide(scope=Scope.REQUEST)
-    def chat_repository(self, db: AsyncDatabaseSession) -> ChatRepository:
-        return ChatRepository(db)
-
     @provide(scope=Scope.REQUEST)
     def chat_attachment_service(self) -> ChatAttachmentService:
         return ChatAttachmentService()

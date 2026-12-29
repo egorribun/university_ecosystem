@@ -564,7 +564,6 @@ async def test_get_challenge_rejects_locked_and_non_pending_without_consuming(
             token=issued.challenge_token,
             challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
             user_id=user.id,
-            consume=True,
             locale="en",
         )
 
@@ -682,7 +681,7 @@ _FINGERPRINT = "a" * 64
 _INVALID_EN = "Invalid or expired verification challenge."
 _INVALID_RU = "Недействительный или просроченный запрос проверки."
 _LOCKED_EN = "Too many incorrect verification attempts. Request a new challenge."
-_LOCKED_RU = "Превышено число попыток подтверждения. Запросите новый челлендж."
+_LOCKED_RU = "Превышено число попыток подтверждения. Запросите новую проверку."
 _CODE_REQUIRED_EN = "Confirmation code is required."
 _CODE_REQUIRED_RU = "Введите код подтверждения."
 
@@ -1063,7 +1062,7 @@ async def test_wrong_recovery_code_counts_an_attempt(
         await _consume(
             db_session,
             issued,
-            provided_recovery_code="AAAA-BBBB",
+            provided_code="AAAA-BBBB",
             **({} if locale is None else {"locale": locale}),
         )
 
@@ -1608,9 +1607,7 @@ async def test_the_last_wrong_recovery_code_locks_the_challenge(
     )
 
     with pytest.raises(HTTPException) as exc_info:
-        await _consume(
-            db_session, issued, provided_recovery_code="AAAA-BBBB", locale="ru"
-        )
+        await _consume(db_session, issued, provided_code="AAAA-BBBB", locale="ru")
 
     _assert_http(exc_info, 429, _LOCKED_RU)
 

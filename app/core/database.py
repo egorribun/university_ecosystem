@@ -9,11 +9,9 @@ from collections.abc import AsyncGenerator, Callable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import Engine, event, text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -32,19 +30,6 @@ from app.core.database_error_privacy import database_error_fields
 from app.core.db.base import Base as Base
 from app.core.logging import get_logger, is_logger_enabled
 from app.core.protocols import AsyncDatabaseSession
-
-
-# Fix for aiosqlite/sqlite3 deprecation warning
-def adapt_datetime(val: datetime) -> str:
-    return val.isoformat()
-
-
-def configure_database() -> None:
-    """
-    Configure database adapters and global settings.
-    Must be called at application startup.
-    """
-    sqlite3.register_adapter(datetime, adapt_datetime)
 
 
 @event.listens_for(Engine, "connect")
@@ -311,29 +296,6 @@ def _log_slow_query(
     )
 
 
-def _after_cursor_execute(
-    conn: Any,
-    cursor: Any,
-    statement: str,
-    parameters: Any,
-    context: Any,
-    executemany: bool,
-) -> None:
-    """Middleware-level slow query detection (uses global settings)."""
-    start_time = _query_start_time.get()
-    if start_time is None:
-        return
-
-    elapsed_ms = (time.perf_counter() - start_time) * 1000.0
-    _query_start_time.set(None)
-
-    # Future — split into READ (200ms) and WRITE (500ms) thresholds
-    # for better OLTP monitoring granularity.
-    threshold = getattr(settings, "slow_query_threshold_ms", 500.0)
-    if elapsed_ms >= threshold:
-        _log_slow_query(statement, elapsed_ms, threshold, executemany)
-
-
 def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -> None:
     """
     Set up slow query logging for the given engine.
@@ -380,9 +342,8 @@ def _setup_slow_query_logging(engine: AsyncEngine, current_settings: Settings) -
         return  # Already registered — idempotent, no-op.
 
     event.listen(sync_engine, "before_cursor_execute", _before_cursor_execute)
-    # Use the closure that captured _threshold_ms at setup time,
-    # replacing the module-level _after_cursor_execute which called
-    # getattr(settings, ...) on every single query execution.
+    # Use the closure that captured _threshold_ms at setup time
+    # rather than calling getattr(settings, ...) on every query execution.
     event.listen(sync_engine, "after_cursor_execute", _after_cursor_execute_closure)
     logger.info(
         "Slow query logging enabled",
@@ -741,35 +702,6 @@ async def get_read_db() -> AsyncGenerator[AsyncDatabaseSession]:
     async with read_session_factory() as session:
         await require_mvp_tenant(session)
         yield session
-
-
-async def check_replication_lag() -> float | None:
-    """Query the read-replica replication lag in bytes.
-
-    Exposes replication lag for monitoring. Returns None if no
-    read replica is configured or if the query fails.
-    """
-    if _read_replica_engine is None:
-        return None
-    try:
-        async with _read_replica_engine.connect() as conn:
-            result = await conn.execute(
-                text(
-                    "SELECT pg_wal_lsn_diff("
-                    "  pg_last_wal_receive_lsn(), pg_last_wal_replay_lsn()"
-                    ") AS lag_bytes"
-                )
-            )
-            row = result.one_or_none()
-            return float(row[0]) if row and row[0] is not None else 0.0
-    except (
-        OSError,
-        ConnectionError,
-        TimeoutError,
-        SQLAlchemyError,
-    ):  # RZ-25-01 + RZ-22-01: narrowed — DB/network/timeout errors
-        logger.warning("Failed to check replication lag", exc_info=True)
-        return None
 
 
 async def wait_db(

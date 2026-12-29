@@ -27,6 +27,7 @@ _MESSAGES = f"/api/v1/chats/{_CHAT_ID}/messages"
 _CHAT_BUDGET = 120
 _TYPING_BUDGET = 180
 _ROOM_JOIN_CALLBACK = "/api/v1/chat/check-participant"
+_PRESENCE_CALLBACK = "/api/v1/chat/presence-changes"
 
 
 @pytest.fixture(autouse=True)
@@ -160,7 +161,7 @@ def hub_token(monkeypatch: pytest.MonkeyPatch) -> str:
 
 
 def _callback_app() -> FastAPI:
-    """The room-join callback behind the real access check and limiter."""
+    """The hub's callbacks behind the real access check and limiter."""
     app = FastAPI()
     _configure_internal_access_middleware(app, settings)
     _configure_rate_limiting(app, settings)
@@ -172,6 +173,10 @@ def _callback_app() -> FastAPI:
     @app.post("/api/v1/chats/{chat_id}/messages")
     async def send(chat_id: uuid.UUID) -> dict[str, str]:
         return {"status": "sent"}
+
+    @app.post(_PRESENCE_CALLBACK)
+    async def presence_changes() -> dict[str, bool]:
+        return {"accepted": True}
 
     return app
 
@@ -185,6 +190,21 @@ async def _callback_client() -> AsyncIterator[httpx.AsyncClient]:
 
 def test_the_hub_calls_the_mounted_room_join_callback() -> None:
     assert internal_router.url_path_for("check_participant") == _ROOM_JOIN_CALLBACK
+    assert internal_router.url_path_for("presence_changes") == _PRESENCE_CALLBACK
+
+
+@pytest.mark.asyncio
+async def test_presence_reports_of_the_hub_are_not_limited(hub_token: str) -> None:
+    """After a restart every replica reports everybody from its one address."""
+    headers = {settings.internal_auth_header: hub_token}
+
+    async with _callback_client() as client:
+        for _ in range(_CHAT_BUDGET + 30):
+            reported = await client.post(_PRESENCE_CALLBACK, headers=headers)
+            assert reported.status_code == status.HTTP_200_OK
+        refused = await client.post(_PRESENCE_CALLBACK)
+
+    assert refused.status_code == status.HTTP_403_FORBIDDEN
 
 
 @pytest.mark.asyncio

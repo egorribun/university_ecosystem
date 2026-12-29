@@ -84,10 +84,7 @@ describe("AppShellContext — edge behaviors", () => {
     const LockControl = () => {
       const { setOverlayState } = useAppShell()
       return (
-        <button
-          type="button"
-          onClick={() => setOverlayState("dialog", { blurred: false, scrollLocked: true })}
-        >
+        <button type="button" onClick={() => setOverlayState("dialog", { scrollLocked: true })}>
           Lock dialog
         </button>
       )

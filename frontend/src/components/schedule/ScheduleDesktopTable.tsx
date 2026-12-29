@@ -30,11 +30,15 @@ type ScheduleDesktopTableProps = Pick<
   | "currentProgress"
 > & {
   isOnline: boolean
+  /** True once a group is chosen: an empty table then means no lessons. */
+  hasSelectedGroup?: boolean
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
-  /** Lesson note indicators.: non-optional — default empty Map at source */
-  notesMap: Map<string, boolean>
+  /** Selected weekday index (0 = Monday, 6 = Sunday) */
+  selectedDayIdx?: number
+  /** A hidden weekday that is shown for now, without changing the saved choice */
+  revealedDayIdx?: number
 }
 
 export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
@@ -48,14 +52,16 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   rawSchedule,
   refresh,
   isOnline,
+  hasSelectedGroup = false,
   getLessonTypeColor,
   getLessonTypeLabel,
   onDeleteLesson,
   currentLesson,
   currentProgress,
-  notesMap,
+  selectedDayIdx,
+  revealedDayIdx,
 }: ScheduleDesktopTableProps) {
-  const { t } = useTranslation(["schedule", "common"])
+  const { t } = useTranslation(["schedule"])
   const { openDialog, setAddDay } = useSchedulePage()
   const hiddenWeekdays = useHiddenWeekdays()
   const { compactMode } = useScheduleDisplayPreferences()
@@ -64,8 +70,8 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   const visibleDays = useMemo(() => {
     return weekdayBackend
       .map((day, idx) => ({ day, idx, label: weekdayLabels[idx] ?? day }))
-      .filter((_, i) => !hiddenWeekdays.includes(i))
-  }, [weekdayBackend, weekdayLabels, hiddenWeekdays])
+      .filter((_, i) => i === revealedDayIdx || !hiddenWeekdays.includes(i))
+  }, [weekdayBackend, weekdayLabels, hiddenWeekdays, revealedDayIdx])
 
   /* ── Build grid data strictly from visible weekdays ───── */
   const visibleWeekdayBackend = useMemo(() => visibleDays.map(({ day }) => day), [visibleDays])
@@ -138,9 +144,11 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
               return (
                 <div
                   key={day}
+                  id={`sched-day-col-${idx}`}
                   role="columnheader"
                   aria-colindex={colI + 2}
                   aria-current={isTodayCol ? "date" : undefined}
+                  aria-selected={selectedDayIdx === idx ? "true" : undefined}
                   className={cn(
                     "sched-column-item sched-sticky-header sched-day-snap flex items-center justify-center gap-2 border-b px-3 py-3 text-sm font-semibold",
                     isTodayCol && "sched-today-header"
@@ -197,7 +205,13 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                   <EmptyState
                     icon={<TodayIcon size={28} />}
                     title={t("schedule:table.noLessons")}
-                    description={t("schedule:empty.selectGroup")}
+                    description={
+                      !hasSelectedGroup
+                        ? t("schedule:empty.selectGroup")
+                        : rawSchedule.length === 0
+                          ? t("schedule:empty.noSchedule")
+                          : t("schedule:empty.allFiltered")
+                    }
                   />
                 )}
               </div>
@@ -241,14 +255,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         role="gridcell"
                         tabIndex={-1}
                         aria-colindex={colI + 2}
-                        aria-label={
-                          rowIdx === 0
-                            ? undefined
-                            : t("schedule:table.emptyCell", {
-                                day: visibleDays[colI]!.label,
-                                row: rowIdx + 1,
-                              })
-                        }
+                        aria-label={rowIdx === 0 ? undefined : t("schedule:table.emptyCell")}
                         className={cn(
                           "sched-grid-cell sched-day-snap flex items-center justify-center border-b outline-none",
                           isTodayCol && "sched-today-col"
@@ -270,16 +277,12 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                     )
                   }
 
-                  let hasBreakBefore = false
-                  if (rowIdx > 0) {
-                    const prev = tableRows[rowIdx - 1]![colI]!
-                    hasBreakBefore = minutesDiff(prev.end_time, lesson.start_time) > 0
-                  }
-
                   const isConflict = conflictedIds.has(lesson.id)
-                  const breakMinutes = hasBreakBefore
-                    ? minutesDiff(tableRows[rowIdx - 1]?.[colI]?.end_time, lesson.start_time)
-                    : 0
+                  // The first row has no lesson before it; an overlap is not a break.
+                  const breakMinutes =
+                    rowIdx > 0
+                      ? minutesDiff(tableRows[rowIdx - 1]![colI]!.end_time, lesson.start_time)
+                      : 0
 
                   return (
                     <div
@@ -295,7 +298,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                       style={{ borderColor: "var(--sched-grid-border)" }}
                     >
                       {/* Break indicator — compact pill */}
-                      {hasBreakBefore && breakMinutes > 0 && (
+                      {breakMinutes > 0 && (
                         <div className="mb-1 flex justify-center">
                           <span className="sched-break-pill">
                             {t("schedule:break", { minutes: breakMinutes })}
@@ -310,7 +313,6 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
                         currentProgress={isCurrent ? currentProgress : 0}
                         index={rowIdx * visibleDays.length + colI}
                         compact={compactMode}
-                        hasNote={notesMap.get(lesson.id) ?? false}
                         onOpen={() => openDialog("details", lesson)}
                         onDelete={() => onDeleteLesson(lesson.id)}
                         canEdit={canManageLesson(user, lesson.creator_id)}

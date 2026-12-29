@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import axios from "axios"
-import { extractApiError, createFallback } from "../error"
+import { extractApiError } from "../error"
 import { ApiResponseValidationError, ensureValidResponse } from "@/api/validation"
 import * as v from "valibot"
 
@@ -47,11 +47,11 @@ describe("extractApiError", () => {
       expect(result.message).toBe("Service Unavailable")
     })
 
-    it("uses the custom fallbackMessage when data and message are absent", () => {
+    it("uses the default fallback message when data and message are absent", () => {
       const err = buildAxiosError(0, {})
       ;(err as unknown as { message: string }).message = ""
-      const result = extractApiError(err, "Custom fallback")
-      expect(result.message).toBe("Custom fallback")
+      const result = extractApiError(err)
+      expect(result.message).toBe("An unexpected error occurred")
     })
 
     it("extracts traceId from data.trace_id", () => {
@@ -129,10 +129,10 @@ describe("extractApiError", () => {
       expect(result.message).toBe("Something went wrong")
     })
 
-    it("uses fallbackMessage when error.message is empty", () => {
+    it("uses the default fallback message when error.message is empty", () => {
       const err = new Error("")
-      const result = extractApiError(err, "Fallback msg")
-      expect(result.message).toBe("Fallback msg")
+      const result = extractApiError(err)
+      expect(result.message).toBe("An unexpected error occurred")
     })
   })
 
@@ -186,11 +186,6 @@ describe("extractApiError", () => {
       const result = extractApiError(42)
       expect(result.message).toBe("An unexpected error occurred")
     })
-
-    it("uses custom fallbackMessage for unknown types", () => {
-      const result = extractApiError({}, "Custom fallback")
-      expect(result.message).toBe("Custom fallback")
-    })
   })
 
   // ---------------------------------------------------------------------------
@@ -199,27 +194,6 @@ describe("extractApiError", () => {
   it("uses 'An unexpected error occurred' as the default fallbackMessage", () => {
     const result = extractApiError(null)
     expect(result.message).toBe("An unexpected error occurred")
-  })
-})
-
-// ---------------------------------------------------------------------------
-// createFallback
-// ---------------------------------------------------------------------------
-describe("createFallback", () => {
-  it("returns a function that always returns the fallback value", () => {
-    const fn = createFallback<string>("default")
-    expect(fn(new Error("irrelevant"))).toBe("default")
-    expect(fn(null)).toBe("default")
-  })
-
-  it("works with complex fallback values", () => {
-    const fn = createFallback<number[]>([1, 2, 3])
-    expect(fn("any error")).toEqual([1, 2, 3])
-  })
-
-  it("works with null as fallback", () => {
-    const fn = createFallback<null>(null)
-    expect(fn(new Error("x"))).toBeNull()
   })
 })
 

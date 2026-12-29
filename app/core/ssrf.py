@@ -103,73 +103,6 @@ def _check_ip_literal(
     return addr
 
 
-def _check_resolved(
-    hostname: str,
-    resolved: list[
-        tuple[
-            socket.AddressFamily,
-            int,
-            int,
-            str,
-            tuple[str, int] | tuple[str, int, int, int],
-        ]
-    ],
-) -> None:
-    """Raise ``ValueError`` if any resolved address falls into a blocked network.
-
-    IP parsing errors are now fail-closed.
-    If ``ipaddress.ip_address()`` raises ``ValueError`` on malformed sockaddr data
-    (e.g., from a custom DNS resolver), the request is rejected rather than allowed.
-    """
-    if not resolved:
-        raise ValueError(f"SSRF blocked: no valid addresses for {hostname}")
-    for _, _, _, _, sockaddr in resolved:
-        try:
-            addr = ipaddress.ip_address(sockaddr[0])
-        except ValueError:
-            # Distinguish DNS resolver malformat from blocked IP
-            raise ValueError(
-                f"SSRF blocked: {hostname} resolved to address {sockaddr[0]!r} "
-                f"which is not a valid IP (possible DNS resolver misconfiguration) "
-                f"— fail-closed per RZ-W19-02"
-            ) from None
-        if _is_blocked(addr):
-            raise ValueError(f"SSRF blocked: {hostname} resolves to internal IP {addr}")
-
-
-def validate_url_not_internal(url: str) -> None:
-    """Raise ``ValueError`` if *url* resolves to a blocked internal network.
-
-    Call at service-init time (not per-request) for config-driven base URLs.
-
-    .. warning:: **Do NOT call from async context.**
-        This function calls ``socket.getaddrinfo()`` which is a blocking
-        syscall.  Calling it inside an asyncio coroutine blocks the entire
-        event loop for the duration of the DNS query (potentially hundreds of
-        milliseconds).
-
-    DNS failures are now **fail-closed** (raise ``ValueError``).
-    Previously DNS errors silently passed, allowing SSRF when an attacker
-    controlled a hostname with intermittent DNS responses.
-    """
-    parsed = urlparse(url)
-    hostname = parsed.hostname
-    if not hostname:
-        raise ValueError("URL has no hostname")
-
-    # Fast path: hostname is an IP literal.
-    if _check_ip_literal(hostname) is not None:
-        return
-
-    try:
-        resolved = socket.getaddrinfo(hostname, None)
-    except socket.gaierror as exc:
-        # Fail-closed — DNS failure MUST NOT silently pass.
-        raise ValueError(f"SSRF blocked: DNS resolution failed for {hostname}") from exc
-
-    _check_resolved(hostname, resolved)  # type: ignore[arg-type]
-
-
 def validate_and_resolve(url: str) -> list[tuple[str, int]]:
     """Validate *url* and return resolved ``(ip, port)`` pairs.
 
@@ -199,7 +132,7 @@ def validate_and_resolve(url: str) -> list[tuple[str, int]]:
         try:
             addr = ipaddress.ip_address(sockaddr[0])
         except ValueError as exc:
-            # Fail-closed on unparseable sockaddr (parity with _check_resolved)
+            # Fail-closed on unparseable sockaddr
             raise ValueError(
                 f"SSRF blocked: unparseable address from DNS for {hostname}"
             ) from exc

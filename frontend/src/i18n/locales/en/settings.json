@@ -74,13 +74,13 @@
     "start": "From",
     "end": "To",
     "validation": {
-      "missingRange": "Set both a start and end time for Do Not Disturb"
+      "missingRange": "Set both a start and end time for quiet hours"
     },
     "snackbar": {
-      "enabled": "Do Not Disturb is on",
-      "disabled": "Do Not Disturb is off",
-      "updated": "Do Not Disturb settings updated",
-      "updateFailed": "Couldn't update Do Not Disturb settings"
+      "enabled": "Quiet hours are on",
+      "disabled": "Quiet hours are off",
+      "updated": "Quiet hours updated",
+      "updateFailed": "Couldn't update quiet hours"
     }
   },
   "media": {
@@ -217,7 +217,8 @@
       "emailMfaResendFailed": "Couldn't send a new verification code",
       "emailMfaDisabled": "Email verification codes disabled",
       "emailMfaDisableFailed": "Couldn't disable email verification codes",
-      "emailMfaSavedRefreshFailed": "Your email security change was saved, but your profile could not refresh. Reload the page to see the current settings."
+      "emailMfaSavedRefreshFailed": "Your email security change was saved, but your profile could not refresh. Reload the page to see the current settings.",
+      "totpSavedRefreshFailed": "Your authenticator app change was saved, but your profile could not refresh. Reload the page to see the current settings."
     },
     "recovery": {
       "title": "Recovery codes",
@@ -243,12 +244,12 @@
     "confirming": "Confirming your new email…",
     "success": {
       "title": "Email updated",
-      "body": "Your account now uses {{email}}."
+      "body": "Your account now uses {{email}}. You've been signed out of all sessions. Sign in again with your new address."
     },
     "rejected": {
       "title": "This link can't be used",
-      "missing": "The link has no token. Open the link from the mail again, or request a new one in Settings, Security.",
-      "hint": "Request a new link in Settings, Security."
+      "missing": "The link has no token. Open the link from the email again, or request a new one in Settings → Security.",
+      "hint": "Request a new link in Settings → Security."
     },
     "failed": {
       "title": "Couldn't confirm the email",

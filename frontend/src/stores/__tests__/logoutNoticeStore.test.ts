@@ -5,7 +5,6 @@ import {
   clearLogoutStateForSignIn,
   markLogoutFailed,
   markLogoutUnconfirmed,
-  markOfflineChangesDiscarded,
   markSignedOut,
   setLogoutPending,
   useLogoutNoticeStore,
@@ -62,18 +61,16 @@ describe("logout feedback state", () => {
 
     expect(fresh.getState()).toMatchObject({
       notice: null,
-      offlineChangesDiscarded: false,
       signedOut: false,
       pending: false,
       failed: false,
     })
   })
 
-  it("keeps the discarded offline changes notice when the sign-out uncertainty ends", () => {
+  it("ends the uncertainty, the sign-out latch and the failure report together", () => {
     markLogoutUnconfirmed()
     markSignedOut()
     markLogoutFailed()
-    markOfflineChangesDiscarded()
 
     clearLogoutNotice()
 
@@ -81,7 +78,6 @@ describe("logout feedback state", () => {
       notice: null,
       signedOut: false,
       failed: false,
-      offlineChangesDiscarded: true,
     })
   })
 
@@ -89,7 +85,6 @@ describe("logout feedback state", () => {
     markLogoutUnconfirmed()
     markSignedOut()
     markLogoutFailed()
-    markOfflineChangesDiscarded()
     setLogoutPending(true)
 
     clearLogoutStateForSignIn()
@@ -98,7 +93,6 @@ describe("logout feedback state", () => {
       notice: null,
       signedOut: false,
       failed: false,
-      offlineChangesDiscarded: false,
       pending: true,
     })
   })

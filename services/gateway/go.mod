@@ -13,7 +13,6 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/hashicorp/golang-lru/v2 v2.0.7
 	github.com/prometheus/client_golang v1.25.0
-	github.com/quic-go/quic-go v0.66.0
 	github.com/redis/go-redis/extra/redisprometheus/v9 v9.24.1
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/spiffe/go-spiffe/v2 v2.10.0
@@ -23,7 +22,6 @@ require (
 	github.com/university-ecosystem/core/gen/go v0.0.0-00010101000000-000000000000
 	github.com/university-ecosystem/services/pkg/logging v0.0.0
 	github.com/university-ecosystem/services/pkg/spiffe v0.0.0-00010101000000-000000000000
-	github.com/zsais/go-gin-prometheus v1.0.4
 	go.opentelemetry.io/contrib/instrumentation/github.com/gin-gonic/gin/otelgin v0.73.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc v1.48.0
@@ -115,6 +113,7 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.2 // indirect
 	github.com/pelletier/go-toml/v2 v2.4.3 // indirect
+	github.com/quic-go/quic-go v0.66.0 // indirect
 	github.com/twitchyliquid64/golang-asm v0.15.1 // indirect
 	github.com/ugorji/go/codec v1.3.2 // indirect
 	go.opentelemetry.io/otel/log v1.48.0 // indirect

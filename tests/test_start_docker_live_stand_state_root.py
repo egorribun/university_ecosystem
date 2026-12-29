@@ -72,6 +72,7 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         "services/temporal/config.yaml",
         "services/temporal/entrypoint.sh",
         "infrastructure/observability/prometheus.yml",
+        "infrastructure/observability/alerts/audit-chain.yaml",
         "infrastructure/observability/alerts/backup.yaml",
         "infrastructure/observability/alerts/gateway.yaml",
         "infrastructure/observability/alerts/ws-hub.yaml",
@@ -79,6 +80,9 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         "infrastructure/observability/loki.yaml",
         "infrastructure/observability/alloy/config.alloy",
         "infrastructure/observability/grafana/provisioning/datasources/datasources.yaml",
+        "infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml",
+        "docs/observability/grafana-dashboard.json",
+        "docs/observability/ws-hub-dashboard.json",
         "k8s/flagd/flags.json",
         "infrastructure/Caddyfile",
     )

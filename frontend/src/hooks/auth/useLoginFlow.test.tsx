@@ -4,17 +4,15 @@ import { AxiosError, AxiosHeaders } from "axios"
 
 import { resolveAuthErrorMessage, useLoginForm, useMfaFlow } from "./useLoginFlow"
 import { ChallengeLockedError } from "@/types/Auth"
-import type { PendingMfaState } from "@/types/Auth"
+import type { LoginOutcome, PendingMfaState } from "@/types/Auth"
 import { MfaChallengeView } from "@/components/auth/MfaChallengeView"
-import { useAuthStore } from "@/stores/useAuthStore"
-import type { User } from "@/types/User"
 
 // ---------------------------------------------------------------------------
 // Module mocks — auth API + router. No real network.
 // ---------------------------------------------------------------------------
 
 const mocks = vi.hoisted(() => ({
-  login: vi.fn((..._a: unknown[]) => Promise.resolve(null as PendingMfaState | null)),
+  login: vi.fn((..._a: unknown[]) => Promise.resolve(null as LoginOutcome)),
   submitMfaChallenge: vi.fn((..._a: unknown[]) => Promise.resolve(true)),
   resendEmailMfaChallenge: vi.fn(),
   pendingMfa: null as PendingMfaState | null,
@@ -60,11 +58,7 @@ vi.mock("react-i18next", () => ({
 
 beforeEach(() => {
   vi.clearAllMocks()
-  useAuthStore.setState({ user: null, loading: false, pendingMfa: null, authOperation: false })
-  mocks.login.mockReset().mockImplementation(async () => {
-    useAuthStore.setState({ user: { id: "u-1" } as User })
-    return null
-  })
+  mocks.login.mockReset().mockResolvedValue("signed-in")
   // A case may queue both actions but exercise only one. Clear unused once
   // responses as well as call history before installing the next defaults.
   mocks.submitMfaChallenge.mockReset().mockResolvedValue(true)
@@ -196,8 +190,10 @@ describe("resolveAuthErrorMessage", () => {
 })
 
 describe("useMfaFlow post-login redirect", () => {
+  // As after a password sign-in: the page redirects once the user is published
+  // (Login.test.tsx covers it). Leaving earlier drops the return address.
   it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "preserves search.redirect after %s verification without legacy route state",
+    "leaves the redirect after %s verification to the page",
     async (method) => {
       mocks.pendingMfa = mfaLogin()
       mocks.routerSearch = { redirect: "/events" }
@@ -210,64 +206,7 @@ describe("useMfaFlow post-login redirect", () => {
       })
 
       expect(mocks.submitMfaChallenge).toHaveBeenCalledWith(expect.objectContaining({ method }))
-      expect(mocks.navigate).toHaveBeenCalledWith({ href: "/events", replace: true })
-    }
-  )
-
-  it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "preserves query and hash in search.redirect via href after %s verification",
-    async (method) => {
-      mocks.pendingMfa = mfaLogin()
-      mocks.routerSearch = { redirect: "/settings?tab=security#mfa" }
-      const { result } = renderHook(() => useMfaFlow())
-
-      await act(async () => {
-        if (method === "totp") await result.current.handleOtpVerify("123456")
-        else if (method === "email_otp") await result.current.handleEmailOtpVerify("123456")
-        else await result.current.handleRecoveryVerify("RECOVERY-123")
-      })
-
-      expect(mocks.navigate).toHaveBeenCalledWith({
-        href: "/settings?tab=security#mfa",
-        replace: true,
-      })
-    }
-  )
-
-  it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "does not navigate when %s submitMfaChallenge returns false (aborted)",
-    async (method) => {
-      mocks.pendingMfa = mfaLogin()
-      mocks.routerSearch = { redirect: "/events" }
-      mocks.submitMfaChallenge.mockResolvedValueOnce(false)
-      const { result } = renderHook(() => useMfaFlow())
-
-      await act(async () => {
-        if (method === "totp") await result.current.handleOtpVerify("123456")
-        else if (method === "email_otp") await result.current.handleEmailOtpVerify("123456")
-        else await result.current.handleRecoveryVerify("RECOVERY-123")
-      })
-
       expect(mocks.navigate).not.toHaveBeenCalled()
-    }
-  )
-
-  it.each(["totp", "email_otp", "recovery_code"] as const)(
-    "rejects a cross-origin search.redirect after %s verification",
-    async (method) => {
-      mocks.pendingMfa = mfaLogin()
-      mocks.routerSearch = { redirect: "https://attacker.example/phishing" }
-      mocks.routerState = { from: { pathname: "https://attacker.example/phishing" } }
-      const { result } = renderHook(() => useMfaFlow())
-
-      await act(async () => {
-        if (method === "totp") await result.current.handleOtpVerify("123456")
-        else if (method === "email_otp") await result.current.handleEmailOtpVerify("123456")
-        else await result.current.handleRecoveryVerify("RECOVERY-123")
-      })
-
-      expect(mocks.submitMfaChallenge).toHaveBeenCalledWith(expect.objectContaining({ method }))
-      expect(mocks.navigate).toHaveBeenCalledWith({ href: "/dashboard", replace: true })
     }
   )
 })
@@ -277,7 +216,8 @@ describe("useMfaFlow post-login redirect", () => {
 // ---------------------------------------------------------------------------
 
 describe("useLoginForm.onSubmit", () => {
-  it("redirects to resolved path on a successful login (line 134)", async () => {
+  // The page redirects once the user is published (Login.test.tsx covers it).
+  it("leaves the redirect after a password sign-in to the page", async () => {
     mocks.routerSearch = { redirect: "/events?tab=archive#list" }
     const { result } = renderHook(() => useLoginForm())
     act(() => {
@@ -288,10 +228,10 @@ describe("useLoginForm.onSubmit", () => {
       await result.current.onSubmit()
     })
     expect(mocks.login).toHaveBeenCalledWith("a@b.dev", "Password123!", false)
-    expect(mocks.navigate).toHaveBeenCalledWith({ href: "/events?tab=archive#list", replace: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
-  it("does not navigate or persist email when login aborts with null and no authenticated user", async () => {
+  it("says so, without navigating or persisting, when login signed nobody in", async () => {
     mocks.login.mockResolvedValueOnce(null)
     mocks.routerSearch = { redirect: "/events" }
     const { result } = renderHook(() => useLoginForm())
@@ -308,6 +248,7 @@ describe("useLoginForm.onSubmit", () => {
     })
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(window.localStorage.getItem("auth:lastEmail")).toBeNull()
+    expect(result.current.submitError).toBe("auth:login.sessionChanged")
   })
 
   it("remembers the email without requesting trusted-device MFA bypass", async () => {
@@ -666,7 +607,7 @@ describe("useMfaFlow.handleRecoveryVerify", () => {
     expect(mocks.submitMfaChallenge).not.toHaveBeenCalled()
   })
 
-  it("submits a recovery code and redirects on success", async () => {
+  it("submits a recovery code and leaves the redirect to the page", async () => {
     mocks.pendingMfa = mfaLogin()
     mocks.routerSearch = { redirect: "/secure" }
     const { result } = renderHook(() => useMfaFlow())
@@ -680,7 +621,7 @@ describe("useMfaFlow.handleRecoveryVerify", () => {
       code: "RECOVERY-123",
       challengeToken: "ct-totp",
     })
-    expect(mocks.navigate).toHaveBeenCalledWith({ href: "/secure", replace: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
     expect(result.current.mfaBusy).toBe(false)
   })
 
@@ -867,7 +808,7 @@ describe("useMfaFlow.handleOtpVerify", () => {
     expect(mocks.submitMfaChallenge).not.toHaveBeenCalled()
   })
 
-  it("verifies the otp challenge then redirects (lines 277-288)", async () => {
+  it("verifies the otp challenge (lines 277-288)", async () => {
     mocks.pendingMfa = mfaLogin()
     mocks.routerSearch = { redirect: "/secure" }
     const { result } = renderHook(() => useMfaFlow())
@@ -881,7 +822,7 @@ describe("useMfaFlow.handleOtpVerify", () => {
         challengeToken: "ct-totp",
       })
     )
-    expect(mocks.navigate).toHaveBeenCalledWith({ href: "/secure", replace: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
     expect(result.current.mfaBusy).toBe(false)
   })
 
@@ -973,7 +914,7 @@ describe("useMfaFlow email OTP", () => {
       code: "654321",
       challengeToken: "ct-email-rotated",
     })
-    expect(mocks.navigate).toHaveBeenCalledWith({ href: "/dashboard", replace: true })
+    expect(mocks.navigate).not.toHaveBeenCalled()
   })
 
   it("atomically replaces the challenge after resend", async () => {
@@ -1228,6 +1169,22 @@ describe("useMfaFlow challenge lifecycle", () => {
 
       vi.setSystemTime(new Date("2026-08-25T15:50:30Z"))
       await act(() => result.current.handleResendEmailOtp())
+
+      expect(result.current.resendSeconds).toBe(30)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("counts from now when the challenge arrives long after the page opened", () => {
+    vi.useFakeTimers()
+    try {
+      vi.setSystemTime(new Date("2026-08-25T15:40:00Z"))
+      const { result, rerender } = renderHook(() => useMfaFlow())
+
+      vi.setSystemTime(new Date("2026-08-25T15:50:00Z"))
+      mocks.pendingMfa = mfaLogin("2026-08-25T15:50:30Z")
+      rerender()
 
       expect(result.current.resendSeconds).toBe(30)
     } finally {

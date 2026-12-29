@@ -49,7 +49,12 @@ const CASES = [
   ["inline raw tags", "b", `*T*\n\n${wrapped("<b>", "</b>")}`],
   ["Markdown quotes", "blockquote", `*T*\n\n${">".repeat(DEEP)} ${WORDS}`],
   ["Markdown lists", "ul", `*T*\n\n${"- ".repeat(DEEP)}${WORDS}`],
-  ["Markdown emphasis", "strong, em:not(p:first-child > em)", `*T*\n\n${wrapped("*", "*")}`],
+  // A run may hold 1000 emphasis marks: these 800 make 200 levels.
+  [
+    "Markdown emphasis",
+    "strong, em:not(p:first-child > em)",
+    `*T*\n\n${wrapped("*", "*", WORDS, 400)}`,
+  ],
   ["block raw HTML", "blockquote", `*T*\n\n${wrapped("<blockquote>", "</blockquote>")}`],
   // A lazy continuation line makes the lexer read a quote or list again itself.
   ["a continued quote", "blockquote", `*T*\n\n${">".repeat(DEEP)} ${WORDS}\nmore`],

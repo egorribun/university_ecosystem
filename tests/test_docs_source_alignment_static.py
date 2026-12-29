@@ -123,9 +123,6 @@ def has_scoped_password_claim(document: str, auth_source: str) -> bool:
     verify_body = auth_source.split("def verify_password_sync(", maxsplit=1)[1].split(
         "\n\nasync def verify_password(", maxsplit=1
     )[0]
-    verify_and_update_body = auth_source.split(
-        "def verify_and_update_password_sync(", maxsplit=1
-    )[1].split("\n\nasync def verify_and_update_password(", maxsplit=1)[0]
     return (
         "current password verifier accepts Argon2id hashes only" in document
         and "does not assert that every deployed account record has been inventoried or migrated"
@@ -133,9 +130,7 @@ def has_scoped_password_claim(document: str, auth_source: str) -> bool:
         and "type=Type.ID" in auth_source
         and "only argon2id hashes are accepted" in auth_source
         and 'hashed_password.startswith("$argon2id$")' in verify_body
-        and 'hashed_password.startswith("$argon2id$")' in verify_and_update_body
         and 'hashed_password.startswith("$argon2")' not in verify_body
-        and 'hashed_password.startswith("$argon2")' not in verify_and_update_body
         and "bcrypt.checkpw" not in auth_source
         and "bcrypt.hashpw" not in auth_source
     )

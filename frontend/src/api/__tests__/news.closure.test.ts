@@ -90,14 +90,13 @@ describe("api/news closure", () => {
     const signal = new AbortController().signal
     getNews.mockResolvedValueOnce({ status: 200, data: { ...news } })
     const item = await fetchNewsItem("00000000-0000-4000-8000-000000000001", {
-      ifNoneMatch: "etag-2",
       signal,
     })
     expect(item.data).toEqual(news)
     expect(getNews).toHaveBeenCalledWith(
       expect.objectContaining({
         path: { id: "00000000-0000-4000-8000-000000000001" },
-        headers: { "if-none-match": "etag-2" },
+        headers: undefined,
         signal,
         throwOnError: true,
       })

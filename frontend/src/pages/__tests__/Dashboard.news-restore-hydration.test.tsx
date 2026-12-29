@@ -164,7 +164,7 @@ describe("Dashboard news during persisted-query hydration", () => {
       </QueryClientProvider>
     )
 
-    expect(document.title).toBe("Dashboard | University Ecosystem")
+    expect(document.title).toBe("Dashboard | GUU Ecosystem")
     expect(document.head.querySelectorAll('meta[name="description"]')).toHaveLength(1)
     expect(document.head.querySelector('meta[name="description"]')).toHaveAttribute(
       "content",

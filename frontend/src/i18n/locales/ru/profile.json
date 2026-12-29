@@ -1,13 +1,9 @@
 {
-  "pageTitle": "Мой профиль",
   "aria": {
     "page": "Профиль",
     "copyEmail": "Скопировать email",
     "copyTelegram": "Скопировать ник в Telegram",
     "avatarFallback": "Аватар пользователя"
-  },
-  "menu": {
-    "copy": "Скопировать"
   },
   "buttons": {
     "viewQR": "Показать QR",
@@ -26,7 +22,7 @@
   },
   "placeholders": {
     "email": "Email не указан",
-    "about": "Расскажи о себе"
+    "about": "Расскажите о себе"
   },
   "fields": {
     "achievementIssuerFallback": "Учёный совет",
@@ -75,20 +71,12 @@
     "saving": "Сохраняем…",
     "cancel": "Отмена"
   },
-  "chips": {
-    "teacher": "Преподаватель",
-    "student": "Студент",
-    "admin": "Администратор",
-    "course": "Курс {{value}}"
-  },
   "dialog": {
     "qr": {
       "title": "QR-код",
       "hint": "Наведите камеру — контакт добавится автоматически"
     },
     "achievement": {
-      "organizer": "Организатор: {{issuer}}",
-      "date": "Дата: {{date}}",
       "openLink": "Открыть ссылку",
       "close": "Закрыть"
     }

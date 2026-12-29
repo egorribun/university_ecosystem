@@ -41,12 +41,9 @@ const createPushPreferencesState = (overrides: Record<string, unknown> = {}) => 
   pushBusy: false,
   pushInitializing: false,
   permissionText: "default",
-  selectedTopicsDescription: "",
   enableNotifications: vi.fn(),
   disableNotifications: vi.fn(),
   handleTopicToggle: () => () => undefined,
-  safariIOS: false,
-  safariGuideUrl: "",
   ...overrides,
 })
 

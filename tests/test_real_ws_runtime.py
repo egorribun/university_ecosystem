@@ -48,7 +48,6 @@ def declaration(rendered):
 def values():
     shared = secrets.token_hex(32)
     return {
-        "JWT_SECRET_FILE": secrets.token_hex(32),
         "WS_HUB_INTERNAL_SECRET_FILE": shared,
         "INTERNAL_AUTH_TOKEN_FILE": shared,
         "NATS_URL_FILE": "nats://fixture:4222",
@@ -139,7 +138,6 @@ def test_generated_secret_values_map_to_unchanged_rendered_mounts(declaration):
     objects = ws.ws_secrets(declaration, data)
     docs = {item["metadata"]["name"]: item["stringData"] for item in objects}
     assert docs["university-application"] == {
-        "jwt-secret": data["JWT_SECRET_FILE"],
         "ws-hub-internal-secret": data["WS_HUB_INTERNAL_SECRET_FILE"],
     }
     assert docs["university-connections"] == {

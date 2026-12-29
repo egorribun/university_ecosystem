@@ -76,8 +76,3 @@ const WEATHER_CODE_META: Readonly<Record<number, WeatherIconMeta>> = {
 // A missing, NaN or infinite code truncates to a key the table never holds.
 export const getWeatherIconMeta = (code: number | null | undefined): WeatherIconMeta =>
   WEATHER_CODE_META[Math.trunc(code ?? Number.NaN)] ?? FALLBACK_META
-
-export const getWeatherLabel = (code: number | null | undefined): string =>
-  getWeatherIconMeta(code).label
-
-export const WEATHER_ICON_FALLBACK = FALLBACK_META

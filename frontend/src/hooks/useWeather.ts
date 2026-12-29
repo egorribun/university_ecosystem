@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { useQuery } from "@tanstack/react-query"
 
 import { weatherQueryOptions } from "@/api/hooks/weather"
@@ -40,20 +40,11 @@ interface WeatherData extends WeatherSnapshot {
 export interface UseWeatherResult {
   data: WeatherData | null
   isLoading: boolean
-  error: Error | null
-  refresh: () => Promise<void>
 }
 
 /**
- * Migrated from bespoke fetch + sessionStorage +
- * AbortController + 4 useState/useEffect calls to standard
- * TanStack Query (matches project convention per useDashboardSchedule,
- * useNewsListQuery, useEventsListQuery).
- *
- * Public API preserved: same `UseWeatherResult` shape so
- * `Dashboard.tsx`, `WeatherWidget.tsx`, and existing mocks in
- * `pageTranslations.test.tsx` + `WeatherWidget.test.tsx` keep working
- * unchanged.
+ * Standard TanStack Query weather hook (matches project convention per
+ * useDashboardSchedule, useNewsListQuery, useEventsListQuery).
  *
  * Cache layer: TanStack Query in-memory + sessionStorage cold-mount
  * placeholderData (handled by weatherQueryOptions factory). The
@@ -62,17 +53,7 @@ export interface UseWeatherResult {
  * an instant paint via placeholderData read.
  *
  * `WeatherFetchError` thrown by queryFn surfaces via `query.error`
- * preserving the prior fallback semantics.
- *
- * `refresh()` honours forceRefresh semantics
- * User-initiated refresh sets
- * `forceRefreshRef.current = true`; the local queryFn override
- * reads + clears the ref + propagates `forceRefresh: true` to
- * `fetchWeatherSnapshot`, which then bypasses the sessionStorage
- * cache check at api/weather.ts:155-159 and forces a network
- * round-trip. SSR loaders + factory consumers use the unmodified
- * factory queryFn (no forceRefresh) — only the dashboard hook
- * exercises the refresh-button flow.
+ * preserving the fallback snapshot semantics.
  */
 export const useWeather = (options: UseWeatherOptions = {}): UseWeatherResult => {
   const { coordinates: overrideCoordinates, cacheTtlMs = WEATHER_CACHE_TTL_MS } = options
@@ -85,7 +66,6 @@ export const useWeather = (options: UseWeatherOptions = {}): UseWeatherResult =>
     [overrideCoordinates]
   )
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
-  const forceRefreshRef = useRef(false)
 
   const query = useQuery({
     ...weatherQueryOptions(coordinates, cacheTtlMs, {
@@ -93,9 +73,7 @@ export const useWeather = (options: UseWeatherOptions = {}): UseWeatherResult =>
     }),
     queryFn: async ({ signal }: { signal?: AbortSignal }): Promise<WeatherSnapshot> => {
       if (import.meta.env.VITE_LHCI === "true") return LHCI_WEATHER_SNAPSHOT
-      const force = forceRefreshRef.current
-      forceRefreshRef.current = false
-      return fetchWeatherSnapshot({ coordinates, cacheTtlMs, forceRefresh: force, signal })
+      return fetchWeatherSnapshot({ coordinates, cacheTtlMs, signal })
     },
   })
 
@@ -117,17 +95,8 @@ export const useWeather = (options: UseWeatherOptions = {}): UseWeatherResult =>
     }
   }, [query.data, query.error, prefersReducedMotion])
 
-  const { refetch } = query
-
-  const refresh = useCallback(async () => {
-    forceRefreshRef.current = true
-    await refetch()
-  }, [refetch])
-
   return {
     data,
     isLoading: query.isPending,
-    error: (query.error as Error | null) ?? null,
-    refresh,
   }
 }

@@ -20,7 +20,9 @@ from app.auth import mfa
 from app.core.database import async_session
 from app.core.localization import SUPPORTED_LOCALES, resolve_locale, translate
 from app.core.logging import configure_logging, get_stdlib_logger
+from app.core.nats_broker import broker
 from app.core.tenant import bypass_rls_ctx, tenant_id_ctx
+from app.services.mfa_reset_notice import queue_mfa_reset_notice
 from app.services.notifications import create_notifications_for_users
 
 audit_logger = get_stdlib_logger("app.users.audit")
@@ -160,6 +162,8 @@ async def _reset_user_mfa(
         except Exception:  # RZ-22-01-JUSTIFIED: transaction-boundary rollback
             await session.rollback()
             raise
+        if notify and stats.changed:
+            await queue_mfa_reset_notice(user_id=user.id, email=user.email)
         reason = "admin_reset" if stats.changed else "admin_reset_noop"
         _audit_cli(
             "users.mfa.reset",
@@ -175,11 +179,15 @@ async def _reset_user_mfa(
 
 
 async def _async_main(args: argparse.Namespace) -> None:
-    user, stats = await _reset_user_mfa(
-        user_id=getattr(args, "user_id", None),
-        email=getattr(args, "email", None),
-        notify=not getattr(args, "no_notify", False),
-    )
+    try:
+        user, stats = await _reset_user_mfa(
+            user_id=getattr(args, "user_id", None),
+            email=getattr(args, "email", None),
+            notify=not getattr(args, "no_notify", False),
+        )
+    finally:
+        # Queueing the mail opens the broker connection on first use.
+        await broker.close()
     print(
         "MFA reset completed for user",
         user.id,

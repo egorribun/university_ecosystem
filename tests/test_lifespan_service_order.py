@@ -24,9 +24,7 @@ START = [
     "readiness reset",
     "database opened",
     "task bus bound",
-    "connection manager created",
     "feature flags started",
-    "presence started",
     "cache resolved",
     "outbox resolved",
     "database awaited",
@@ -45,7 +43,6 @@ WORKERS_WIRED = [
 STOP = [
     "readiness down",
     "di container closed",
-    "presence stopped",
     "web push cleaned",
     "cache closed",
     "partition scheduler stopped",
@@ -53,7 +50,6 @@ STOP = [
     "rate limit cleanup stopped",
     "spicedb channel closed",
     "observability stopped",
-    "geolocation stopped",
     "breach check client closed",
     "task bus closed",
     "task bus unbound",
@@ -229,11 +225,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
             "task bus unbound" if app is None else "task bus bound"
         ),
         "app.core.nats_broker.broker": _Broker(seen),
-        "app.api.ws.connection_manager.ConnectionManager": seen.call(
-            "connection manager created", "manager"
-        ),
-        "app.api.ws.presence.start_presence_pubsub": seen.wait("presence started"),
-        "app.api.ws.presence.stop_presence_pubsub": seen.wait("presence stopped"),
         "app.core.feature_flags.initialize_feature_flags": seen.wait(
             "feature flags started"
         ),
@@ -255,9 +246,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
         ),
         "app.core.spicedb.close_global_spicedb_channel": seen.wait(
             "spicedb channel closed"
-        ),
-        "app.services.geolocation.shutdown_geolocation_service": seen.call(
-            "geolocation stopped"
         ),
         "app.auth.security.close_hibp_client": seen.wait("breach check client closed"),
         "app.core.ratelimit.strategies.base.close_shared_clients": seen.wait(
@@ -312,7 +300,6 @@ async def test_an_api_process_opens_then_closes_its_services_in_order(
 
     assert operator.events == [*START, *WORKERS_WIRED, "serving", *STOP, *DATABASE_STOP]
     assert workers == API_WORKERS
-    assert app.state.connection_manager == "manager"
     assert [entry for entry in logged if entry["log_level"] != "debug"] == [
         {
             "event": "DI container validation passed (%d services)",
@@ -403,7 +390,6 @@ async def test_the_testing_environment_starts_no_worker_and_keeps_the_database(
         "database opened",
         "task bus bound",
         "feature flags started",
-        "presence started",
         "event listeners registered",
         "task bus resolved",
         "rate limit cleanup started",
@@ -540,12 +526,10 @@ HOURLY = {
     "cleanup_password_reset_tokens_task",
     "cleanup_email_change_tokens_task",
     "cleanup_mfa_challenges_task",
-    "refresh_business_gauges_task",
 }
 SIX_HOURLY = {"cleanup_sessions_task"}
 NIGHTLY = {
     "cleanup_notifications_task",
-    "cleanup_dead_letter_jobs_task",
     "cleanup_privacy_artifacts_task",
     "cleanup_event_images_task",
 }
@@ -660,7 +644,7 @@ async def test_the_scheduler_waits_a_random_minute_then_hourly(
     assert rounds == [HOURLY, set(), HOURLY]
     assert scheduler.jitter_range == [(0, 60)]
     assert scheduler.waits == [17.5, 3600, 3600, 3600]
-    assert scheduler.budgets == [300] * 10
+    assert scheduler.budgets == [300] * 8
     assert scheduler.zones == [datetime.UTC] * 3
     assert logged == [
         {

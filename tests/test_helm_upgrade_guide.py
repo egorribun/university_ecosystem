@@ -277,8 +277,6 @@ def test_the_check_of_the_deploy_path_is_the_one_that_reads_the_values(
     # What the script needs and the `env` block of that step does not carry.
     for name in ("REGISTRY", "GITHUB_REPOSITORY"):
         assert f"`{name}`" in check and name in script, name
-    for name in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT"):
-        assert f"`{name}=1`" in check and name in script, name
     assert "`DEPLOY_VERSION`" in check and "`lint`" in check
 
 
@@ -297,23 +295,30 @@ def test_the_named_revisions_and_the_migration_hook_exist(document: str) -> None
 
 @pytest.mark.parametrize("document", _GUIDES)
 def test_the_named_values_are_the_ones_the_new_chart_refuses(document: str) -> None:
-    schema = json.loads(_text(_CHART / "values.schema.json"))["properties"]
-    for block, removed in (
-        (schema["cwv"], ("deployedAt", "exportOIDC")),
-        (schema["backend"]["properties"]["config"], ("spotifyTokenSecret",)),
-    ):
-        assert block["additionalProperties"] is False
-        assert not set(removed) & set(block["properties"])
-    assert "frontendSpiffeID" in schema["internalHttpMTLS"]["properties"]
-
+    schema = json.loads(_text(_CHART / "values.schema.json"))
     upgrade = _parts(document)[0]
     for name in (
-        "cwv.deployedAt",
-        "cwv.exportOIDC",
+        "cwv",
         "backend.config.spotifyTokenSecret",
-        "internalHttpMTLS.frontendSpiffeID",
+        "backend.config.minioSecure",
+        "backend.config.elasticsearchURL",
+        "backend.config.elasticsearchPassword",
+        "gateway.config.h3Enabled",
+        "wsHub.config.ticketTTLSeconds",
+        "wsHub.config.jetstream.notificationsStream",
+        "networkPolicy.elasticsearch",
+        "networkPolicy.outboxWorkerHTTPSEgress",
     ):
+        block = schema
+        *parents, removed = name.split(".")
+        for parent in parents:
+            block = block["properties"][parent]
+        # The schema refuses the value only if the block takes no other keys.
+        assert block["additionalProperties"] is False, name
+        assert removed not in block["properties"], name
         assert f"`{name}`" in upgrade, name
+    assert "frontendSpiffeID" in schema["properties"]["internalHttpMTLS"]["properties"]
+    assert "`internalHttpMTLS.frontendSpiffeID`" in upgrade
 
 
 @pytest.mark.parametrize("document", _GUIDES)

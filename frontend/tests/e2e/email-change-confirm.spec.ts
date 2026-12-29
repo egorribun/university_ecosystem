@@ -12,22 +12,24 @@ const COPY = {
   en: {
     title: "Confirm new email",
     successTitle: "Email updated",
-    success: "Your account now uses new.student@example.com.",
+    success:
+      "Your account now uses new.student@example.com. You've been signed out of all sessions. Sign in again with your new address.",
     rejectedTitle: "This link can't be used",
     missing:
-      "The link has no token. Open the link from the mail again, or request a new one in Settings, Security.",
-    hint: "Request a new link in Settings, Security.",
+      "The link has no token. Open the link from the email again, or request a new one in Settings → Security.",
+    hint: "Request a new link in Settings → Security.",
     toSecurity: "Security settings",
     serverReason: "The email confirmation link is invalid or has expired",
   },
   ru: {
     title: "Подтверждение нового email",
     successTitle: "Email обновлён",
-    success: "Теперь аккаунт использует new.student@example.com.",
+    success:
+      "Теперь аккаунт использует new.student@example.com. Все сессии завершены — войдите снова с новым адресом.",
     rejectedTitle: "Ссылка недействительна",
     missing:
-      "В ссылке нет токена. Откройте ссылку из письма ещё раз или запросите новую в «Настройки» → «Безопасность».",
-    hint: "Запросите новую ссылку в «Настройки» → «Безопасность».",
+      "В ссылке нет токена. Откройте ссылку из письма ещё раз или запросите новую в разделе «Настройки» → «Безопасность».",
+    hint: "Запросите новую ссылку в разделе «Настройки» → «Безопасность».",
     toSecurity: "Настройки безопасности",
     serverReason: "Ссылка для подтверждения email недействительна или устарела",
   },

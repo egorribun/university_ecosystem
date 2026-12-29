@@ -245,9 +245,6 @@ async function persistSubscriptionWithBackoff(
   }
 }
 
-// Re-exported for compatibility if needed, but preferable to use storage directly
-export const PUSH_CONSENT_STORAGE_KEY = "push-notification-consent"
-
 export function hasPushConsent(): boolean {
   return pushConsentStorage.get() === "granted"
 }
@@ -310,7 +307,7 @@ export async function resolveServiceWorkerRegistration(
   // controllerchange reload, so Lighthouse measures a second document and
   // spends the navigation budget on a reload instead of the requested route.
   // Keep the audit profile side-effect free; this literal is tree-shaken from
-  // normal production/development bundles, which retain the full push flow.
+  // normal bundles, which retain the full push flow.
   if (import.meta.env.VITE_LHCI === "true") return null
   if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) {
     return null
@@ -346,19 +343,23 @@ export async function resolveServiceWorkerRegistration(
     clearTimeout(readinessTimeoutId)
   }
 
-  try {
-    const { registerServiceWorker } = await import("./register-sw")
-    const registered = await registerServiceWorker()
-    if (registered) {
-      installPushSubscriptionChangeListener(
-        navigator.serviceWorker,
-        registered,
-        syncPushForConfirmedIdentity
-      )
-      return registered
+  // Registration is production-only, as in `main.tsx`: only a build has a
+  // `/sw.js` to register.
+  if (import.meta.env.PROD) {
+    try {
+      const { registerServiceWorker } = await import("./register-sw")
+      const registered = await registerServiceWorker()
+      if (registered) {
+        installPushSubscriptionChangeListener(
+          navigator.serviceWorker,
+          registered,
+          syncPushForConfirmedIdentity
+        )
+        return registered
+      }
+    } catch (error) {
+      logWarning("Failed to auto-register service worker", error)
     }
-  } catch (error) {
-    logWarning("Failed to auto-register service worker", error)
   }
 
   try {
@@ -645,62 +646,6 @@ async function runEnsurePushSubscription(
   return sub
 }
 
-type UnsubscribePushOptions = {
-  registration?: ServiceWorkerRegistration
-  preserveConsent?: boolean
-  preserveTopics?: boolean
-}
-
-function clearPushLocals(
-  options?: Pick<UnsubscribePushOptions, "preserveConsent" | "preserveTopics">
-) {
-  if (!options?.preserveConsent) {
-    pushConsentStorage.remove()
-  }
-  pushSubStorage.remove()
-  pushOwnerStorage.remove()
-  if (!options?.preserveTopics) {
-    pushTopicsStorage.remove()
-  }
-}
-
-export async function unsubscribePush(options?: UnsubscribePushOptions) {
-  if (!("serviceWorker" in navigator)) {
-    clearPushLocals(options)
-    return false
-  }
-
-  const registration = await resolveServiceWorkerRegistration(options?.registration)
-
-  if (!registration) {
-    clearPushLocals(options)
-    return false
-  }
-
-  const subscription = await registration.pushManager.getSubscription()
-  if (!subscription) {
-    clearPushLocals(options)
-    return true
-  }
-
-  const endpoint = subscription.endpoint
-  let deleted = false
-  if (endpoint) {
-    try {
-      await deleteSubscription(endpoint)
-      deleted = true
-    } catch (error) {
-      logWarning("Failed to delete push subscription on server", error)
-    }
-  }
-
-  const ok = await subscription.unsubscribe()
-
-  clearPushLocals(options)
-
-  return ok && (deleted || !endpoint)
-}
-
 export function isPushSupported(): boolean {
   return (
     typeof window !== "undefined" &&
@@ -741,8 +686,6 @@ export async function getOwnedPushSubscription(
 
 type SoftSyncOptions = {
   registration?: ServiceWorkerRegistration
-  vapidPublicKey?: string
-  topics?: string[]
   owner?: string
   subscriptionChange?: boolean
   isCurrentSession?: () => boolean

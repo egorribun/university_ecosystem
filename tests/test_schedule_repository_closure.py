@@ -129,22 +129,6 @@ async def test_group_repository_queries_and_maps():
 
 
 @pytest.mark.asyncio
-async def test_schedule_repository_get_by_teacher_queries_and_maps():
-    repo = ScheduleRepository(MagicMock())
-    item = MagicMock()
-    dto = MagicMock()
-    result = MagicMock()
-    result.scalars.return_value.all.return_value = [item]
-    repo.db.execute = AsyncMock(return_value=result)
-
-    with patch.object(repo, "_to_dto", return_value=dto):
-        result_dtos = await repo.get_by_teacher("Professor X")
-
-    assert result_dtos == [dto]
-    repo.db.execute.assert_awaited_once()
-
-
-@pytest.mark.asyncio
 async def test_schedule_mutation_lock_is_transaction_scoped_and_postgres_only():
     postgres_db = MagicMock()
     postgres_db.get_bind.return_value.dialect.name = "postgresql"

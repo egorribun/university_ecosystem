@@ -63,7 +63,7 @@ describe("PageRouteSEO", () => {
       </I18nextProvider>
     )
 
-    expect(getMetaTitle()).toBe("Settings | University Ecosystem")
+    expect(getMetaTitle()).toBe("Settings | GUU Ecosystem")
   })
 
   it("renders metadata for a pending route when ssr is data-only", () => {
@@ -76,7 +76,7 @@ describe("PageRouteSEO", () => {
       </I18nextProvider>
     )
 
-    expect(getMetaTitle()).toBe("Settings | University Ecosystem")
+    expect(getMetaTitle()).toBe("Settings | GUU Ecosystem")
   })
 
   it.each<RouteMatchStub>([
@@ -98,11 +98,11 @@ describe("PageRouteSEO", () => {
   })
 
   it.each([
-    ["/_public/login", "Sign in | University Ecosystem"],
-    ["/_auth/settings", "Settings | University Ecosystem"],
-    ["/_auth/settings_/email-confirm", `${enSettings.emailConfirm.title} | University Ecosystem`],
-    ["/_auth/map", "Campus map | University Ecosystem"],
-    ["/_auth/messenger", "Messages | University Ecosystem"],
+    ["/_public/login", "Sign in | GUU Ecosystem"],
+    ["/_auth/settings", "Settings | GUU Ecosystem"],
+    ["/_auth/settings_/email-confirm", `${enSettings.emailConfirm.title} | GUU Ecosystem`],
+    ["/_auth/map", "Campus map | GUU Ecosystem"],
+    ["/_auth/messenger", "Messages | GUU Ecosystem"],
   ])(
     "loads the required translation namespace lazily for %s and renders %s",
     (routeId, expectedTitle) => {

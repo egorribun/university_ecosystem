@@ -1,7 +1,6 @@
 import uuid
 from collections.abc import Awaitable, Callable
 
-import pytest
 import pytest_asyncio
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -77,21 +76,6 @@ async def user_factory(
 @pytest_asyncio.fixture
 async def test_user(user_factory: Callable[..., Awaitable[models.User]]) -> models.User:
     return await user_factory(role="student")
-
-
-@pytest_asyncio.fixture
-async def admin_user(
-    user_factory: Callable[..., Awaitable[models.User]],
-) -> models.User:
-    return await user_factory(role="admin")
-
-
-@pytest.fixture
-def auth_headers():
-    def _headers(token: str) -> dict[str, str]:
-        return {"Authorization": f"Bearer {token}"}
-
-    return _headers
 
 
 async def create_access_token(

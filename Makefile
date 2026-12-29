@@ -57,7 +57,6 @@ go-test:
 	cd services/ws-hub && go test -race ./...
 	cd services/pkg/logging && go test -race ./...
 	cd services/pkg/spiffe && go test -race ./...
-	cd services/pkg/spicedb && go test -race ./...
 
 go-coverage:
 	pwsh -NoProfile -ExecutionPolicy Bypass -File $(CURDIR)/scripts/go-coverage-report.ps1
@@ -66,7 +65,7 @@ go-coverage:
 # Runs each module's test suite with -coverprofile=coverage.out so the output
 # interoperates directly with scripts/go-coverage-report.ps1 (`make go-coverage`).
 go-test-gates:
-	@for dir in services/gateway services/ws-hub services/file-processor services/pkg/logging services/pkg/spiffe services/pkg/spicedb; do \
+	@for dir in services/gateway services/ws-hub services/file-processor services/pkg/logging services/pkg/spiffe; do \
 		echo "=== $$dir coverage gate ==="; \
 		(cd "$$dir" && go test -race ./... -coverprofile=coverage.out -covermode=atomic) || exit 1; \
 		go tool cover -func="$$dir/coverage.out" | tail -1; \

@@ -500,3 +500,18 @@ func (endsWhileWaiting) Done() <-chan struct{} {
 func TestRecoveryDisconnectDelayStopsWhenCancelledWhileWaiting(t *testing.T) {
 	assert.False(t, recoveryDisconnectDelayFunc(endsWhileWaiting{context.Background()}, time.Hour))
 }
+
+func TestOnlyALostInvalidationConsumerClosesAdmissionAndAsksForAReset(t *testing.T) {
+	h := setupTestHub()
+	h.authCacheAdmissionClosed.Store(false)
+	needReset := false
+
+	h.closeForLostInvalidations(0, &needReset)
+	h.closeForLostInvalidations(uint32(consumerRevocation|consumerChat), &needReset)
+	assert.False(t, h.authCacheAdmissionClosed.Load())
+	assert.False(t, needReset)
+
+	h.closeForLostInvalidations(uint32(consumerInvalidation|consumerRevocation), &needReset)
+	assert.True(t, h.authCacheAdmissionClosed.Load())
+	assert.True(t, needReset)
+}

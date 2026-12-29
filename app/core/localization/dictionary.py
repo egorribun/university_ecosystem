@@ -108,6 +108,26 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Было слишком много неудачных попыток входа в вашу учетную запись, поэтому вход временно ограничен. Если это были не вы, смените пароль.",
         "en": "There were too many failed attempts to sign in to your account, so sign-in is temporarily limited. If this was not you, change your password.",
     },
+    "email.mfa_reset.subject": {
+        "ru": "Многофакторная аутентификация сброшена — Экосистема ГУУ",
+        "en": "Multi-factor authentication was reset — GUU Ecosystem",
+    },
+    "email.mfa_reset.heading": {
+        "ru": "Многофакторная аутентификация сброшена",
+        "en": "Multi-factor authentication was reset",
+    },
+    "email.mfa_reset.greeting": {
+        "ru": "Здравствуйте{name}!",
+        "en": "Hello{name}!",
+    },
+    "email.mfa_reset.body": {
+        "ru": "Администратор сбросил многофакторную аутентификацию вашей учетной записи: настроенные способы подтверждения удалены, а вы вышли из системы на всех устройствах.",
+        "en": "An administrator reset multi-factor authentication for your account: the verification methods you had set up were removed and you were signed out on all devices.",
+    },
+    "email.mfa_reset.action": {
+        "ru": "Если вы просили об этом, войдите и настройте защиту заново. Если нет, смените пароль и сообщите администратору.",
+        "en": "If you asked for this, sign in and set it up again. If you did not expect it, change your password and tell an administrator.",
+    },
     "errors.already_exists": {
         "ru": "Запись уже существует: {identifier}",
         "en": "Record already exists: {identifier}",
@@ -205,11 +225,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for the latest information.",
     },
     "notifications.schedule.change.title_with_subject": {
-        "ru": "Изменение пары: {subject}",
+        "ru": "Изменение занятия: {subject}",
         "en": "Class change: {subject}",
     },
     "notifications.schedule.change.title": {
-        "ru": "Изменение пары",
+        "ru": "Изменение занятия",
         "en": "Class change",
     },
     "notifications.system.release.title": {
@@ -221,11 +241,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Reload the page to get the latest improvements.",
     },
     "notifications.schedule.change.updated": {
-        "ru": "Пара перенесена или изменена",
+        "ru": "Занятие перенесено или изменено",
         "en": "The class was rescheduled or changed",
     },
     "notifications.schedule.change.cancelled": {
-        "ru": "Пара отменена",
+        "ru": "Занятие отменено",
         "en": "The class was cancelled",
     },
     "notifications.schedule.reminder.start_line": {
@@ -237,11 +257,11 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Check the schedule for details.",
     },
     "notifications.schedule.reminder.title_with_subject": {
-        "ru": "Скоро пара: {subject}",
+        "ru": "Скоро занятие: {subject}",
         "en": "Upcoming class: {subject}",
     },
     "notifications.schedule.reminder.title": {
-        "ru": "Скоро пара",
+        "ru": "Скоро занятие",
         "en": "Upcoming class",
     },
     "notifications.news.no_summary": {
@@ -249,16 +269,33 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Open the article to learn more.",
     },
     "notifications.news.title_with_headline": {
-        "ru": "Новая новость: {headline}",
+        "ru": "Новость: {headline}",
         "en": "New article: {headline}",
     },
     "notifications.news.title": {
-        "ru": "Новая новость",
+        "ru": "Новая публикация",
         "en": "New article",
     },
     "notifications.news.comment.from_author": {
         "ru": "Комментарий от {author}",
         "en": "Comment from {author}",
+    },
+    # Completes "from_author" for an account without a name: Russian needs the genitive.
+    "notifications.news.comment.unnamed_author": {
+        "ru": "пользователя",
+        "en": "User",
+    },
+    "news.comment.unnamed_user": {
+        "ru": "Пользователь",
+        "en": "User",
+    },
+    "notifications.chat.unnamed_sender": {
+        "ru": "Пользователь",
+        "en": "User",
+    },
+    "notifications.chat.unnamed_group": {
+        "ru": "Групповой чат",
+        "en": "Group",
     },
     "notifications.news.comment.title_with_news": {
         "ru": "Комментарий к новости: {news}",
@@ -335,7 +372,7 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "Try again in {duration}.",
     },
     "errors.auth.mfa_challenge_locked": {
-        "ru": "Превышено число попыток подтверждения. Запросите новый челлендж.",
+        "ru": "Превышено число попыток подтверждения. Запросите новую проверку.",
         "en": "Too many incorrect verification attempts. Request a new challenge.",
     },
     "errors.auth.mfa_totp_missing": {
@@ -388,17 +425,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
             "Only one authenticator app can be connected at a time. "
             "Remove the existing app before starting a new setup."
         ),
-    },
-    "errors.mfa.enrollment_pending": {
-        "ru": "У вас уже есть незавершенная настройка MFA.",
-        "en": (
-            "A TOTP enrollment is already pending. "
-            "Confirm or reuse it before starting a new one."
-        ),
-    },
-    "errors.auth.user_deactivated": {
-        "ru": "Пользователь деактивирован",
-        "en": "User account is deactivated",
     },
     "errors.auth.password_policy": {
         "ru": "Пароль не соответствует требованиям безопасности.",
@@ -608,17 +634,9 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Настройка TOTP уже начата и ожидает подтверждения",
         "en": "A TOTP enrollment is already pending confirmation",
     },
-    "errors.profile_cache.envelope_expired": {
-        "ru": "Срок действия кэша профиля истёк",
-        "en": "The profile cache envelope has expired",
-    },
     "errors.profile_cache.invalid_expires_at": {
         "ru": "Некорректный срок действия кэша профиля",
         "en": "The profile cache expiry is invalid",
-    },
-    "errors.profile_cache.missing_envelope": {
-        "ru": "Отсутствует конверт кэша профиля",
-        "en": "The profile cache envelope is missing",
     },
     "errors.users.confirmation_required": {
         "ru": "Требуется подтверждение действия",
@@ -660,6 +678,14 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Слишком много событий для этого запроса; используйте постраничный список.",
         "en": "Too many events for the legacy endpoint; use the paginated endpoint.",
     },
+    "errors.events.invalid_cursor": {
+        "ru": "Некорректный курсор списка мероприятий",
+        "en": "Invalid events cursor",
+    },
+    "errors.events.invalid_my_query": {
+        "ru": "Некорректный запрос списка «Мои мероприятия»",
+        "en": "Invalid My-events query",
+    },
     "errors.events.file_not_found": {
         "ru": "Файл не найден",
         "en": "File not found",
@@ -684,12 +710,8 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Уведомление не найдено",
         "en": "Notification not found",
     },
-    "errors.notifications.admin_required": {
-        "ru": "Доступно только администраторам",
-        "en": "Administrator privileges are required",
-    },
     "errors.push.not_configured": {
-        "ru": "Web push не настроен",
+        "ru": "Push-уведомления не настроены",
         "en": "Web push is not configured",
     },
     "errors.push.subscription_exists": {
@@ -742,20 +764,12 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "en": "This account cannot be set as the lesson's teacher",
     },
     "errors.schedule.conflict": {
-        "ru": "Запись расписания конфликтует с существующим событием",
-        "en": "Schedule entry conflicts with an existing event",
-    },
-    "errors.schedule.group_not_found": {
-        "ru": "Группа не найдена",
-        "en": "Group not found",
+        "ru": "Запись расписания конфликтует с существующим занятием",
+        "en": "Schedule entry conflicts with an existing lesson",
     },
     "errors.endpoint.not_found": {
         "ru": "Эндпоинт не найден",
         "en": "Endpoint not found",
-    },
-    "errors.group.not_found": {
-        "ru": "Группа не найдена",
-        "en": "Group not found",
     },
     "errors.image.not_found": {
         "ru": "Изображение не найдено",
@@ -809,10 +823,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Не удалось обновить данные пользователя",
         "en": "Failed to update user",
     },
-    "errors.users.invite_required": {
-        "ru": "Необходим уникальный код для регистрации преподавателя/админа",
-        "en": "A unique invite code is required to register a teacher or admin",
-    },
     "errors.users.invalid_invite": {
         "ru": "Неверный или неактивный код",
         "en": "Invite code is invalid or inactive",
@@ -832,10 +842,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "errors.grades.not_found": {
         "ru": "Оценка не найдена",
         "en": "Grade not found",
-    },
-    "errors.sessions.not_found": {
-        "ru": "Сессия не найдена",
-        "en": "Session not found",
     },
     "errors.sessions.signing_key_missing": {
         "ru": "Активная сессия не содержит ключ подписи",
@@ -905,10 +911,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
         "ru": "Проектная работа",
         "en": "Project work",
     },
-    "schedule.lesson.default_type": {
-        "ru": "Лекция",
-        "en": "Lecture",
-    },
     "schedule.weekday.monday": {"ru": "Понедельник", "en": "Monday"},
     "schedule.weekday.tuesday": {"ru": "Вторник", "en": "Tuesday"},
     "schedule.weekday.wednesday": {"ru": "Среда", "en": "Wednesday"},
@@ -917,8 +919,8 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "schedule.weekday.saturday": {"ru": "Суббота", "en": "Saturday"},
     "schedule.weekday.sunday": {"ru": "Воскресенье", "en": "Sunday"},
     "validation.dnd.times_required": {
-        "ru": 'Укажите время начала и окончания режима "Не беспокоить"',
-        "en": 'Provide both start and end times for "Do Not Disturb" mode',
+        "ru": "Укажите время начала и окончания тихих часов",
+        "en": "Provide both start and end times for quiet hours",
     },
     "validation.timezone.invalid": {
         "ru": "Укажите корректный идентификатор часового пояса",
@@ -954,7 +956,7 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     },
     "validation.stories.cover_not_uploaded": {
         "ru": "Загрузите обложку истории через форму загрузки",
-        "en": "Upload the story cover through the cover upload",
+        "en": "Upload the story cover through the cover upload form",
     },
     "validation.stories.required_field": {
         "ru": "Заголовок, текст и статус истории не могут быть пустыми",

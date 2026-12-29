@@ -118,11 +118,6 @@ function never<T>(): Promise<T> {
   return new Promise<T>(() => {})
 }
 
-const mockIsSafariIOS = vi.fn(() => false)
-vi.mock("@/utils/browser", () => ({
-  isSafariIOS: () => mockIsSafariIOS(),
-}))
-
 // IMPORTANT: useTranslation must return a STABLE object/`t` reference across renders.
 // `t` is a dependency of the detectSubscription effect (which calls setState); a fresh
 // `t` per render re-runs that effect → infinite render loop → heap OOM.
@@ -173,31 +168,56 @@ describe("usePushPreferences", () => {
     mockFetchPushTopics.mockImplementation(answer)
     const rendered = renderHook(() => usePushPreferences(), { wrapper })
     await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
     return rendered
   }
 
-  it("shows push as off on a device that a newer one replaced", async () => {
-    const { result } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: ["000000000000"],
-    }))
+  /** The server's answer is in and the browser found the subscription. */
+  const answerArrived = (result: { current: ReturnType<typeof usePushPreferences> }) =>
+    waitFor(() => expect(result.current.topicsFetching).toBe(false))
 
-    expect(result.current.notificationsEnabled).toBe(false)
-    expect(result.current.pushSubscription).toBeNull()
-    expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+  /** The answer named devices, and this endpoint has been compared with them. */
+  const deviceCheckRan = async (digest: { mock: { results: { value: unknown }[] } }) => {
+    await waitFor(() => expect(digest.mock.results).not.toHaveLength(0))
+    await act(async () => {
+      await Promise.all(digest.mock.results.map((call) => call.value))
+    })
+  }
+
+  it("shows push as off on a device that a newer one replaced", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: ["000000000000"],
+      }))
+      await deviceCheckRan(digest)
+
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(mockFetchPushTopics).toHaveBeenCalledOnce()
+    } finally {
+      digest.mockRestore()
+    }
   })
 
-  it.each([
-    ["the server lists this device", [THIS_BROWSER_FINGERPRINT]],
-    ["the answer names no devices", undefined],
-  ])("keeps push on while %s", async (_case, devices) => {
-    const { result } = await renderOwned(async () => ({
-      ...serverTopics(false),
-      device_fingerprints: devices,
-    }))
+  it("keeps push on while the server lists this device", async () => {
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      const { result } = await renderOwned(async () => ({
+        ...serverTopics(false),
+        device_fingerprints: [THIS_BROWSER_FINGERPRINT],
+      }))
+      await deviceCheckRan(digest)
+
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+    }
+  })
+
+  it("keeps push on while the answer names no devices", async () => {
+    const { result } = await renderOwned(async () => serverTopics(false))
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -218,18 +238,28 @@ describe("usePushPreferences", () => {
       await result.current.enableNotifications()
     })
 
-    await act(async () => {
-      answer({ ...serverTopics(false), device_fingerprints: [] })
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    const digest = vi.spyOn(crypto.subtle, "digest")
+    try {
+      await act(async () => {
+        answer({ ...serverTopics(false), device_fingerprints: [] })
+      })
+      await deviceCheckRan(digest)
+      await act(async () => {
+        await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
 
-    expect(result.current.pushSubscription).toBe(renewed)
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(renewed.endpoint, expect.anything())
+    } finally {
+      digest.mockRestore()
+    }
   })
 
   it("keeps push on when the server cannot be asked", async () => {
     const { result } = await renderOwned(async () => {
       throw new Error("offline")
     })
+    await answerArrived(result)
 
     expect(result.current.notificationsEnabled).toBe(true)
   })
@@ -246,10 +276,9 @@ describe("usePushPreferences", () => {
     const rendered = renderHook(() => usePushPreferences(), {
       wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
     })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalled())
     await waitFor(() => expect(rendered.result.current.topicsFetching).toBe(false))
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 50))
-    })
+    await waitFor(() => expect(rendered.result.current.pushInitializing).toBe(false))
     return rendered
   }
 
@@ -321,7 +350,7 @@ describe("usePushPreferences", () => {
       const { result } = renderHook(() => usePushPreferences(), {
         wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
       })
-      await waitFor(() => expect(result.current.pushSubscription).not.toBeNull())
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
 
       await act(async () => {
         await result.current.handleTopicToggle("news.published")(unusedEvent, false)
@@ -379,7 +408,6 @@ describe("usePushPreferences", () => {
     mockGetPersistedTopics.mockReturnValue(undefined)
     mockGetExistingPushSubscription.mockResolvedValue(null)
     mockHasPushConsent.mockReturnValue(false)
-    mockIsSafariIOS.mockReturnValue(false)
     // Hydration is exercised explicitly; elsewhere it must not race toggles.
     mockFetchPushTopics.mockReturnValue(never())
     mockUpdatePushTopics.mockResolvedValue(undefined)
@@ -546,15 +574,10 @@ describe("usePushPreferences", () => {
     }
   )
 
-  it("returns defaults + derived values (selectedTopicsDescription with all topics)", async () => {
+  it("returns default permission text and clears pushInitializing after detection", async () => {
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
-    // All five default topics are selected → description is a join of labels.
-    expect(result.current.selectedTopicsDescription).toContain(
-      "notifications:topics.scheduleChanged"
-    )
     expect(result.current.permissionText).toBe("notifications:permission.default")
-    expect(result.current.safariGuideUrl).toContain("support.apple.com")
 
     // detectSubscription effect resolves → pushInitializing flips false (lines 410-463 happy path)
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
@@ -696,7 +719,7 @@ describe("usePushPreferences", () => {
       })
 
       expect(onNotify).toHaveBeenCalledWith(expect.objectContaining({ text, severity: "info" }))
-      expect(result.current.pushSubscription).toBeNull()
+      expect(result.current.notificationsEnabled).toBe(false)
       expect(result.current.notificationPermission).toBe(permission)
     }
   )
@@ -791,7 +814,7 @@ describe("usePushPreferences", () => {
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({ text: "notifications:messages.enabled", severity: "success" })
     )
-    await waitFor(() => expect(result.current.pushSubscription).not.toBeNull())
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
   })
 
   it("enableNotifications: thrown error → enableFailed + logError (206-209)", async () => {
@@ -896,7 +919,6 @@ describe("usePushPreferences", () => {
         expect.any(PushSubscribeTimeoutError)
       )
       expect(result.current.notificationsEnabled).toBe(false)
-      expect(result.current.pushSubscription).toBeNull()
       expect(result.current.pushBusy).toBe(false)
       expect(result.current.pushConnectStatus).toBe("idle")
       expect(mockSetPushConsent).not.toHaveBeenCalled()
@@ -1062,7 +1084,7 @@ describe("usePushPreferences", () => {
       expect.objectContaining({ text: "notifications:messages.enabled" })
     )
     expect(mockSetPushConsent).toHaveBeenCalledWith(true)
-    expect(result.current.pushSubscription).toEqual({ endpoint: "https://x" })
+    expect(result.current.notificationsEnabled).toBe(true)
     expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
     // The server copy is re-read so the UI shows the preference actually kept.
     await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
@@ -1561,15 +1583,6 @@ describe("usePushPreferences", () => {
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
   })
 
-  it("describes an explicit opt-out of every topic", async () => {
-    mockFetchPushTopics.mockResolvedValue(serverTopics(true, []))
-    const { result } = renderHook(() => usePushPreferences(), { wrapper })
-
-    await waitFor(() =>
-      expect(result.current.selectedTopicsDescription).toBe("notifications:messages.noTopics")
-    )
-  })
-
   it("reports whether the canonical preference has loaded", async () => {
     const { result } = await renderReady()
 
@@ -1797,7 +1810,7 @@ describe("usePushPreferences", () => {
 
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
-    await waitFor(() => expect(result.current.pushSubscription).toBe(subscription))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
     expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
@@ -1812,7 +1825,7 @@ describe("usePushPreferences", () => {
 
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
-    await waitFor(() => expect(result.current.pushSubscription).toBe(subscription))
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
     expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
   })
 

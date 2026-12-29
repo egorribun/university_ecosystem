@@ -64,9 +64,6 @@ vi.mock("@/AppProviders", () => ({
 vi.mock("@/components/search/SearchDialog", () => ({
   SearchDialog: () => <div data-testid="search-dialog" />,
 }))
-vi.mock("@/components/feedback/LivePushToasts", () => ({
-  default: () => <div data-testid="live-push-toasts" />,
-}))
 vi.mock("@/components/feedback/OfflineIndicator", () => ({
   OfflineIndicator: () => <div data-testid="offline-indicator" />,
 }))

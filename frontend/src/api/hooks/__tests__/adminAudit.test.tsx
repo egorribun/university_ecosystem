@@ -6,7 +6,6 @@
  *   - adminAuditLogsQueryOptions(): staleTime, gcTime, queryFn shape,
  *     pagination offset conversion, filter omission
  *   - useAdminAuditLogsQuery(): success, loading, error states
- *   - invalidateAdminAuditLogs(): invalidation helper
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { renderHook, waitFor } from "@testing-library/react"
@@ -22,7 +21,6 @@ vi.mock("@/api/client", () => ({ default: apiMock }))
 import {
   adminAuditLogsQueryKey,
   adminAuditLogsQueryOptions,
-  invalidateAdminAuditLogs,
   useAdminAuditLogsQuery,
   type AdminAuditFilters,
   type AdminAuditPagination,
@@ -206,26 +204,5 @@ describe("useAdminAuditLogsQuery", () => {
 
     expect(result.current.fetchStatus).toBe("idle")
     expect(apiMock.get).not.toHaveBeenCalled()
-  })
-})
-
-// ── invalidateAdminAuditLogs ────────────────────────────────────────────────
-describe("invalidateAdminAuditLogs", () => {
-  it("invalidates all audit-log cache slots via prefix match", async () => {
-    const client = new QueryClient()
-    const spy = vi.spyOn(client, "invalidateQueries")
-
-    await invalidateAdminAuditLogs(client)
-
-    expect(spy).toHaveBeenCalledWith({
-      queryKey: ["admin", "audit-logs"],
-    })
-  })
-
-  it("returns the underlying invalidateQueries promise (awaitable)", async () => {
-    const client = new QueryClient()
-    const result = invalidateAdminAuditLogs(client)
-    expect(result).toBeInstanceOf(Promise)
-    await expect(result).resolves.toBeUndefined()
   })
 })

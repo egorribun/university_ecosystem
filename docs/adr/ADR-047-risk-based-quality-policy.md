@@ -4387,6 +4387,13 @@ baseline: 242 to 238 identities. No identity was added, and the restore-only
 layers of `tests/test_verify_secrets_baseline.py` add the four back for older
 layers.
 
+Note (2026-12-28): the drop of `cwv_observations` (browser speed measurements,
+removed from the product) had been added to this revision after it reached
+`main`. The revision has its released text again, and the drop is revision
+`alembic/versions/202612270010_drop_cwv_observations.py`, for which the lint
+step excludes `ban-drop-table` by that exact path. The contracts of the step pin
+it in the same way.
+
 ### Spotify removal: one table drop and three rebinds (owner approved 2026-12-22)
 
 Squawk's `ban-drop-table` rule is excluded for one revision,
@@ -4506,3 +4513,33 @@ the same approval. The newest layer in
 the bound files and of both ledgers. The inventory remains 238 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2026-12-28
+
+### Unused developer scripts and test services removed
+
+The owner removed developer scripts and examples nobody ran, the `redis`,
+`toxiproxy` and `tests` services of `docker-compose.test.yml` (the `postgres`
+service stays) and the drag-and-drop packages the site no longer imported. The
+`tests` service held the connection string of the test database, so the
+detect-secrets hook dropped that `Basic Auth Credentials` fixture from the
+baseline: 238 to 237 identities. No identity was added.
+`tests/test_quality_workflow_contract.py` is a companion of a reviewed Semgrep row
+and lost the checks of the removed files, so its digest and the identity of its
+policy record (505) are rebound one to one under the 2026-12-22 approval for
+v1.1; reason, category, approval date and expiry are unchanged. The newest layer
+in `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers, and puts the retired identity back for older
+layers. The inventory is 237 baseline identities, 524 dispositions, 27 Gitleaks
+fingerprints and 15 Semgrep rows. This record adds no identity and is not scanner,
+hosted-check or release evidence.
+
+### Stale password audit entries left the baseline
+
+The password audit events left `app/services/audit_service.py` and the test that
+named them changed with them, so the detect-secrets hook dropped their five
+entries: 237 to 232 identities. No identity was added and no policy record
+belonged to them. The newest layer of `tests/test_verify_secrets_baseline.py`
+puts them back for older layers. The inventory is 232 baseline identities, 524
+dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is not
+scanner, hosted-check or release evidence.

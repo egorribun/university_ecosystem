@@ -623,8 +623,7 @@
             "mfaEmailDeliveryKEKs",
             "mfaEmailDeliveryActiveKEKId",
             "mfaTrustedDeviceHMACKeys",
-            "mfaTrustedDeviceActiveHMACKeyId",
-            "cwvManualTesterUserIds"
+            "mfaTrustedDeviceActiveHMACKeyId"
           ],
           "properties": {
             "mfaTotpEncryptionKeys": {
@@ -668,9 +667,6 @@
               "minLength": 1,
               "maxLength": 253,
               "pattern": "^[A-Za-z0-9._-]+$"
-            },
-            "cwvManualTesterUserIds": {
-              "$ref": "#/definitions/secretDataKey"
             }
           }
         }
@@ -685,53 +681,6 @@
       "properties": {
         "enabled": {
           "type": "boolean"
-        }
-      }
-    },
-    "cwv": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "rumEnabled",
-        "releaseSHA",
-        "frontendImageDigest",
-        "deploymentRunID",
-        "deploymentRunAttempt",
-        "deploymentURL",
-        "allowedOrigins"
-      ],
-      "properties": {
-        "rumEnabled": {
-          "type": "boolean"
-        },
-        "releaseSHA": {
-          "type": "string",
-          "pattern": "^(REQUIRED_GIT_SHA|[0-9a-f]{40})$"
-        },
-        "frontendImageDigest": {
-          "type": "string",
-          "pattern": "^(REQUIRED_SHA256_DIGEST|sha256:[0-9a-f]{64})$"
-        },
-        "deploymentRunID": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "deploymentRunAttempt": {
-          "type": "integer",
-          "minimum": 0
-        },
-        "deploymentURL": {
-          "type": "string",
-          "minLength": 1
-        },
-        "allowedOrigins": {
-          "type": "array",
-          "minItems": 1,
-          "uniqueItems": true,
-          "items": {
-            "type": "string",
-            "pattern": "^https://\\S+$"
-          }
         }
       }
     },
@@ -1052,9 +1001,6 @@
             "csrfHMACSecret": {
               "type": "string"
             },
-            "elasticsearchPassword": {
-              "type": "string"
-            },
             "spicedbPresharedKey": {
               "type": "string"
             },
@@ -1091,9 +1037,6 @@
             "mfaTrustedDeviceActiveHMACKeyId": {
               "type": "string"
             },
-            "elasticsearchURL": {
-              "type": "string"
-            },
             "storageBackend": {
               "type": "string",
               "enum": [
@@ -1113,9 +1056,6 @@
             },
             "storageS3BaseURL": {
               "type": "string"
-            },
-            "minioSecure": {
-              "type": "boolean"
             },
             "eventFileScannerEnabled": {
               "type": "boolean"
@@ -1233,9 +1173,6 @@
             },
             "otelEndpoint": {
               "type": "string"
-            },
-            "h3Enabled": {
-              "type": "boolean"
             }
           }
         }
@@ -1300,7 +1237,6 @@
             "maxClients",
             "clientMessageRateLimit",
             "clientMessageBurst",
-            "ticketTTLSeconds",
             "revocationReplayWindowSeconds",
             "natsConsumer",
             "otelEndpoint",
@@ -1358,11 +1294,6 @@
               "type": "integer",
               "minimum": 1
             },
-            "ticketTTLSeconds": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 300
-            },
             "revocationReplayWindowSeconds": {
               "type": "integer",
               "minimum": 1,
@@ -1413,18 +1344,13 @@
               "additionalProperties": false,
               "required": [
                 "enabled",
-                "chatStream",
-                "notificationsStream"
+                "chatStream"
               ],
               "properties": {
                 "enabled": {
                   "type": "boolean"
                 },
                 "chatStream": {
-                  "type": "string",
-                  "minLength": 1
-                },
-                "notificationsStream": {
                   "type": "string",
                   "minLength": 1
                 }
@@ -1874,29 +1800,6 @@
             }
           }
         },
-        "outboxWorkerHTTPSEgress": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": [
-            "egressCIDRs"
-          ],
-          "properties": {
-            "egressCIDRs": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "oneOf": [
-                  {
-                    "pattern": "^((25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])\\.){3}(25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])/([1-9]|[12][0-9]|3[0-2])$"
-                  },
-                  {
-                    "pattern": "^([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){7}|::([0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,6})?|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,6}::|[0-9A-Fa-f]{1,4}::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,5}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){1}::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,4}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){2}::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,3}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){3}::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,2}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){4}::[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){0,1}|[0-9A-Fa-f]{1,4}(:[0-9A-Fa-f]{1,4}){5}::[0-9A-Fa-f]{1,4})/([1-9]|[1-9][0-9]|1[01][0-9]|12[0-8])$"
-                  }
-                ]
-              }
-            }
-          }
-        },
         "httpsEgress": {
           "type": "object",
           "additionalProperties": false,
@@ -1941,25 +1844,6 @@
             "podSelector": {
               "type": "object",
               "minProperties": 1,
-              "additionalProperties": {
-                "type": "string"
-              }
-            }
-          }
-        },
-        "elasticsearch": {
-          "type": "object",
-          "additionalProperties": false,
-          "required": ["namespaceSelector", "podSelector"],
-          "properties": {
-            "namespaceSelector": {
-              "type": "object",
-              "additionalProperties": {
-                "type": "string"
-              }
-            },
-            "podSelector": {
-              "type": "object",
               "additionalProperties": {
                 "type": "string"
               }

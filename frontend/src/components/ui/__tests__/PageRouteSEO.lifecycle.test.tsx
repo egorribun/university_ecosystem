@@ -52,7 +52,7 @@ const testRoutePaths = new Set([
 
 const TestRoot = () => <Outlet />
 const EmptyPage = () => null
-const titleFor = (key: string) => `${i18n.t(key)} | University Ecosystem`
+const titleFor = (key: string) => `${i18n.t(key)} | ${i18n.t("navigation:brandName")}`
 
 function prepareGeneratedRouteTree(): void {
   const routeTreeForTest = routeTree as unknown as TestRoute

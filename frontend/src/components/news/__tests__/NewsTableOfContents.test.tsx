@@ -34,8 +34,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   },
 }))
 
-import { NewsTableOfContents } from "@/components/news/NewsTableOfContents"
-import type { TocEntry } from "@/hooks/useArticleHeadings"
+import { NewsTableOfContents, type TocEntry } from "@/components/news/NewsTableOfContents"
 import { collectWindowErrors } from "@/tests/helpers/windowErrors"
 
 const HEADINGS: TocEntry[] = [
@@ -94,6 +93,17 @@ describe("NewsTableOfContents", () => {
   it("renders nothing when there are fewer than 3 headings", () => {
     const { container } = render(<NewsTableOfContents headings={HEADINGS.slice(0, 2)} />)
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it("renders the table of contents when there are exactly 3 headings", () => {
+    const threeHeadings = HEADINGS.slice(0, 3)
+    render(<NewsTableOfContents headings={threeHeadings} />)
+
+    expect(screen.getByRole("navigation", { name: "news:toc.label" })).toBeInTheDocument()
+    expect(screen.getByText("3")).toBeInTheDocument()
+    for (const heading of threeHeadings) {
+      expect(screen.getByRole("button", { name: heading.text })).toBeInTheDocument()
+    }
   })
 
   it("does not create an observer for an empty heading list", () => {

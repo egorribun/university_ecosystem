@@ -37,7 +37,6 @@
   "clearChat": "Clear chat",
   "deleteChat": "Delete chat",
   "profile": "Profile",
-  "loadingProfile": "Loading profile...",
   "status": "Status",
   "avatar": "Avatar",
   "viewAvatar": "Open full size",
@@ -122,6 +121,7 @@
   "forwardedFrom": "Forwarded from {{name}}",
   "forwardTo": "Forward to…",
   "forwardNoChats": "No chats to forward to",
+  "forwardNoMatch": "No loaded chats match your search",
   "forwardCurrentChat": "Current",
   "unknownUser": "Unknown user",
   "senderYou": "You",
@@ -151,6 +151,8 @@
   "removeMemberTitle": "Remove member?",
   "confirmRemoveMember": "Remove this member from the group?",
   "confirmLeaveGroup": "Leave this group? You'll need to be added again to return.",
+  "confirmLeaveGroupLast": "You are the last member. The chat will be deleted with its messages and files.",
+  "confirmLeaveGroupUnchecked": "Leave this group? If you are the last member, the chat will be deleted with its messages and files. If not, you'll need to be added again to return.",
   "dateDivider": {
     "today": "Today",
     "yesterday": "Yesterday"
@@ -161,11 +163,14 @@
     "removeAttachment": "Remove attachment",
     "attachments": "Attachments",
     "sendMessage": "Send message",
-    "unread": "{{count}} unread",
+    "unread_one": "{{count}} unread",
+    "unread_few": "{{count}} unread",
+    "unread_many": "{{count}} unread",
+    "unread_other": "{{count}} unread",
     "messageSent": "Sent",
     "messageRead": "Read by recipient",
     "connectionStatus": "Connection status",
     "jumpToLatest": "Jump to latest message"
   },
-  "attachmentNotAllowed": "Can't attach. Allowed: images, MP4/MOV, PDF and text, {{count}} files of {{limit}} MB."
+  "attachmentNotAllowed": "Can't attach. Allowed: JPG, PNG, WebP, GIF, MP4, MOV, PDF and TXT: up to {{count}} files, {{limit}} MB each and {{totalLimit}} MB in total."
 }

@@ -37,7 +37,6 @@ class CacheSettings(BaseAppSettings):
     revocation_redis_url: str = DEFAULT_REVOCATION_REDIS_URL
     nats_url: str = "nats://127.0.0.1:4222"
     nats_auth_token: str | None = None
-    cache_nats_bucket: str = "ue_cache"
     session_storage_backend: str = "redis"
     cache_default_ttl_seconds: int = 300
     stats_cache_ttl_seconds: int = 180
@@ -48,33 +47,11 @@ class CacheSettings(BaseAppSettings):
     cache_warmup_max_age_seconds: int = 120
 
     # Socket limits of the shared Redis client behind the revocation check, the
-    # rate limiter, the progressive login delay and the session cache. A
-    # stalled instance must fail a call within these bounds so the fail-closed
-    # (revocation) and degrade-to-memory (rate limit, cache) paths run instead
-    # of the request waiting indefinitely.
+    # rate limiter and the session cache. A stalled instance must fail a call
+    # within these bounds so the fail-closed (revocation) and degrade-to-memory
+    # (rate limit, cache) paths run instead of the request waiting indefinitely.
     shared_redis_socket_timeout_seconds: float = 2.0
     shared_redis_connect_timeout_seconds: float = 2.0
-
-    # ── Per-cache granular tuning ─────────────────────────────────────────────
-    # Env vars: CACHE_USER_MAX_SIZE, CACHE_USER_TTL_S, etc.
-    # Defaults mirror the previous hardcoded values so behaviour is unchanged.
-    cache_user_max_size: int = 500
-    cache_user_ttl_s: float = 60.0
-    cache_config_max_size: int = 100
-    cache_config_ttl_s: float = 300.0
-    cache_news_l1_max_size: int = 200
-    cache_news_l1_ttl_s: float = 60.0
-    cache_news_l2_ttl_s: float = 3600.0
-
-    @field_validator(
-        "cache_user_max_size",
-        "cache_config_max_size",
-        "cache_news_l1_max_size",
-    )
-    @classmethod
-    def _validate_cache_l1_max_size(cls, value: int, info: ValidationInfo) -> int:
-        label = (info.field_name or "cache_l1_max_size").upper()
-        return _validate_positive_int(value, label=label)
 
     @field_validator(
         "shared_redis_socket_timeout_seconds",
@@ -109,10 +86,8 @@ class CacheSettings(BaseAppSettings):
     @classmethod
     def _validate_cache_backend(cls, value: str) -> str:
         normalized = value.strip().lower()
-        if normalized not in {"redis", "memory", "tiered", "none", "nats"}:
-            raise ValueError(
-                "CACHE_BACKEND must be redis, memory, tiered, none, or nats"
-            )
+        if normalized not in {"redis", "memory", "tiered", "none"}:
+            raise ValueError("CACHE_BACKEND must be redis, memory, tiered, or none")
         return normalized
 
     @field_validator("revocation_redis_url")

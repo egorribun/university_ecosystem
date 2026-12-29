@@ -49,12 +49,12 @@ def _stored_event(metadata) -> StoredEvent:
     user_id = uuid.uuid4()
     return StoredEvent(
         id=uuid.uuid4(),
-        event_type="user.created",
+        event_type="event.updated",
         aggregate_type="User",
         aggregate_id=str(user_id),
         payload={
-            "user_id": str(user_id),
-            "email": "tenant-contract@example.test",
+            "event_id_entity": str(user_id),
+            "title": "tenant-contract@example.test",
             "tenant_id": _TENANT_B,
             "metadata": {"tenant_id": _TENANT_B},
         },
@@ -179,7 +179,7 @@ async def test_legacy_dispatch_ignores_payload_tenant_and_clears_ambient_scope(
         observed.append(_scope())
         metadata_types.append(isinstance(event.metadata, EventMetadata))
 
-    bus.subscribe("user.created", handle)
+    bus.subscribe("event.updated", handle)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     with _context(_TENANT_B, bypass=True):
         try:
@@ -219,7 +219,7 @@ async def test_dispatch_restores_caller_scope_after_every_outcome(
         finally:
             handler_finally.append(_scope())
 
-    bus.subscribe("user.created", handle)
+    bus.subscribe("event.updated", handle)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     stored = _stored_event({"tenant_id": _TENANT_A, "bypass_rls": True})
 
@@ -282,7 +282,7 @@ async def test_malformed_persisted_tenant_fails_before_publish(malformed, monkey
     async def handle(_event):
         observed.append(_scope())
 
-    bus.subscribe("user.created", handle)
+    bus.subscribe("event.updated", handle)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     stored = _stored_event({"tenant_id": malformed})
     with _context(_TENANT_B, bypass=True):

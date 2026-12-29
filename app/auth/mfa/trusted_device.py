@@ -30,11 +30,6 @@ def _base64url_decode(data: str) -> bytes:
     return base64.urlsafe_b64decode(data + padding)
 
 
-def _sha256_hex(value: str) -> str:
-    """Return lowercase hex-encoded SHA-256 digest of a string."""
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
-
-
 def _configured_keyring() -> tuple[dict[str, bytes], str]:
     keys: dict[str, bytes] = {}
     for entry in settings.mfa_trusted_device_hmac_keys.split(","):
@@ -46,9 +41,6 @@ def _configured_keyring() -> tuple[dict[str, bytes], str]:
         except (ValueError, TypeError):
             raise RuntimeError("trusted-device key configuration invalid") from None
     active = settings.mfa_trusted_device_active_hmac_key_id
-    if not keys and settings.environment == "testing":
-        active = "test-primary"
-        keys[active] = hashlib.sha256(settings.secret_key.encode()).digest()
     if not active or active not in keys or any(len(key) < 32 for key in keys.values()):
         raise RuntimeError("trusted-device key configuration unavailable")
     return keys, active
@@ -84,54 +76,19 @@ async def create_trusted_device_token(
     now = _utcnow()
     expires_at = now + timedelta(days=settings.trusted_device_expire_days)
 
-    # P1-W5-07: Store SHA-256 hashes for constant-time binding verification.
-    ip_hash = _sha256_hex(ip_address)
-    ua_hash = _sha256_hex(user_agent)
-
     device = TrustedDevice(
         user_id=user.id,
         token_hash=token_hash,
         token_key_id=active_key_id,
         binding_digest=_binding_digest(key, ip_address, user_agent),
         expires_at=expires_at,
-        last_used_at=now,
         user_agent=user_agent[:512] if user_agent else None,
         ip_address=ip_address[:64] if ip_address else None,
-        ip_hash=ip_hash,
-        ua_hash=ua_hash,
         mfa_epoch=int(user.mfa_epoch or 0),
     )
     db.add(device)
     await db.flush()
     return token, expires_at
-
-
-async def verify_trusted_device_token(
-    db: AsyncSession,
-    *,
-    user: User,
-    token: str,
-    request_ip: str | None = None,
-    request_ua: str | None = None,
-) -> bool:
-    """Check if the provided token is valid for the user.
-
-    Strict device binding: computes the HMAC binding digest from *request_ip*
-    and *request_ua* and compares it with ``device.binding_digest`` via
-    ``hmac.compare_digest`` (constant-time). Missing or mismatched binding
-    inputs fail closed, delete the trusted-device record, and require full MFA.
-    """
-    return (
-        await _consume_trusted_device_token(
-            db,
-            user=user,
-            token=token,
-            request_ip=request_ip,
-            request_ua=request_ua,
-            rotate=False,
-        )
-        is not None
-    )
 
 
 async def verify_and_rotate_trusted_device_token(
@@ -142,13 +99,19 @@ async def verify_and_rotate_trusted_device_token(
     request_ip: str | None,
     request_ua: str | None,
 ) -> str | None:
+    """Spend a trusted-device token and return its successor.
+
+    Strict device binding: the HMAC digest of *request_ip* and *request_ua* is
+    compared with ``device.binding_digest`` in constant time. Missing or
+    mismatched binding inputs fail closed and require full MFA; a mismatch also
+    deletes the trusted-device record.
+    """
     return await _consume_trusted_device_token(
         db,
         user=user,
         token=token,
         request_ip=request_ip,
         request_ua=request_ua,
-        rotate=True,
     )
 
 
@@ -159,7 +122,6 @@ async def _consume_trusted_device_token(
     token: str,
     request_ip: str | None,
     request_ua: str | None,
-    rotate: bool,
 ) -> str | None:
     if not token or not isinstance(token, str) or not request_ip or not request_ua:
         return None
@@ -225,13 +187,10 @@ async def _consume_trusted_device_token(
         await db.flush()
         return None
 
-    device.last_used_at = now
-    rotated_token = token
-    if rotate:
-        rotated_token = secrets.token_urlsafe(48)
-        active_key = keys[active_key_id]
-        device.token_hash = _token_digest(active_key, rotated_token)
-        device.token_key_id = active_key_id
-        device.binding_digest = _binding_digest(active_key, request_ip, request_ua)
+    rotated_token = secrets.token_urlsafe(48)
+    active_key = keys[active_key_id]
+    device.token_hash = _token_digest(active_key, rotated_token)
+    device.token_key_id = active_key_id
+    device.binding_digest = _binding_digest(active_key, request_ip, request_ua)
     await db.flush()
     return rotated_token

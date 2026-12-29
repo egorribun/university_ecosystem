@@ -4,8 +4,6 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"fmt"
 	"io"
 	"log"
@@ -21,7 +19,6 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/getsentry/sentry-go"
 	"github.com/gin-gonic/gin"
-	"github.com/quic-go/quic-go/http3"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
@@ -309,7 +306,7 @@ func TestPanicBeforeTheAnswerIsA500AndTheNextRequestWorks(t *testing.T) {
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items?fail=1&q="+privateSearch)
+	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news?fail=1&q="+privateSearch)
 	requireAnswer(t, request, http.StatusInternalServerError, "")
 
 	logged := output.String()
@@ -318,12 +315,12 @@ func TestPanicBeforeTheAnswerIsA500AndTheNextRequestWorks(t *testing.T) {
 	}
 	for _, expected := range []string{
 		`"level":"ERROR"`, `"msg":"Panic recovered"`, `"panic":"string"`, `"method":"GET"`,
-		`"route":"/api/public/*path"`, "panic_privacy_test.go",
+		`"route":"/api/v1/*path"`, "panic_privacy_test.go",
 	} {
 		assert.Contains(t, logged, expected)
 	}
 
-	healthy, _ := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items")
+	healthy, _ := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news")
 	requireAnswer(t, healthy, http.StatusOK, "complete answer")
 }
 
@@ -360,70 +357,6 @@ func TestResponseCutOffByTheBackendFailsForTheClient(t *testing.T) {
 		assert.Equal(t, "row-1\n", string(body))
 		require.NoError(t, response.Body.Close())
 	})
-
-	t.Run("HTTP/3", func(t *testing.T) {
-		client, address := serveOverH3(t, cfg, router, logger)
-		request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://"+address+"/api/v1/news", http.NoBody)
-		require.NoError(t, err)
-
-		// The stream reset may overtake the response head.
-		response, err := client.Do(request)
-		if err == nil && response != nil {
-			_, err = io.ReadAll(response.Body)
-			require.NoError(t, response.Body.Close())
-		}
-
-		var streamError *http3.Error
-		require.ErrorAs(t, err, &streamError, "the client took the cut-off body for a complete one")
-		assert.Equal(t, http3.ErrCodeInternalError, streamError.ErrorCode)
-	})
-}
-
-// serveOverH3 runs the gateway's HTTP/3 listener on a free port of this computer.
-func serveOverH3(t *testing.T, cfg *config.Config, router *gin.Engine, logger *slog.Logger) (*http.Client, string) {
-	t.Helper()
-	socket, err := (&net.ListenConfig{}).ListenPacket(t.Context(), "udp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		assert.NoError(t, socket.Close())
-	})
-	trusted := x509.NewCertPool()
-	ready := make(chan struct{})
-	hooksMu.Lock()
-	previous := listenAndServeH3ServerFunc
-	listenAndServeH3ServerFunc = func(server *http3.Server) error {
-		certificate, parseErr := x509.ParseCertificate(server.TLSConfig.Certificates[0].Certificate[0])
-		if parseErr == nil {
-			trusted.AddCert(certificate)
-		}
-		close(ready)
-		return server.Serve(socket)
-	}
-	hooksMu.Unlock()
-	t.Cleanup(func() {
-		hooksMu.Lock()
-		listenAndServeH3ServerFunc = previous
-		hooksMu.Unlock()
-	})
-
-	listening := *cfg
-	listening.H3Enabled = true
-	var serving sync.WaitGroup
-	server := startH3Server(&serving, &listening, router, logger)
-	require.NotNil(t, server)
-	transport := &http3.Transport{TLSClientConfig: &tls.Config{RootCAs: trusted, MinVersion: tls.VersionTLS13}}
-	t.Cleanup(func() {
-		assert.NoError(t, transport.Close())
-		assert.NoError(t, server.Close())
-		serving.Wait()
-	})
-	receive(t, ready)
-	localAddr := socket.LocalAddr()
-	if localAddr == nil {
-		t.Fatal("UDP socket returned nil local address")
-		return nil, ""
-	}
-	return &http.Client{Transport: transport, Timeout: 30 * time.Second}, localAddr.String()
 }
 
 // The error tracker is a second sink: the same panic reaches it through the
@@ -561,13 +494,13 @@ func TestSentryEventOfAStringPanicHasItsStackAndRoute(t *testing.T) {
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/public/items?q="+privateSearch)
+	request, token := signedInRequest(t, http.MethodGet, server.URL+"/api/v1/news?q="+privateSearch)
 	requireAnswer(t, request, http.StatusInternalServerError, "")
 	require.True(t, client.Flush(30*time.Second))
 
 	sent := envelopes.String()
 	for _, expected := range []string{
-		`"message":"string"`, `"route":"/api/public/*path"`, `"stacktrace"`, "panic_privacy_test.go",
+		`"message":"string"`, `"route":"/api/v1/*path"`, `"stacktrace"`, "panic_privacy_test.go",
 	} {
 		assert.Contains(t, sent, expected)
 	}

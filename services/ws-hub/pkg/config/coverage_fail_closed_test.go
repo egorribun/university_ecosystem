@@ -11,16 +11,13 @@ import (
 
 func TestLoadConfigFailsClosedAtEachConfiguredSecretFile(t *testing.T) {
 	testCases := []struct {
-		name         string
-		target       string
-		unsetJWTList bool
+		name   string
+		target string
 	}{
 		{name: "NATS URL", target: "NATS_URL_FILE"},
 		{name: "NATS user", target: "NATS_USER_FILE"},
 		{name: "NATS password", target: "NATS_PASSWORD_FILE"},
 		{name: "NATS token", target: "NATS_AUTH_TOKEN_FILE"},
-		{name: "JWT rotation list", target: "JWT_SECRETS_FILE"},
-		{name: "legacy JWT", target: "JWT_SECRET_FILE", unsetJWTList: true},
 		{name: "internal shared secret", target: "WS_HUB_INTERNAL_SECRET_FILE"},
 		{name: "internal callback token", target: "INTERNAL_AUTH_TOKEN_FILE"},
 		{name: "cache Redis URL", target: "REDIS_URL_FILE"},
@@ -35,8 +32,6 @@ func TestLoadConfigFailsClosedAtEachConfiguredSecretFile(t *testing.T) {
 				"NATS_USER_FILE":              "sample-user",
 				"NATS_PASSWORD_FILE":          "sample-password",
 				"NATS_AUTH_TOKEN_FILE":        "sample-token",
-				"JWT_SECRETS_FILE":            "sample-one,sample-two",
-				"JWT_SECRET_FILE":             "sample-legacy",
 				"WS_HUB_INTERNAL_SECRET_FILE": "sample-internal",
 				"INTERNAL_AUTH_TOKEN_FILE":    "sample-callback",
 				"REDIS_URL_FILE":              "redis://synthetic.invalid:6379/0",
@@ -58,13 +53,10 @@ func TestLoadConfigFailsClosedAtEachConfiguredSecretFile(t *testing.T) {
 				validFilePaths[name] = path
 			}
 			for name := range fileValues {
-				if name == testCase.target || testCase.unsetJWTList && name == "JWT_SECRETS_FILE" {
+				if name == testCase.target {
 					continue
 				}
 				t.Setenv(name, validFilePaths[name])
-			}
-			if testCase.unsetJWTList {
-				t.Setenv("JWT_SECRETS", "")
 			}
 
 			missingPath := filepath.Join(t.TempDir(), "missing-secret")

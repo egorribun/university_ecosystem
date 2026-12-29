@@ -646,7 +646,6 @@ def _staging_args() -> list[str]:
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.elasticsearchURL": "https://elasticsearch.staging.internal",
         "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
         "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
@@ -660,10 +659,6 @@ def _staging_args() -> list[str]:
         "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
         "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
         "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-        "cwv.releaseSHA": "9d08136558b95d1182f889574f67b1b1d21abc9f",
-        "cwv.frontendImageDigest": digest,
-        "cwv.deploymentURL": "https://university.staging.example.org",
-        "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     }
     values["redis.metrics.passwordFileInitImage.tag"] = values["global.imageTag"]
     args: list[str] = []
@@ -678,12 +673,8 @@ def _staging_args() -> list[str]:
     for key in (
         "networkPolicy.gatewayJWKS.egressCIDRs",
         "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs",
-        "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs",
     ):
         args.extend(("--set-json", f"{key}={json.dumps(['192.0.2.0/24'])}"))
-    args.extend(
-        ("--set", "cwv.deploymentRunID=123", "--set", "cwv.deploymentRunAttempt=1")
-    )
     return args
 
 
@@ -696,7 +687,6 @@ _DEV_OVERRIDES = [
         ("--set", "backend.config.internalHMACSecret=ci-placeholder"),
         ("--set", "backend.config.wsHubInternalSecret=ci-placeholder"),
         ("--set", "backend.config.csrfHMACSecret=ci-placeholder"),
-        ("--set", "backend.config.elasticsearchPassword=ci-placeholder"),
         ("--set", "backend.config.spicedbPresharedKey=ci-placeholder"),
         ("--set", "backend.config.auditLogSecret=ci-placeholder"),
         ("--set", "backend.config.tokenHMACSecret=ci-placeholder"),

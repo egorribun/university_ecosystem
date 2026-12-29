@@ -7,7 +7,6 @@ from app.core.di.chat import ChatProvider
 from app.core.di.content import ContentProvider
 from app.core.di.cqrs import CQRSProvider
 from app.core.di.infrastructure import InfrastructureProvider
-from app.core.di.search import SearchProvider
 from app.core.di.spicedb import SpiceDBProvider
 from app.core.di.users import UserProvider
 
@@ -19,7 +18,6 @@ def test_providers_initialization():
     assert CQRSProvider()
     assert ChatProvider()
     assert ContentProvider()
-    assert SearchProvider()
     assert SpiceDBProvider()
     assert UserProvider()
 
@@ -76,34 +74,6 @@ async def test_cqrs_provider_dependencies():
 
 
 @pytest.mark.asyncio
-async def test_search_provider():
-    """Test SearchProvider search_service generator with different setting configurations."""
-    from unittest.mock import patch
-
-    provider = SearchProvider()
-
-    # Case 1: Elasticsearch password set
-    with patch("app.core.config.settings") as mock_settings:
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = "password"  # pragma: allowlist secret
-
-        gen = provider.search_service()
-        async for svc in gen:
-            assert svc is not None
-
-    # Case 2: Elasticsearch password empty
-    with patch("app.core.config.settings") as mock_settings:
-        mock_settings.elasticsearch_url = "http://localhost:9200"
-        mock_settings.elasticsearch_user = "elastic"
-        mock_settings.elasticsearch_password = ""
-
-        gen = provider.search_service()
-        async for svc in gen:
-            assert svc is not None
-
-
-@pytest.mark.asyncio
 async def test_content_provider():
     """Test ContentProvider methods."""
     provider = ContentProvider()
@@ -130,7 +100,6 @@ async def test_chat_provider():
     mock_attachments = AsyncMock()
     mock_notifications = AsyncMock()
 
-    assert provider.chat_repository(db=mock_db) is not None
     assert provider.chat_attachment_service() is not None
     assert provider.chat_ws_notification_service(db=mock_db) is not None
     assert provider.chat_query_service(uow=mock_uow) is not None
@@ -163,22 +132,7 @@ async def test_infrastructure_provider():
     assert provider.cache() is not None
     assert provider.audit_service() is not None
     assert provider.secure_audit_service() is not None
-    assert provider.suspicious_activity_detector() is not None
     assert provider.redis_session_service() is not None
-
-    # Geolocation and session backend
-    with patch(
-        "app.services.geolocation.get_geolocation_service_instance",
-        new_callable=AsyncMock,
-    ) as mock_geo:
-        mock_geo.return_value = AsyncMock()
-        assert await provider.geolocation_service() is not None
-
-    with patch(
-        "app.auth.redis_session.get_session_backend", new_callable=AsyncMock
-    ) as mock_backend:
-        mock_backend.return_value = AsyncMock()
-        assert await provider.session_backend() is not None
 
     # db connection generator
     mock_session_factory = MagicMock()
@@ -188,19 +142,6 @@ async def test_infrastructure_provider():
     db_gen = provider.db(session_factory=mock_session_factory)
     async for s in db_gen:
         assert s is mock_session
-
-    # fraud detection service generator
-    with (
-        patch("app.core.config.settings") as mock_settings,
-        patch("app.core.di.infrastructure.aioredis.from_url") as mock_from_url,
-    ):
-        mock_settings.cache_redis_url = "redis://localhost:6379"
-        mock_client = AsyncMock()
-        mock_from_url.return_value = mock_client
-        fraud_gen = provider.fraud_detection_service()
-        async for svc in fraud_gen:
-            assert svc is not None
-        mock_client.aclose.assert_called_once()
 
     # NATS broker generator - testing environment
     with patch("app.core.config.settings") as mock_settings:

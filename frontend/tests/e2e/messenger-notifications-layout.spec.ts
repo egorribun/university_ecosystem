@@ -13,7 +13,6 @@ import { useMockApi } from "./utils/mockApi"
  *   is already hidden there).
  * - The notification panel fits a short landscape phone and takes focus.
  * - Clearing every notification asks first; only the confirmation deletes.
- * - A long push toast wraps inside a 360 px viewport.
  */
 
 const ME = "uuid-1"
@@ -286,83 +285,5 @@ test.describe("messenger and notification layout", () => {
     await expect(panel).toBeHidden()
     await expect(bell).toBeFocused()
     expect(deletions).toHaveLength(1)
-  })
-
-  test("a long push toast wraps inside a 360 px viewport", async ({ page }) => {
-    await page.addInitScript(() => {
-      const listeners = new Set<EventListener>()
-      const registration = {
-        active: null,
-        waiting: null,
-        installing: null,
-        showNotification: () => Promise.resolve(),
-        unregister: () => Promise.resolve(true),
-        addEventListener() {},
-        removeEventListener() {},
-      }
-      const container = {
-        controller: {},
-        ready: Promise.resolve(registration),
-        register: async () => registration,
-        getRegistration: async () => registration,
-        getRegistrations: async () => [registration],
-        addEventListener: (type: string, listener: EventListener) => {
-          if (type === "message") listeners.add(listener)
-        },
-        removeEventListener: (_type: string, listener: EventListener) => {
-          listeners.delete(listener)
-        },
-        // Firefox and WebKit: useMockApi keeps a marked double instead of
-        // replacing it with its own stub, whose listeners receive nothing.
-        __e2eMockServiceWorker: true,
-      }
-      Object.defineProperty(navigator, "serviceWorker", { configurable: true, value: container })
-      Object.assign(window, {
-        __emitServiceWorkerMessage: (data: unknown) =>
-          listeners.forEach((listener) => listener(new MessageEvent("message", { data }))),
-        __serviceWorkerListeners: () => listeners.size,
-      })
-    })
-    await page.setViewportSize({ width: 360, height: 800 })
-    await useMockApi(page, { authenticated: true, language: "ru", serviceWorker: "preserve" })
-    await routeMessengerData(page)
-    await page.goto("/dashboard")
-    await page.waitForFunction(
-      () =>
-        (
-          window as unknown as { __serviceWorkerListeners: () => number }
-        ).__serviceWorkerListeners() > 0
-    )
-
-    const title =
-      "Очень длинный заголовок push-уведомления, который не помещается в одну строку на телефоне"
-    await expect
-      .poll(async () => {
-        await page.evaluate((toastTitle) => {
-          ;(
-            window as unknown as { __emitServiceWorkerMessage: (data: unknown) => void }
-          ).__emitServiceWorkerMessage({
-            type: "PUSH_NOTIFICATION",
-            recipientUserId: "uuid-1",
-            toast: {
-              title: toastTitle,
-              body: "Расписание изменилось, проверьте новое время занятий.",
-              data: { severity: "info", recipientUserId: "uuid-1" },
-              timestamp: Date.now(),
-            },
-          })
-        }, title)
-        return page.getByRole("heading", { name: title }).count()
-      })
-      .toBe(1)
-
-    const toast = page
-      .getByRole("status")
-      .filter({ has: page.getByRole("heading", { name: title }) })
-    const box = (await toast.boundingBox())!
-    const viewportWidth = await page.evaluate(() => document.documentElement.clientWidth)
-    expect(box.x).toBeGreaterThanOrEqual(16)
-    expect(box.x + box.width).toBeLessThanOrEqual(viewportWidth - 16)
-    await expect(page.getByRole("heading", { name: title })).toBeInViewport({ ratio: 1 })
   })
 })

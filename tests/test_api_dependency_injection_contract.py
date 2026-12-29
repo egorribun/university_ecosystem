@@ -28,13 +28,12 @@ DEPS_PACKAGE = API_ROOT / "deps"
 # they are request concerns, not services, and they already route their own
 # database access through the container.
 #
-# The bare ``get_current_user`` / ``get_current_admin_user`` adapters are
-# deliberately absent.  They open a FastAPI-owned session, which is the second
-# identity map ADR-033 exists to prevent, and no route reaches for them any
-# more -- the route ownership ledger reports zero approved_legacy routes.  They
-# survive only as the implementation behind ``get_current_user_optional`` and
-# as the name the test suite overrides, so a route naming one again is a
-# regression this test must catch.
+# The bare ``get_current_user`` adapter is deliberately absent.  It opens a
+# FastAPI-owned session, which is the second identity map ADR-033 exists to
+# prevent, and no route reaches for it any more -- the route ownership ledger
+# reports zero approved_legacy routes.  It survives only as the implementation
+# behind ``get_current_user_optional`` and as the name the test suite
+# overrides, so a route naming it again is a regression this test must catch.
 ALLOWED_DEPENDENCIES = frozenset(
     {
         "get_current_user_from_dishka",

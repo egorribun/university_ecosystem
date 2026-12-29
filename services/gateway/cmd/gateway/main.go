@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"flag"
 	"fmt"
 	"net"
 	"net/http"
@@ -28,7 +27,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/redis/go-redis/extra/redisprometheus/v9"
 	"github.com/redis/go-redis/v9"
-	ginprometheus "github.com/zsais/go-gin-prometheus"
 
 	"github.com/getsentry/sentry-go"
 	sentrygin "github.com/getsentry/sentry-go/gin"
@@ -49,12 +47,9 @@ import (
 	grpc_health_v1 "google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/metadata"
 
-	"github.com/quic-go/quic-go"
-	"github.com/quic-go/quic-go/http3"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/internal/handlers"
-	"github.com/university-ecosystem/gateway/internal/tlsutil"
 	"github.com/university-ecosystem/gateway/middleware"
 	"github.com/university-ecosystem/services/pkg/logging"
 	"github.com/university-ecosystem/services/pkg/spiffe"
@@ -97,24 +92,11 @@ var (
 	newOTelResourceFunc = func(ctx context.Context, opts ...resource.Option) (*resource.Resource, error) {
 		return resource.New(ctx, opts...)
 	}
-	listenAndServeH3ServerFunc = func(server *http3.Server) error { return server.ListenAndServe() }
-	shutdownH3ServerFunc       = func(server *http3.Server, ctx context.Context) error { return server.Shutdown(ctx) }
-	shutdownHTTPServerFunc     = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
-	metricsListenAddr          = ":9102"
-	listenAndServeMetricsFunc  = func(server *http.Server) error { return server.ListenAndServe() }
-	shutdownMetricsServerFunc  = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
-	setupGinPrometheusFunc     = func(router *gin.Engine) {
-		if gin.Mode() == gin.TestMode || os.Getenv("GIN_MODE") == "test" || flag.Lookup("test.v") != nil {
-			return
-		}
-		configureGinPrometheus(router)
-	}
+	shutdownHTTPServerFunc    = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
+	metricsListenAddr         = ":9102"
+	listenAndServeMetricsFunc = func(server *http.Server) error { return server.ListenAndServe() }
+	shutdownMetricsServerFunc = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
 )
-
-func configureGinPrometheus(router *gin.Engine) {
-	p := ginprometheus.NewPrometheus("gin")
-	router.Use(p.HandlerFunc())
-}
 
 func newMetricsServer(addr string) *http.Server {
 	mux := http.NewServeMux()
@@ -253,20 +235,6 @@ func callNewOTelResource(ctx context.Context, opts ...resource.Option) (*resourc
 	return fn(ctx, opts...)
 }
 
-func callListenAndServeH3Server(server *http3.Server) error {
-	hooksMu.RLock()
-	fn := listenAndServeH3ServerFunc
-	hooksMu.RUnlock()
-	return fn(server)
-}
-
-func callShutdownH3Server(server *http3.Server, ctx context.Context) error {
-	hooksMu.RLock()
-	fn := shutdownH3ServerFunc
-	hooksMu.RUnlock()
-	return fn(server, ctx)
-}
-
 func callShutdownHTTPServer(server *http.Server, ctx context.Context) error {
 	hooksMu.RLock()
 	fn := shutdownHTTPServerFunc
@@ -293,13 +261,6 @@ func callShutdownMetricsServer(server *http.Server, ctx context.Context) error {
 	fn := shutdownMetricsServerFunc
 	hooksMu.RUnlock()
 	return fn(server, ctx)
-}
-
-func callSetupGinPrometheus(router *gin.Engine) {
-	hooksMu.RLock()
-	fn := setupGinPrometheusFunc
-	hooksMu.RUnlock()
-	fn(router)
 }
 
 // newHealthyRedisClient constructs a dedicated Redis client and verifies the
@@ -766,10 +727,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	router.Use(otelgin.Middleware("gateway"))
 	router.Use(middleware.SearchTextSpan())
 
-	if cfg.H3Enabled {
-		router.Use(middleware.AltSvcMiddleware(cfg.H3Port, cfg.H3AltSvcMaxAge))
-	}
-
 	router.Use(cors.New(cors.Config{
 		AllowOrigins: cfg.AllowedOrigins,
 		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
@@ -876,8 +833,8 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		c.Next()
 	})
 
-	// Prometheus
-	callSetupGinPrometheus(router)
+	// Request metrics. They stay behind the limiter and in front of sign-in.
+	router.Use(middleware.RequestMetrics(cfg.AllowedOrigins))
 
 	// Admin/Metrics separation
 	public := router.Group("/")
@@ -955,8 +912,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	reportCutOffAnswers(wsProxy, logger, "WS Hub Proxy answer cut off")
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
 	validateAuthFn := jwtMiddleware.Validate(ctx)
-	optionalAuthFn := jwtMiddleware.Optional(ctx)
-	publicOptionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
+	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
 	authenticatedRateLimitFn := rateLimiter.AuthenticatedMiddleware(ctx)
 	wsPathProxyFn := func(c *gin.Context) {
 		// Gin does not permit a static /ws/ticket route beside /ws/*path. Keep
@@ -1018,28 +974,6 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			}
 			fileFn(c)
 		})
-		api.Any("/admin/*path", func(c *gin.Context) {
-			validateAuthFn(c)
-			if c.IsAborted() {
-				return
-			}
-			authenticatedRateLimitFn(c)
-			if c.IsAborted() {
-				return
-			}
-			proxyFn(c)
-		})
-		api.Any("/public/*path", func(c *gin.Context) {
-			publicOptionalAuthFn(c)
-			if c.IsAborted() {
-				return
-			}
-			authenticatedRateLimitFn(c)
-			if c.IsAborted() {
-				return
-			}
-			proxyFn(c)
-		})
 	}
 
 	router.NoRoute(func(c *gin.Context) {
@@ -1048,6 +982,10 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 			return
 		}
 		proxyFn(c)
+		// The proxy only records the status of a bodyless answer. For a 404 that
+		// is still unwritten here, gin adds its own "404 page not found", past
+		// the Content-Length of the backend, and net/http drops the connection.
+		c.Writer.WriteHeaderNow()
 	})
 
 	if ownedLifecycle {
@@ -1174,40 +1112,6 @@ func isBlockedNoRoutePath(rawPath string) bool {
 		strings.HasPrefix(cleaned, "/metrics/")
 }
 
-func startH3Server(wg *sync.WaitGroup, cfg *config.Config, router *gin.Engine, logger *slog.Logger) *http3.Server {
-	if !cfg.H3Enabled {
-		return nil
-	}
-	tlsConfig, err := prepareTLSConfig(cfg, logger)
-	if err != nil {
-		logger.ErrorContext(context.Background(), "Failed to prepare TLS config for HTTP/3 listener", "err", err)
-		return nil
-	}
-	h3Addr := ":" + cfg.H3Port
-	// The reverse proxy breaks off a response whose backend body stopped half way
-	// only for a request of a net/http server. quic-go resets the stream on
-	// http.ErrAbortHandler just the same but marks its requests with its own key,
-	// so without this one the client would take that half for the whole.
-	abortsLikeHTTP := &http.Server{ReadHeaderTimeout: 5 * time.Second}
-	h3Server := &http3.Server{
-		Addr:      h3Addr,
-		Handler:   router,
-		TLSConfig: http3.ConfigureTLSConfig(tlsConfig),
-		ConnContext: func(ctx context.Context, _ *quic.Conn) context.Context {
-			return context.WithValue(ctx, http.ServerContextKey, abortsLikeHTTP)
-		},
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		logger.InfoContext(context.Background(), "Starting HTTP/3 QUIC listener", "addr", h3Addr)
-		if err := callListenAndServeH3Server(h3Server); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			logger.ErrorContext(context.Background(), "HTTP/3 QUIC listener error", "err", err)
-		}
-	}()
-	return h3Server
-}
-
 func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger) *http.Server {
 	metricsSrv := newMetricsServer(callMetricsListenAddr())
 	wg.Add(1)
@@ -1220,12 +1124,7 @@ func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger) *http.Server {
 	return metricsSrv
 }
 
-func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, srv, metricsSrv *http.Server, h3Server *http3.Server) {
-	if h3Server != nil {
-		if err := callShutdownH3Server(h3Server, shutdownCtx); err != nil {
-			logger.ErrorContext(shutdownCtx, "HTTP/3 server forced to shutdown", "err", err)
-		}
-	}
+func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, srv, metricsSrv *http.Server) {
 	if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
 		logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", err)
 	}
@@ -1263,7 +1162,6 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 
 	var serverWG sync.WaitGroup
 	metricsSrv := startMetricsServer(&serverWG, logger)
-	h3Server := startH3Server(&serverWG, cfg, router, logger)
 
 	// Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
@@ -1299,26 +1197,11 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
 
-	shutdownManagedServers(shutdownCtx, logger, srv, metricsSrv, h3Server)
+	shutdownManagedServers(shutdownCtx, logger, srv, metricsSrv)
 	serverWG.Wait()
 
 	logger.InfoContext(context.Background(), "Server exiting")
 	return runErr
-}
-
-func prepareTLSConfig(cfg *config.Config, logger *slog.Logger) (*tls.Config, error) {
-	if cfg.TLSCertFile != "" && cfg.TLSKeyFile != "" {
-		cert, err := tls.LoadX509KeyPair(cfg.TLSCertFile, cfg.TLSKeyFile)
-		if err != nil {
-			return nil, err
-		}
-		return &tls.Config{
-			Certificates: []tls.Certificate{cert},
-			MinVersion:   tls.VersionTLS13,
-		}, nil
-	}
-	logger.InfoContext(context.Background(), "No TLS cert files provided; generating in-memory self-signed TLS 1.3 certificate for HTTP/3 listener")
-	return tlsutil.GenerateSelfSignedTLSCert()
 }
 
 func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvider, error) {

@@ -344,7 +344,6 @@ jobs:
           src/api/__tests__/notifications.test.ts
           src/components/mfa/__tests__/OtpEntry.test.tsx
           src/components/mfa/__tests__/OtpEntry.mutation-contract.test.tsx
-          src/components/schedule/__tests__/ScheduleListView.test.tsx
           src/features/events/__tests__/categories.closure.test.ts
           src/components/events/EventCard/__tests__/EventCardContent.closure.test.tsx
           src/components/schedule/__tests__/schedulePrint.contract.test.ts
@@ -360,7 +359,6 @@ jobs:
           src/hooks/__tests__/useChatWebSocket.test.tsx
           src/components/mfa/__tests__/TotpQrDisplay.closure.test.tsx
           src/features/admin/__tests__/AdminNotificationsFeature.behavior.test.tsx
-          src/features/admin/__tests__/AdminNotificationsFeature.destructive-race.test.tsx
           src/components/messenger/GroupInfoPanel.branches.test.tsx
           src/components/messenger/GroupInfoPanel.escape.integration.test.tsx
           src/components/pwa/__tests__/InstallPrompt.behavior.test.tsx

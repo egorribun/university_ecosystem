@@ -135,7 +135,10 @@ describe("news list response validation", () => {
       wrapper: wrapperFor(client),
     })
 
-    expect(result.current.pagination).toMatchObject({ cursor: "cursor-1", next_cursor: "cursor-2" })
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
+      cursor: "cursor-1",
+      next_cursor: "cursor-2",
+    })
   })
 
   it("rejects malformed authenticated news items and preserves the persisted snapshot", async () => {
@@ -231,7 +234,7 @@ describe("news list response validation", () => {
     })
 
     expect(result.current.news).toEqual(snapshot)
-    expect(result.current.pagination?.items).toEqual(snapshot)
+    expect(result.current.data?.pages.at(-1)?.items).toEqual(snapshot)
     expect(window.localStorage.getItem("news:list:account:feed-test-user:en")).toBe(
       JSON.stringify(snapshot)
     )
@@ -251,7 +254,7 @@ describe("news list response validation", () => {
     })
 
     expect(result.current.news).toEqual(snapshot)
-    expect(result.current.pagination?.items).toEqual(snapshot)
+    expect(result.current.data?.pages.at(-1)?.items).toEqual(snapshot)
     expect(window.localStorage.getItem(storageKey)).toBe(JSON.stringify(snapshot))
     // The snapshot replaces the unusable collection as one page of a first-page cursor chain.
     expect(result.current.data).toEqual({
@@ -291,7 +294,7 @@ describe("news list response validation", () => {
     })
 
     expect(result.current.isError).toBe(false)
-    expect(result.current.pagination?.items).toEqual(snapshot)
+    expect(result.current.data?.pages.at(-1)?.items).toEqual(snapshot)
   })
 
   it("keeps the validated offline snapshot when a malformed hydrated page gets a 304", async () => {
@@ -322,7 +325,7 @@ describe("news list response validation", () => {
 
     expect(result.current.isSuccess).toBe(true)
     expect(result.current.news).toEqual(snapshot)
-    expect(result.current.pagination?.items).toEqual(snapshot)
+    expect(result.current.data?.pages.at(-1)?.items).toEqual(snapshot)
     expect(window.localStorage.getItem(storageKey)).toBe(JSON.stringify(snapshot))
   })
 
@@ -348,7 +351,7 @@ describe("news list response validation", () => {
       await result.current.refetch()
     })
 
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [persistedItem],
       total: 1,
       limit: 12,
@@ -370,7 +373,7 @@ describe("news list response validation", () => {
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(result.current.news).toEqual([])
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [],
       total: 0,
       limit: 12,
@@ -396,7 +399,7 @@ describe("news list response validation", () => {
     })
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [{ id: persistedItem.id, likes_count: 0, comments_count: 0, is_liked: false }],
       total: 1,
       limit: 12,
@@ -455,7 +458,7 @@ describe("news list response validation", () => {
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
 
     expect(result.current.news).toEqual([])
-    expect(result.current.pagination).toMatchObject({
+    expect(result.current.data?.pages.at(-1)).toMatchObject({
       items: [],
       total: 0,
       limit: 12,

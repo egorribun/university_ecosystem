@@ -50,7 +50,7 @@ const NEWS_ID = "00000000-0000-0000-0000-000000000001"
 const SIGNED_IN_USER_ID = "11111111-1111-4111-8111-111111111111"
 const EXISTING_COMMENT_AUTHOR_ID = "22222222-2222-4222-8222-222222222222"
 const PUBLIC_COMMENT_AUTHOR_ID = "33333333-3333-4333-8333-333333333333"
-const STORE = "pending-news-interactions"
+const STORE = "pending-reports"
 const DB_NAME = "notification-interactions"
 const DB_VERSION = NOTIFICATION_INTERACTIONS_DB_VERSION
 
@@ -260,19 +260,11 @@ type QueueEntry = { url: string; payload: unknown; method: string; timestamp: nu
 /** Creates the stores exactly as the service worker's upgrade does (src/sw/offline.ts). */
 function createWorkerStores(db: IDBDatabase) {
   db.createObjectStore("pending-navigations", { keyPath: "id", autoIncrement: true })
-  db.createObjectStore("pending-reports", { keyPath: "id", autoIncrement: true }).createIndex(
+  db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true }).createIndex(
     "dedupeKey",
     "dedupeKey",
     { unique: false }
   )
-  db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true })
-  const mutations = db.createObjectStore("pending-mutations", {
-    keyPath: "id",
-    autoIncrement: true,
-  })
-  mutations.createIndex("mutationId", "mutationId", { unique: true })
-  mutations.createIndex("category", "category", { unique: false })
-  mutations.createIndex("dedupeKey", "dedupeKey", { unique: false })
 }
 
 function openDatabaseAt(version: number, onUpgrade?: (db: IDBDatabase) => void) {
@@ -575,10 +567,10 @@ describe("useNewsInteraction — toggleLike", () => {
 
       try {
         await waitFor(() => expect(result.current.interactions).toEqual(initial))
-        act(() => result.current.toggleLike())
+        const { settlement } = await startMutation(() => result.current.toggleLikeAsync())
 
         await waitForMutationAttempt(qc, request)
-        expect(result.current.isLiking).toBe(true)
+        expect(qc.isMutating()).toBe(1)
         expect(result.current.interactions).toEqual({
           ...initial,
           is_liked: !isLiked,
@@ -586,7 +578,8 @@ describe("useNewsInteraction — toggleLike", () => {
         })
 
         mutation.resolve(new HttpResponse(null, { status: 200 }))
-        await waitFor(() => expect(result.current.isLiking).toBe(false))
+        expect(await settlement).toMatchObject({ status: "fulfilled" })
+        expect(qc.isMutating()).toBe(0)
         expect(qc.isFetching()).toBe(1)
         expect(result.current.interactions?.likes_count).toBe(optimisticCount)
 
@@ -612,9 +605,9 @@ describe("useNewsInteraction — toggleLike", () => {
 
       try {
         await waitFor(() => expect(result.current.interactions).toEqual(initial))
-        act(() => result.current.toggleLike())
+        const { settlement } = await startMutation(() => result.current.toggleLikeAsync())
         await waitForMutationAttempt(qc, request)
-        expect(result.current.isLiking).toBe(true)
+        expect(qc.isMutating()).toBe(1)
         expect(result.current.interactions).toEqual({
           ...initial,
           is_liked: !isLiked,
@@ -622,9 +615,13 @@ describe("useNewsInteraction — toggleLike", () => {
         })
 
         mutation.resolve(new HttpResponse(null, { status: 500 }))
-        await waitFor(() => expect(result.current.isLiking).toBe(false))
+        expect(await settlement).toMatchObject({
+          status: "rejected",
+          reason: { response: { status: 500 } },
+        })
+        expect(qc.isMutating()).toBe(0)
         expect(qc.isFetching()).toBe(1)
-        expect(result.current.interactions).toEqual(initial)
+        await waitFor(() => expect(result.current.interactions).toEqual(initial))
 
         refetch.resolve(authoritative)
         await waitFor(() => expect(result.current.interactions).toEqual(authoritative))
@@ -642,8 +639,11 @@ describe("useNewsInteraction — toggleLike", () => {
     setupServer({ initial: baseInteractions, like: "401" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.isLoading).toBe(false))
-    act(() => result.current.toggleLike())
-    await waitFor(() => expect(result.current.isLiking).toBe(false))
+    const { settlement } = await startMutation(() => result.current.toggleLikeAsync())
+    expect(await settlement).toMatchObject({
+      status: "rejected",
+      reason: { response: { status: 401 } },
+    })
     expect(await readQueue()).toEqual([])
   })
 
@@ -659,7 +659,7 @@ describe("useNewsInteraction — toggleLike", () => {
       const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
       await waitFor(() => expect(result.current.isLoading).toBe(false))
       setOnline(true)
-      act(() => result.current.toggleLike())
+      act(() => void result.current.toggleLikeAsync().catch(() => undefined))
       await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
       expect(await readQueue()).toEqual([])
       expect(cachedInteractions(qc)).toEqual(baseInteractions)
@@ -697,7 +697,7 @@ describe("useNewsInteraction — toggleLike", () => {
       await waitFor(() => expect(result.current.isLoading).toBe(false))
       setOnline(false)
       const open = vi.spyOn(indexedDB, "open")
-      act(() => result.current.toggleLike())
+      act(() => void result.current.toggleLikeAsync().catch(() => undefined))
       await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
       expect(open).not.toHaveBeenCalled()
       expect(register).not.toHaveBeenCalled()
@@ -996,7 +996,7 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: oneComment(), patch: "ok" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(1))
-    act(() => result.current.updateComment(commentFixtureId(1), "edited"))
+    act(() => void result.current.updateCommentAsync(commentFixtureId(1), "edited"))
     await waitFor(() => {
       const d = cachedInteractions(qc)
       expect(d?.comments.find((c) => c.id === commentFixtureId(1))?.content).toBe("edited")
@@ -1008,7 +1008,7 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: twoComments(), patch: "ok" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(2))
-    act(() => result.current.updateComment(commentFixtureId(1), "edited"))
+    act(() => void result.current.updateCommentAsync(commentFixtureId(1), "edited"))
     await waitFor(() => {
       const data = cachedInteractions(qc)
       expect(data?.comments.find((comment) => comment.id === commentFixtureId(2))?.content).toBe(
@@ -1022,8 +1022,13 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: oneComment(), patch: "500" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(1))
-    act(() => result.current.updateComment(commentFixtureId(1), "x"))
-    await waitFor(() => expect(result.current.isUpdatingComment).toBe(false))
+    const { settlement } = await startMutation(() =>
+      result.current.updateCommentAsync(commentFixtureId(1), "x")
+    )
+    expect(await settlement).toMatchObject({
+      status: "rejected",
+      reason: { response: { status: 500 } },
+    })
     await waitFor(() => {
       const d = cachedInteractions(qc)
       expect(d?.comments.find((c) => c.id === commentFixtureId(1))?.content).toBe("orig")
@@ -1036,7 +1041,9 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(1))
     setOnline(false)
-    act(() => result.current.updateComment(commentFixtureId(1), "x"))
+    act(
+      () => void result.current.updateCommentAsync(commentFixtureId(1), "x").catch(() => undefined)
+    )
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
     expect(await readQueue()).toEqual([])
     expect(cachedInteractions(qc)?.comments).toEqual(oneComment().comments)
@@ -1047,7 +1054,7 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: twoComments(), del: "ok" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(2))
-    act(() => result.current.deleteComment(commentFixtureId(1)))
+    act(() => void result.current.deleteCommentAsync(commentFixtureId(1)))
     await waitFor(() => {
       const d = cachedInteractions(qc)
       expect(d?.comments.length).toBe(1)
@@ -1060,7 +1067,7 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: { ...twoComments(), comments_count: undefined }, del: "ok" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(2))
-    act(() => result.current.deleteComment(commentFixtureId(1)))
+    act(() => void result.current.deleteCommentAsync(commentFixtureId(1)))
     await waitFor(() => {
       const data = cachedInteractions(qc)
       expect(data?.comments_count).toBe(1)
@@ -1072,8 +1079,13 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setupServer({ initial: twoComments(), del: "500" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(2))
-    act(() => result.current.deleteComment(commentFixtureId(1)))
-    await waitFor(() => expect(result.current.isDeletingComment).toBe(false))
+    const { settlement } = await startMutation(() =>
+      result.current.deleteCommentAsync(commentFixtureId(1))
+    )
+    expect(await settlement).toMatchObject({
+      status: "rejected",
+      reason: { response: { status: 500 } },
+    })
     await waitFor(() => {
       const d = cachedInteractions(qc)
       expect(d?.comments.length).toBe(2)
@@ -1086,7 +1098,7 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.interactions?.comments.length).toBe(2))
     setOnline(false)
-    act(() => result.current.deleteComment(commentFixtureId(2)))
+    act(() => void result.current.deleteCommentAsync(commentFixtureId(2)).catch(() => undefined))
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
     expect(await readQueue()).toEqual([])
     expect(cachedInteractions(qc)?.comments).toEqual(twoComments().comments)
@@ -1104,7 +1116,7 @@ describe("useNewsInteraction — unavailable IndexedDB", () => {
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
     await waitFor(() => expect(result.current.isLoading).toBe(false))
     setOnline(false)
-    act(() => result.current.toggleLike())
+    act(() => void result.current.toggleLikeAsync().catch(() => undefined))
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
     expect(open).not.toHaveBeenCalled()
     expect(cachedInteractions(qc)).toEqual(baseInteractions)
@@ -1133,25 +1145,28 @@ describe("useNewsInteraction — mutations before the query cache resolves", () 
     const { qc, wrapper } = makeWrapper()
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
 
+    let likeResult!: Promise<MutationSettlement<unknown>>
     let commentResult!: Promise<MutationSettlement<unknown>>
+    let updateResult!: Promise<MutationSettlement<unknown>>
+    let deleteResult!: Promise<MutationSettlement<unknown>>
     await act(async () => {
-      result.current.toggleLike()
+      likeResult = observeMutation(result.current.toggleLikeAsync())
       commentResult = observeMutation(result.current.addComment("before-cache"))
-      result.current.updateComment("missing", "before-cache")
-      result.current.deleteComment("missing")
+      updateResult = observeMutation(result.current.updateCommentAsync("missing", "before-cache"))
+      deleteResult = observeMutation(result.current.deleteCommentAsync("missing"))
       await Promise.resolve()
     })
 
     await waitFor(() => {
-      expect(result.current.isLiking).toBe(false)
+      expect(qc.isMutating()).toBe(0)
       expect(result.current.isCommenting).toBe(false)
-      expect(result.current.isUpdatingComment).toBe(false)
-      expect(result.current.isDeletingComment).toBe(false)
     })
-    expect(await commentResult).toMatchObject({
-      status: "rejected",
-      reason: { response: { status: 500 } },
-    })
+    for (const settlement of [likeResult, commentResult, updateResult, deleteResult]) {
+      expect(await settlement).toMatchObject({
+        status: "rejected",
+        reason: { response: { status: 500 } },
+      })
+    }
     expect(qc.getQueryData(["news", NEWS_ID, "interactions"])).toBeUndefined()
 
     release()

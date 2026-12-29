@@ -21,7 +21,6 @@ import {
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { PushTopicsResponse } from "@/types/notifications"
-import { isSafariIOS } from "@/utils/browser"
 import { useTranslation } from "react-i18next"
 import {
   CANONICAL_NOTIFICATION_TOPICS,
@@ -50,8 +49,6 @@ export type NotificationToast = {
 export type UsePushPreferencesOptions = {
   onNotify?: (toast: NotificationToast) => void
 }
-
-const SAFARI_IOS_GUIDE_URL = "https://support.apple.com/ru-ru/guide/iphone/iph42ab2f3a7/ios"
 
 function toTopicState(topics: readonly unknown[]): Record<NotificationTopicKey, boolean> {
   const selected = new Set(normalizeNotificationTopics(topics))
@@ -149,7 +146,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const [pushBusy, setPushBusy] = useState(false)
   const [pushConnectStatus, setPushConnectStatus] = useState<PushConnectStatus>("idle")
   const [pushInitializing, setPushInitializing] = useState(true)
-  const [safariIOS] = useState(isSafariIOS)
   const queryClient = useQueryClient()
   const topicLabels = useMemo(
     () =>
@@ -181,11 +177,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     [onNotify]
   )
 
-  const selectedTopics = useMemo(
-    () => NOTIFICATION_TOPIC_KEYS.filter((key) => topicState[key]),
-    [topicState]
-  )
-
   const [optimisticEnabled, setOptimisticEnabled] = useState<boolean | null>(null)
 
   const notificationsEnabled = optimisticEnabled ?? !!pushSubscription
@@ -194,14 +185,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     () => t(`notifications:permission.${notificationPermission}`),
     [notificationPermission, t]
   )
-
-  const selectedTopicsDescription = useMemo(() => {
-    if (!selectedTopics.length) return t("notifications:messages.noTopics")
-    return selectedTopics
-      .map((key) => topicLabels[key])
-      .filter(Boolean)
-      .join(", ")
-  }, [selectedTopics, t, topicLabels])
 
   const enableNotifications = useCallback(async () => {
     if (!isPushSupported()) {
@@ -545,20 +528,15 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     topicsError: pushTopicsQuery.isError && !knownWhileUnreachable,
     topicsFetching: pushTopicsQuery.isFetching,
     refetchTopics,
-    setTopicState,
     pushSupported,
     notificationPermission,
-    pushSubscription,
     notificationsEnabled,
     pushBusy: pushBusy || topicWriteCount > 0,
     pushConnectStatus,
     pushInitializing,
     permissionText,
-    selectedTopicsDescription,
     enableNotifications,
     disableNotifications,
     handleTopicToggle,
-    safariIOS,
-    safariGuideUrl: SAFARI_IOS_GUIDE_URL,
   }
 }

@@ -23,7 +23,6 @@ import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOr
 import { parseWsMessage, type WsClientHeartbeatPing } from "@/api/schemas/wsMessage"
 import api, { getBackgroundRetryDelay } from "@/api/client"
 import { isAxiosError } from "axios"
-import { getDatabaseLazily } from "@/db/lazy"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import {
   getServerSessionIdentitySnapshot,
@@ -324,24 +323,16 @@ export function applyReactionChangedFrame(
 
 export interface UseChatWebSocketOptions {
   enabled?: boolean
-  roomAdmission?: boolean
   // The current user's id, used to drop self-echoes: the
   // NATS→ws-hub→room fan-out has no per-recipient exclusion, so the
   // sender receives its own new_message/read frame back. Threaded from useAuth
   // via MessengerContext.
   currentUserId?: string
-  onNewMessage?: (message: Message, chatId: string) => void
-  onTyping?: (chatId: string, userId: string, userName: string) => void
   // Chat-level read receipt: (chatId, readerId, readAt).
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
-  onOnlineStatus?: (userId: string, status: boolean) => void
   onPresenceUpdate?: (userId: string, active: boolean, lastSeen: string | null) => void
-  /**
-   * Called when the upgrade-ticket fetch
-   * returns 401 or 403, indicating the session has expired or been revoked.
-   * Callers should redirect to /login or trigger a full logout.
-   */
-  onAuthError?: () => void
+  /** The hub removed this account from the room of this chat. */
+  onRoomAccessRevoked?: (chatId: string) => void
 }
 
 interface TypingUser {
@@ -413,15 +404,11 @@ function useConstant<T>(create: () => T): T {
 
 export function useChatWebSocket({
   enabled = true,
-  roomAdmission = false,
   currentUserId,
   // Absent callbacks default to a no-op so every event can invoke its handler.
-  onNewMessage = noop,
-  onTyping = noop,
   onRead = noop,
-  onOnlineStatus = noop,
   onPresenceUpdate = noop,
-  onAuthError = noop,
+  onRoomAccessRevoked = noop,
 }: UseChatWebSocketOptions) {
   const wsStore = useContext(WebSocketStoreContext)
   if (!wsStore) {
@@ -459,10 +446,7 @@ export function useChatWebSocket({
   // Membership is scoped to the current browser identity and does not attest
   // that resume replay has finished.
   const admittedRoom =
-    enabled &&
-    roomAdmission &&
-    admission?.userId === currentUserId &&
-    admission?.identity === sessionIdentity
+    enabled && admission?.userId === currentUserId && admission?.identity === sessionIdentity
       ? admission.room
       : null
   const [typingUsers, setTypingUsers] = useState<Map<string, TypingUser>>(new Map())
@@ -474,12 +458,9 @@ export function useChatWebSocket({
   // the server limited the last one and asked to wait. Cleared with the account.
   const typingResumeAtRef = useRef(0)
 
-  const onNewMessageRef = useRef(onNewMessage)
-  const onTypingRef = useRef(onTyping)
   const onReadRef = useRef(onRead)
-  const onOnlineStatusRef = useRef(onOnlineStatus)
   const onPresenceUpdateRef = useRef(onPresenceUpdate)
-  const onAuthErrorRef = useRef(onAuthError)
+  const onRoomAccessRevokedRef = useRef(onRoomAccessRevoked)
   // Unset (falsy) until the mount effect runs.
   const mountedRef = useRef<boolean | undefined>(undefined)
   // Assigned by the first effect before the connection effect can schedule a
@@ -490,7 +471,6 @@ export function useChatWebSocket({
   // ws-hub room membership is per-connection).
   const currentUserIdRef = useRef(currentUserId)
   const transportEnabledRef = useRef(enabled)
-  const roomAdmissionEnabledRef = useRef(roomAdmission)
   const socketAdmissionRef = useRef<{
     socket: WebSocket
     identity: string
@@ -598,7 +578,7 @@ export function useChatWebSocket({
 
   // Invalidate old-account callbacks during commit, before passive reconnect effects.
   useIsomorphicLayoutEffect(() => {
-    if ((!enabled || !roomAdmission) && admissionAttemptRef.current !== null) {
+    if (!enabled && admissionAttemptRef.current !== null) {
       admissionAttemptRef.current = null
       setAdmission(null)
     }
@@ -616,15 +596,11 @@ export function useChatWebSocket({
       reconnectAttemptRef.current = 0
       replayRejectionRef.current = null
     }
-    onNewMessageRef.current = onNewMessage
-    onTypingRef.current = onTyping
     onReadRef.current = onRead
-    onOnlineStatusRef.current = onOnlineStatus
     onPresenceUpdateRef.current = onPresenceUpdate
-    onAuthErrorRef.current = onAuthError
+    onRoomAccessRevokedRef.current = onRoomAccessRevoked
     currentUserIdRef.current = currentUserId
     transportEnabledRef.current = enabled
-    roomAdmissionEnabledRef.current = roomAdmission
   })
 
   useIsomorphicLayoutEffect(() => {
@@ -650,7 +626,6 @@ export function useChatWebSocket({
         const socketAdmission = socketAdmissionRef.current
         let nonce: string | undefined
         if (
-          roomAdmissionEnabledRef.current &&
           currentUserIdRef.current &&
           /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(room) &&
           socketAdmission?.socket === ws &&
@@ -851,7 +826,7 @@ export function useChatWebSocket({
     void (async () => {
       // Upgrade tickets are mandatory: ws-hub rejects WS connections without a valid ticket.
       // Error handling is now explicit:
-      //   • 401 / 403 → session expired or revoked; call onAuthError, do NOT connect.
+      //   • 401 / 403 → session expired or revoked; do NOT connect.
       //   • Other non-2xx (5xx, network error) → transient; schedule a backoff reconnect.
       // The previous "fall through to cookie-auth" comment was incorrect — the server
       // does NOT accept cookie-only upgrades.
@@ -882,7 +857,6 @@ export function useChatWebSocket({
         if (status === 401 || status === 403) {
           // Session expired or revoked — do not attempt to connect.
           logError("[WebSocket] Session invalid (status %s); aborting connection.", status)
-          onAuthErrorRef.current()
         } else {
           // Transient server/network error — schedule backoff reconnect.
           if (navigator.onLine === false) return
@@ -1135,7 +1109,6 @@ export function useChatWebSocket({
                   attempt.accepted ||
                   attempt.socket !== ws ||
                   activeRoomRef.current !== attempt.room ||
-                  !roomAdmissionEnabledRef.current ||
                   attempt.identity !== getSessionIdentitySnapshot() ||
                   !isCurrentBrowserSession() ||
                   attempt.room !== validated.room ||
@@ -1231,32 +1204,6 @@ export function useChatWebSocket({
                           next_cursor: null,
                         }
                 )
-
-                // Persist only newly accepted frames to RxDB. A repeated delivery
-                // is idempotent across the in-memory cache, unread count and callbacks.
-                getDatabaseLazily()
-                  .then((db) => {
-                    // Account changes invalidate deferred writes; same-account reconnects do not.
-                    if (!ownsAccount()) return
-                    const msg = validated.message as Message
-                    db.messages
-                      .upsert({
-                        id: String(msg.id),
-                        chat_id: String(validated.chat_id),
-                        sender_id: String(msg.sender_id),
-                        content: msg.content || "",
-                        created_at: msg.created_at || new Date().toISOString(),
-                        read_status: msg.read_status ?? false,
-                        read_at: msg.read_at ?? null,
-                        edited_at: msg.edited_at ?? null,
-                        deleted_at: msg.deleted_at ?? null,
-                        attachments: msg.attachments ?? [],
-                        reactions: msg.reactions ?? [],
-                        sync_status: "synced",
-                      })
-                      .catch(() => {})
-                  })
-                  .catch(() => {})
                 queryClient.invalidateQueries({
                   queryKey: ["messages", validated.chat_id],
                   refetchType: requiresHistoryRecovery ? "active" : "none",
@@ -1282,10 +1229,6 @@ export function useChatWebSocket({
                   }
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
-                if (!ownsTransport()) return
-                if (!selfAuthored) {
-                  onNewMessageRef.current(validated.message as Message, validated.chat_id)
-                }
                 break
               }
 
@@ -1320,7 +1263,6 @@ export function useChatWebSocket({
                   typingUsersRef.current = updated
                   setTypingUsers(updated)
                 }
-                onTypingRef.current(validated.chat_id, validated.user_id, validated.user_name)
                 break
               }
 
@@ -1502,8 +1444,6 @@ export function useChatWebSocket({
                   validated.active,
                   validated.last_seen
                 )
-                if (!ownsTransport()) return
-                onOnlineStatusRef.current(validated.user_id, validated.active)
                 break
               }
 
@@ -1534,6 +1474,14 @@ export function useChatWebSocket({
                 ) {
                   admissionAttemptRef.current = null
                   setAdmission(null)
+                }
+                if (validated.code === "room_access_revoked" && validated.room !== undefined) {
+                  // A notice, not a fault: the member left or was removed, or the
+                  // chat is gone. The chat list and the bell are out of date.
+                  void queryClient.invalidateQueries({ queryKey: ["chats"] })
+                  void queryClient.invalidateQueries({ queryKey: ["notifications"] })
+                  onRoomAccessRevokedRef.current(validated.room)
+                  break
                 }
                 if (validated.code === "replay_join_rate_limited" && validated.room !== undefined) {
                   scheduleReplayJoinRetry(validated.room)
@@ -1777,7 +1725,5 @@ export function useChatWebSocket({
     sendJoin,
     sendLeave,
     getTypingUsersForChat,
-    disconnect,
-    reconnect: connect,
   }
 }

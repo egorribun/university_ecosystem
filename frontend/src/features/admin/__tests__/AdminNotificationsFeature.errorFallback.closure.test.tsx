@@ -1,7 +1,7 @@
-import { act, screen, waitFor } from "@testing-library/react"
+import { act, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { HttpResponse, http } from "msw"
-import { notifyManager, QueryClient } from "@tanstack/react-query"
+import { QueryClient } from "@tanstack/react-query"
 import { AxiosError, AxiosHeaders } from "axios"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -37,21 +37,18 @@ vi.mock("react-i18next", async () => {
 import { AuthContext } from "@/contexts/AuthContext"
 import type { User } from "@/types/User"
 import { renderWithRouter } from "@/tests/helpers/renderWithRouter"
-import { resetAdminDeadLetterJobs } from "@/tests/mocks/handlers"
 import { server } from "@/tests/mocks/server"
-import { adminDeadLetterQueueQueryKey } from "@/api/hooks/adminNotifications"
 
 vi.mock("@/api/notifications", async () => {
   const actual = await vi.importActual<typeof import("@/api/notifications")>("@/api/notifications")
   return {
     ...actual,
     fetchAdminUserTopics: vi.fn(actual.fetchAdminUserTopics),
-    retryDeadLetterJobs: vi.fn().mockRejectedValue({ reason: "non-error rejection" }),
   }
 })
 
 import AdminNotifications from "@/pages/AdminNotifications"
-import { fetchAdminUserTopics, retryDeadLetterJobs } from "@/api/notifications"
+import { fetchAdminUserTopics } from "@/api/notifications"
 
 const adminUser: User = {
   id: "uuid-1",
@@ -88,108 +85,72 @@ const authValue = {
   authOperation: false,
 }
 
-async function settleQueue(queryClient: QueryClient) {
-  // Wait for the request lifecycle, then flush Query's scheduled observer notifications.
-  await waitFor(() => {
-    expect(queryClient.isMutating()).toBe(0)
-    expect(queryClient.isFetching({ queryKey: adminDeadLetterQueueQueryKey })).toBe(0)
-  })
-  await act(async () => {
-    await new Promise<void>((resolve) => notifyManager.schedule(resolve))
-  })
-}
-
 async function settleTopicRequest(expectedCallCount: number) {
   expect(fetchAdminUserTopics).toHaveBeenCalledTimes(expectedCallCount)
   await act(async () => {
-    await vi.mocked(fetchAdminUserTopics).mock.results[expectedCallCount - 1]!.value
+    try {
+      await vi.mocked(fetchAdminUserTopics).mock.results[expectedCallCount - 1]!.value
+    } catch {
+      // Callers assert the rendered fallback alert after rejection.
+    }
   })
+}
+
+async function renderNotificationsPage() {
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  })
+  await renderWithRouter({
+    ui: () => (
+      <AuthContext.Provider value={authValue}>
+        <AdminNotifications />
+      </AuthContext.Provider>
+    ),
+    queryClient,
+    authProvider: false,
+  })
+  return queryClient
 }
 
 describe("AdminNotificationsFeature defensive error handling", () => {
   beforeEach(() => {
     translationOverrides.values.clear()
     translationOverrides.topicLabel = false
-    resetAdminDeadLetterJobs()
-    server.use(
-      http.get("*/notifications/admin/dead-letter", () =>
-        HttpResponse.json({
-          items: [
-            {
-              id: "non-error-job",
-              kind: "news",
-              record_id: "record-1",
-              locale: "en",
-              enqueued_at: new Date().toISOString(),
-              claimed_at: null,
-              attempts: 1,
-              last_error: null,
-              next_retry_at: null,
-            },
-          ],
-          total: 1,
-        })
-      )
-    )
+    vi.mocked(fetchAdminUserTopics).mockClear()
   })
 
-  it("uses the translated fallback for a non-Error mutation rejection", async () => {
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+  it("uses the translated fallback for a non-Error topic load rejection", async () => {
+    vi.mocked(fetchAdminUserTopics).mockRejectedValueOnce({ reason: "non-error rejection" })
+    const queryClient = await renderNotificationsPage()
 
-    await renderWithRouter({
-      ui: () => (
-        <AuthContext.Provider value={authValue}>
-          <AdminNotifications />
-        </AuthContext.Provider>
-      ),
-      queryClient,
-      authProvider: false,
-    })
-    await settleQueue(queryClient)
+    const userIdInput = screen.getAllByRole("textbox")[0]!
+    await userEvent.type(userIdInput, "44444444-4444-4444-8444-444444444444")
+    await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
+    await settleTopicRequest(1)
 
-    const checkbox = screen.getByRole("checkbox", { name: /Select job non-error-job/i })
-    await userEvent.click(checkbox)
-    await userEvent.click(screen.getByRole("button", { name: /Retry selected/i }))
-    await settleQueue(queryClient)
-
-    expect(screen.getByRole("alert")).toHaveTextContent("Unable to update the queue.")
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load topics for this user.")
     queryClient.clear()
   })
 
-  it("surfaces the backend detail for an Axios mutation rejection", async () => {
+  it("surfaces the backend detail for an Axios topic load rejection", async () => {
     const response = {
-      data: { detail: "queue detail from backend" },
+      data: { detail: "topics detail from backend" },
       status: 502,
       statusText: "Bad Gateway",
       headers: {},
       config: { headers: new AxiosHeaders() },
     }
-    vi.mocked(retryDeadLetterJobs).mockRejectedValueOnce(
+    vi.mocked(fetchAdminUserTopics).mockRejectedValueOnce(
       new AxiosError("request failed", "ERR_BAD_RESPONSE", undefined, undefined, response)
     )
+    const queryClient = await renderNotificationsPage()
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+    const userIdInput = screen.getAllByRole("textbox")[0]!
+    await userEvent.type(userIdInput, "44444444-4444-4444-8444-444444444444")
+    await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
+    await settleTopicRequest(1)
 
-    await renderWithRouter({
-      ui: () => (
-        <AuthContext.Provider value={authValue}>
-          <AdminNotifications />
-        </AuthContext.Provider>
-      ),
-      queryClient,
-      authProvider: false,
-    })
-    await settleQueue(queryClient)
-
-    await userEvent.click(screen.getByRole("checkbox", { name: /Select job non-error-job/i }))
-    await userEvent.click(screen.getByRole("button", { name: /Retry selected/i }))
-    await settleQueue(queryClient)
-
-    expect(screen.getByRole("alert")).toHaveTextContent("queue detail from backend")
+    expect(screen.getByRole("alert")).toHaveTextContent("topics detail from backend")
     queryClient.clear()
   })
 
@@ -201,37 +162,22 @@ describe("AdminNotificationsFeature defensive error handling", () => {
       headers: {},
       config: { headers: new AxiosHeaders() },
     }
-    vi.mocked(retryDeadLetterJobs).mockRejectedValueOnce(
+    vi.mocked(fetchAdminUserTopics).mockRejectedValueOnce(
       new AxiosError("request failed", "ERR_BAD_RESPONSE", undefined, undefined, response)
     )
+    const queryClient = await renderNotificationsPage()
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
+    const userIdInput = screen.getAllByRole("textbox")[0]!
+    await userEvent.type(userIdInput, "44444444-4444-4444-8444-444444444444")
+    await userEvent.click(screen.getByRole("button", { name: /Load topics/i }))
+    await settleTopicRequest(1)
 
-    await renderWithRouter({
-      ui: () => (
-        <AuthContext.Provider value={authValue}>
-          <AdminNotifications />
-        </AuthContext.Provider>
-      ),
-      queryClient,
-      authProvider: false,
-    })
-    await settleQueue(queryClient)
-
-    await userEvent.click(screen.getByRole("checkbox", { name: /Select job non-error-job/i }))
-    await userEvent.click(screen.getByRole("button", { name: /Retry selected/i }))
-    await settleQueue(queryClient)
-
-    expect(screen.getByRole("alert")).toHaveTextContent("request failed")
+    expect(screen.getByRole("alert")).toHaveTextContent("Failed to load topics for this user.")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("request failed")
     queryClient.clear()
   })
 
-  it("uses component fallbacks when selected translations are unavailable", async () => {
-    translationOverrides.values.set("admin:notifications.table.aria", undefined)
-    translationOverrides.values.set("admin:notifications.table.selectAll", undefined)
-    translationOverrides.values.set("admin:notifications.table.selectRow", undefined)
+  it("uses component fallbacks when selected topic translations are unavailable", async () => {
     translationOverrides.values.set(
       "notifications:topics.raw-topic",
       "notifications:topics.raw-topic"
@@ -249,24 +195,7 @@ describe("AdminNotificationsFeature defensive error handling", () => {
       })
     )
 
-    const queryClient = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    })
-
-    await renderWithRouter({
-      ui: () => (
-        <AuthContext.Provider value={authValue}>
-          <AdminNotifications />
-        </AuthContext.Provider>
-      ),
-      queryClient,
-      authProvider: false,
-    })
-    await settleQueue(queryClient)
-
-    expect(screen.getByRole("table", { name: "Dead-letter queue" })).toBeInTheDocument()
-    expect(screen.getByRole("checkbox", { name: "Select all" })).toBeInTheDocument()
-    expect(screen.getByRole("checkbox", { name: "Select" })).toBeInTheDocument()
+    const queryClient = await renderNotificationsPage()
 
     // The user-topics ID field is the first textbox; the release form follows it.
     const userIdInput = screen.getAllByRole("textbox")[0]!

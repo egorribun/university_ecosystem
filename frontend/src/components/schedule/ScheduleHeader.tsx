@@ -47,15 +47,8 @@ type ScheduleHeaderProps = Omit<
 }
 
 /** SVG Circular Progress Ring */
-function ProgressRing({
-  progress,
-  size = 80,
-  stroke = 6,
-}: {
-  progress: number
-  size?: number
-  stroke?: number
-}) {
+function ProgressRing({ progress, size = 80 }: { progress: number; size?: number }) {
+  const stroke = 6
   const radius = (size - stroke) / 2
   const circumference = 2 * Math.PI * radius
   const offset = (progress / 100) * circumference

@@ -5,16 +5,8 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import useMediaQuery from "@/hooks/useMediaQuery"
 import { createControllableMatchMedia } from "@/tests/helpers/matchMedia"
 
-function MediaProbe({
-  query,
-  testId,
-  defaultValue,
-}: {
-  query: string
-  testId: string
-  defaultValue?: boolean
-}) {
-  const matches = useMediaQuery(query, defaultValue === undefined ? undefined : { defaultValue })
+function MediaProbe({ query, testId }: { query: string; testId: string }) {
+  const matches = useMediaQuery(query)
   return <span data-testid={testId}>{String(matches)}</span>
 }
 
@@ -341,58 +333,5 @@ describe("useMediaQuery shared store lifecycle", () => {
     expect(controller.latestFor(query).listenerCount).toBe(1)
     viewC.unmount()
     expect(controller.latestFor(query).listenerCount).toBe(0)
-  })
-
-  it("keeps underlying listener attached on defaultValue change when shared and re-activates when sole subscriber", () => {
-    const sharedQuery = "(min-width: 480px)"
-    const soleQuery = "(min-width: 320px)"
-    const controller = createControllableMatchMedia({
-      [sharedQuery]: false,
-      [soleQuery]: false,
-    })
-    window.matchMedia = controller.matchMedia
-
-    const viewSharedA = render(
-      <MediaProbe query={sharedQuery} testId="dv-shared-a" defaultValue={false} />
-    )
-    const viewSharedB = render(
-      <MediaProbe query={sharedQuery} testId="dv-shared-b" defaultValue={false} />
-    )
-    const sharedMql = controller.latestFor(sharedQuery)
-    expect(sharedMql.addCount).toBe(1)
-
-    viewSharedA.rerender(
-      <MediaProbe query={sharedQuery} testId="dv-shared-a" defaultValue={true} />
-    )
-    expect(sharedMql.removeCount).toBe(0)
-    expect(sharedMql.addCount).toBe(1)
-    expect(sharedMql.listenerCount).toBe(1)
-
-    act(() => {
-      sharedMql.fireChange(true)
-    })
-    expect(screen.getByTestId("dv-shared-a")).toHaveTextContent("true")
-    expect(screen.getByTestId("dv-shared-b")).toHaveTextContent("true")
-
-    viewSharedA.unmount()
-    viewSharedB.unmount()
-
-    const viewSole = render(<MediaProbe query={soleQuery} testId="dv-sole" defaultValue={false} />)
-    const soleMql = controller.latestFor(soleQuery)
-    expect(soleMql.addCount).toBe(1)
-
-    viewSole.rerender(<MediaProbe query={soleQuery} testId="dv-sole" defaultValue={true} />)
-    expect(soleMql.removeCount).toBe(1)
-    expect(soleMql.addCount).toBe(2)
-    expect(soleMql.listenerCount).toBe(1)
-
-    // Store re-activated into byQuery, so a second subscriber shares it without a fresh matchMedia call.
-    const viewSolePeer = render(<MediaProbe query={soleQuery} testId="dv-sole-peer" />)
-    expect(controller.callsByQuery(soleQuery)).toBe(1)
-    expect(soleMql.addCount).toBe(2)
-
-    viewSole.unmount()
-    viewSolePeer.unmount()
-    expect(soleMql.listenerCount).toBe(0)
   })
 })

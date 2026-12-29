@@ -6,6 +6,10 @@
 default loopback-origin CORS policy. Existing proxy and service-worker headers
 are unchanged.
 
+Chat sockets are served by ws-hub, not by the Python backend. With the default
+backend address the dev server sends `/ws/chat` to `127.0.0.1:8083`, where the
+Compose stack (`start-docker`) publishes ws-hub; `make dev` does not start it.
+
 Expose a development server to a trusted network only deliberately, for example
 with `npm run dev -- --host 0.0.0.0`. The repository's `make frontend-dev` target
 already selects this explicit LAN override. Do not use development or preview
@@ -37,12 +41,3 @@ We enforce strict boundaries between layers using `eslint-plugin-boundaries`.
 - **Feature UI (`src/components/{auth,dashboard,events,map,news,schedule}`)**: Feature-scoped UI. Can NOT import from `pages` or non-platform `app` modules.
 - **Features (`src/features`)**: Business logic domains. Can NOT import from `pages` or non-platform `app` modules.
 - **Pages (`src/pages`)**: Composition layer. Can import from anywhere.
-
-### 3. Responsive Layouts
-
-Use the `@utility container-fluid-responsive` for all page-level containers instead of manual `max-w-[...]` breakpoints.
-
-```tsx
-// ✅ Correct
-<div className="container-fluid-responsive">...</div>
-```

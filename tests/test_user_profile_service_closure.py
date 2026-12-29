@@ -20,7 +20,6 @@ def profile_service() -> UserProfileService:
     repo.get = AsyncMock()
     repo.get_by_email = AsyncMock()
     repo.get_auth_by_email = AsyncMock()
-    repo.get_auth_by_id = AsyncMock()
     repo.get_orm_for_update_with_relations = AsyncMock()
     repo.list_users = AsyncMock()
 
@@ -35,19 +34,11 @@ def profile_service() -> UserProfileService:
 
 @pytest.mark.asyncio
 async def test_profile_lookup_delegates_to_repository(profile_service):
-    user_id = uuid4()
-    profile_service.repo.get.return_value = "user"
-    profile_service.repo.get_by_email.return_value = "email-user"
     profile_service.repo.get_auth_by_email.return_value = "auth-email"
-    profile_service.repo.get_auth_by_id.return_value = "auth-id"
 
-    assert await profile_service.get_user_by_id(user_id) == "user"
-    assert await profile_service.get_user_by_email("user@example.com") == "email-user"
     assert (
         await profile_service.get_auth_user_by_email("user@example.com") == "auth-email"
     )
-    assert await profile_service.get_auth_user_by_id(user_id) == "auth-id"
-    profile_service.repo.get_auth_by_id.assert_awaited_once_with(user_id)
 
 
 @pytest.mark.asyncio
@@ -93,7 +84,7 @@ async def test_get_users_normalizes_whitespace_only_full_name(profile_service):
     profile_service.repo.list_users.return_value = []
     filters = SimpleNamespace(search=None, full_name="   ")
 
-    result = await profile_service.get_users(MagicMock(), None, filters)
+    result = await profile_service.get_users(None, filters)
 
     assert result == []
     assert filters.full_name is None
@@ -105,7 +96,7 @@ async def test_get_users_strips_non_empty_full_name(profile_service):
     profile_service.repo.list_users.return_value = []
     filters = SimpleNamespace(search=None, full_name="  Ada Lovelace  ")
 
-    await profile_service.get_users(MagicMock(), None, filters)
+    await profile_service.get_users(None, filters)
 
     assert filters.full_name == "Ada Lovelace"
 
@@ -115,9 +106,7 @@ async def test_get_users_maps_legacy_search_to_full_name_for_non_admin(profile_s
     profile_service.repo.list_users.return_value = []
     filters = SimpleNamespace(search="  Ada Lovelace  ", full_name=None)
 
-    await profile_service.get_users(
-        MagicMock(), SimpleNamespace(role="student"), filters
-    )
+    await profile_service.get_users(SimpleNamespace(role="student"), filters)
 
     assert filters.full_name == "Ada Lovelace"
     assert filters.search is None
@@ -128,7 +117,6 @@ async def test_get_users_maps_legacy_search_to_full_name_for_non_admin(profile_s
 async def test_get_users_denies_unfiltered_non_admin_requests(profile_service):
     with pytest.raises(PermissionDenied):
         await profile_service.get_users(
-            MagicMock(),
             SimpleNamespace(role="student"),
             SimpleNamespace(search=None, full_name=None),
         )
@@ -139,9 +127,7 @@ async def test_get_users_denies_whitespace_search_for_non_admin(profile_service)
     filters = SimpleNamespace(search="   ", full_name=None)
 
     with pytest.raises(PermissionDenied):
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role="student"), filters
-        )
+        await profile_service.get_users(SimpleNamespace(role="student"), filters)
 
     profile_service.repo.list_users.assert_not_awaited()
 
@@ -151,12 +137,7 @@ async def test_get_users_allows_empty_name_for_admin(profile_service):
     profile_service.repo.list_users.return_value = []
     filters = SimpleNamespace(search=None, full_name=None)
 
-    assert (
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role="admin"), filters
-        )
-        == []
-    )
+    assert await profile_service.get_users(SimpleNamespace(role="admin"), filters) == []
     profile_service.repo.list_users.assert_awaited_once_with(filters=filters)
 
 
@@ -236,7 +217,7 @@ async def test_admin_update_user_denies_non_admin(profile_service):
 async def test_admin_update_user_resets_mfa_and_notifies_target(profile_service):
     user_id = uuid4()
     db_user = MagicMock()
-    updated_user = SimpleNamespace(id=user_id)
+    updated_user = SimpleNamespace(id=user_id, email="owner@example.test")
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.return_value = updated_user
     data = MagicMock()
@@ -289,6 +270,7 @@ async def test_admin_reset_returns_fresh_mfa_dto_and_commits_notification_first(
         mfa_required=True,
         mfa_default_method="totp",
         email_mfa_enabled_at=MagicMock(),
+        email="owner@example.test",
     )
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.side_effect = lambda user: SimpleNamespace(
@@ -296,6 +278,7 @@ async def test_admin_reset_returns_fresh_mfa_dto_and_commits_notification_first(
         mfa_required=user.mfa_required,
         mfa_default_method=user.mfa_default_method,
         email_mfa_enabled_at=user.email_mfa_enabled_at,
+        email=user.email,
     )
     data = MagicMock()
     data.model_dump.return_value = {"reset_mfa": True}
@@ -414,9 +397,7 @@ async def test_get_users_denies_one_character_non_admin_queries(
     )
 
     with pytest.raises(PermissionDenied):
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role=role), filters
-        )
+        await profile_service.get_users(SimpleNamespace(role=role), filters)
 
     profile_service.repo.list_users.assert_not_awaited()
 
@@ -438,9 +419,7 @@ async def test_get_users_allows_two_character_query_and_preserves_cursor(
     filters = schemas.UserSearchFilter(**{field: " Ni ", "after_id": cursor})
     profile_service.repo.list_users.return_value = []
 
-    result = await profile_service.get_users(
-        MagicMock(), SimpleNamespace(role=role), filters
-    )
+    result = await profile_service.get_users(SimpleNamespace(role=role), filters)
 
     assert result == []
     assert filters.full_name == "Ni"
@@ -454,9 +433,7 @@ async def test_get_users_validates_effective_name_before_legacy_alias(profile_se
     filters = schemas.UserSearchFilter(full_name=" A ", search="Alice")
 
     with pytest.raises(PermissionDenied):
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role="student"), filters
-        )
+        await profile_service.get_users(SimpleNamespace(role="student"), filters)
 
     profile_service.repo.list_users.assert_not_awaited()
 
@@ -476,10 +453,7 @@ async def test_get_users_preserves_name_precedence_and_legacy_fallback(
     profile_service.repo.list_users.return_value = []
 
     assert (
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role="student"), filters
-        )
-        == []
+        await profile_service.get_users(SimpleNamespace(role="student"), filters) == []
     )
 
     assert filters.full_name == "Ni"
@@ -495,12 +469,7 @@ async def test_get_users_preserves_one_character_admin_search(profile_service, f
     filters = schemas.UserSearchFilter(**{field: " A ", "after_id": cursor})
     profile_service.repo.list_users.return_value = []
 
-    assert (
-        await profile_service.get_users(
-            MagicMock(), SimpleNamespace(role="admin"), filters
-        )
-        == []
-    )
+    assert await profile_service.get_users(SimpleNamespace(role="admin"), filters) == []
 
     assert filters.full_name == "A"
     assert filters.search is None
@@ -513,7 +482,7 @@ async def test_get_users_preserves_internal_one_character_search(profile_service
     filters = schemas.UserSearchFilter(full_name=" A ")
     profile_service.repo.list_users.return_value = []
 
-    assert await profile_service.get_users(MagicMock(), None, filters) == []
+    assert await profile_service.get_users(None, filters) == []
 
     assert filters.full_name == "A"
     profile_service.repo.list_users.assert_awaited_once_with(filters=filters)
@@ -550,11 +519,3 @@ def test_only_a_clash_on_the_address_counts_as_an_email_conflict(
     )
 
     assert check(error) is email_conflict
-
-
-@pytest.mark.asyncio
-async def test_a_user_is_looked_up_by_the_given_address(profile_service) -> None:
-    found = await profile_service.get_user_by_email("someone@example.com")
-
-    assert found is profile_service.repo.get_by_email.return_value
-    profile_service.repo.get_by_email.assert_awaited_once_with("someone@example.com")

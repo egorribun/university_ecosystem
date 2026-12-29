@@ -100,9 +100,6 @@ vi.mock("@/hooks/useMediaQuery", () => ({
   default: (query: string) => query.includes("prefers-reduced-motion"),
 }))
 vi.mock("@/hooks/useScheduleURLSync", () => ({ useScheduleURLSync: vi.fn() }))
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
 vi.mock("@/hooks/useScheduleKeyboardNav", () => ({ useScheduleKeyboardNav: vi.fn() }))
 vi.mock("@/hooks/useScrollToElement", () => ({ useScrollToElement: vi.fn() }))
 
@@ -189,7 +186,6 @@ describe("Schedule Google Calendar export — ", () => {
     fixture.setSelectedGroup("group-1")
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -201,7 +197,6 @@ describe("Schedule Google Calendar export — ", () => {
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -350,7 +345,6 @@ describe("Schedule Calendar export invalid-time accessibility — AUD coverage",
     fixture.setSelectedGroup("group-1")
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -362,7 +356,6 @@ describe("Schedule Calendar export invalid-time accessibility — AUD coverage",
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,

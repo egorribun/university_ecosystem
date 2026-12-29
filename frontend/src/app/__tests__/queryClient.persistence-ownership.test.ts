@@ -20,7 +20,6 @@ import type { UserState } from "@/types/Auth"
 import { anonymousNewsListQueryKey, newsListQueryKey } from "@/api/hooks/news"
 import { adminAuditLogsQueryOptions } from "@/api/hooks/adminAudit"
 import { adminFeatureFlagsQueryOptions } from "@/api/hooks/adminFeatureFlags"
-import { adminDeadLetterQueueQueryOptions } from "@/api/hooks/adminNotifications"
 import { adminGroupsQueryOptions, adminUsersQueryOptions } from "@/api/hooks/adminUsers"
 
 // Keep real IndexedDB transactions and structured cloning. Only the delivery of
@@ -86,6 +85,13 @@ function publishAccount(id: string | null) {
     user: id === null ? null : { ...testUser, id },
     loading: false,
   })
+}
+
+/** A sign-in drops other accounts' leftovers; wait for that before leaving new ones. */
+async function signInAndSettle(id: string) {
+  publishAccount(id)
+  setQueryCacheIdentity(id)
+  await idbPersister.removeClient()
 }
 
 function snapshot(owner: string, profileKey: QueryKey = ["users", "me"]): PersistedClient {
@@ -701,8 +707,6 @@ describe("profile persistence boundaries", () => {
       adminUsersQueryOptions({ full_name: "", group_id: "", role: "" }),
       adminGroupsQueryOptions(),
       adminAuditLogsQueryOptions({ resource_type: "", action: "" }, { page: 0, rowsPerPage: 25 }),
-      adminDeadLetterQueueQueryOptions(),
-      adminDeadLetterQueueQueryOptions({ limit: 20, offset: 20 }),
       adminFeatureFlagsQueryOptions(),
     ]
 
@@ -849,12 +853,21 @@ describe("profile persistence boundaries", () => {
         key: newsListQueryKey({ language: "sparse-params", limit: 12 }),
         data: { pages: [{ items: [] }], pageParams: Array(1) },
       },
+      {
+        key: newsListQueryKey({ language: "array-like-pages", limit: 12 }),
+        data: { pages: { 0: { items: [] }, length: 1 }, pageParams: [null] },
+      },
+      {
+        key: newsListQueryKey({ language: "array-like-params", limit: 12 }),
+        data: { pages: [{ items: [] }], pageParams: { 0: null, length: 1 } },
+      },
     ] as const
     const nearMisses = [
       {
         key: ["news", "list", "not-normalized"],
         data: "preserve non-list key",
       },
+      { key: ["news", "list", null], data: "preserve key without filters" },
       {
         key: ["news", "list", { language: 3, limit: 12 }],
         data: "preserve invalid language type",
@@ -935,8 +948,7 @@ describe("profile persistence boundaries", () => {
     target.clear()
   })
   it("sanitizes a dormant legacy v2 profile before restoring offline state", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
 
     const legacy = snapshot("B")
@@ -1024,7 +1036,8 @@ describe("profile persistence boundaries", () => {
     acceptBrowserSessionGeneration()
 
     const malformedKeys = ["reactQuery:v2:", "reactQuery:v2:%ZZ", "reactQuery:v2:A%2fB"]
-    const saved = snapshot("A")
+    // No profile witness: only the key itself can reject these snapshots.
+    const saved = withoutCurrentUserProfile(snapshot("A"))
     for (const key of malformedKeys) await set(key, saved)
     await set(7, saved)
 
@@ -1038,8 +1051,7 @@ describe("profile persistence boundaries", () => {
   })
 
   it("stops dormant-key migration when cache ownership changes during enumeration", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
     const dormant = snapshot("B")
     await set(accountKey("B"), dormant)
@@ -1051,6 +1063,49 @@ describe("profile persistence boundaries", () => {
 
     await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
     expect(await get<PersistedClient>(accountKey("B"))).toEqual(dormant)
+  })
+
+  it("leaves the remaining stored keys unread once the account changes during migration", async () => {
+    await signInAndSettle("A")
+    acceptBrowserSessionGeneration()
+    const malformedKey = "reactQuery:v2:"
+    await set(malformedKey, snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+    const read: IDBValidKey[] = []
+    io.afterRead = async (key) => {
+      read.push(key)
+    }
+    io.beforeDelete = async (key) => {
+      if (key !== malformedKey) return
+      io.beforeDelete = undefined
+      publishAccount("B")
+    }
+
+    await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
+
+    expect(read).toEqual([])
+  })
+
+  it("fails restore when the cleaned copy cannot be written and keeps its queue usable", async () => {
+    publishAccount("A")
+    setQueryCacheIdentity("A")
+    acceptBrowserSessionGeneration()
+    const key = accountKey("A")
+    const old = snapshot("A")
+    await set(key, old)
+    const failure = new Error("write refused")
+
+    // The migration writes the cleaned copy. The old one goes back behind it, so
+    // that the restore cleans it again, and that write fails.
+    io.afterWrite = async () => {
+      io.afterWrite = undefined
+      await set(key, old)
+      io.writeError = failure
+    }
+    await expect(idbPersister.restoreClient()).rejects.toBe(failure)
+
+    io.writeError = undefined
+    await expect(idbPersister.restoreClient()).resolves.toEqual(withoutCurrentUserProfile(old))
   })
 
   it("skips a persisted key deleted after enumeration", async () => {
@@ -1147,8 +1202,7 @@ describe("profile persistence boundaries", () => {
     expect(await get<PersistedClient>(key)).toEqual(withoutCurrentUserProfile(nextSnapshot))
   })
   it("does not write a restore-time sanitized snapshot after its owner changes", async () => {
-    publishAccount("A")
-    setQueryCacheIdentity("A")
+    await signInAndSettle("A")
     acceptBrowserSessionGeneration()
     const key = accountKey("A")
     const lateLegacySnapshot = snapshot("A")
@@ -1443,10 +1497,10 @@ describe("offline data left at rest by an account", () => {
   })
 
   it("drops recent searches on sign-out and keeps only the incoming account's on a switch", async () => {
+    publishAccount("A")
     localStorage.setItem("ue:recent-searches", JSON.stringify(["shared"]))
     localStorage.setItem("ue:recent-searches:A", JSON.stringify(["a query"]))
     localStorage.setItem("ue:recent-searches:B", JSON.stringify(["b query"]))
-    publishAccount("A")
 
     publishAccount("B")
     expect(localStorage.getItem("ue:recent-searches")).toBeNull()
@@ -1470,6 +1524,9 @@ describe("offline data left at rest by an account", () => {
       publishAccount(null)
 
       await vi.waitFor(async () => expect(await leftAtRest()).toEqual(["unrelated"]))
+
+      publishAccount("A")
+      expect(await leftAtRest()).toEqual(["unrelated"])
     })
 
     it("keeps only the incoming account's notes on a switch", async () => {
@@ -1531,9 +1588,20 @@ describe("offline data left at rest by an account", () => {
     expect(purgeOfflineDatabase).not.toHaveBeenCalled()
   })
 
+  it("drops another account's leftovers when an account signs in", async () => {
+    await set(accountKey("A"), snapshot("A"))
+    await set(accountKey("B"), snapshot("B"))
+
+    publishAccount("B")
+
+    await vi.waitFor(async () => expect(await leftAtRest()).toEqual([accountKey("B")]))
+    expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+  })
+
   it("sweeps every snapshot when a visit settles signed out", async () => {
     await set(accountKey("A"), snapshot("A"))
     await set(accountKey("B"), snapshot("B"))
+    await set(accountKey("null"), snapshot("null"))
     await set("reactQuery", snapshot("A"))
     await set("unrelated", "kept")
 
@@ -1596,6 +1664,91 @@ describe("offline data left at rest by an account", () => {
     }
 
     expect(purgeOfflineDatabase).not.toHaveBeenCalled()
+  })
+
+  const legacyPrefix = "rxdb-dexie-university_ecosystem_rxdb--"
+  const legacyDatabases = [
+    `${legacyPrefix}0--_rxdb_internal`,
+    `${legacyPrefix}0--messages`,
+    `${legacyPrefix}0--notes`,
+    `${legacyPrefix}0--schedule`,
+  ]
+  const unrelatedDatabase = "rxdb-dexie-other--0--messages"
+
+  const createRawDatabase = async (name: string, record: { id: string; content: string }) => {
+    await new Promise<void>((resolve, reject) => {
+      const request = indexedDB.open(name, 1)
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore("docs", { keyPath: "id" })
+      }
+      request.onsuccess = () => {
+        const db = request.result
+        const write = db.transaction("docs", "readwrite")
+        write.objectStore("docs").put(record)
+        write.oncomplete = () => {
+          db.close()
+          resolve()
+        }
+        write.onerror = () => {
+          db.close()
+          reject(write.error)
+        }
+      }
+      request.onerror = () => reject(request.error)
+    })
+  }
+
+  const databaseNames = async (prefix: string): Promise<string[]> =>
+    (await indexedDB.databases())
+      .map(({ name }) => name ?? "")
+      .filter((name) => name.startsWith(prefix))
+      .sort()
+
+  const deleteRawDatabase = (name: string): Promise<void> =>
+    new Promise((resolve, reject) => {
+      const request = indexedDB.deleteDatabase(name)
+      request.onsuccess = () => resolve()
+      request.onerror = () => reject(request.error)
+    })
+
+  it("deletes pre-existing legacy IndexedDB databases on sign-out while keeping unrelated databases", async () => {
+    for (const name of legacyDatabases) {
+      await createRawDatabase(name, { id: "legacy-1", content: "private legacy text" })
+    }
+    await createRawDatabase(unrelatedDatabase, { id: "other-1", content: "unrelated text" })
+    try {
+      expect(await databaseNames(legacyPrefix)).toEqual(legacyDatabases)
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+
+      publishAccount("A")
+      publishAccount(null)
+
+      await vi.waitFor(async () => expect(await databaseNames(legacyPrefix)).toEqual([]))
+      expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+    } finally {
+      await deleteRawDatabase(unrelatedDatabase)
+    }
+  })
+
+  it("deletes pre-existing legacy IndexedDB databases on account switch while keeping unrelated databases", async () => {
+    for (const name of legacyDatabases) {
+      await createRawDatabase(name, { id: "legacy-1", content: "private legacy text" })
+    }
+    await createRawDatabase(unrelatedDatabase, { id: "other-1", content: "unrelated text" })
+    try {
+      expect(await databaseNames(legacyPrefix)).toEqual(legacyDatabases)
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+
+      publishAccount("A")
+      publishAccount("B")
+
+      await vi.waitFor(async () => expect(await databaseNames(legacyPrefix)).toEqual([]))
+      expect(purgeOfflineDatabase).toHaveBeenCalledOnce()
+      expect(await databaseNames(unrelatedDatabase)).toEqual([unrelatedDatabase])
+    } finally {
+      await deleteRawDatabase(unrelatedDatabase)
+    }
   })
 })
 

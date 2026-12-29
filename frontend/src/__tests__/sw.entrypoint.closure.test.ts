@@ -20,11 +20,8 @@ const mocks = vi.hoisted(() => ({
   readPendingNavigations: vi.fn(),
   storePendingReport: vi.fn(),
   readPendingReports: vi.fn(),
-  storePendingMutation: vi.fn(),
-  readPendingMutations: vi.fn(),
   processPendingNavigations: vi.fn(),
   processPendingReports: vi.fn(),
-  processPendingMutations: vi.fn(),
   sanitizeReportPayload: vi.fn(),
 }))
 
@@ -48,11 +45,8 @@ vi.mock("../sw/offline", () => ({
   readPendingNavigations: mocks.readPendingNavigations,
   storePendingReport: mocks.storePendingReport,
   readPendingReports: mocks.readPendingReports,
-  storePendingMutation: mocks.storePendingMutation,
-  readPendingMutations: mocks.readPendingMutations,
   processPendingNavigations: mocks.processPendingNavigations,
   processPendingReports: mocks.processPendingReports,
-  processPendingMutations: mocks.processPendingMutations,
   sanitizeReportPayload: mocks.sanitizeReportPayload,
 }))
 vi.mock("../sw/precaching", () => ({ initPrecaching: mocks.initPrecaching }))
@@ -148,8 +142,6 @@ describe("service-worker entrypoint", () => {
       processAllQueues: mocks.processOfflineQueues,
       handleMediaRequest: mocks.handleMediaRequest,
     })
-    expect(module.queueStores.storePendingMutation).toBe(mocks.storePendingMutation)
-    expect(module.queueProcessors.processPendingMutations).toBe(mocks.processPendingMutations)
     expect(module.queueSanitizers.sanitizeReportPayload).toBe(mocks.sanitizeReportPayload)
   })
 
@@ -444,16 +436,11 @@ describe("service-worker entrypoint", () => {
     expect(mocks.clearSessionCaches).not.toHaveBeenCalled()
   })
 
-  it.each([
-    "news-interaction:sync",
-    "navigation-sync",
-    "sync-offline-mutations",
-    "offline-mutations-sync",
-  ])("processes the %s background-sync tag", async (tag) => {
+  it("processes the sync-offline-mutations background-sync tag", async () => {
     await loadServiceWorker()
     const waitUntil = vi.fn()
 
-    listeners.get("sync")?.({ tag, waitUntil })
+    listeners.get("sync")?.({ tag: "sync-offline-mutations", waitUntil })
 
     expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
   })

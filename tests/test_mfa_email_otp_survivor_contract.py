@@ -1407,7 +1407,7 @@ async def test_delivery_completion_requires_exactly_one_row_and_forwards_rendere
     assert "mfa_email_deliveries.id !=" not in where_clause
     assert "mfa_email_deliveries.lease_token =" in where_clause
     compiled_completion = completion.compile(dialect=postgresql.dialect())
-    assert compiled_completion.params["sent_at"] == NOW
+    assert compiled_completion.params["shredded_at"] == NOW
 
 
 @pytest.mark.asyncio

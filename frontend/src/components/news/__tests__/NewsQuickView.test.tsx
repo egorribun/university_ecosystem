@@ -38,7 +38,8 @@ describe("NewsQuickView — content beyond the card", () => {
 
     expect(translation.useTranslation).toHaveBeenCalledWith(["news"])
     expect(screen.getByText("news:meta.published").tagName).toBe("DT")
-    const published = screen.getByText("January 15, 2026 at 01:00 PM")
+    // The English version reads the 24-hour clock too (owner decision 174).
+    const published = screen.getByText("January 15, 2026 at 13:00")
     expect(published.tagName).toBe("TIME")
     expect(published).toHaveAttribute("dateTime", CREATED_AT)
   })

@@ -248,10 +248,6 @@ vi.mock("@/hooks/useScheduleURLSync", () => ({
   useScheduleURLSync: vi.fn(),
 }))
 
-vi.mock("@/hooks/useLessonNotes", () => ({
-  useLessonNotesMap: () => new Map<string, boolean>(),
-}))
-
 vi.mock("@/hooks/useScrollToElement", () => ({
   useScrollToElement: vi.fn(),
 }))
@@ -350,7 +346,6 @@ describe("Schedule page part 2", () => {
     harness.reset(createInitialFixtureState())
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -362,7 +357,6 @@ describe("Schedule page part 2", () => {
     vi.restoreAllMocks()
     useScheduleUIStore.setState({
       weekOffset: 0,
-      viewMode: "week",
       hiddenWeekdays: [],
       showPastLessons: true,
       compactMode: false,
@@ -372,7 +366,7 @@ describe("Schedule page part 2", () => {
   it("sets the SEO document title, landmark region label, and exact week/parity announcements", () => {
     render(<MountedSchedule />)
 
-    expect(document.title).toBe(`${enSchedule.title.default} | University Ecosystem`)
+    expect(document.title).toBe(`${enSchedule.title.default} | GUU Ecosystem`)
     expect(screen.getByRole("region", { name: enSchedule.title.default })).toBeInTheDocument()
 
     const weekStatus = getPoliteWeekStatus()

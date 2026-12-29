@@ -860,11 +860,7 @@ class TestProcessPushResults:
             yield db_session
 
         with patch("app.services.webpush.async_session", _fake_session):
-            with patch(
-                "app.services.webpush._ensure_async_sessionmaker",
-                new_callable=AsyncMock,
-            ):
-                await process_push_results(results)
+            await process_push_results(results)
 
         # Verify deleted
         row = (
@@ -900,11 +896,7 @@ class TestProcessPushResults:
             yield db_session
 
         with patch("app.services.webpush.async_session", _fake_session):
-            with patch(
-                "app.services.webpush._ensure_async_sessionmaker",
-                new_callable=AsyncMock,
-            ):
-                await process_push_results(results)
+            await process_push_results(results)
 
         # Re-query to see updated value
         row = (
@@ -918,12 +910,12 @@ class TestProcessPushResults:
     async def test_empty_results_noop(self):
         """Empty results list does nothing."""
         with patch(
-            "app.services.webpush._ensure_async_sessionmaker",
+            "app.services.webpush._apply_push_result_side_effects",
             new_callable=AsyncMock,
-        ) as ensure_sessionmaker:
+        ) as apply_side_effects:
             assert (await process_push_results([])) is None
 
-        ensure_sessionmaker.assert_not_awaited()
+        apply_side_effects.assert_not_awaited()
 
 
 # ---------------------------------------------------------------------------

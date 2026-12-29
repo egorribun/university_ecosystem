@@ -51,7 +51,6 @@ async def test_default_hibp_policy_through_registration_http(
     )
     values.update(
         environment=environment,
-        elasticsearch_password=secrets.token_urlsafe(32),
         password_hibp_api_url=str(synthetic_url),
         _env_file=None,
     )

@@ -9,7 +9,7 @@ import weakref
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from io import BytesIO
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
 from typing import Literal
 from urllib.parse import unquote
 
@@ -384,7 +384,8 @@ def _sanitize_path_input(path: str) -> str:
         raise ValueError(f"Invalid path: {exc}") from exc
 
     # Step 4: Reject paths that contain `..` components.
-    # Absolute URL paths like /static/... are allowed — _validate_path_within_base
+    # Absolute URL paths like /static/... are allowed —
+    # StaticFSStorage._resolve_validated_path (app/services/storage.py:172-194)
     # enforces the filesystem boundary as a second-line defence.
     # PurePosixPath.parts includes '..' literally (no filesystem resolution).
     for part in normalized.parts:
@@ -399,28 +400,10 @@ def _sanitize_path_input(path: str) -> str:
     if "\\" in path or "\\" in decoded:
         raise ValueError("Backslash in path not allowed")
 
-    # Return the raw (but decoded) path — the caller's _validate_path_within_base
-    # does a full .resolve() + relative_to() check as a second line of defence.
+    # Return the raw (but decoded) path — StaticFSStorage._resolve_validated_path
+    # (app/services/storage.py:172-194) does a full .resolve() + is_relative_to()
+    # check as a second line of defence.
     return decoded
-
-
-def _validate_path_within_base(base_dir: Path, rel_path: Path) -> Path:
-    """
-    Validate that the resolved path stays within base_dir.
-    Prevents path traversal attacks (e.g., using '../' to escape).
-    """
-    # Resolve to absolute path to handle any '..' or '.' in the path
-    # Safe: input is pre-validated by _sanitize_path_input (no "..", null bytes, etc.)
-    full_path = (base_dir / rel_path).resolve()  # lgtm[py/path-injection]
-    base_resolved = base_dir.resolve()
-
-    # Check that the resolved path is within the base directory
-    try:
-        full_path.relative_to(base_resolved)
-    except ValueError as exc:
-        raise ValueError(f"Path traversal attempt detected: {rel_path}") from exc
-
-    return full_path
 
 
 def _process_image(

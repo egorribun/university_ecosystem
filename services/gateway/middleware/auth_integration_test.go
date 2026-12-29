@@ -48,7 +48,7 @@ func startRedisContainerForAuth(t *testing.T) *redis.Client {
 // the XFetch probabilistic refresh path end-to-end:
 //
 //	verifySession (auth.go:512) → checkL1Cache (auth.go:467) →
-//	  shouldRefreshProbabilistic (auth.go:450) → l1ProbRefreshes.Inc → forced miss
+//	  shouldRefreshProbabilistic (auth.go:450) → forced miss
 //	  → checkSessionInRedis → cache write with storedAt = time.Now() (auth.go:502)
 //
 // This integration tier complements TestShouldRefreshProbabilistic_BoundaryAndStatistical
@@ -57,7 +57,7 @@ func startRedisContainerForAuth(t *testing.T) *redis.Client {
 //     checkSessionInRedis (auth.go:502)
 //   - checkL1Cache invokes shouldRefreshProbabilistic on the real LRU's stored
 //     entry
-//   - the metric l1ProbRefreshes increments through the real call chain
+//   - a refreshed entry is counted as neither a cache hit nor a cache miss
 //
 // Uses an L1 TTL of 500ms (large enough that Windows/Docker timing jitter is
 // a small fraction of the remaining-time budget). After 400ms of sleep (80% of
@@ -105,7 +105,6 @@ func TestIntegration_L1CacheXFetchProbabilisticRefresh(t *testing.T) {
 	}
 
 	// Capture metric counters at baseline.
-	beforeRefreshes := testutil.ToFloat64(l1ProbRefreshes)
 	beforeMisses := testutil.ToFloat64(l1Misses)
 
 	// Round 1: warm the L1 cache. Each verifySession call:
@@ -126,16 +125,21 @@ func TestIntegration_L1CacheXFetchProbabilisticRefresh(t *testing.T) {
 
 	// Round 2: same sessions, different cache state. checkL1Cache finds the
 	// entry, calls shouldRefreshProbabilistic, and probabilistically returns
-	// "miss" (forcing a Redis re-check + l1ProbRefreshes++). Per math:
+	// "miss" (forcing a Redis re-check that no counter records). Per math:
 	//   refresh probability = e^(-remaining/ttl) = e^(-100/500) ≈ 81.9%
 	// Expect ~82 of 100 trials to refresh. Bounds 30 < delta <= 100 are
 	// loose enough to absorb timing jitter while still catching wiring
 	// regressions (delta near 0 would mean the XFetch path never fired).
+	roundHits := testutil.ToFloat64(l1Hits)
+	roundMisses := testutil.ToFloat64(l1Misses)
 	for i := 0; i < sessionCount; i++ {
-		_, _, _ = m.verifySession(ctx, fmt.Sprintf("test-%d", i), true) //nolint:errcheck // probabilistic counter is the assertion
+		_, _, _ = m.verifySession(ctx, fmt.Sprintf("test-%d", i), true) //nolint:errcheck // the counters are the assertion
 	}
 
-	delta := int(testutil.ToFloat64(l1ProbRefreshes) - beforeRefreshes)
+	// Each lookup ends as a hit, a miss or an early refresh; count the third.
+	delta := sessionCount -
+		int(testutil.ToFloat64(l1Hits)-roundHits) -
+		int(testutil.ToFloat64(l1Misses)-roundMisses)
 	require.Greater(t, delta, 30,
 		"expected >30 probabilistic refreshes near expiry (math says ~82), got %d — XFetch wiring may be broken", delta)
 	require.LessOrEqual(t, delta, sessionCount,

@@ -134,7 +134,6 @@ def test_accept_language_quality_parameter_name_is_case_insensitive(
 @pytest.mark.parametrize(
     ("resource", "expected_by_locale"),
     [
-        ("Group", {"en": "Group not found", "ru": "Группа не найдена"}),
         ("image", {"en": "Image not found", "ru": "Изображение не найдено"}),
         ("endpoint", {"en": "Endpoint not found", "ru": "Эндпоинт не найден"}),
         ("message", {"en": "Message not found", "ru": "Сообщение не найдено"}),

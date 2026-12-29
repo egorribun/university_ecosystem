@@ -169,8 +169,6 @@ def test_proof_input_paths_match_pull_request_filter(path: str) -> None:
         "frontend.Dockerfile",
         "docs/README.md",
         "README.md",
-        "Dockerfile.test",
-        "Dockerfile.test.dockerignore",
         "go.work",
         "scripts/dev/check.py",
         ".agents/plugins/university-ecosystem/skills/go-and-docker-stack/SKILL.md",

@@ -11,15 +11,14 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-@pytest.mark.parametrize("operation", ["detect", "batch", "slot"])
 @pytest.mark.parametrize("callback", ["len", "iter", "getitem"])
-def test_schedule_extraction_can_reenter_from_sequence(operation, callback):
+def test_schedule_extraction_can_reenter_from_sequence(callback):
     script = textwrap.dedent(
         """
         import sys
         import rust_ext
 
-        operation, callback = sys.argv[1:]
+        callback = sys.argv[1]
         target = rust_ext.ScheduleItem("monday", 0, 3600, "both")
         calls = []
 
@@ -43,12 +42,7 @@ def test_schedule_extraction_can_reenter_from_sequence(operation, callback):
                     raise IndexError(index)
                 return target
 
-        if operation == "detect":
-            assert len(rust_ext.detect_conflicts(target, Sequence())) == 1
-        elif operation == "batch":
-            assert rust_ext.batch_detect_conflicts(Sequence()) == []
-        else:
-            assert rust_ext.find_optimal_slot(60, Sequence(), []) is None
+        assert len(rust_ext.detect_conflicts(target, Sequence())) == 1
         assert calls == [callback], calls
         # A completed callback must leave subsequent calls usable.
         assert rust_ext.detect_conflicts(target, []) == []
@@ -58,7 +52,7 @@ def test_schedule_extraction_can_reenter_from_sequence(operation, callback):
     # A deadlock in native code cannot be interrupted reliably by a pytest
     # thread timeout; an isolated child is forcibly reaped by subprocess.run.
     result = subprocess.run(  # noqa: S603 - fixed interpreter and literal test script
-        [sys.executable, "-c", script, operation, callback],
+        [sys.executable, "-c", script, callback],
         capture_output=True,
         text=True,
         timeout=15,
@@ -79,9 +73,6 @@ def test_concurrent_native_calls_use_owned_schedule_snapshots():
 
         def evaluate(_):
             assert len(rust_ext.detect_conflicts(item, shared)) == 40
-            assert len(rust_ext.batch_detect_conflicts(shared)) == 780
-            slot = rust_ext.find_optimal_slot(60, shared, [("tuesday", [9])])
-            assert slot is not None and slot.weekday == "tuesday"
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             list(pool.map(evaluate, range(16)))
@@ -103,17 +94,12 @@ def test_concurrent_native_calls_use_owned_schedule_snapshots():
 def test_native_wrappers_extract_owned_values_before_detaching():
     """Bind the Python runtime regressions to the native FFI ownership boundary."""
     source = (ROOT / "native/rust_ext/src/lib.rs").read_text(encoding="utf-8")
-    for name, variables in (
-        ("detect_conflicts_py", ("target", "existing")),
-        ("batch_detect_conflicts_py", ("items",)),
-        ("find_optimal_slot_py", ("existing_schedule", "available_blocks")),
-    ):
-        start = source.index(f"fn {name}(")
-        body = source[start : source.index("\n}\n", start)]
-        detach = body.index("py.detach(")
-        for variable in variables:
-            assert body.index(f"{variable}.extract()?") < detach
-        assert ".lock()" not in body
+    start = source.index("fn detect_conflicts_py(")
+    body = source[start : source.index("\n}\n", start)]
+    detach = body.index("py.detach(")
+    for variable in ("target", "existing"):
+        assert body.index(f"{variable}.extract()?") < detach
+    assert ".lock()" not in body
     assert "SCHEDULE_ITEM_EXTRACT_LOCK" not in source
 
 

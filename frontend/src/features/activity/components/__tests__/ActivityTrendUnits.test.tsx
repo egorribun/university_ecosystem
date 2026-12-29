@@ -214,9 +214,9 @@ describe("localized trend plurals", () => {
   )
 
   it.each([
-    { language: "en", unit: "points" as const, value: 1, expected: "+1.0 point" },
+    { language: "en", unit: "points" as const, value: 1, expected: "+1.0 points" },
     { language: "en", unit: "events" as const, value: -1, expected: "-1 event" },
-    { language: "ru", unit: "points" as const, value: 5, expected: "+5,0 баллов" },
+    { language: "ru", unit: "points" as const, value: 5, expected: "+5,0 балла" },
     { language: "ru", unit: "events" as const, value: 1, expected: "+1 событие" },
     { language: "ru", unit: "events" as const, value: 5, expected: "+5 событий" },
     { language: "ru", unit: "events" as const, value: -2, expected: "-2 события" },

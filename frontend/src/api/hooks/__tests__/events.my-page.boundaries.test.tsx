@@ -104,6 +104,19 @@ describe("My Events page request", () => {
     client.clear()
   })
 
+  it("reloads the page when the events queries are invalidated", async () => {
+    const spy = stubPageRequest({ status: 200, data: firstPage() })
+    const { client, wrapper } = makeWrapper()
+    const { result } = renderHook(() => useMyEventsPageQuery(params), { wrapper })
+    await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+    // Registering for an event invalidates this prefix.
+    await act(() => client.invalidateQueries({ queryKey: ["events"] }))
+
+    expect(spy).toHaveBeenCalledTimes(2)
+    client.clear()
+  })
+
   it.each([
     ["a status of 300", { status: 300, data: firstPage() }, "Unexpected my-events page status"],
     ["no status", { data: firstPage() }, "Unexpected my-events page status"],
@@ -258,6 +271,27 @@ describe("My Events page ownership", () => {
     expect(result.current.status).toBe("pending")
     expect(result.current.fetchStatus).toBe("idle")
     expect(spy).not.toHaveBeenCalled()
+    client.clear()
+  })
+
+  it("accepts a full page of 12 events and refetches on remount even with infinite staleTime", async () => {
+    const fullItems = Array.from({ length: 12 }, (_, index) => makeEvent(`event-${index}`))
+    const spy = stubPageRequest({ status: 200, data: firstPage({ items: fullItems }) })
+    const { client, wrapper } = makeWrapper()
+
+    const first = renderHook(() => useMyEventsPageQuery(params, { staleTime: Infinity }), {
+      wrapper,
+    })
+    await waitFor(() => expect(first.result.current.isSuccess).toBe(true))
+    expect(first.result.current.data?.items).toHaveLength(12)
+    expect(spy).toHaveBeenCalledTimes(1)
+
+    first.unmount()
+    const second = renderHook(() => useMyEventsPageQuery(params, { staleTime: Infinity }), {
+      wrapper,
+    })
+    await waitFor(() => expect(spy).toHaveBeenCalledTimes(2))
+    expect(second.result.current.data?.items).toHaveLength(12)
     client.clear()
   })
 })

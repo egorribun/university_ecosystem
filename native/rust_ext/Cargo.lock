@@ -740,7 +740,6 @@ dependencies = [
  "hmac",
  "proptest",
  "pyo3",
- "rayon",
  "sha2",
  "subtle",
  "time",

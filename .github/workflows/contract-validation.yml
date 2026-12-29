@@ -227,8 +227,12 @@ jobs:
           timeout --kill-after=2s 10s \
             uv run --frozen --no-sync python "$harness" fixture \
             > "$fixture_dir/tests.json"
+          timeout --kill-after=2s 10s \
+            uv run --frozen --no-sync python "$harness" long-fixture \
+            > "$fixture_dir/long-tests.json"
           chmod 755 "$fixture_dir"
-          chmod 644 "$fixture_dir/rules.json" "$fixture_dir/tests.json"
+          chmod 644 "$fixture_dir/rules.json" "$fixture_dir/tests.json" \
+            "$fixture_dir/long-tests.json"
 
           if ! timeout --kill-after=2s 5s \
             docker image inspect "$image" > /dev/null 2>&1; then
@@ -243,7 +247,7 @@ jobs:
             --mount "type=bind,source=$fixture_dir,target=/fixtures,readonly" \
             --workdir=/fixtures \
             --entrypoint=/bin/promtool \
-            "$image" test rules tests.json > /dev/null
+            "$image" test rules tests.json long-tests.json > /dev/null
 
           container_id="$(cat "$fixture_dir/container.cid")"
           if [[ ! "$container_id" =~ ^[0-9a-f]{64}$ ]]; then

@@ -95,7 +95,7 @@ describe("while the push code cannot be fetched", () => {
     const { result, setUser } = renderApi(null)
 
     await act(async () => {
-      await expect(result.current.login("a@b.dev", "pw")).resolves.toBeNull()
+      await expect(result.current.login("a@b.dev", "pw")).resolves.toBe("signed-in")
     })
 
     expect(setUser).toHaveBeenCalledWith(account)

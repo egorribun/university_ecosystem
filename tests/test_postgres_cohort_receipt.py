@@ -79,6 +79,12 @@ SCHEDULE_CASES = (
 )
 
 
+LANGUAGE_CASES = (
+    "test_a_mail_job_reads_the_owners_language_without_a_request",
+    "test_a_sign_in_stores_its_language_only_inside_the_accounts_tenant",
+)
+
+
 # Held by the receipt in a second table, outside the counted cohort.
 CLEANUP_CLASS = "tests.integration.test_event_image_cleanup_postgres"
 _OUTLIVES = "test_event_image_outlives_its_event_only_while_another_record_shows_it"
@@ -125,6 +131,7 @@ def receipt():
                 *ADMIN_CASES,
                 *WEEKLY_CASES,
                 *SCHEDULE_CASES,
+                *LANGUAGE_CASES,
             )
         for name in names:
             ElementTree.SubElement(root, "testcase", classname=classname, name=name)
@@ -150,18 +157,34 @@ def test_tenant_cohort_preserves_all_previous_names_and_adds_exact_mfa_cases():
         *ADMIN_CASES,
         *WEEKLY_CASES,
         *SCHEDULE_CASES,
+        *LANGUAGE_CASES,
     )
-    assert sum(map(len, expected.values())) == 86
+    assert sum(map(len, expected.values())) == 88
+
+
+def test_receipt_names_every_proof_of_its_modules():
+    """A proof that joins or leaves a module must join or leave the receipt too."""
+    _, expected = validator()
+    for classname, names in (expected | {CLEANUP_CLASS: CLEANUP_CASES}).items():
+        module = ROOT / f"{classname.replace('.', '/')}.py"
+        defined = {
+            node.name
+            for node in ast.parse(module.read_text(encoding="utf-8")).body
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+            and node.name.startswith("test_")
+        }
+        assert {name.partition("[")[0] for name in names} == defined, classname
 
 
 def test_complete_expanded_postgres_receipt_passes(tmp_path, monkeypatch, capsys):
     source, root = receipt()
     execute(source, root, tmp_path, monkeypatch)
-    assert capsys.readouterr().out == "INTEGRATION_POSTGRES_COHORT_VERIFIED_PASS 86\n"
+    assert capsys.readouterr().out == "INTEGRATION_POSTGRES_COHORT_VERIFIED_PASS 88\n"
 
 
 @pytest.mark.parametrize(
-    "name", (*MFA_CASES, *ADMIN_CASES, *WEEKLY_CASES, *SCHEDULE_CASES)
+    "name",
+    (*MFA_CASES, *ADMIN_CASES, *WEEKLY_CASES, *SCHEDULE_CASES, *LANGUAGE_CASES),
 )
 @pytest.mark.parametrize(
     "mutation",
@@ -199,7 +222,7 @@ def test_same_length_duplicate_cannot_replace_missing_mfa_case(tmp_path, monkeyp
     source, root = receipt()
     cases = [case for case in root if case.get("classname") == TENANT_CLASS]
     cases[-1].set("name", cases[-2].get("name"))
-    assert len(cases) == 49
+    assert len(cases) == 51
     with pytest.raises(SystemExit, match=TENANT_CLASS):
         execute(source, root, tmp_path, monkeypatch)
 

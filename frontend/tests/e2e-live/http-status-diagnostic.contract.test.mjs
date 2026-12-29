@@ -247,7 +247,6 @@ test("HTTP diagnostics emit only fixed project/check labels and integer status b
         "admin-users",
         "admin-feature-flags",
         "admin-feature-flags-ui",
-        "admin-notifications-queue",
         "password-reset-replay",
         "auth-login",
         "auth-logout",

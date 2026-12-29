@@ -72,7 +72,6 @@ def _configure_runtime_environment(*, include_idempotency):
             "INTERNAL_AUTH_TOKEN",
             "SPICEDB_PRESHARED_KEY",
             "WS_HUB_INTERNAL_SECRET",
-            "ELASTICSEARCH_PASSWORD",
         )
     }
     generated.update(
@@ -90,8 +89,6 @@ def _configure_runtime_environment(*, include_idempotency):
             "TRUSTED_PROXIES": "10.0.0.0/8",
             "EVENT_FILE_SCANNER_ENABLED": "true",
             "EVENT_FILE_SCANNER_HOST": "clamd.alembic-isolation.invalid",
-            "MINIO_SECURE": "true",
-            "ELASTICSEARCH_URL": "https://search.alembic-isolation.invalid",
             "SMTP_HOST": "relay.alembic-isolation.invalid",
             "SMTP_PORT": "587",
             "SMTP_SECURITY": "starttls",

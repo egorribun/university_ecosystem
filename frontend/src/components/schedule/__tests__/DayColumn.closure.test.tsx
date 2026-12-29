@@ -3,7 +3,6 @@ import { resolve } from "node:path"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import type { ReactNode } from "react"
 import postcss from "postcss"
 
 vi.mock("react-i18next", () => ({
@@ -11,50 +10,6 @@ vi.mock("react-i18next", () => ({
     t: (key: string) => key,
     i18n: { language: "en", changeLanguage: () => Promise.resolve() },
   }),
-}))
-
-vi.mock("@dnd-kit/core", () => ({
-  closestCenter: vi.fn(),
-  DndContext: ({
-    children,
-    onDragEnd,
-  }: {
-    children: ReactNode
-    onDragEnd: (event: unknown) => void
-  }) => (
-    <div>
-      {children}
-      <button
-        type="button"
-        data-testid="drag-no-over"
-        onClick={() => onDragEnd({ active: { id: "l1" }, over: null })}
-      />
-      <button
-        type="button"
-        data-testid="drag-same"
-        onClick={() => onDragEnd({ active: { id: "l1" }, over: { id: "l1" } })}
-      />
-      <button
-        type="button"
-        data-testid="drag-known"
-        onClick={() => onDragEnd({ active: { id: "l1" }, over: { id: "l2" } })}
-      />
-      <button
-        type="button"
-        data-testid="drag-first"
-        onClick={() => onDragEnd({ active: { id: "l2" }, over: { id: "l1" } })}
-      />
-      <button
-        type="button"
-        data-testid="drag-unknown"
-        onClick={() => onDragEnd({ active: { id: "l1" }, over: { id: "missing" } })}
-      />
-    </div>
-  ),
-}))
-vi.mock("@dnd-kit/sortable", () => ({
-  SortableContext: ({ children }: { children: ReactNode }) => <>{children}</>,
-  verticalListSortingStrategy: {},
 }))
 
 vi.mock("@/components/schedule/LessonCard", () => ({
@@ -66,37 +21,9 @@ vi.mock("@/components/schedule/LessonCard", () => ({
         aria-current={props.isCurrent ? "time" : undefined}
         data-progress={String(props.currentProgress ?? 0)}
         data-current={props.isCurrent ? "true" : "false"}
-        data-draggable="false"
       >
         <span>{lesson.subject}</span>
         {Boolean(props.isConflict) && <span>schedule:lesson.conflict</span>}
-        {Boolean(props.hasNote) && <span title="schedule:notes.hasNote">note</span>}
-        {Boolean(props.canEdit) && (
-          <button
-            type="button"
-            aria-label="schedule:aria.deleteLesson"
-            onClick={props.onDelete as () => void}
-          >
-            delete
-          </button>
-        )}
-      </div>
-    )
-  },
-}))
-vi.mock("@/components/schedule/DraggableLessonCard", () => ({
-  DraggableLessonCard: (props: Record<string, unknown>) => {
-    const lesson = props.lesson as { id: string; subject: string }
-    return (
-      <div
-        id={`lesson-card-${lesson.id}`}
-        data-progress={String(props.currentProgress ?? 0)}
-        data-current={props.isCurrent ? "true" : "false"}
-        data-draggable="true"
-      >
-        <span>{lesson.subject}</span>
-        {Boolean(props.isConflict) && <span>schedule:lesson.conflict</span>}
-        {Boolean(props.hasNote) && <span title="schedule:notes.hasNote">note</span>}
         {Boolean(props.canEdit) && (
           <button
             type="button"
@@ -160,7 +87,6 @@ const baseProps = {
   userRole: "teacher",
   userId: "teacher-1",
   conflictedIds: new Set(["l1"]),
-  notesMap: new Map([["l2", true]]),
   onAdd: vi.fn(),
   onLessonDelete: vi.fn(),
   onRetry: vi.fn(),
@@ -204,35 +130,23 @@ describe("DayColumn closure paths", () => {
     expect(onRetry).toHaveBeenCalledTimes(1)
   })
 
-  it("covers current-progress fallback, note/conflict/delete, and drag-end guards", async () => {
-    const user = userEvent.setup()
+  it("covers current-progress fallback, conflict/delete, and break marker", () => {
     const onDeleteLesson = vi.fn()
-    const onLessonReorder = vi.fn()
     render(
       <DayColumn
         {...baseProps}
         currentLessonId="l2"
         currentProgress={undefined}
         onLessonDelete={onDeleteLesson}
-        onLessonReorder={onLessonReorder}
       />
     )
 
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
     expect(document.getElementById("lesson-card-l2")).toHaveAttribute("data-progress", "0")
 
     fireEvent.click(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })[0]!)
     expect(onDeleteLesson).toHaveBeenCalledWith("l1")
 
-    await user.click(screen.getByTestId("drag-no-over"))
-    await user.click(screen.getByTestId("drag-same"))
-    await user.click(screen.getByTestId("drag-known"))
-    await user.click(screen.getByTestId("drag-first"))
-    await user.click(screen.getByTestId("drag-unknown"))
-    expect(onLessonReorder).toHaveBeenCalledWith("l1", 1)
-    expect(onLessonReorder).toHaveBeenCalledWith("l2", 0)
-    expect(onLessonReorder).toHaveBeenCalledTimes(2)
     expect(screen.getByText("schedule:break")).toBeInTheDocument()
     expect(document.getElementById("lesson-card-l1")).toHaveAttribute("data-current", "false")
     expect(document.getElementById("lesson-card-l2")).toHaveAttribute("data-current", "true")
@@ -302,7 +216,6 @@ describe("DayColumn closure paths", () => {
     expect(onAdd).toHaveBeenCalledTimes(1)
 
     rerender(<DayColumn {...baseProps} lessons={LESSONS} userRole="student" />)
-    expect(screen.queryByTestId("drag-known")).not.toBeInTheDocument()
     expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
     expect(screen.getByRole("tabpanel")).toHaveAttribute("id", "day-panel-monday")
 
@@ -313,33 +226,22 @@ describe("DayColumn closure paths", () => {
     expect(screen.queryByRole("button", { name: "schedule:offline.retry" })).not.toBeInTheDocument()
   })
 
-  it("offers delete and drag only on the lessons the viewer may change", () => {
+  it("offers delete only on the lessons the viewer may change", () => {
     const mixed: Lesson[] = [LESSONS[0]!, { ...LESSONS[1]!, creator_id: "teacher-2" }]
     const { rerender } = render(<DayColumn {...baseProps} lessons={mixed} />)
 
     expect(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })).toHaveLength(1)
-    expect(document.getElementById("lesson-card-l1")).toHaveAttribute("data-draggable", "true")
-    expect(document.getElementById("lesson-card-l2")).toHaveAttribute("data-draggable", "false")
 
     // A teacher on a group they did not teach, or on seeded lessons, gets no editor
     // chrome, but can still add a lesson of their own.
     const foreign = mixed.map((lesson) => ({ ...lesson, creator_id: null }))
     rerender(<DayColumn {...baseProps} lessons={foreign} />)
     expect(screen.queryByRole("button", { name: "schedule:aria.deleteLesson" })).toBeNull()
-    expect(document.getElementById("lesson-card-l1")).toHaveAttribute("data-draggable", "false")
-    expect(screen.queryByTestId("drag-known")).not.toBeInTheDocument()
     expect(screen.getByLabelText("schedule:aria.addLesson")).toBeInTheDocument()
 
     // An admin may change every lesson.
     rerender(<DayColumn {...baseProps} lessons={foreign} userRole="admin" userId="admin-1" />)
     expect(screen.getAllByRole("button", { name: "schedule:aria.deleteLesson" })).toHaveLength(2)
-  })
-
-  it("does not reorder when no reorder callback is supplied", async () => {
-    const user = userEvent.setup()
-    render(<DayColumn {...baseProps} onLessonReorder={undefined} />)
-    await user.click(screen.getByTestId("drag-known"))
-    expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
   })
 
   it("hides completion confetti after its announcement window", () => {

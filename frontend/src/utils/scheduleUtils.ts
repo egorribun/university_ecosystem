@@ -16,6 +16,22 @@ export const fmtTime = (s?: string) =>
   !s ? "" : s.length >= 16 && s[10] === "T" ? s.slice(11, 16) : s.slice(0, 5)
 
 const DAY_MS = 86_400_000
+const WEEK_MS = 7 * DAY_MS
+
+/**
+ * The Monday of the calendar week of `date`, read from its local fields, as a UTC
+ * midnight: whole weeks apart whatever the clock changes of a time zone.
+ */
+export const calendarWeekStart = (date: Date) =>
+  Date.UTC(date.getFullYear(), date.getMonth(), date.getDate() - ((date.getDay() + 6) % 7))
+
+/** The Monday of the week `weekOffset` weeks from the week of `today`. */
+export const offsetWeekStart = (today: Date, weekOffset: number) =>
+  calendarWeekStart(today) + weekOffset * WEEK_MS
+
+/** How many weeks the week of `date` lies from the week of `today`. */
+export const weekOffsetOfDate = (date: Date, today: Date) =>
+  (calendarWeekStart(date) - calendarWeekStart(today)) / WEEK_MS
 
 /**
  * ISO-8601 week number of a Gregorian calendar date (`month` counts from 0), as

@@ -18,8 +18,6 @@ type PushPrefs = {
   enableNotifications: () => Promise<void>
   disableNotifications: () => Promise<void>
   handleTopicToggle: (key: string) => () => void
-  safariIOS: boolean
-  safariGuideUrl: string
 }
 
 const state = vi.hoisted(() => ({
@@ -114,8 +112,6 @@ function createPushPrefs(overrides: Partial<PushPrefs> = {}): PushPrefs {
     enableNotifications: vi.fn(() => Promise.resolve()),
     disableNotifications: vi.fn(() => Promise.resolve()),
     handleTopicToggle: vi.fn(() => vi.fn()),
-    safariIOS: false,
-    safariGuideUrl: "https://support.apple.com/guide",
     ...overrides,
   }
 }

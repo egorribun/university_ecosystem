@@ -329,8 +329,6 @@ async def test_content_created_outbox_replay_is_idempotent(
     bus = EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
-    monkeypatch.setattr(event_handlers, "index_event_for_search", AsyncMock())
-    monkeypatch.setattr(event_handlers, "index_news_for_search", AsyncMock())
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
 
@@ -395,7 +393,7 @@ async def test_comment_outbox_process_batch_retries_and_acknowledges_durable_del
     async def acknowledge(_event):
         return None
 
-    bus.subscribe("user.created", acknowledge)
+    bus.subscribe("event.updated", acknowledge)
     bus.subscribe("news.created", acknowledge)
     bus.subscribe("notification.delivery_requested", acknowledge)
     bus.subscribe(
@@ -475,7 +473,6 @@ async def test_legacy_news_created_without_locale_reaches_notifications(
     bus = EventBus()
     monkeypatch.setattr(event_handlers, "event_bus", bus)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
-    monkeypatch.setattr(event_handlers, "index_news_for_search", AsyncMock())
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
     monkeypatch.setattr(
@@ -557,7 +554,7 @@ async def test_notification_transaction_failure_recovers_on_outbox_replay(
     async def acknowledge(_event):
         return None
 
-    bus.subscribe("user.created", acknowledge)
+    bus.subscribe("event.updated", acknowledge)
     bus.subscribe("notification.delivery_requested", acknowledge)
     bus.subscribe("news.created", event_handlers.handle_news_created_notification)
     monkeypatch.setattr(
@@ -723,17 +720,9 @@ def _owned_push_runtime(
 ) -> Iterator[None]:
     """Keep canonical result processing on this fixture's owned database."""
     monkeypatch.setattr(notifications_delivery, "_is_push_configured", lambda: True)
-    monkeypatch.setattr(webpush_module, "_Session", None)
-    monkeypatch.setattr(webpush_module, "_sync_engine", None)
-    monkeypatch.setattr(
-        webpush_module,
-        "_sync_url_cache",
-        postgres_app_database.url.set(drivername="postgresql+psycopg"),
-    )
     try:
         yield
     finally:
-        # These globals were isolated above; never dispose the pre-existing engine.
         webpush_module.cleanup()
 
 
@@ -950,7 +939,7 @@ async def test_delivery_outbox_partial_failure_commits_before_recipient_retry(
 
     monkeypatch.setattr(webpush_module, "_send_push_async", fake_provider)
     bus = EventBus()
-    bus.subscribe("user.created", event_handlers.handle_user_created)
+    bus.subscribe("event.updated", event_handlers.acknowledge_audit_only_event)
     bus.subscribe(
         NotificationsRequested.EVENT_TYPE, event_handlers.handle_notifications_requested
     )
@@ -1328,7 +1317,7 @@ async def test_content_outbox_restores_tenant_scope(
     monkeypatch.setattr(event_handlers, "async_session", harness.sessions)
     monkeypatch.setattr(outbox_module, "async_session", harness.sessions)
     bus = EventBus()
-    bus.subscribe("user.created", event_handlers.handle_user_created)
+    bus.subscribe("event.updated", event_handlers.acknowledge_audit_only_event)
     bus.subscribe(event_type, handler)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     worker_scope = {"A": str(tenant_a_id), "empty": "", "B": str(tenant_b_id)}[
@@ -1535,7 +1524,7 @@ async def test_legacy_null_tenant_content_ignores_worker_ambient_scope(
     monkeypatch.setattr(event_handlers, "async_session", harness.sessions)
     monkeypatch.setattr(outbox_module, "async_session", harness.sessions)
     bus = EventBus()
-    bus.subscribe("user.created", event_handlers.handle_user_created)
+    bus.subscribe("event.updated", event_handlers.acknowledge_audit_only_event)
     bus.subscribe(event_type, handler)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     prior_tenant = tenant_context.tenant_id_ctx.get()
@@ -1790,7 +1779,7 @@ async def test_unscoped_missing_content_retains_retry_and_dlq_evidence(
     monkeypatch.setattr(event_handlers, "async_session", harness.sessions)
     monkeypatch.setattr(outbox_module, "async_session", harness.sessions)
     bus = EventBus()
-    bus.subscribe("user.created", event_handlers.handle_user_created)
+    bus.subscribe("event.updated", event_handlers.acknowledge_audit_only_event)
     bus.subscribe(event_type, handler)
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     worker = outbox_module.OutboxWorker(batch_size=100, max_retries=2)
@@ -1904,7 +1893,7 @@ def _grade_delivery_harness(
     monkeypatch.setattr(webpush_module, "async_session", observed_processor_sessions)
     monkeypatch.setattr(event_handlers, "async_session", real_sessions)
     bus = EventBus()
-    bus.subscribe("user.created", event_handlers.handle_user_created)
+    bus.subscribe("event.updated", event_handlers.acknowledge_audit_only_event)
     bus.subscribe("GRADE_ASSIGNED", event_handlers.acknowledge_audit_only_event)
     bus.subscribe(
         NotificationsRequested.EVENT_TYPE, event_handlers.handle_notifications_requested
@@ -1972,6 +1961,7 @@ async def _assert_grade_commit_and_replay(
             assert audit.metadata_ == {
                 "actor_id": str(teacher_id),
                 "_audit_signature_version": 2,
+                "_audit_head_mark": 1,
             }
             assert audit.hash is not None and len(audit.hash) == 64
             request = by_type[NotificationsRequested.EVENT_TYPE]

@@ -4,7 +4,7 @@ Adds REST POST /chats/{id}/typing because the frontend WS connects to ws-hub, wh
 allowedMessageTypes drops "typing" at its parse boundary — so typing can't relay
 peer-to-peer over the socket. The endpoint does participant authz + broadcast_to_chat
 (the bridge → ws-hub fan-out). Covers:
-  - a participant broadcasts the typing frame (exclude_user_id = self; correct shape);
+  - a participant broadcasts the typing frame (correct shape);
   - user_name resolution: profile.full_name when usable, else a neutral label;
   - a non-participant → forbidden, NO broadcast.
 
@@ -89,7 +89,6 @@ class TestBroadcastTyping:
         assert frame["chat_id"] == str(chat_id)
         assert frame["user_id"] == str(user.id)
         assert frame["user_name"] == "Alice"
-        assert kwargs["exclude_user_id"] == user.id
         assert kwargs["db_session"] is uow.session
 
     @pytest.mark.asyncio
@@ -123,7 +122,6 @@ class TestBroadcastTyping:
         assert frame["user_id"] == str(user.id)
         assert set(frame) == {"type", "chat_id", "user_id", "user_name"}
         uow.chats.check_participant.assert_awaited_once_with(chat_id, user.id)
-        assert broadcast.await_args.kwargs["exclude_user_id"] == user.id
         assert broadcast.await_args.kwargs["db_session"] is uow.session
 
     @pytest.mark.asyncio

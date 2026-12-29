@@ -1,5 +1,5 @@
 import { expectInlineStyle, expectInlineStyleAbsent } from "@/tests/helpers/expectInlineStyle"
-import { act, fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
@@ -42,7 +42,6 @@ const translations: Record<string, string> = {
   "system:notificationsBell.clearConfirm": "They can't be restored.",
   "common:buttons.delete": "Delete",
   "common:buttons.cancel": "Cancel",
-  "system:notificationsBell.loading": "Loading…",
   "system:notificationsBell.empty": "Nothing yet",
   "system:notificationsBell.error": "Error loading notifications",
   "system:notificationsBell.markRead": "Mark as read",
@@ -1627,7 +1626,7 @@ describe("NotificationsBell", () => {
       await user.click(screen.getByTitle("Clear"))
       // One click only asks: nothing is deleted before the confirmation.
       expect(clearAll).not.toHaveBeenCalled()
-      await user.click(screen.getByRole("button", { name: "Delete" }))
+      await user.click(await screen.findByRole("button", { name: "Delete" }))
 
       expect(clearAll).toHaveBeenCalledTimes(1)
       // onSuccess callback flips isOpen → false, unmounting the dropdown
@@ -1657,6 +1656,9 @@ describe("NotificationsBell", () => {
         render(<NotificationsBell />)
         await user.click(screen.getByRole("button", { name: "Open notifications" }))
         await user.click(screen.getByTitle("Clear"))
+        // The dialog is loaded when it is first asked for, then takes the focus.
+        const dialog = await screen.findByRole("alertdialog")
+        await waitFor(() => expect(dialog.contains(document.activeElement)).toBe(true))
         return { user, clearAll }
       }
 
@@ -1722,7 +1724,7 @@ describe("NotificationsBell", () => {
         await user.click(screen.getByRole("button", { name: "Open notifications" }))
         await user.click(screen.getByTitle("Clear"))
 
-        await user.click(screen.getByRole("button", { name: "Delete" }))
+        await user.click(await screen.findByRole("button", { name: "Delete" }))
 
         expect(clearAll).toHaveBeenCalledTimes(1)
         expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()

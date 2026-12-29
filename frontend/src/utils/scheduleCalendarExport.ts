@@ -8,7 +8,6 @@ import { getCampusClockParts, shiftCampusDateKey } from "@/utils/campusTimezone"
 import { calendarDateParity } from "@/utils/scheduleUtils"
 
 export interface ScheduleExportLabels {
-  title?: string
   lessonFallback?: string
   typePrefix?: string
 }

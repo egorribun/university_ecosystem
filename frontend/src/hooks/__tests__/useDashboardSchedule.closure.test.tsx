@@ -13,7 +13,6 @@ vi.mock("@/api/client", () => ({
 
 import {
   createScheduleQueryOptions,
-  prefetchDashboardSchedule,
   useDashboardSchedule,
   type DashboardLesson,
 } from "@/hooks/useDashboardSchedule"
@@ -169,17 +168,15 @@ describe("useDashboardSchedule closure", () => {
     }
   })
 
-  it("prefetches through the same query options and supports the React hook", async () => {
+  it("supports the React hook", async () => {
     mockGet.mockResolvedValue({ status: 200, data: [lesson] })
     const client = createClient()
-    await expect(prefetchDashboardSchedule(client, studentRole, "group-3")).resolves.toBeUndefined()
-    expect(mockGet).toHaveBeenCalledWith("/schedule/group-3", expect.any(Object))
-
     const { result } = renderHook(() => useDashboardSchedule(studentRole, "group-3"), {
       wrapper: ({ children }) => createElement(Wrapper, { client }, children),
     })
-    await waitFor(() => expect(result.current.isSuccess).toBe(true))
-    expect(result.current.data).toEqual([lesson])
+    await waitFor(() => expect(result.current.data).toEqual([lesson]))
+    expect(result.current.isSuccess).toBe(true)
+    expect(mockGet).toHaveBeenCalledWith("/schedule/group-3", expect.any(Object))
   })
 })
 

@@ -13,6 +13,7 @@ const mocks = vi.hoisted(() => ({
   refreshUser: vi.fn(),
   isCurrent: vi.fn(() => true),
   captureOperation: vi.fn(),
+  endExpiredSession: vi.fn(),
 }))
 
 vi.mock("react-i18next", () => ({
@@ -34,7 +35,9 @@ vi.mock("@tanstack/react-router", () => ({
   useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
     select({ location: { hash: mocks.hash, searchStr: mocks.searchStr } }),
 }))
-vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => mocks.auth }))
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({ ...mocks.auth, endExpiredSession: mocks.endExpiredSession }),
+}))
 vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))
 vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <main>{children}</main>,
@@ -66,9 +69,18 @@ beforeEach(() => {
   mocks.refreshUser.mockReset().mockResolvedValue({ id: "user-1" })
   mocks.isCurrent.mockReset().mockReturnValue(true)
   mocks.captureOperation.mockReset().mockReturnValue(mocks.isCurrent)
+  mocks.endExpiredSession.mockReset()
 })
 
 describe("EmailConfirm", () => {
+  it("offers to sign in after the change, which ends the session the server has ended", async () => {
+    render(<EmailConfirm />)
+
+    fireEvent.click(await screen.findByRole("button", { name: "auth:actions.signIn" }))
+
+    expect(mocks.endExpiredSession).toHaveBeenCalledOnce()
+  })
+
   it("confirms the mailed token once and shows the new address", async () => {
     render(<EmailConfirm />)
 
@@ -336,7 +348,10 @@ describe("EmailConfirm", () => {
   it("does not start when the session is not current at mount", async () => {
     mocks.isCurrent.mockReturnValue(false)
     render(<EmailConfirm />)
+    // The page sends after its effects have settled.
+    await act(async () => {})
 
+    expect(mocks.captureOperation).toHaveBeenCalled()
     expect(mocks.post).not.toHaveBeenCalled()
   })
 })

@@ -5,16 +5,14 @@ import json
 import uuid
 from datetime import UTC, datetime
 from hashlib import sha256
-from unittest.mock import AsyncMock, MagicMock, call, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from fastapi import FastAPI, HTTPException, Response
 from sqlalchemy.exc import IntegrityError, NoSuchTableError, SQLAlchemyError
-from starlette.websockets import WebSocketDisconnect
 
 import app.api.notifications as notifications_api
 import app.api.users as users_api
-import app.api.websocket as websocket_api
 import app.core.metrics as metrics_core
 import app.core.observability as observability_core
 
@@ -848,44 +846,27 @@ def test_record_pool_metrics():
     mock_pool.size.return_value = 10
     mock_pool.checkedout.return_value = 2
     mock_pool.overflow.return_value = 0
-    mock_pool.checkedin.return_value = 8
 
     with (
         patch("app.core.metrics.engine") as mock_engine,
         patch("app.core.metrics._DB_POOL_SIZE") as mock_size,
         patch("app.core.metrics._DB_POOL_CHECKEDOUT") as mock_checkedout,
         patch("app.core.metrics._DB_POOL_OVERFLOW") as mock_overflow,
-        patch("app.core.metrics._DB_POOL_CHECKEDIN") as mock_checkedin,
     ):
         mock_engine.sync_engine.pool = mock_pool
         metrics_core._record_pool_metrics()
         mock_size.set.assert_called_with(10.0)
         mock_checkedout.set.assert_called_with(2.0)
         mock_overflow.set.assert_called_with(0.0)
-        mock_checkedin.set.assert_called_with(8.0)
 
 
 def test_record_system_metrics():
     with (
         patch("app.core.metrics._CPU_LOAD") as mock_cpu,
-        patch("app.core.metrics._GPU_LOAD") as mock_gpu,
-        patch("app.core.metrics._load_gputil") as mock_load_gputil,
         patch("psutil.cpu_percent", return_value=45.5),
     ):
-        mock_gpu_module = MagicMock()
-        mock_gpu_obj = MagicMock()
-        mock_gpu_obj.load = 0.2
-        mock_gpu_module.getGPUs.return_value = [mock_gpu_obj]
-        mock_load_gputil.return_value = mock_gpu_module
-
         metrics_core._record_system_metrics()
         mock_cpu.set.assert_called_with(45.5)
-        mock_gpu.labels.return_value.set.assert_called_with(20.0)
-
-
-def test_load_gputil():
-    with patch("importlib.util.find_spec", return_value=None):
-        assert metrics_core._load_gputil() is None
 
 
 # =========================================================================
@@ -971,257 +952,6 @@ def test_shutdown_observability():
         observability_core.shutdown_observability()
         dummy_trace.shutdown.assert_called_once()
         dummy_meter.shutdown.assert_called_once()
-
-
-# =========================================================================
-# 7. app/api/websocket.py
-# =========================================================================
-
-
-@pytest.mark.asyncio
-async def test_stop_presence_pubsub():
-    with patch("app.api.websocket.presence_pubsub.shutdown") as mock_shutdown:
-        await websocket_api.stop_presence_pubsub()
-        mock_shutdown.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_start_presence_pubsub():
-    with patch("app.api.websocket.presence_pubsub.initialize") as mock_init:
-        await websocket_api.start_presence_pubsub()
-        mock_init.assert_called_once()
-
-
-@pytest.mark.asyncio
-async def test_get_online_users_for_user():
-    user_id = uuid.uuid4()
-    target_id1 = uuid.uuid4()
-    target_id2 = uuid.uuid4()
-
-    with (
-        patch(
-            "app.api.ws.presence._get_presence_audience",
-            AsyncMock(return_value=[target_id1, target_id2]),
-        ),
-        patch("app.api.websocket.manager") as mock_manager,
-    ):
-        mock_manager.is_online.side_effect = lambda uid: uid == target_id1
-
-        res = await websocket_api._get_online_users_for_user(user_id)
-        assert res == [target_id1]
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_rate_limit():
-    websocket = AsyncMock()
-    websocket.send_json = AsyncMock()
-
-    async def mock_receive():
-        if websocket.receive_text.call_count > 1:
-            raise Exception("break loop")
-        return "{}"
-
-    websocket.receive_text = AsyncMock(side_effect=mock_receive)
-    websocket.receive_text.call_count = 0
-
-    with patch("app.api.websocket.manager") as mock_manager:
-        mock_manager.connect = AsyncMock(return_value=True)
-        mock_manager.broadcast_presence = AsyncMock()
-        mock_manager.disconnect = AsyncMock()
-        mock_manager.check_rate_limit.return_value = False
-
-        mock_user = MagicMock()
-        mock_user.id = uuid.uuid4()
-
-        with (
-            patch(
-                "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-                AsyncMock(return_value=(mock_user, "jti", "subprotocol")),
-            ),
-            patch(
-                "app.api.websocket._resolve_user_from_ids",
-                AsyncMock(return_value=(mock_user, "jti")),
-            ),
-        ):
-            await websocket_api.websocket_chat(websocket)
-            websocket.send_json.assert_called_with(
-                {"type": "error", "message": "Rate limit exceeded"}
-            )
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_payload_too_large():
-    websocket = AsyncMock()
-    # Content is over the 32,768-code-point contract but the JSON frame remains
-    # below ws-hub's independent 60 KiB transport limit.
-    large_payload = json.dumps(
-        {"type": "message", "content": "a" * 32_769}, separators=(",", ":")
-    )
-    # A content-validation mutant can bypass the first-frame rejection and
-    # otherwise leave the route awaiting forever.  A deterministic disconnect
-    # makes that contract observable without a timeout-based test.
-    websocket.receive_text = AsyncMock(
-        side_effect=[large_payload, WebSocketDisconnect(code=1000)]
-    )
-    websocket.close = AsyncMock()
-
-    mock_user = MagicMock()
-    mock_user.id = uuid.uuid4()
-
-    with (
-        patch(
-            "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-            AsyncMock(return_value=(mock_user, "jti", "subprotocol")),
-        ),
-        patch("app.api.websocket.manager") as mock_manager,
-        patch(
-            "app.api.websocket._resolve_user_from_ids",
-            AsyncMock(return_value=(mock_user, "jti")),
-        ),
-    ):
-        mock_manager.connect = AsyncMock(return_value=True)
-        mock_manager.broadcast_presence = AsyncMock()
-        mock_manager.disconnect = AsyncMock()
-        mock_manager.check_rate_limit.return_value = True
-        await websocket_api.websocket_chat(websocket)
-        websocket.close.assert_called_with(code=1009, reason="Payload too large")
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_rejects_utf8_oversized_frame_before_json_dispatch():
-    """A frame can fit the code-point cap while exceeding the transport byte cap."""
-    websocket = AsyncMock()
-    # 16k astral code points are valid text, but encode to ~64 KiB before the
-    # small JSON envelope overhead.  The route must reject this before parsing
-    # or dispatching it, matching ws-hub's 60 KiB ingress guard.
-    large_utf8_content = "😀" * 16_000
-    frame = json.dumps(
-        {"type": "message", "content": large_utf8_content}, ensure_ascii=False
-    )
-    assert len(frame) <= 32_768
-    assert len(frame.encode("utf-8")) > 60 * 1024
-    websocket.receive_text = AsyncMock(
-        side_effect=[frame, WebSocketDisconnect(code=1000)]
-    )
-    websocket.close = AsyncMock()
-
-    mock_user = MagicMock()
-    mock_user.id = uuid.uuid4()
-
-    with (
-        patch(
-            "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-            AsyncMock(return_value=(mock_user, "jti", "subprotocol")),
-        ),
-        patch("app.api.websocket.manager") as mock_manager,
-        patch(
-            "app.api.websocket._resolve_user_from_ids",
-            AsyncMock(return_value=(mock_user, "jti")),
-        ),
-    ):
-        mock_manager.connect = AsyncMock(return_value=True)
-        mock_manager.broadcast_presence = AsyncMock()
-        mock_manager.disconnect = AsyncMock()
-        mock_manager.check_rate_limit.return_value = True
-        await websocket_api.websocket_chat(websocket)
-
-    websocket.close.assert_called_with(code=1009, reason="Payload too large")
-
-
-@pytest.mark.asyncio
-async def test_websocket_chat_malformed_json():
-    websocket = AsyncMock()
-    websocket.receive_text = AsyncMock(return_value="{invalid json")
-    websocket.send_json = AsyncMock()
-
-    async def mock_receive():
-        if websocket.receive_text.call_count > 1:
-            raise Exception("break loop")
-        return "{invalid json"
-
-    websocket.receive_text.side_effect = mock_receive
-    websocket.receive_text.call_count = 0
-
-    mock_user = MagicMock()
-    mock_user.id = uuid.uuid4()
-
-    with (
-        patch(
-            "app.api.ws.authenticator.authenticator.authenticate_upgrade",
-            AsyncMock(return_value=(mock_user, "jti", "subprotocol")),
-        ),
-        patch("app.api.websocket.manager") as mock_manager,
-        patch(
-            "app.api.websocket._resolve_user_from_ids",
-            AsyncMock(return_value=(mock_user, "jti")),
-        ),
-    ):
-        mock_manager.connect = AsyncMock(return_value=True)
-        mock_manager.broadcast_presence = AsyncMock()
-        mock_manager.disconnect = AsyncMock()
-        mock_manager.check_rate_limit.return_value = True
-        await websocket_api.websocket_chat(websocket)
-        websocket.send_json.assert_called_with(
-            {"type": "error", "message": "Invalid JSON"}
-        )
-
-
-@pytest.mark.asyncio
-async def test_notify_new_message_bounds_metrics_and_preserves_broadcast_ids() -> None:
-    from app.models.chat import Message
-
-    chat_ids = [uuid.uuid4(), uuid.uuid4()]
-    excluded_user_id = uuid.uuid4()
-    messages = [
-        Message(
-            id=uuid.uuid4(),
-            sender_id=uuid.uuid4(),
-            chat_id=chat_id,
-            content=f"message-{index}",
-        )
-        for index, chat_id in enumerate(chat_ids)
-    ]
-
-    presence = AsyncMock(side_effect=lambda user_ids: dict.fromkeys(user_ids, "live"))
-
-    with (
-        patch("app.api.websocket.build_presence_map", presence),
-        patch(
-            "app.api.websocket.serialize_message",
-            side_effect=lambda message, statuses: {
-                "id": str(message.id),
-                "sender_presence": statuses[message.sender_id],
-            },
-        ),
-        patch("app.api.websocket.metrics.record_chat_message") as record_metric,
-        patch("app.api.websocket.manager") as mock_manager,
-    ):
-        mock_manager.broadcast_to_chat = AsyncMock(return_value=1)
-        results = [
-            await websocket_api.notify_new_message(
-                message, exclude_user_id=excluded_user_id
-            )
-            for message in messages
-        ]
-
-    assert results == [1, 1]
-    record_metric.assert_has_calls([call(channel="chat"), call(channel="chat")])
-    assert record_metric.call_count == 2
-    mock_manager.broadcast_to_chat.assert_has_awaits(
-        [
-            call(
-                message.chat_id,
-                {
-                    "type": "new_message",
-                    "chat_id": message.chat_id,
-                    "message": {"id": str(message.id), "sender_presence": "live"},
-                },
-                exclude_user_id=excluded_user_id,
-            )
-            for message in messages
-        ]
-    )
-    assert mock_manager.broadcast_to_chat.await_count == 2
 
 
 # =========================================================================

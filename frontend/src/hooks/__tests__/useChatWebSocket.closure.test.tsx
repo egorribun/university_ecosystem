@@ -6,11 +6,6 @@ import api from "@/api/client"
 import type { Message, MessagesListResponse } from "@/api/chat"
 import { appendLiveMessageToCache, useChatWebSocket, WebSocketProvider } from "../useChatWebSocket"
 
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: vi.fn().mockResolvedValue({
-    messages: { upsert: vi.fn().mockResolvedValue(undefined) },
-  }),
-}))
 vi.mock("@/app/logger", () => ({ logError: vi.fn() }))
 
 class RecordingWebSocket {

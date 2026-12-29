@@ -3,20 +3,7 @@ import { describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => {
   const translationMode = { value: "empty" as "empty" | "valid" }
-  const t = vi.fn((key: string, options?: { returnObjects?: boolean }) => {
-    if (options?.returnObjects && translationMode.value === "valid") {
-      if (key === "activity:fallback.attendance.recent") {
-        return [{ date: "2026-05-01", status: "present", course: "Math" }]
-      }
-      if (key === "activity:fallback.grades.recent") {
-        return [{ date: "2026-05-01", course: "Math", score: 5, max: 5 }]
-      }
-      if (key === "activity:fallback.participation.recent") {
-        return [{ date: "2026-05-01", title: "Workshop", role: "participant" }]
-      }
-    }
-    return key
-  })
+  const t = vi.fn((key: string) => key)
 
   return {
     query: vi.fn(),

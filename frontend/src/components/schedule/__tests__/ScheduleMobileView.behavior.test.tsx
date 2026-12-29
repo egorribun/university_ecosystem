@@ -125,7 +125,6 @@ async function renderMobile(
     onDeleteLesson: vi.fn(),
     currentLesson: null,
     currentProgress: 0,
-    notesMap: new Map(),
     ...overrides,
   }
   const view = render(<ConfiguredMobileView {...props} />, {
@@ -458,13 +457,11 @@ describe("ScheduleMobileView behavior", () => {
   it("applies the live compact preference without losing selection or current-lesson status", async () => {
     await renderMobile({
       currentLesson: earlyLesson,
-      notesMap: new Map([[earlyLesson.id, true]]),
       conflictedIds: new Set([lateLesson.id]),
     })
     const currentCard = screen.getByLabelText("Linear Algebra, 09:00–10:30, A-101")
     expect(currentCard).toHaveAttribute("aria-current", "time")
     expect(screen.getByText("Dr. Ivanova")).toBeVisible()
-    expect(screen.getByTitle("Has a note")).toBeInTheDocument()
     expect(
       screen.getByLabelText("Geometry, 12:00–13:30, A-101, Schedule conflict")
     ).not.toHaveAttribute("aria-current")
@@ -472,13 +469,11 @@ describe("ScheduleMobileView behavior", () => {
     act(() => useScheduleUIStore.getState().toggleCompactMode())
 
     expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
-    expect(screen.queryByTitle("Has a note")).not.toBeInTheDocument()
     expectActivePanel(screen.getByRole("tab", { name: /^Mon/ }), "Monday")
     expect(currentCard).toHaveAttribute("aria-current", "time")
     expect(screen.getByText("Schedule conflict")).toBeVisible()
 
     act(() => useScheduleUIStore.getState().toggleCompactMode())
     expect(screen.getByText("Dr. Ivanova")).toBeVisible()
-    expect(screen.getByTitle("Has a note")).toBeInTheDocument()
   })
 })

@@ -989,7 +989,6 @@ def test_script_writes_no_empty_credential_file() -> None:
         line for line in _read(SCRIPT).splitlines() if not line.lstrip().startswith("#")
     )
     assert re.search(r"^\s*:\s*>", code, re.MULTILINE) is None
-    assert 'elasticsearch-password"' in code
 
 
 def test_script_never_puts_a_generated_secret_in_an_argument() -> None:
@@ -1405,7 +1404,6 @@ def test_overlay_uses_neither_chart_routing_mode_and_holds_no_secret() -> None:
         "internalHMACSecret",
         "wsHubInternalSecret",
         "csrfHMACSecret",
-        "elasticsearchPassword",
         "spicedbPresharedKey",
         "auditLogSecret",
         "tokenHMACSecret",

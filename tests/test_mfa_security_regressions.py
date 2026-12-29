@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -760,7 +759,6 @@ async def test_trusted_device_consume_rejects_deleted_user(
         token="opaque-trusted-device-token",
         request_ip="203.0.113.2",
         request_ua="browser",
-        rotate=True,
     )
 
     assert rotated is None
@@ -797,7 +795,6 @@ async def test_trusted_device_consume_locks_device_with_waiting_semantics(
             token="presented-token",
             request_ip="203.0.113.2",
             request_ua="browser",
-            rotate=False,
         )
         is None
     )
@@ -834,9 +831,9 @@ async def test_trusted_device_creation_persists_usage_time_and_binding_hashes(
     device = db.add.call_args.args[0]
     assert token
     assert expires_at > fixed_now
-    assert device.last_used_at == fixed_now
-    assert device.ip_hash == trusted_device_module._sha256_hex(ip_address)
-    assert device.ua_hash == trusted_device_module._sha256_hex(user_agent)
+    assert device.binding_digest == trusted_device_module._binding_digest(
+        key, ip_address, user_agent
+    )
 
 
 def _api_request(*, active_session: object | None = None) -> MagicMock:
@@ -2420,12 +2417,10 @@ def test_trusted_device_keyring_preserves_multiple_comma_delimited_generations(
     assert keys == {"primary": primary, "previous": previous}
 
 
-def test_trusted_device_testing_keyring_uses_stable_fallback_generation(
+def test_trusted_device_keyring_has_no_stand_in_for_the_testing_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    secret = "x" * 32
     monkeypatch.setattr(trusted_device_module.settings, "environment", "testing")
-    monkeypatch.setattr(trusted_device_module.settings, "secret_key", secret)
     monkeypatch.setattr(
         trusted_device_module.settings, "mfa_trusted_device_hmac_keys", ""
     )
@@ -2435,10 +2430,8 @@ def test_trusted_device_testing_keyring_uses_stable_fallback_generation(
         "",
     )
 
-    keys, active = trusted_device_module._configured_keyring()
-
-    assert active == "test-primary"
-    assert keys == {"test-primary": hashlib.sha256(secret.encode()).digest()}
+    with pytest.raises(RuntimeError, match="key configuration unavailable"):
+        trusted_device_module._configured_keyring()
 
 
 @pytest.mark.asyncio

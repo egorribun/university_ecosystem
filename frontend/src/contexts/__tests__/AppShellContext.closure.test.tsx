@@ -8,7 +8,6 @@ const wrapper = ({ children }: PropsWithChildren) => <AppShellProvider>{children
 
 afterEach(() => {
   vi.restoreAllMocks()
-  document.body.classList.remove("blurred")
   document.body.style.overflow = ""
   window.sessionStorage.clear()
 })

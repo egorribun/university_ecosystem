@@ -47,11 +47,10 @@ import {
   EventFileManager,
   getPendingFileAttribute,
   getSelectedFile,
-  getUploadSubmitLabelKey,
   resetFileInputValue,
   shouldResetUploadError,
 } from "@/components/events/EventFileManager"
-import type { Event, EventFile } from "@/types/Event"
+import type { Event } from "@/types/Event"
 
 const baseEvent: Event = {
   id: "evt-1",
@@ -220,8 +219,6 @@ describe("EventFileManager branches", () => {
 
   it("keeps file action and DOM serialization contracts pure", () => {
     expect(createRemoveFileAction("file-42")).toEqual({ type: "remove", id: "file-42" })
-    expect(getUploadSubmitLabelKey(true)).toBe("events:detail.upload.submit.pending")
-    expect(getUploadSubmitLabelKey(false)).toBe("events:detail.upload.submit.label")
     expect(getPendingFileAttribute(true)).toBe("true")
     expect(getPendingFileAttribute(false)).toBe("false")
 
@@ -504,7 +501,7 @@ describe("EventFileManager branches", () => {
   })
 
   it("renders the explicit pending label when a pending file has no description", () => {
-    const pendingFile: EventFile & { pending?: boolean } = {
+    const pendingFile: NonNullable<Event["files"]>[number] & { pending?: boolean } = {
       id: "f9",
       event_id: "evt-1",
       file_url: "",

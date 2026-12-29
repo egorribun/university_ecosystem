@@ -38,10 +38,3 @@ export function isOpenNow(
   }
   return nowMinutes >= openMinutes && nowMinutes < closeMinutes
 }
-
-export function getTodayHours(hours: BuildingHours): string {
-  const day = new Date().getDay()
-  if (day === 0) return hours.sunday
-  if (day === 6) return hours.saturday
-  return hours.weekday
-}

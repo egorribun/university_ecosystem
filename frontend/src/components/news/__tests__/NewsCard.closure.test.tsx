@@ -937,12 +937,15 @@ describe("NewsCard — derived state follows props", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
   })
 
-  it("deletes successfully without an onChange listener and shows no error", async () => {
+  it("edits and deletes without an onChange listener and shows no error", async () => {
     mocks.user = { role: "admin" }
     const user = userEvent.setup()
     render(<NewsCard {...baseProps} />)
     await waitFor(() => expect(screen.getByTestId("card-preview")).toHaveTextContent("sanitized:"))
 
+    await user.click(screen.getByRole("button", { name: "open edit" }))
+    await screen.findByRole("dialog")
+    await user.click(screen.getByRole("button", { name: "edit success" }))
     await user.click(screen.getByRole("button", { name: "open delete" }))
     await user.click(screen.getByRole("button", { name: "confirm delete" }))
     await act(async () => {

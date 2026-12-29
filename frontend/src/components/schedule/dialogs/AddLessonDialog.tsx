@@ -1,5 +1,6 @@
 import { useState, useEffect, useId, type ChangeEvent, type FormEvent } from "react"
 import { useTranslation } from "react-i18next"
+import { isAxiosError } from "axios"
 import api from "@/api/client"
 import type { ScheduleCreate } from "@/api/generated"
 import { logError } from "@/app/logger"
@@ -235,7 +236,12 @@ export function AddLessonDialog({
     } catch (e) {
       logError("Failed to add lesson", e)
       if (isDialogSessionCurrent(sessionId)) {
-        showSnackbar(t("schedule:snackbar.addError"), "error")
+        showSnackbar(
+          isAxiosError(e) && e.response?.status === 409
+            ? t("schedule:lesson.conflict")
+            : t("schedule:snackbar.addError"),
+          "error"
+        )
       }
     } finally {
       setAddingSessionId((current) => (current === sessionId ? null : current))

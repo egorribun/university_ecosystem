@@ -664,24 +664,13 @@ describe("ScheduleCard", () => {
       isFetching: false,
     }
 
-    render(
-      <ScheduleCard
-        time={time}
-        userRole="student"
-        userGroupId="group-1"
-        className="custom-card"
-        style={{ color: "red" }}
-        data-fade="true"
-      />
-    )
+    render(<ScheduleCard time={time} userRole="student" userGroupId="group-1" />)
 
     const card = screen.getByRole("article")
-    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7", "custom-card")
+    expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7")
     expect(card.className).not.toMatch(/glass|dash-panel|dash-border-shimmer/)
     expect(card).toHaveAttribute("aria-busy", "false")
     expect(card).toHaveAttribute("data-refetching", "false")
-    expect(card).toHaveAttribute("data-fade", "true")
-    expect(card).toHaveStyle({ color: "rgb(255, 0, 0)" })
     expect(screen.getByRole("heading")).toHaveClass("font-semibold")
     expect(screen.getByRole("heading")).toHaveAttribute(
       "style",
@@ -975,7 +964,7 @@ describe("ScheduleCard", () => {
       isFetching: false,
     }
     rerender(
-      <ScheduleCard time={time} userRole="student" userGroupId="group-1" className="malformed" />
+      <ScheduleCard time={new Date(time.getTime())} userRole="student" userGroupId="group-1" />
     )
     expect(screen.getAllByText("Algorithms").length).toBeGreaterThan(0)
 
@@ -988,7 +977,7 @@ describe("ScheduleCard", () => {
       isFetching: false,
     }
     rerender(
-      <ScheduleCard time={time} userRole="student" userGroupId="group-1" className="current" />
+      <ScheduleCard time={new Date(time.getTime())} userRole="student" userGroupId="group-1" />
     )
     expect(screen.getByText("dashboard:now")).toBeInTheDocument()
 
@@ -998,7 +987,7 @@ describe("ScheduleCard", () => {
       isFetching: false,
     }
     rerender(
-      <ScheduleCard time={time} userRole="student" userGroupId="group-1" className="invalid" />
+      <ScheduleCard time={new Date(time.getTime())} userRole="student" userGroupId="group-1" />
     )
     expect(screen.getAllByText("Algorithms").length).toBeGreaterThan(0)
   })

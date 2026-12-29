@@ -76,18 +76,15 @@ describe("schedule time parser closure", () => {
     expect(minutesDiff("not-a-real-date", "10:30")).toBe(630)
   })
 
-  it("maps Sunday outside the Monday-first schedule", () => {
+  it.each([
+    [16, -1],
+    [17, 0],
+    [22, 5],
+  ])("maps August %i 2026 to the Monday-first index %i", (dayOfMonth, index) => {
     vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 7, 16, 12, 0, 0))
+    vi.setSystemTime(new Date(2026, 7, dayOfMonth, 12, 0, 0))
 
-    expect(getTodayIdx()).toBe(-1)
-  })
-
-  it("maps Monday to the first schedule index", () => {
-    vi.useFakeTimers()
-    vi.setSystemTime(new Date(2026, 7, 17, 12, 0, 0))
-
-    expect(getTodayIdx()).toBe(0)
+    expect(getTodayIdx()).toBe(index)
   })
 
   it("uses zero defaults when either minutes-diff input is missing or invalid", () => {

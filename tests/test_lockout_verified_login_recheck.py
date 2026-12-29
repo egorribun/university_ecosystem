@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException, Request, status
+from fastapi import HTTPException, Request, status
 from sqlalchemy import select
 
 from app.core import database
@@ -71,7 +71,7 @@ def _validator(session) -> CredentialValidator:
 
 async def _login(session, email: str, password: str):
     return await _validator(session).validate_credentials(
-        email, password, _request(), "en", BackgroundTasks()
+        email, password, _request(), "en"
     )
 
 
@@ -197,7 +197,6 @@ async def test_verified_login_recheck_reuses_uniform_lockout_response() -> None:
                 make_test_password(),
                 _request(),
                 "en",
-                BackgroundTasks(),
             )
 
     assert rejected.value.status_code == status.HTTP_423_LOCKED

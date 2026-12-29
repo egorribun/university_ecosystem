@@ -51,13 +51,6 @@ export class EventImageAttachError extends Error {
 const EMPTY_DRAFT_VALUE = ""
 const TRANSLATION_NAMESPACES = ["events", "common"] as const
 
-/** Date validation is only applicable once both endpoints have been supplied. */
-export function hasInvalidEventDates(startsAt: string, endsAt: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(startsAt)) return false
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(endsAt)) return false
-  return endsAt <= startsAt
-}
-
 export function invalidateUploadGeneration(ref: { current: number }): void {
   ref.current += 1
 }

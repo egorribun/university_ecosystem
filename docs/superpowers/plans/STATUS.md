@@ -55,7 +55,7 @@ Core-job через 7268 с, в каждом 224 passed / 0 failed / 0 flaky, р
 `AUDIT-2026-10.md`, этот файл и `docs/README.md`. `docs/audits/*` меняются только по hosted-доказательствам
 на точном SHA.
 
-The current policy-file inventory is **524 dispositions / 238 baseline identities / 27 Gitleaks fingerprints / 15 Semgrep rows**. This is inventory only, not evidence of a passing scan or required checks.
+The current policy-file inventory is **524 dispositions / 232 baseline identities / 27 Gitleaks fingerprints / 15 Semgrep rows**. This is inventory only, not evidence of a passing scan or required checks.
 
 Открытых находок нет: [current complement](../../audits/AUDIT-2026-10-30-reconciliation.md#current-0-finding-reconciliation--2026-11-29).
 

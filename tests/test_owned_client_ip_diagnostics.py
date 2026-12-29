@@ -19,7 +19,6 @@ from scripts.owned_client_ip_acceptance import (
     PROBE_FAILURE_STEPS,
     ProbeFailure,
     ProbeObservations,
-    decode_observations,
     diagnose_observations,
 )
 from scripts.owned_nats_process import (
@@ -59,14 +58,31 @@ def _diagnose(
     )
 
 
+def _decode_observations(
+    result: PrivateProcessResult,
+    *,
+    expected_source_sha: str,
+    expected_run_id: str,
+    now_ms: int,
+    deadline_ms: int,
+) -> ProbeObservations | None:
+    decoded = diagnose_observations(
+        result,
+        expected_source_sha=expected_source_sha,
+        expected_run_id=expected_run_id,
+        now_ms=now_ms,
+        deadline_ms=deadline_ms,
+    )
+    return decoded if isinstance(decoded, ProbeObservations) else None
+
+
 def _failure(result: Any, **kwargs: Any) -> ProbeFailure:
     diagnosed = _diagnose(result, **kwargs)
     assert isinstance(diagnosed, ProbeFailure)
     assert diagnosed.step in PROBE_FAILURE_STEPS
     assert diagnosed.detail is None or diagnosed.detail in PROBE_FAILURE_DETAILS
-    # The legacy entry point refuses exactly what the diagnosis refuses.
     assert (
-        decode_observations(
+        _decode_observations(
             result,
             expected_source_sha=kwargs.get("source", _SOURCE),
             expected_run_id=kwargs.get("run", _RUN),
@@ -90,7 +106,7 @@ def test_a_valid_frame_is_decoded_and_never_reported_as_a_failure() -> None:
 
     assert isinstance(diagnosed, ProbeObservations)
     assert (
-        decode_observations(
+        _decode_observations(
             _result(_wire(_frame())),
             expected_source_sha=_SOURCE,
             expected_run_id=_RUN,

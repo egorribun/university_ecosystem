@@ -39,18 +39,16 @@ def test_repository_pattern_generics():
 
 def test_user_repository_import():
     """Test UserRepository can be imported."""
-    from app.repositories.user_repository import UserRepository, get_user_repository
+    from app.repositories.user_repository import UserRepository
 
     assert UserRepository is not None
-    assert get_user_repository is not None
 
 
 def test_event_repository_import():
     """Test EventRepository can be imported."""
-    from app.repositories.event_repository import EventRepository, get_event_repository
+    from app.repositories.event_repository import EventRepository
 
     assert EventRepository is not None
-    assert get_event_repository is not None
 
 
 def test_repository_init():

@@ -11,7 +11,7 @@
     "activity": "Активность",
     "map": "Карта кампуса",
     "stories": "Сторис",
-    "notificationsAdmin": "Очередь уведомлений",
+    "notificationsAdmin": "Уведомления",
     "users": "Пользователи",
     "account": "Аккаунт",
     "settings": "Настройки",
@@ -38,7 +38,6 @@
     "mobileMenu": "Мобильное меню",
     "mobileMenuDescription": "Навигация и действия с аккаунтом",
     "overflowMenu": "Дополнительная навигация",
-    "close": "Закрыть",
     "messenger": "Открыть мессенджер",
     "messengerUnread_one": "Открыть мессенджер: {{shown}} непрочитанное",
     "messengerUnread_few": "Открыть мессенджер: {{shown}} непрочитанных",
@@ -54,6 +53,5 @@
     "opensNewTab": "откроется в новой вкладке",
     "copyright": "© {{year}} Экосистема ГУУ",
     "careNote": "Создано с заботой о студентах и сотрудниках"
-  },
-  "safariGuide": "Как включить уведомления в Safari"
+  }
 }

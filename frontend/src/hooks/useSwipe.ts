@@ -7,8 +7,6 @@ interface UseSwipeOptions {
   threshold?: number
   /** Maximum time (ms) for swipe gesture */
   timeout?: number
-  /** Minimum velocity (px/ms) — catches fast short swipes below threshold */
-  minVelocity?: number
   /** Keep two-finger pinch zoom on the swipe surface (a story's media). */
   pinchZoom?: boolean
 }
@@ -30,6 +28,7 @@ export interface SwipeHandlers {
   style: { touchAction: SwipeTouchAction }
 }
 
+const MIN_VELOCITY = 0.3
 const PAN_Y = Object.freeze({ touchAction: "pan-y" } as const)
 const PAN_Y_PINCH_ZOOM = Object.freeze({ touchAction: "pan-y pinch-zoom" } as const)
 
@@ -46,7 +45,6 @@ export function useSwipe({
   onSwipeRight,
   threshold = 50,
   timeout = 500,
-  minVelocity = 0.3,
   pinchZoom = false,
 }: UseSwipeOptions): SwipeHandlers {
   const touchStart = useRef<{ x: number; y: number; time: number; pointerId: number } | null>(null)
@@ -78,7 +76,7 @@ export function useSwipe({
 
       const velocity = dt > 0 ? Math.abs(dx) / dt : 0
       // Trigger if distance exceeds threshold OR velocity is high enough (fast short swipe)
-      if (Math.abs(dx) >= threshold || velocity >= minVelocity) {
+      if (Math.abs(dx) >= threshold || velocity >= MIN_VELOCITY) {
         if (dx > 0) {
           onSwipeRight?.()
         } else {
@@ -86,7 +84,7 @@ export function useSwipe({
         }
       }
     },
-    [onSwipeLeft, onSwipeRight, threshold, timeout, minVelocity]
+    [onSwipeLeft, onSwipeRight, threshold, timeout]
   )
 
   const onPointerCancel = useCallback((e: PointerEvent) => {

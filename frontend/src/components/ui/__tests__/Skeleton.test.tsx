@@ -44,8 +44,6 @@ describe("Skeleton rounding", () => {
 
   it.each([
     ["full", "rounded-full"],
-    ["sm", "rounded-(--radius-sm)"],
-    ["md", "rounded-(--radius-md)"],
     ["lg", "rounded-(--radius-lg)"],
     ["xl", "rounded-(--radius-xl)"],
   ] as const)(
@@ -72,16 +70,10 @@ describe("Skeleton rounding", () => {
     }
   )
 
-  it("falls back to customRounding when no custom radius string is given", () => {
-    expect(renderSkeleton({ rounded: true, customRounding: "3px" }).borderRadius).toBe("3px")
-    expect(renderSkeleton({ rounded: "9px", customRounding: "3px" }).borderRadius).toBe("9px")
-  })
-
-  it("allows explicit style to override both custom radius inputs", () => {
-    expect(
-      renderSkeleton({ rounded: "9px", customRounding: "3px", style: { borderRadius: "5px" } })
-        .borderRadius
-    ).toBe("5px")
+  it("allows explicit style to override a custom radius string", () => {
+    expect(renderSkeleton({ rounded: "9px", style: { borderRadius: "5px" } }).borderRadius).toBe(
+      "5px"
+    )
   })
 
   it("exposes a diagnostic display name", () => {

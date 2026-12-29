@@ -1,10 +1,11 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { LanguageProvider } from "@/contexts/LanguageContext"
 import { ThemeProvider } from "@/contexts/ThemeContext"
 import i18n from "@/i18n/config"
-import { AppearanceSection } from "@/pages/settings/index"
+import { AppearanceSection } from "@/pages/settings/sections"
 
 const createMediaQuery = (matches: boolean): MediaQueryList =>
   ({
@@ -20,11 +21,13 @@ const createMediaQuery = (matches: boolean): MediaQueryList =>
 
 const renderSection = () =>
   render(
-    <ThemeProvider>
-      <LanguageProvider>
-        <AppearanceSection setSnackbar={vi.fn()} />
-      </LanguageProvider>
-    </ThemeProvider>
+    <QueryClientProvider client={new QueryClient()}>
+      <ThemeProvider>
+        <LanguageProvider>
+          <AppearanceSection setSnackbar={vi.fn()} />
+        </LanguageProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
   )
 
 const openAccordion = (title: string) => {

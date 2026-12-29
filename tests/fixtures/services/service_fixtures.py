@@ -50,8 +50,6 @@ async def fake_cache(
     mock_global_redis: fakeredis.aioredis.FakeRedis,
 ) -> AsyncIterator[_TestingRedisCache]:
     """Fixture to inject fakeredis for cache tests."""
-    from app.core import cache as core_cache
-
     original_enabled = settings.cache_enabled
     settings.cache_enabled = True
     cache_module.set_cache_backend(None)
@@ -63,22 +61,9 @@ async def fake_cache(
     cache._client = mock_global_redis
     cache_module.set_cache_backend(cache)
 
-    # Inject into global caches
-    fake_client = mock_global_redis
-    orig_news_redis = core_cache.news_cache._redis
-
-    core_cache.news_cache._redis = fake_client
-
-    # Clear L1 memory caches
-    core_cache.news_cache.l1.clear()
-
     try:
         yield cache
     finally:
-        # Restore originals without closing the session-scoped mock_global_redis
-        core_cache.news_cache._redis = orig_news_redis
-        core_cache.news_cache.l1.clear()
-
         if cache._client is mock_global_redis:
             cache._client = None
         else:

@@ -7,6 +7,7 @@ import {
   NOTIFICATION_INTERACTIONS_DB_VERSION,
 } from "../../constants/notificationInteractionsDb"
 import { SERVICE_WORKER_MESSAGE_TYPES } from "../../constants/serviceWorkerMessages"
+import { reportRecord } from "@/tests/helpers/offlineQueue"
 
 vi.mock("workbox-core", () => ({ clientsClaim: vi.fn() }))
 vi.mock("../api", () => ({
@@ -72,7 +73,7 @@ function sendSync(listeners: Map<string, Listener>, tag: string) {
   return promise
 }
 
-describe(": worker lifecycle keeps legacy queues on hold", () => {
+describe(": worker lifecycle keeps queued records on hold", () => {
   beforeEach(() => {
     vi.stubGlobal("indexedDB", new IDBFactory())
     vi.stubEnv("MODE", "production")
@@ -85,7 +86,7 @@ describe(": worker lifecycle keeps legacy queues on hold", () => {
     vi.restoreAllMocks()
   })
 
-  it("retains every legacy store across bootstrap, message, and sync triggers", async () => {
+  it("retains every queued record across bootstrap, message, and sync triggers", async () => {
     const offline = await import("../offline")
     await offline.storePendingNavigation({ url: "/target", timestamp: 1 })
     await offline.storePendingReport({
@@ -94,24 +95,20 @@ describe(": worker lifecycle keeps legacy queues on hold", () => {
       timestamp: 2,
       payload: { action: "open" },
     })
-    await offline.addRecord(offline.STORES.NEWS_INTERACTION, {
-      url: "/api/v1/news/1/like",
-      method: "POST",
-      payload: {},
-      timestamp: 3,
-    })
-    await offline.storePendingMutation({
-      url: "/api/v1/profile",
-      method: "PATCH",
-      payload: { displayName: "queued" },
-      mutationId: "queued-mutation",
-      idempotencyKey: "queued-operation",
-      timestamp: 4,
-    })
+    await offline.addRecord(
+      offline.STORES.REPORT,
+      reportRecord({
+        url: "/api/v1/profile",
+        method: "PATCH",
+        payload: { displayName: "queued" },
+        idempotencyKey: "queued-operation",
+        timestamp: 4,
+      })
+    )
     const db = await openDB(NOTIFICATION_INTERACTIONS_DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
     const stores = Object.values(offline.STORES)
     const before = await Promise.all(stores.map((store) => db.getAll(store)))
-    expect(before.map((records) => records.length)).toEqual([1, 1, 1, 1])
+    expect(before.map((records) => records.length)).toEqual([1, 2])
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403 }))
     const openWindow = vi.fn()
     vi.stubGlobal("fetch", fetchMock)
@@ -135,10 +132,7 @@ describe(": worker lifecycle keeps legacy queues on hold", () => {
           worker.listeners,
           SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE
         ),
-        sendSync(worker.listeners, "navigation-sync"),
-        sendSync(worker.listeners, "news-interaction:sync"),
         sendSync(worker.listeners, "sync-offline-mutations"),
-        sendSync(worker.listeners, "offline-mutations-sync"),
       ])
 
       expect(fetchMock).not.toHaveBeenCalled()
@@ -153,16 +147,18 @@ describe(": worker lifecycle keeps legacy queues on hold", () => {
 
   it("retains a queue when separately evaluated current worker modules are triggered together", async () => {
     const offline = await import("../offline")
-    await offline.storePendingMutation({
-      url: "/api/v1/profile",
-      method: "PATCH",
-      payload: { displayName: "queued" },
-      mutationId: "queued-mutation",
-      idempotencyKey: "queued-operation",
-      timestamp: 1,
-    })
+    await offline.addRecord(
+      offline.STORES.REPORT,
+      reportRecord({
+        url: "/api/v1/profile",
+        method: "PATCH",
+        payload: { displayName: "queued" },
+        idempotencyKey: "queued-operation",
+        timestamp: 1,
+      })
+    )
     const db = await openDB(NOTIFICATION_INTERACTIONS_DB_NAME, NOTIFICATION_INTERACTIONS_DB_VERSION)
-    const before = await db.getAll(offline.STORES.MUTATION)
+    const before = await db.getAll(offline.STORES.REPORT)
     expect(before).toHaveLength(1)
     const fetchMock = vi.fn().mockResolvedValue(new Response(null, { status: 403 }))
     vi.stubGlobal("fetch", fetchMock)
@@ -177,7 +173,7 @@ describe(": worker lifecycle keeps legacy queues on hold", () => {
       ])
 
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(await db.getAll(offline.STORES.MUTATION)).toEqual(before)
+      expect(await db.getAll(offline.STORES.REPORT)).toEqual(before)
     } finally {
       db.close()
     }

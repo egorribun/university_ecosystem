@@ -97,10 +97,6 @@ ARG VITE_APP_RELEASE=""
 ENV VITE_APP_RELEASE=$VITE_APP_RELEASE
 ARG VITE_ENABLE_WEB_VITALS="false"
 ENV VITE_ENABLE_WEB_VITALS=$VITE_ENABLE_WEB_VITALS
-ARG VITE_CWV_TRUSTED_RUM="false"
-ENV VITE_CWV_TRUSTED_RUM=$VITE_CWV_TRUSTED_RUM
-ARG VITE_WEB_VITALS_ENDPOINT="/api/v1/cwv"
-ENV VITE_WEB_VITALS_ENDPOINT=$VITE_WEB_VITALS_ENDPOINT
 # Opt-in unminified bundle + linked source maps so renderer errors become
 # readable in Chrome DevTools via stack traces.
 # Defaults to empty (production minified) so CI / prod deploys are

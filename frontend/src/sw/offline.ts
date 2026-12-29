@@ -36,27 +36,7 @@ import { broadcastMessage, isOnline } from "./utils"
 export const STORES = {
   NAVIGATION: "pending-navigations",
   REPORT: "pending-reports",
-  NEWS_INTERACTION: "pending-news-interactions",
-  MUTATION: "pending-mutations",
 } as const
-
-export interface PendingMutationRecord {
-  id?: number
-  mutationId: string
-  url: string
-  method: "POST" | "PUT" | "PATCH" | "DELETE"
-  payload: unknown
-  headers?: Record<string, string>
-  timestamp: number
-  idempotencyKey: string
-  dedupeKey?: string
-  retryCount: number
-  category?: "events" | "news" | "messenger" | "profile" | "schedule" | "general"
-  /** Browser session nonce the record was created under. Absent or null records are held, never replayed. */
-  sessionNonce?: string | null
-  /** Earliest epoch-millisecond time of the next replay attempt after a retryable failure. */
-  nextAttemptAt?: number
-}
 
 /**
  * Get the database with proper upgrade handler.
@@ -78,25 +58,12 @@ async function getDatabase() {
       } else {
         // Upgrade: add dedupeKey index using the active versionchange transaction.
         // db.transaction() cannot be called during onupgradeneeded — only the
-        // implicit upgrade transaction is valid here. Because DB_VERSION is 5,
-        // an upgrade callback with an existing store necessarily comes from an
-        // older version.
+        // implicit upgrade transaction is valid here. An upgrade callback that finds
+        // the store necessarily comes from an older version.
         const store = transaction.objectStore(STORES.REPORT)
         if (!store.indexNames.contains("dedupeKey")) {
           store.createIndex("dedupeKey", "dedupeKey")
         }
-      }
-      if (!db.objectStoreNames.contains(STORES.NEWS_INTERACTION)) {
-        db.createObjectStore(STORES.NEWS_INTERACTION, { keyPath: "id", autoIncrement: true })
-      }
-      if (!db.objectStoreNames.contains(STORES.MUTATION)) {
-        const mutationStore = db.createObjectStore(STORES.MUTATION, {
-          keyPath: "id",
-          autoIncrement: true,
-        })
-        mutationStore.createIndex("mutationId", "mutationId", { unique: true })
-        mutationStore.createIndex("category", "category")
-        mutationStore.createIndex("dedupeKey", "dedupeKey")
       }
       // Version 5: the lease row is added to an existing database without touching the queues.
       if (!db.objectStoreNames.contains(REPLAY_LEASE_STORE)) {
@@ -110,19 +77,6 @@ async function getDatabase() {
     },
   })
   return connection
-}
-
-/**
- * Compute a SHA-256 fingerprint of a pending request for
- * deduplication.  Idempotent methods (PUT, DELETE, HEAD) with the same URL+body
- * should only appear once in the queue.  POST requests use a random idempotency
- * key generated at enqueue time instead.
- */
-async function digestKey(input: string): Promise<string> {
-  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input))
-  return Array.from(new Uint8Array(buf))
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("")
 }
 
 /**
@@ -153,35 +107,13 @@ export async function storePendingReport(record: {
   reportUrl: string
   timestamp: number
   payload?: unknown
-  method?: string
   sessionNonce?: string | null
 }) {
-  const method = (record.method ?? "POST").toUpperCase()
   const sessionNonce = record.sessionNonce ?? null
-  const idempotentMethods = ["GET", "PUT", "DELETE", "HEAD"]
-
-  if (idempotentMethods.includes(method)) {
-    // deduplicate idempotent requests by a framed
-    // method+URL+body+session tuple so different methods, field boundaries and
-    // browser sessions cannot collide. A user going offline then back online while
-    // the same resource is pending should not enqueue duplicate requests that create
-    // duplicate side-effects.
-    const dedupeKey = await digestKey(
-      JSON.stringify([method, record.reportUrl, record.payload ?? null, sessionNonce])
-    )
-    return withOpenDatabase(async (db) => {
-      const existing = await db.getAllFromIndex(STORES.REPORT, "dedupeKey", dedupeKey)
-      if (existing.length > 0) {
-        return // already queued — skip
-      }
-      return db.add(STORES.REPORT, { ...record, method, dedupeKey, sessionNonce })
-    })
-  }
-
-  // POST (and other non-idempotent): always enqueue; attach a random idempotency
-  // key so the server can deduplicate retries on its side (via Idempotency-Key header).
+  // Always enqueue as POST with a random idempotency key so the server can
+  // deduplicate retries on its side (via Idempotency-Key header).
   const idempotencyKey = crypto.randomUUID()
-  return addRecord(STORES.REPORT, { ...record, method, idempotencyKey, sessionNonce })
+  return addRecord(STORES.REPORT, { ...record, method: "POST", idempotencyKey, sessionNonce })
 }
 
 export async function readPendingReports() {
@@ -218,44 +150,6 @@ export function sanitizeReportPayload(payload: unknown, _depth = 0): unknown {
   return result
 }
 
-export async function storePendingMutation(
-  record: Omit<
-    PendingMutationRecord,
-    "mutationId" | "idempotencyKey" | "timestamp" | "retryCount"
-  > &
-    Partial<PendingMutationRecord>
-) {
-  const fullRecord: PendingMutationRecord = {
-    mutationId:
-      record.mutationId ??
-      (typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : String(Date.now() + Math.random())),
-    url: record.url,
-    method: record.method ?? "POST",
-    payload: sanitizeReportPayload(record.payload),
-    headers: record.headers,
-    timestamp: record.timestamp ?? Date.now(),
-    idempotencyKey:
-      record.idempotencyKey ??
-      (typeof crypto !== "undefined" && crypto.randomUUID
-        ? crypto.randomUUID()
-        : String(Date.now() + Math.random())),
-    retryCount: record.retryCount ?? 0,
-    category: record.category ?? "general",
-    sessionNonce: record.sessionNonce ?? null,
-  }
-  return addRecord(STORES.MUTATION, fullRecord)
-}
-
-export async function readPendingMutations() {
-  return withOpenDatabase((db) => db.getAll(STORES.MUTATION))
-}
-
-export function processPendingMutations(): Promise<void> {
-  return processOfflineQueues()
-}
-
 // Bootstrap, sync and message events can overlap in the same worker. Queue each
 // trigger so a later one also sees records added during the previous flush.
 let pendingQueueProcessing: Promise<void> = Promise.resolve()
@@ -268,7 +162,7 @@ export function processOfflineQueues(): Promise<void> {
 
 /** Web Locks name shared by every worker instance so only one replay pass runs at a time. */
 const REPLAY_LOCK_NAME = "ecosystem-offline-queue-replay"
-const REPLAY_STORES = [STORES.NAVIGATION, STORES.REPORT, STORES.MUTATION] as const
+const REPLAY_STORES = [STORES.NAVIGATION, STORES.REPORT] as const
 
 type ReplayStore = (typeof REPLAY_STORES)[number]
 type ReplayDatabase = Awaited<ReturnType<typeof getDatabase>>
@@ -281,7 +175,6 @@ interface QueuedRecord {
   method: string
   payload?: unknown
   idempotencyKey?: string
-  mutationId?: string
   dedupeKey?: string
   timestamp: number
   sessionNonce?: string | null
@@ -368,11 +261,10 @@ function withReplayLease(task: ReplayTask): Promise<void> {
 }
 
 /**
- * Deletes every queued record bound to an ending browser session and returns how many were
- * removed. It takes the replay lock and lease like a pass, so it never races a dispatch.
+ * Deletes every queued record bound to an ending browser session. It takes the replay lock
+ * and lease like a pass, so it never races a dispatch.
  */
-export async function discardSessionRecords(sessionNonce: string): Promise<number> {
-  let discarded = 0
+export async function discardSessionRecords(sessionNonce: string): Promise<void> {
   await withReplayLock(async (db, ownership) => {
     for (const store of REPLAY_STORES) {
       const records = (await db.getAll(store)) as QueuedRecord[]
@@ -380,11 +272,9 @@ export async function discardSessionRecords(sessionNonce: string): Promise<numbe
         if (record.sessionNonce !== sessionNonce) continue
         const outcome = await commitReplayRecord(db, store, record, ownership, { kind: "delete" })
         if (outcome === "stop") return
-        if (outcome === "committed") discarded += 1
       }
     }
   })
-  return discarded
 }
 
 /**
@@ -543,7 +433,6 @@ const REPLAY_RECORD_METADATA = [
   "reportUrl",
   "method",
   "idempotencyKey",
-  "mutationId",
   "dedupeKey",
   "timestamp",
   "sessionNonce",
@@ -816,9 +705,7 @@ async function deadLetter(
 }
 
 function replayTarget(store: ReplayStore, record: QueuedRecord): string | undefined {
-  if (store === STORES.REPORT) return record.reportUrl
-  if (store === STORES.MUTATION) return record.url
-  return undefined
+  return store === STORES.REPORT ? record.reportUrl : undefined
 }
 
 async function deliver(

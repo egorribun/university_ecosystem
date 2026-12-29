@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
@@ -10,10 +9,7 @@ import pytest
 from app.core import database as database_module
 
 
-def test_adapt_datetime_and_sqlite_connection_configuration():
-    value = datetime(2026, 7, 27, 12, 34, 56)
-    assert database_module.adapt_datetime(value) == "2026-07-27T12:34:56"
-
+def test_sqlite_connection_configuration():
     connection = sqlite3.connect(":memory:")
     try:
         database_module.set_sqlite_pragma(connection, None)
@@ -148,24 +144,6 @@ def test_slow_query_logging_truncates_long_statements(monkeypatch):
     assert payload["statement"].endswith("...")
     assert len(payload["statement"]) == 1503
     assert payload["executemany"] is True
-
-
-def test_after_cursor_execute_does_not_log_fast_query(monkeypatch):
-    token = database_module._query_start_time.set(100.0)
-    try:
-        monkeypatch.setattr(database_module.time, "perf_counter", lambda: 100.001)
-        monkeypatch.setattr(
-            database_module, "settings", SimpleNamespace(slow_query_threshold_ms=500.0)
-        )
-        log_slow_query = MagicMock()
-        monkeypatch.setattr(database_module, "_log_slow_query", log_slow_query)
-
-        database_module._after_cursor_execute(None, None, "SELECT 1", None, None, False)
-
-        log_slow_query.assert_not_called()
-        assert database_module._query_start_time.get() is None
-    finally:
-        database_module._query_start_time.reset(token)
 
 
 def test_slow_query_logging_closure_handles_fast_and_slow_queries(monkeypatch):

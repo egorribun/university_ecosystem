@@ -1,6 +1,7 @@
 import { Badge } from "@/components/ui/Badge"
 import { TrendingUp as TrendingUpIcon, TrendingDown as TrendingDownIcon } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { formatDecimal } from "@/utils/formatDecimal"
 
 type TrendUnit = "percent" | "percentagePoints" | "points" | "events"
 
@@ -19,7 +20,7 @@ export default function TrendChip({
   const rounded = Number(value.toFixed(digits)) || 0
   const amount =
     unit === "percent"
-      ? rounded.toFixed(digits)
+      ? formatDecimal(rounded, digits, i18n)
       : new Intl.NumberFormat(i18n.resolvedLanguage || i18n.language || "en", {
           minimumFractionDigits: digits,
           maximumFractionDigits: digits,
@@ -30,7 +31,8 @@ export default function TrendChip({
       : unit === "percentagePoints"
         ? ` ${t("activity:trendUnits.percentagePoints")}`
         : unit === "points"
-          ? ` ${t("activity:trendUnits.points", { count: Math.abs(rounded) })}`
+          ? // A number written with decimals takes one noun form: "1,0 балла".
+            ` ${t("activity:trendUnits.pointsDecimal")}`
           : ` ${t("activity:trendUnits.events", { count: Math.abs(rounded) })}`
 
   return (

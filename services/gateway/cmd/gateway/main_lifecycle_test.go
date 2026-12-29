@@ -65,15 +65,12 @@ func TestSetupRouter_FailsClosedWhenTrustedProxyConfigurationFails(t *testing.T)
 
 func TestSetupRouter_LogsPrometheusCollectorRegistrationFailure(t *testing.T) {
 	hooksMu.Lock()
-	oldProm := setupGinPrometheusFunc
 	old := registerPrometheusCollectorFunc
 	t.Cleanup(func() {
 		hooksMu.Lock()
-		setupGinPrometheusFunc = oldProm
 		registerPrometheusCollectorFunc = old
 		hooksMu.Unlock()
 	})
-	setupGinPrometheusFunc = func(*gin.Engine) {}
 	registerPrometheusCollectorFunc = func(prometheus.Collector) error {
 		return errors.New("synthetic collector registration failure")
 	}
@@ -96,15 +93,12 @@ func TestSetupRouter_LogsPrometheusCollectorRegistrationFailure(t *testing.T) {
 
 func TestSetupRouter_OptionalRouteAbortStopsProxy(t *testing.T) {
 	hooksMu.Lock()
-	oldProm := setupGinPrometheusFunc
 	old := optionalAuthHandlerFunc
 	t.Cleanup(func() {
 		hooksMu.Lock()
-		setupGinPrometheusFunc = oldProm
 		optionalAuthHandlerFunc = old
 		hooksMu.Unlock()
 	})
-	setupGinPrometheusFunc = func(*gin.Engine) {}
 	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware, context.Context) gin.HandlerFunc {
 		return func(c *gin.Context) { c.AbortWithStatus(http.StatusTeapot) }
 	}
@@ -118,7 +112,7 @@ func TestSetupRouter_OptionalRouteAbortStopsProxy(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	for _, path := range []string{"/api/public/config"} {
+	for _, path := range []string{"/api/v1/campus/config"} {
 		recorder := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil)
 		router.ServeHTTP(recorder, request)
@@ -165,7 +159,6 @@ func TestRun_ClosesGRPCConnectionWhenRouterSetupFails(t *testing.T) {
 func TestRun_WaitsForRouterCleanupEvenWhenCleanupFails(t *testing.T) {
 	setValidRunEnvironment(t)
 	t.Setenv("GATEWAY_PORT", "-1")
-	t.Setenv("GATEWAY_H3_ENABLED", "false")
 	hooksMu.Lock()
 	oldTracer := initTracerFunc
 	oldGRPC := initGRPCFunc
@@ -260,14 +253,6 @@ func TestInitTracer_PropagatesConstructionFailuresAndCleansUpExporter(t *testing
 
 func TestSetupRouter_ContextCancellationClosesOwnedLifecycle(t *testing.T) {
 	hooksMu.Lock()
-	oldProm := setupGinPrometheusFunc
-	t.Cleanup(func() {
-		hooksMu.Lock()
-		setupGinPrometheusFunc = oldProm
-		hooksMu.Unlock()
-	})
-	setupGinPrometheusFunc = func(*gin.Engine) {}
-
 	closed := make(chan struct{})
 	var closeOnce sync.Once
 	oldCloseRateLimiter := closeRateLimiterFunc

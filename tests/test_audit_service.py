@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 from uuid import UUID, uuid4
 
 import pytest
-from starlette.requests import Request
 
 from app.schemas.dtos.audit import DataAccessLogDTO
 from app.services.audit_service import (
@@ -24,24 +23,15 @@ from app.services.audit_service import (
 
 def test_security_event_enum_values():
     """Verify SecurityEvent enum values."""
-    # Auth events
-    assert SecurityEvent.AUTH_LOGIN_SUCCESS == "auth.login.success"
-    assert SecurityEvent.AUTH_LOGIN_FAILURE == "auth.login.failure"
-    assert SecurityEvent.AUTH_LOGOUT == "auth.logout"
-    assert SecurityEvent.AUTH_REGISTER == "auth.register"
-
-    # MFA events
-    assert SecurityEvent.MFA_ENROLL_START == "mfa.enroll.start"
-    assert SecurityEvent.MFA_VERIFY_SUCCESS == "mfa.verify.success"
-    assert SecurityEvent.MFA_VERIFY_FAILURE == "mfa.verify.failure"
-
-    # Password events
-    assert SecurityEvent.PASSWORD_CHANGE == "password.change"
-    assert SecurityEvent.PASSWORD_RESET_REQUEST == "password.reset.request"
-
-    # Access events
-    assert SecurityEvent.ACCESS_DENIED == "access.denied"
-    assert SecurityEvent.RATE_LIMIT_EXCEEDED == "access.rate_limit"
+    assert {event.value for event in SecurityEvent} == {
+        "mfa.recovery_code.used",
+        "users.profile.update",
+        "users.delete",
+        "admin.user.create",
+        "admin.user.modify",
+        "admin.user.delete",
+        "access.denied",
+    }
 
 
 def test_audit_service_singleton_exists():
@@ -105,7 +95,7 @@ def test_audit_service_log_basic(mock_get_request_id):
         mock_logger = MagicMock()
         mock_select.return_value = mock_logger
 
-        svc.log(SecurityEvent.AUTH_REGISTER, user_id=42)
+        svc.log(SecurityEvent.USER_PROFILE_UPDATE, user_id=42)
 
         mock_logger.log.assert_called_once()
         call_args = mock_logger.log.call_args
@@ -127,7 +117,7 @@ def test_audit_service_log_with_request(mock_get_request_id):
         mock_logger = MagicMock()
         mock_select.return_value = mock_logger
 
-        svc.log(SecurityEvent.AUTH_LOGIN_SUCCESS, mock_request, user_id=1)
+        svc.log(SecurityEvent.ADMIN_USER_MODIFY, mock_request, user_id=1)
 
         mock_logger.log.assert_called_once()
         call_args = mock_logger.log.call_args
@@ -167,45 +157,6 @@ def test_redact_sensitive_redacts_keys_nested_and_in_lists():
 
 
 # --------------------------------------------------------------------------- #
-# Convenience wrappers — each delegates to .log with the right event/level     #
-# --------------------------------------------------------------------------- #
-
-
-@pytest.mark.parametrize(
-    ("method", "event", "logger_name", "level"),
-    [
-        ("logout", "auth.logout", "app.auth", logging.INFO),
-        ("rate_limit_exceeded", "access.rate_limit", "app.access", logging.WARNING),
-    ],
-)
-def test_convenience_audit_events_emit_identity_and_request_context(
-    caplog, method, event, logger_name, level
-):
-    user_id = uuid4()
-    request = Request(
-        {
-            "type": "http",
-            "method": "POST",
-            "path": "/account",
-            "headers": [],
-            "client": ("203.0.113.9", 4321),
-        }
-    )
-    with caplog.at_level(logging.INFO, logger=logger_name):
-        getattr(AuditService(), method)(request, user_id)
-
-    records = [record for record in caplog.records if record.name == logger_name]
-    assert len(records) == 1
-    assert records[0].levelno == level
-    payload = json.loads(records[0].getMessage())
-    assert payload["event"] == event
-    assert payload["user_id"] == str(user_id)
-    assert payload["path"] == "/account"
-    assert payload["method"] == "POST"
-    assert payload["ip"] == "203.0.113.9"
-
-
-# --------------------------------------------------------------------------- #
 # auditable decorator — success logging, result redaction, exception re-raise  #
 # --------------------------------------------------------------------------- #
 
@@ -219,18 +170,13 @@ class _FakeAuditor:
 
 
 @pytest.mark.asyncio
-async def test_auditable_logs_success_with_args_and_result():
+async def test_auditable_logs_success_without_the_arguments_or_the_result():
     auditor = _FakeAuditor()
 
     class Svc:
         audit = auditor
 
-        @auditable(
-            "test.event",
-            user_id_param="user",
-            include_args=True,
-            include_result=True,
-        )
+        @auditable("test.event", user_id_param="user")
         async def do(self, *, user=None, request=None):
             return "all-good"
 
@@ -242,23 +188,7 @@ async def test_auditable_logs_success_with_args_and_result():
     event, user_id, kwargs = auditor.calls[0]
     assert event == "test.event"
     assert user_id == user_obj.id  # resolved via .id on the user object
-    assert kwargs["result"] == "all-good"
-    assert "args" in kwargs
-
-
-@pytest.mark.asyncio
-async def test_auditable_redacts_sensitive_result():
-    auditor = _FakeAuditor()
-
-    class Svc:
-        audit = auditor
-
-        @auditable("test.event", include_result=True)
-        async def do(self, *, request=None):
-            return "your token is sk-secret"
-
-    await Svc().do(request=MagicMock())
-    assert auditor.calls[0][2]["result"] == "***REDACTED_BY_SECURITY_POLICY***"
+    assert kwargs == {}
 
 
 @pytest.mark.asyncio
@@ -953,7 +883,7 @@ def test_audit_service_log_records_forwarded_client_behind_trusted_gateway(
         mock_logger = MagicMock()
         mock_select.return_value = mock_logger
 
-        svc.log(SecurityEvent.AUTH_LOGIN_SUCCESS, mock_request, user_id=1)
+        svc.log(SecurityEvent.ADMIN_USER_MODIFY, mock_request, user_id=1)
 
     extra = mock_logger.log.call_args[1]["extra"]
     assert extra["ip"] == "203.0.113.8"

@@ -143,6 +143,12 @@ def test_baseline_revision_remains_the_graph_root(
         "202612220005_store_news_bodies_unescaped.py",
         "202612260001_drop_semantic_search_and_profile_cover.py",
         "202612270001_add_push_subscription_sign_in.py",
+        "202612270002_retire_notification_queue_jobs.py",
+        "202612270003_erase_login_history.py",
+        "202612270010_drop_cwv_observations.py",
+        "202612270020_search_news_and_events_in_postgresql.py",
+        "202612270030_add_audit_chain_heads.py",
+        "202612280001_add_user_notification_language.py",
     ]
 
 

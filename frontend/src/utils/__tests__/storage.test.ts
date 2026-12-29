@@ -8,7 +8,7 @@ vi.mock("@/app/logger", () => ({
   logWarning: mocks.logWarning,
 }))
 
-import { StorageItem, IS_BROWSER, pushConsentStorage, profileCacheStorage } from "@/utils/storage"
+import { StorageItem, IS_BROWSER, pushConsentStorage } from "@/utils/storage"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -270,12 +270,6 @@ describe("storage utilities", () => {
     it("pushConsentStorage has correct key", () => {
       pushConsentStorage.set("granted")
       expect(localStorage.getItem("push-notification-consent")).toBe(JSON.stringify("granted"))
-    })
-
-    it("profileCacheStorage has correct key", () => {
-      const data = { name: "test" }
-      profileCacheStorage.set(data)
-      expect(localStorage.getItem("sub-profile-cache")).toBe(JSON.stringify(data))
     })
   })
 })

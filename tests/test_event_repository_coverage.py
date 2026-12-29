@@ -5,19 +5,8 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from app.models import Event, EventFile
-from app.repositories.event_repository import EventRepository, get_event_repository
+from app.repositories.event_repository import EventRepository
 from app.utils.uuid_v7 import generate_uuid7
-
-
-@pytest.fixture
-def clean_events(db_session):
-    pass
-
-
-def test_event_repository_factory_and_properties(db_session):
-    repo = get_event_repository(db_session)
-    assert repo.model == Event
-    assert repo.db == db_session
 
 
 @pytest.mark.asyncio
@@ -237,108 +226,6 @@ async def test_event_repository_search_events_postgres_query_builder():
 
 
 @pytest.mark.asyncio
-async def test_title_search_keyset_preserves_ties_without_repeating_events(
-    db_session, user_factory
-):
-    user = await user_factory()
-    starts = datetime.datetime(2026, 10, 1, 12, tzinfo=datetime.UTC)
-    expected = [uuid.UUID(int=value) for value in (40, 30, 20, 10, 50)]
-    offsets = [1, 0, 0, 0, -1]
-    events = [
-        Event(
-            id=event_id,
-            title="Keyset Workshop",
-            starts_at=starts + datetime.timedelta(days=offset),
-            ends_at=starts + datetime.timedelta(days=offset, hours=1),
-            created_by=user.id,
-        )
-        for event_id, offset in zip(expected, offsets, strict=True)
-    ]
-    for position in (0, 3, 1, 4, 2):
-        db_session.add(events[position])
-        await db_session.flush()
-    db_session.add(
-        Event(
-            title="Unrelated event",
-            starts_at=starts,
-            ends_at=starts + datetime.timedelta(hours=1),
-            created_by=user.id,
-        )
-    )
-    await db_session.commit()
-    repo = EventRepository(db_session)
-
-    first = await repo.search("  KEYSET  ", limit=2)
-    second = await repo.search(
-        "keyset",
-        limit=2,
-        after_starts_at=first[-1].starts_at,
-        after_id=first[-1].id,
-    )
-    third = await repo.search(
-        "keyset",
-        limit=2,
-        after_starts_at=second[-1].starts_at,
-        after_id=second[-1].id,
-    )
-    assert [event.id for event in first] == expected[:2]
-    assert [event.id for event in second] == expected[2:4]
-    assert [event.id for event in third] == expected[4:]
-    assert (
-        await repo.search(
-            "keyset",
-            limit=2,
-            after_starts_at=third[-1].starts_at,
-            after_id=third[-1].id,
-        )
-        == []
-    )
-
-
-@pytest.mark.asyncio
-async def test_count_upcoming_uses_utc_cutoff_and_returns_zero_when_empty(
-    db_session, user_factory, monkeypatch
-):
-    import app.repositories.event_repository as event_repository
-
-    user = await user_factory()
-    repo = EventRepository(db_session)
-    frozen_now = datetime.datetime(2026, 10, 17, 12, 0, tzinfo=datetime.UTC)
-
-    class FrozenDateTime(datetime.datetime):
-        @classmethod
-        def now(cls, tz=None):
-            if tz is None:
-                # A host whose local time is ahead of UTC.
-                return (frozen_now + datetime.timedelta(hours=3)).replace(tzinfo=None)
-            return frozen_now.astimezone(tz)
-
-    monkeypatch.setattr(event_repository, "datetime", FrozenDateTime)
-
-    assert await repo.count_upcoming() == 0
-
-    starts_at_values = (
-        frozen_now - datetime.timedelta(hours=1),
-        frozen_now,
-        frozen_now + datetime.timedelta(hours=1),
-    )
-    db_session.add_all(
-        [
-            Event(
-                id=generate_uuid7(),
-                title=f"Upcoming cutoff {index}",
-                starts_at=starts_at,
-                ends_at=starts_at + datetime.timedelta(hours=1),
-                created_by=user.id,
-            )
-            for index, starts_at in enumerate(starts_at_values)
-        ]
-    )
-    await db_session.commit()
-
-    assert await repo.count_upcoming() == 2
-
-
 @pytest.mark.asyncio
 async def test_count_search_events_without_filters_counts_visible_rows(
     db_session, user_factory

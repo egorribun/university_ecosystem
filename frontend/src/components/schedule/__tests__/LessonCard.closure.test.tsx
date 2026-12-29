@@ -107,9 +107,7 @@ describe("LessonCard", () => {
         index={3}
         onOpen={onOpen}
         onDelete={onDelete}
-        hasBreakBefore
         canEdit
-        hasNote
       />
     )
 
@@ -119,14 +117,10 @@ describe("LessonCard", () => {
     expect(openButton).toHaveAttribute("type", "button")
     expect(openButton).not.toHaveAttribute("aria-label")
     expect(openButton).toHaveAttribute("aria-current", "time")
-    expect(openButton).toHaveAttribute(
-      "title",
-      "Linear Algebra · schedule:lesson.conflict · schedule:notes.hasNote"
-    )
+    expect(openButton).toHaveAttribute("title", "Linear Algebra · schedule:lesson.conflict")
     expect(cardRoot).not.toHaveAttribute("role")
     expect(cardRoot).not.toHaveAttribute("aria-current")
     expect(screen.getByText("schedule:lesson.conflict")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
     expect(screen.getByText("ГУК")).toBeInTheDocument()
     expect(screen.getByText("305")).toBeInTheDocument()
 
@@ -142,12 +136,12 @@ describe("LessonCard", () => {
     expect(onOpen).toHaveBeenCalledTimes(3)
     expect(baseProps.getLessonTypeColor).toHaveBeenCalledWith("lecture-seminar")
     expect(baseProps.getLessonTypeLabel).toHaveBeenCalledWith("lecture-seminar", undefined)
+    expectInlineBackground(screen.getByText("lecture-seminar"), "#6366f1")
 
     expect(cardRoot).toHaveClass(
       "sched-conflict",
       "gap-1.5",
       "p-3",
-      "mt-5",
       "border-brand",
       "cursor-pointer"
     )
@@ -223,7 +217,6 @@ describe("LessonCard", () => {
 
     expect(screen.queryByRole("button", { name: /Independent Study/ })).not.toBeInTheDocument()
     expect(screen.getByText("Independent Study")).toBeInTheDocument()
-    expect(screen.queryByText("schedule:notes.hasNote")).not.toBeInTheDocument()
     expect(container.firstElementChild).not.toHaveAttribute("aria-current")
 
     render(
@@ -248,7 +241,7 @@ describe("LessonCard", () => {
     )
     const compactCard = container.firstElementChild!
     expect(compactCard).toHaveClass("gap-1", "p-2.5")
-    expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand", "mt-5")
+    expect(compactCard).not.toHaveClass("cursor-pointer", "border-brand")
     expect(compactCard).not.toHaveAttribute("role")
     expect(compactCard).toHaveStyle({ "--sched-progress": "0" })
     expect(screen.queryByLabelText("schedule:aria.deleteLesson")).not.toBeInTheDocument()
@@ -261,13 +254,12 @@ describe("LessonCard", () => {
         isConflict={false}
         compact={false}
         isCurrent={false}
-        hasBreakBefore={false}
         canEdit
       />
     )
     const fullCard = container.firstElementChild!
     expect(fullCard).toHaveClass("sched-accent-lab", "gap-1.5", "p-3", "cursor-pointer")
-    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand", "mt-5")
+    expect(fullCard).not.toHaveClass("sched-conflict", "border-brand")
     expect(fullCard).not.toHaveAttribute("role")
     const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
     const deleteButton = screen.getByLabelText("schedule:aria.deleteLesson")
@@ -276,26 +268,22 @@ describe("LessonCard", () => {
     expect(openButton.contains(deleteButton)).toBe(false)
   })
 
-  it("renders teacher, room, and note details only when supplied", () => {
-    const { rerender } = render(
-      <LessonCard {...baseProps} lesson={makeLesson()} compact={false} hasNote />
-    )
+  it("renders teacher and room details only when supplied", () => {
+    const { rerender } = render(<LessonCard {...baseProps} lesson={makeLesson()} compact={false} />)
     expect(screen.getByText("Dr. Ivanova")).toBeInTheDocument()
     expect(screen.getByText("ГУК")).toBeInTheDocument()
     expect(screen.getByText("305")).toBeInTheDocument()
-    expect(screen.getByTitle("schedule:notes.hasNote")).toBeInTheDocument()
 
     rerender(
       <LessonCard
         {...baseProps}
         lesson={makeLesson({ teacher: null, room: "101" })}
         compact={false}
-        hasNote={false}
       />
     )
     expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
-    expect(screen.getByText("101")).toBeInTheDocument()
-    expect(screen.queryByTitle("schedule:notes.hasNote")).not.toBeInTheDocument()
+    // Without a teacher the details row holds the room alone: no lone teacher icon.
+    expect(screen.getByText("101").closest("div")!.children).toHaveLength(1)
   })
 
   it("falls back when lesson type and room are absent", () => {
@@ -484,5 +472,78 @@ describe("LessonCard", () => {
     fireEvent.keyDown(deleteBtn, { key: "Enter" })
     fireEvent.keyDown(deleteBtn, { key: " " })
     expect(onOpen).not.toHaveBeenCalled()
+  })
+
+  it("marks only the running lesson and hands it its progress", () => {
+    const { container, rerender } = render(
+      <LessonCard {...baseProps} lesson={makeLesson()} currentProgress={42} />
+    )
+    const card = container.firstElementChild!
+    expect(card).not.toHaveAttribute("aria-current")
+    expect(card).not.toHaveClass("border-brand", "hover:border-brand")
+    expect(card).toHaveStyle({ "--sched-stagger-i": "0", "--sched-progress": "0" })
+
+    rerender(
+      <LessonCard
+        {...baseProps}
+        lesson={makeLesson()}
+        isCurrent
+        currentProgress={42}
+        index={5}
+        onOpen={vi.fn()}
+      />
+    )
+    const openButton = screen.getByRole("button", { name: /Linear Algebra/ })
+    expect(openButton).toHaveAttribute("aria-current", "time")
+    expect(card).toHaveClass("border-brand", "hover:border-brand")
+    expect(card).toHaveStyle({ "--sched-stagger-i": "5", "--sched-progress": "42" })
+
+    rerender(
+      <LessonCard {...baseProps} lesson={makeLesson()} currentProgress={42} onOpen={vi.fn()} />
+    )
+    expect(openButton).not.toHaveAttribute("aria-current")
+    expect(card).not.toHaveClass("border-brand", "hover:border-brand")
+    expect(card).toHaveStyle({ "--sched-progress": "0" })
+  })
+
+  it.each([
+    ["Linear Algebra", "ГУК-305", false, "Linear Algebra, 09:00–10:30, ГУК-305"],
+    [
+      "Linear Algebra",
+      "ГУК-305",
+      true,
+      "Linear Algebra, 09:00–10:30, ГУК-305, schedule:lesson.conflict",
+    ],
+    ["Linear Algebra", null, false, "Linear Algebra, 09:00–10:30"],
+    [null, "101", true, "09:00–10:30, 101, schedule:lesson.conflict"],
+  ])(
+    "names a card without an open action from the parts it has (%j, %j, conflict %s)",
+    (subject, room, isConflict, name) => {
+      const { container } = render(
+        <LessonCard {...baseProps} lesson={makeLesson({ subject, room })} isConflict={isConflict} />
+      )
+
+      const card = container.firstElementChild!
+      expect(card).toHaveAttribute("aria-label", name)
+      expect(card.getAttribute("title")).toBe(isConflict ? "schedule:lesson.conflict" : null)
+    }
+  )
+
+  it.each([
+    ["online-lecture", "sched-accent-lecture"],
+    ["workshop-practice", "sched-accent-practice"],
+    ["physics-lab", "sched-accent-lab"],
+    ["final-project", "sched-accent-project"],
+    ["LAB-WORK", "sched-accent-lab"],
+    ["", "sched-accent-default"],
+  ])("finds the accent of lesson type %j anywhere in its name", (lessonType, accent) => {
+    expect(getLessonAccentClass(lessonType)).toBe(accent)
+  })
+
+  it("leaves teacher and room out of a compact card", () => {
+    render(<LessonCard {...baseProps} lesson={makeLesson()} compact />)
+
+    expect(screen.queryByText("Dr. Ivanova")).not.toBeInTheDocument()
+    expect(screen.queryByText("ГУК")).not.toBeInTheDocument()
   })
 })

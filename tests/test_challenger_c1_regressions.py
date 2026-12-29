@@ -33,9 +33,7 @@ from app.core.ssrf import (
     is_blocked_ip,
     validate_and_resolve,
     validate_public_https_url,
-    validate_url_not_internal,
 )
-from app.graphql import extensions as gql_extensions
 from app.models.domain_events import StoredEvent
 from app.services import audit_service as audit_module
 from app.services import image_proxy, webpush
@@ -373,8 +371,6 @@ def test_c1_03_blocks_bypass_prefixes_across_ssrf_and_webpush(bad_url: str) -> N
     with pytest.raises(ValueError):
         validate_public_https_url(bad_url)
     with pytest.raises(ValueError):
-        validate_url_not_internal(bad_url)
-    with pytest.raises(ValueError):
         validate_and_resolve(bad_url)
     with pytest.raises(ValueError):
         webpush._reject_non_global_endpoint_host(bad_url)
@@ -500,66 +496,6 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
     assert poison_mfa.error_count == 5
     assert poison_mfa.processed_at is None
     assert db.commit.await_count == 2
-
-
-# ---------------------------------------------------------------------------
-# C1-05: GraphQL extensions memory bound, clock skew, and per-user cost isolation
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_c1_05_token_bucket_memory_bounded_and_clock_skew_safe() -> None:
-    gql_extensions._memory_token_buckets.clear()
-    try:
-        for idx in range(10_050):
-            allowed, _ = await gql_extensions._consume_token_bucket_memory(
-                f"ip:{idx}", 1, 1000, 50.0, 1000.0
-            )
-            assert allowed is True
-        assert len(gql_extensions._memory_token_buckets) == 10_000
-        assert "ip:0" not in gql_extensions._memory_token_buckets
-
-        # Backward clock skew must not roll back last_updated or grant extra tokens
-        gql_extensions._memory_token_buckets.clear()
-        await gql_extensions._consume_token_bucket_memory(
-            "skew", 500, 1000, 50.0, 1000.0
-        )
-        await gql_extensions._consume_token_bucket_memory("skew", 0, 1000, 50.0, 900.0)
-        assert gql_extensions._memory_token_buckets["skew"][1] == 1000.0
-        _, remaining = await gql_extensions._consume_token_bucket_memory(
-            "skew", 0, 1000, 50.0, 1000.0
-        )
-        assert remaining == 500
-        assert "if now > last_updated then" in gql_extensions._BUCKET_LUA_SCRIPT
-        lock_a = gql_extensions._get_loop_lock(
-            gql_extensions._memory_token_bucket_locks
-        )
-        lock_b = gql_extensions._get_loop_lock(
-            gql_extensions._memory_token_bucket_locks
-        )
-        assert lock_a is lock_b
-    finally:
-        gql_extensions._memory_token_buckets.clear()
-
-
-@pytest.mark.asyncio
-async def test_c1_05_increment_user_cost_does_not_wipe_other_users_in_current_minute(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        "app.deps.cache.get_cache_client",
-        AsyncMock(side_effect=ConnectionError),
-    )
-    gql_extensions._user_cost_memory.clear()
-    try:
-        await gql_extensions._increment_user_cost("userA", 900, 100)
-        await gql_extensions._increment_user_cost("userB", 950, 101)
-        # userA rolls from minute 100 -> 101; userB in minute 101 MUST NOT be wiped
-        await gql_extensions._increment_user_cost("userA", 10, 101)
-        total_b = await gql_extensions._increment_user_cost("userB", 100, 101)
-        assert total_b == 1050
-    finally:
-        gql_extensions._user_cost_memory.clear()
 
 
 # ---------------------------------------------------------------------------

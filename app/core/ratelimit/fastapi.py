@@ -9,7 +9,6 @@ from app.core.config import settings
 from app.core.localization import resolve_locale
 from app.core.logging import get_logger
 from app.core.ratelimit.contract import RateLimitStrategy
-from app.core.ratelimit.delay import ProgressiveDelayTracker
 from app.core.ratelimit.exceptions import RateLimitExceeded, RateLimitStorageUnavailable
 from app.core.ratelimit.logic import _get_redis_strategy, enforce_rate_limit
 from app.core.ratelimit.policy import uses_ip_bucket
@@ -97,19 +96,3 @@ def sensitive_route_limit(
             raise
 
     return dependency
-
-
-def get_progressive_delay_tracker() -> ProgressiveDelayTracker:
-    """FastAPI-injectable factory for ProgressiveDelayTracker."""
-    try:
-        redis_url = (
-            settings.rate_limit_storage_uri
-            if settings.rate_limit_storage_backend == "redis"
-            else None
-        )
-    except (
-        AttributeError,
-        TypeError,
-    ):  # RZ-25-01 + RZ-22-01: narrowed — settings access errors
-        redis_url = None
-    return ProgressiveDelayTracker(redis_url=redis_url)

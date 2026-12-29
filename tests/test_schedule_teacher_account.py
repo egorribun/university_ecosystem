@@ -19,7 +19,7 @@ from app.cqrs.commands.schedule import (
     CreateScheduleCommand,
     CreateScheduleHandler,
 )
-from app.models.domain_events import StoredEvent
+from app.models.domain_events import AuditChainHead, StoredEvent
 from app.schemas import schemas
 from app.services import schedule_teacher_links as teacher_links
 from app.services.audit_service import get_secure_audit_service
@@ -386,28 +386,27 @@ async def test_a_role_change_leaves_the_link_but_ignores_it(
     assert changed.status_code == 200
 
 
-@pytest.mark.parametrize("by_admin", [True, False])
 async def test_deleting_the_account_unlinks_its_lessons(
-    async_client: AsyncClient, actors: Actors, by_admin: bool
+    async_client: AsyncClient, actors: Actors
 ) -> None:
     created = await add(async_client, actors, "admin", teacher_id=actors.id("linked"))
-    if by_admin:
-        response = await async_client.delete(
-            f"/users/{actors.id('linked')}", headers=actors.headers["admin"]
-        )
-    else:
-        response = await async_client.post(
-            "/users/me/delete",
-            json={"confirm": True},
-            headers=actors.headers["linked"],
-        )
+    response = await async_client.delete(
+        f"/users/{actors.id('linked')}", headers=actors.headers["admin"]
+    )
     assert response.status_code == 200, response.text
     assert await stored_link(actors, created["id"]) is None
     # The repository is not told who asked; the data access log records that.
     assert await recorded_links(actors, created["id"]) == [
         (actors.id("linked"), None, None)
     ]
-    await assert_chains_hold(actors)
+    # The erasure's own records take the chain's head mark with them.
+    report = await get_secure_audit_service().verify_chains(actors.db, "schedule")
+    assert (report.is_valid, report.chains, report.unmarked, report.behind) == (
+        True,
+        1,
+        0,
+        0,
+    )
 
 
 async def test_a_command_without_a_role_links_only_its_own_actor() -> None:
@@ -477,7 +476,10 @@ async def test_a_set_of_events_locks_every_chain_before_it_reads_the_heads() -> 
 
     db.scalar.return_value = "read committed"
     await record()
-    locks, _heads = db.execute.await_args_list
+    # The locks, the newest records, the head marks, then the marks' move.
+    locks, _newest, _marks, moved = db.execute.await_args_list
+    assert moved.args[0].table is AuditChainHead.__table__
+    assert [row["last_sequence"] for row in moved.args[1]] == [1, 1]
     assert "pg_advisory_xact_lock" in str(locks.args[0])
     assert locks.args[1]["keys"] == sorted(locks.args[1]["keys"])
     assert len(locks.args[1]["keys"]) == len(lessons)

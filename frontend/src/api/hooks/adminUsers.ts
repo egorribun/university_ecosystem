@@ -176,19 +176,6 @@ export const useAdminGroupsQuery = (
 ): UseQueryResult<Group[], Error> => useQuery({ ...adminGroupsQueryOptions(), ...options })
 
 /**
- * Invalidate the admin user list cache after a mutation (PATCH group,
- * DELETE user). Mirrors `invalidateSessions` pattern. The
- * filters argument routes invalidation to a specific cache slot; pass the
- * same filters object that `useAdminUsersQuery` consumed to ensure cache
- * identity. For invalidating ALL slots regardless of filters, use
- * `queryClient.invalidateQueries({ queryKey: ["admin", "users"] })` directly
- * (prefix match).
- */
-export const invalidateAdminUsers = async (queryClient: QueryClient, filters: AdminUserFilters) => {
-  await queryClient.invalidateQueries({ queryKey: adminUsersQueryKey(filters) })
-}
-
-/**
  * Invalidate ALL admin user list cache slots regardless of filters. Used
  * after a DELETE mutation where the new state should propagate to every
  * possible filter combination the user might have viewed.

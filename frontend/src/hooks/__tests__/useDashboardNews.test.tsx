@@ -9,19 +9,13 @@ const mocks = vi.hoisted(() => ({
     isLoading: boolean
   },
   useNewsListQuery: vi.fn(),
-  newsListQueryKey: vi.fn(),
 }))
 
 vi.mock("@/api/hooks/news", () => ({
   useNewsListQuery: mocks.useNewsListQuery,
-  newsListQueryKey: mocks.newsListQueryKey,
 }))
 
-import {
-  dashboardNewsQueryKey,
-  prefetchDashboardNews,
-  useDashboardNews,
-} from "@/hooks/useDashboardNews"
+import { prefetchDashboardNews, useDashboardNews } from "@/hooks/useDashboardNews"
 
 const news = (id: string, pinned?: boolean | null) =>
   ({ id, title: id, pinned }) as unknown as NewsItem
@@ -31,7 +25,6 @@ describe("useDashboardNews", () => {
     vi.clearAllMocks()
     mocks.result = { news: undefined, isLoading: false }
     mocks.useNewsListQuery.mockImplementation(() => mocks.result)
-    mocks.newsListQueryKey.mockImplementation((filters) => ["news", "list", filters])
   })
 
   it("returns an empty list while preserving the query state", () => {
@@ -65,11 +58,9 @@ describe("useDashboardNews", () => {
     expect(result.current.data.map((item) => item.id)).not.toContain("nullable")
   })
 
-  it("exposes the canonical key and resolves the disabled prefetch contract", async () => {
+  it("resolves the disabled prefetch contract", async () => {
     const queryClient = {} as Parameters<typeof prefetchDashboardNews>[0]
 
     await expect(prefetchDashboardNews(queryClient, "en")).resolves.toBeUndefined()
-    expect(dashboardNewsQueryKey("en")).toEqual(["news", "list", { language: "en", limit: 4 }])
-    expect(mocks.newsListQueryKey).toHaveBeenCalledWith({ language: "en", limit: 4 })
   })
 })

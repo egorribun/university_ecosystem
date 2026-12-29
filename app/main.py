@@ -9,12 +9,10 @@ from app.api.health import router as health_router
 from app.api.internal import router as internal_api_router
 from app.api.openapi_responses import INVALID_HOST
 from app.api.public import router as public_api_router
-from app.api.websocket import router as websocket_router
 from app.api.well_known import router as well_known_router
 from app.api.ws.ticket import router as ws_ticket_router
 from app.core.config import settings
 from app.core.database import engine
-from app.core.exceptions import AppException, app_exception_handler
 from app.core.exceptions.domain import DomainException
 from app.core.exceptions.handlers import (
     domain_exception_handler,
@@ -50,7 +48,7 @@ get_profiler().configure()
 
 # Disable interactive API documentation in non-development environments to
 # reduce attack surface (schema enumeration, PoC generation by attackers).
-_is_dev = settings.is_development_environment
+_is_dev = settings.is_development
 app = FastAPI(
     title="University Ecosystem API",
     description=(
@@ -78,7 +76,6 @@ app = FastAPI(
 )
 
 # Exception handlers
-app.add_exception_handler(AppException, app_exception_handler)
 app.add_exception_handler(DomainException, domain_exception_handler)
 app.add_exception_handler(HTTPException, http_exception_handler)
 app.add_exception_handler(
@@ -164,11 +161,7 @@ app.include_router(health_router)
 app.include_router(well_known_router, prefix="/.well-known", include_in_schema=False)
 app.include_router(public_api_router)
 app.include_router(admin_api_router, prefix=API_V1_PREFIX, include_in_schema=True)
-# The unprefixed admin routes are removed in the next change. The OpenAPI
-# compatibility check accepts that only when the base branch marks them.
-app.include_router(admin_api_router, deprecated=True, include_in_schema=True)
 app.include_router(internal_api_router, include_in_schema=False)
-app.include_router(websocket_router)
 app.include_router(ws_ticket_router)  # POST /ws/ticket
 install_custom_openapi(app)
 

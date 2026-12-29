@@ -487,14 +487,11 @@ async def get_challenge(
     challenge_type: str | list[str],
     user_id: UUID | None = None,
     session_id: UUID | None = None,
-    consume: bool = False,
     locale: str | None = None,
     for_update: bool = False,  # Only acquire row lock when actually needed
 ) -> MfaChallenge:
-    # Apply with_for_update only when consume=True (or explicitly
-    # requested).  Unconditional SELECT FOR UPDATE on read-only lookups causes
-    # unnecessary lock contention on the MfaChallenge table.
-    _for_update = for_update or consume
+    # Lock only when asked to: an unconditional SELECT FOR UPDATE on read-only
+    # lookups causes needless lock contention on the MfaChallenge table.
     try:
         challenge_id = _parse_challenge_id(token)
     except MfaOtpRejected:
@@ -503,7 +500,7 @@ async def get_challenge(
         )
         raise ValueError("Invalid challenge") from None
     stmt = select(MfaChallenge).where(MfaChallenge.id == challenge_id)
-    if _for_update:
+    if for_update:
         # A pre-read may already have placed this row in the identity map.
         # Refresh it after waiting for the lock so state such as consumed_at is
         # never evaluated from a stale ORM object.
@@ -547,10 +544,6 @@ async def get_challenge(
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )
-    if consume:
-        challenge.consumed_at = now
-        challenge.state = ChallengeState.CONSUMED
-        await db.flush()
     return challenge
 
 
@@ -562,7 +555,6 @@ async def consume_challenge(
     user_id: UUID | None = None,
     session_id: UUID | None = None,
     provided_code: str | None = None,
-    provided_recovery_code: str | None = None,
     provided_method: str | None = None,
     client_fingerprint: str | None = None,
     login_session_identifier: str | None = None,
@@ -678,13 +670,12 @@ async def consume_challenge(
                 "errors.mfa.invalid_challenge",
                 locale,
             )
-        recovery_code = provided_recovery_code or provided_code
-        if not recovery_code:
+        if not provided_code:
             raise_http_error(
                 status.HTTP_400_BAD_REQUEST, "errors.mfa.code_required", locale
             )
         if not await verify_recovery_code(
-            db, user=locked_user, code=str(recovery_code)
+            db, user=locked_user, code=str(provided_code)
         ):
             await _register_failed_attempt(
                 db,

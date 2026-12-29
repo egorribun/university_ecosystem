@@ -3,17 +3,13 @@
 from __future__ import annotations
 
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
-from uuid import uuid4
 
 import httpx
-import jwt
 import pytest
 from prometheus_client import REGISTRY
 from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
-from app.core.config import settings
 from app.core.ratelimit import middleware as middleware_module
 from app.core.ratelimit.circuit_breaker import CircuitState, RedisCircuitBreaker
 from app.core.ratelimit.middleware import (
@@ -106,26 +102,6 @@ async def _call_middleware(
 def _fallback_count(reason: str) -> float:
     value = REGISTRY.get_sample_value("rate_limit_fallback_total", {"reason": reason})
     return value or 0.0
-
-
-def _signed_access_token(sub: str) -> str:
-    now = datetime.now(UTC)
-    payload = {
-        "sub": sub,
-        "aud": settings.jwt_audience,
-        "iss": settings.jwt_issuer,
-        "is_active": True,
-        "iat": now,
-        "nbf": now,
-        "exp": now + timedelta(minutes=5),
-        "jti": str(uuid4()),
-    }
-    return jwt.encode(
-        payload,
-        settings.jwt_signing_active_secret,
-        algorithm=settings.algorithm,
-        headers={"kid": settings.jwt_signing_active_kid},
-    )
 
 
 class _RecordingStrategy:

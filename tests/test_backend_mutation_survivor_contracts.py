@@ -8,7 +8,6 @@ without booting the full application stack.
 
 from __future__ import annotations
 
-import builtins
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -27,7 +26,6 @@ from app.core import observability
 from app.core.events import DurableEventDeferred
 from app.core.ratelimit import RateLimitExceeded, RateLimitInfo
 from app.models import ChallengeState
-from app.services import cwv, cwv_retention, notification_queue
 
 NOW = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
 FINGERPRINT = "f" * 64
@@ -508,123 +506,3 @@ def test_ct_verify_totp_forwards_the_explicit_valid_window() -> None:
         assert totp._ct_verify_totp("secret", "123456", valid_window=2) is True
 
     match.assert_called_once_with("secret", "123456", valid_window=2)
-
-
-def _cwv_binding() -> cwv.CwvRumBinding:
-    return cwv.CwvRumBinding(
-        enabled=True,
-        # Deterministic fixture only; never used outside this test process.
-        signing_secret="cwv-contract-signing-secret-0123456789",  # pragma: allowlist secret
-        release_sha="a" * 40,
-        frontend_image_digest="sha256:" + "b" * 64,
-        deployment_run_id=123,
-        deployment_run_attempt=2,
-        deployment_url="https://staging.example.edu",
-        allowed_origins=("https://staging.example.edu",),
-        envelope_ttl_seconds=300,
-    )
-
-
-def test_cwv_issue_envelope_uses_utc_for_default_clock_and_normalization() -> None:
-    clock_calls: list[object] = []
-    normalization_calls: list[object] = []
-
-    class TrackingValue(datetime):
-        def astimezone(self, tz: object = None) -> datetime:
-            normalization_calls.append(tz)
-            return self
-
-    class TrackingClock:
-        @classmethod
-        def now(cls, tz: object = None) -> datetime:
-            clock_calls.append(tz)
-            return TrackingValue(2026, 8, 25, 12, 0, tzinfo=UTC)
-
-    with patch.object(cwv, "datetime", TrackingClock):
-        _token, expires_at = cwv.issue_envelope(
-            _cwv_binding(),
-            origin="https://staging.example.edu",
-            pathname="/dashboard",
-            device_class="desktop",
-            collector_principal_id="collector-one",
-            gateway_session_id="session-one",
-            nonce_factory=lambda: "nonce_abcdefghijklmnop",
-        )
-
-    assert clock_calls == [UTC]
-    assert normalization_calls == [UTC]
-    assert expires_at.tzinfo is UTC
-
-
-@pytest.mark.asyncio
-async def test_cwv_retention_missing_rowcount_defaults_to_zero(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    db = AsyncMock()
-    db.execute.return_value = object()
-    seen_defaults: list[object] = []
-    builtin_getattr = builtins.getattr
-
-    def tracking_getattr(obj: object, name: str, default: object = None) -> object:
-        if name == "rowcount":
-            seen_defaults.append(default)
-        return builtin_getattr(obj, name, default)
-
-    monkeypatch.setattr(cwv_retention, "getattr", tracking_getattr, raising=False)
-
-    assert (
-        await cwv_retention.cleanup_stale_cwv_observations(
-            db=db, now=NOW, retention_days=7
-        )
-        == 0
-    )
-    assert seen_defaults == [0]
-    db.commit.assert_awaited_once()
-
-
-@pytest.mark.asyncio
-async def test_cwv_retention_owned_session_forwards_explicit_clock(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """An owned session must recurse with the same wall-clock instant."""
-    outer_cleanup = cwv_retention.cleanup_stale_cwv_observations
-    session = AsyncMock()
-    context = MagicMock()
-    context.__aenter__ = AsyncMock(return_value=session)
-    context.__aexit__ = AsyncMock(return_value=False)
-    nested_cleanup = AsyncMock(return_value=23)
-    monkeypatch.setattr(cwv_retention, "async_session", lambda: context)
-    monkeypatch.setattr(cwv_retention, "cleanup_stale_cwv_observations", nested_cleanup)
-
-    result = await outer_cleanup(db=None, now=NOW, retention_days=7)
-
-    assert result == 23
-    nested_cleanup.assert_awaited_once_with(db=session, now=NOW, retention_days=7)
-
-
-@pytest.mark.asyncio
-async def test_retry_dead_letter_audit_records_canonical_batch_count() -> None:
-    job_ids = [
-        uuid.UUID("aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa"),
-        uuid.UUID("bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb"),
-    ]
-    jobs = [SimpleNamespace(id=job_id) for job_id in job_ids]
-    lock = AsyncMock(return_value=jobs)
-    audit = MagicMock()
-    audit.record_domain_event = AsyncMock()
-    db = AsyncMock()
-
-    with patch.object(notification_queue, "_lock_dead_lettered_jobs", lock):
-        result = await notification_queue.retry_dead_lettered_jobs(
-            db,
-            job_ids,
-            audit=audit,
-            actor_id=uuid.UUID("cccccccc-cccc-7ccc-8ccc-cccccccccccc"),
-            now=NOW,
-        )
-
-    assert result == 2
-    audit.record_domain_event.assert_awaited_once()
-    assert audit.record_domain_event.await_args.kwargs["payload"] == {"batch_count": 2}
-    db.commit.assert_awaited_once()
-    db.rollback.assert_not_awaited()

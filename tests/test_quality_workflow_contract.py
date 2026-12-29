@@ -178,7 +178,6 @@ REQUIRED_CI_CONTEXTS = frozenset(
         "Go Tests (services/file-processor) / Test Go Service (services/file-processor)",
         "Go Tests (services/pkg/logging) / Test Go Service (services/pkg/logging)",
         "Go Tests (services/pkg/spiffe) / Test Go Service (services/pkg/spiffe)",
-        "Go Tests (services/pkg/spicedb) / Test Go Service (services/pkg/spicedb)",
         "Rust - cargo test (x3 crates) + wasm-pack + coverage",
         "Rust Lint & Format",
         "Alembic Migrations",
@@ -1428,8 +1427,6 @@ def test_iac_scan_exceptions_use_supported_scoped_syntax() -> None:
         REPOSITORY_ROOT / ".github" / "workflows" / "lhci-linux.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "dast.yml",
         REPOSITORY_ROOT / ".github" / "workflows" / "visual-audit.yml",
-        REPOSITORY_ROOT / "Dockerfile.test",
-        REPOSITORY_ROOT / "Dockerfile.protogen",
     )
     assert all(
         "# checkov:skip" not in path.read_text(encoding="utf-8")
@@ -1750,7 +1747,6 @@ def test_sbom_go_gate_uses_symbol_aware_reachable_vulnerability_analysis() -> No
         "./services/file-processor/...",
         "./services/pkg/logging/...",
         "./services/pkg/spiffe/...",
-        "./services/pkg/spicedb/...",
     )
     assert scan_script.strip().startswith("govulncheck \\")
     assert all(package in scan_script for package in expected_packages)
@@ -2053,7 +2049,6 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         "services/file-processor/go.mod",
         "services/gateway/go.mod",
         "services/pkg/logging/go.mod",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/spiffe/go.mod",
         "services/ws-hub/go.mod",
     )
@@ -5495,7 +5490,6 @@ def test_benchmark_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
         "services/pkg/spiffe/go.sum",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
         "gen/go/go.sum",
         "go.sum",
@@ -5518,7 +5512,6 @@ def test_reusable_go_cache_covers_every_workspace_dependency_file() -> None:
         "services/file-processor/go.sum",
         "services/ws-hub/go.sum",
         "services/pkg/spiffe/go.sum",
-        "services/pkg/spicedb/go.mod",
         "services/pkg/logging/go.mod",
         "gen/go/go.sum",
         "go.sum",
@@ -6044,7 +6037,7 @@ def test_coverage_aggregate_uses_scoped_current_run_artifacts_only() -> None:
         in str(backend_verify["run"])
     )
     assert (
-        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 3"
+        "test \"$(find artifacts/coverage/go/shared-inputs -name 'coverage.out' -type f | wc -l)\" -eq 2"
         in verify_run
     )
 
@@ -6503,10 +6496,7 @@ def test_canonical_producer_matrix_uses_repository_root_docker_build_context() -
     build_args = str(build["with"]["build-args"])
     assert "VITE_APP_RELEASE={0}" in build_args
     assert "VITE_ENABLE_WEB_VITALS=false" in build_args
-    assert "VITE_CWV_TRUSTED_RUM=false" in build_args
-    assert "VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv" in build_args
     assert "VITE_ENABLE_WEB_VITALS=true" not in build_args
-    assert "VITE_CWV_TRUSTED_RUM=true" not in build_args
     labels = str(build["with"]["labels"]).splitlines()
     assert labels == [
         "org.opencontainers.image.source=https://github.com/${{ github.repository }}",
@@ -7121,22 +7111,6 @@ def test_persistent_pytest_reset_jobs_use_explicit_narrow_opt_in() -> None:
     assert marker not in deploy.read_text(encoding="utf-8")
 
 
-def test_local_infra_sandbox_scopes_database_reset_opt_in_to_pytest() -> None:
-    marker = "UNIVERSITY_ECOSYSTEM_PYTEST_ALLOW_DATABASE_RESET"
-    script = (REPOSITORY_ROOT / "scripts" / "run-test-sandbox.ps1").read_text(
-        encoding="utf-8"
-    )
-    backend = script.split('Invoke-Step "Backend pytest + coverage"', maxsplit=1)[1]
-    backend = backend.split('if ($Filter -in @("all", "rust"))', maxsplit=1)[0]
-    assert "$previousDatabaseResetOptIn = $env:" + marker in backend
-    assert "if ($useInfra)" in backend
-    assert "$env:" + marker + ' = "1"' in backend
-    assert "uv run pytest tests/" in backend
-    assert "finally" in backend
-    assert "Remove-Item Env:\\" + marker in backend
-    assert "$env:" + marker + " = $previousDatabaseResetOptIn" in backend
-
-
 def test_release_evidence_workflows_pin_current_node_lts() -> None:
     expected_node_pins = {
         "nightly-full-gate.yml": 4,
@@ -7451,12 +7425,12 @@ def _assert_backend_integration_helper(
     expected = ast.literal_eval(expected_node)
     assert {name: len(cases) for name, cases in expected.items()} == {
         "tests.integration.test_mvp_baseline_schema_equivalence": 10,
-        "tests.integration.test_tenant_rls_postgres": 49,
+        "tests.integration.test_tenant_rls_postgres": 51,
         "tests.integration.test_receipt_schema_postgres": 15,
         "tests.integration.test_group_list_tenant_http_postgres": 10,
         "tests.integration.test_dlq_retry_postgres": 2,
     }
-    assert sum(map(len, expected.values())) == 86
+    assert sum(map(len, expected.values())) == 88
     assert (
         "test_room_membership_callback_obeys_parent_tenant_rls"
         in expected["tests.integration.test_tenant_rls_postgres"]
@@ -7588,7 +7562,7 @@ def test_frozen_rc_preflight_uses_bounded_parallel_merged_coverage() -> None:
     ]
     assert command.count("-n") == 1
     selectors = [argument for argument in command if argument.startswith("tests/")]
-    assert len(selectors) == 93
+    assert len(selectors) == 90
     assert selectors[0] == "tests/test_frozen_rc_manifest.py"
     assert not any(
         argument in {"-k", "-m", "-x", "--lf", "--last-failed", "--no-cov"}
@@ -7697,16 +7671,6 @@ def _assert_matrix_contract(
     )
     assert (
         _gh("matrix.image_name == 'frontend' && 'VITE_ENABLE_WEB_VITALS=false' || ''")
-        in build_args
-    )
-    assert (
-        _gh("matrix.image_name == 'frontend' && 'VITE_CWV_TRUSTED_RUM=false' || ''")
-        in build_args
-    )
-    assert (
-        _gh(
-            "matrix.image_name == 'frontend' && 'VITE_WEB_VITALS_ENDPOINT=/api/v1/cwv' || ''"
-        )
         in build_args
     )
     assert ci_workflow.get("cache-mode") == "none", "Shared-cache policy"

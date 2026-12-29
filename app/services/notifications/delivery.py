@@ -52,6 +52,7 @@ from app.services.push_topics import (
     normalize_topic,
     subscription_supports_topic,
 )
+from app.services.recipient_language import subscription_languages
 from app.services.webpush import WebPushResult
 from app.utils.uuid_v7 import generate_uuid7
 
@@ -415,6 +416,11 @@ async def _redeliver_chunk(
             if delivery.status == "sent":
                 delivered_pairs.add(pair)
 
+    # Only a text that also exists in English leaves anything to choose.
+    languages: dict[uuid.UUID, str] = {}
+    if any(item.title_en or item.body_en for item in notifications):
+        languages = await subscription_languages(db, subscriptions)
+
     already_delivered = 0
     terminal_failures = 0
     candidates: list[tuple[Notification, PushSubscription, Any]] = []
@@ -431,9 +437,12 @@ async def _redeliver_chunk(
             if not subscription_supports_topic(subscription, topic):
                 terminal_failures += 1
                 continue
+            english = languages.get(subscription_id) == "en"
+            title = (english and notification.title_en) or notification.title
+            body = (english and notification.body_en) or notification.body
             payload: dict[str, Any] = {
-                "title": notification.title,
-                "body": notification.body or "",
+                "title": title,
+                "body": body or "",
                 "url": notification.url or "/",
                 "type": notification.type,
                 "tag": str(notification_id),
@@ -598,7 +607,6 @@ async def create_notifications_for_users(
     body_translations: Mapping[str, Any] | None = None,
     type: str | None = None,
     url: str | None = None,
-    badge: str | None = None,
     tag: str | None = None,
     dedupe_key: str | None = None,
     actions: Sequence[Mapping[str, Any]] | None = None,
@@ -766,8 +774,6 @@ async def create_notifications_for_users(
         }
         if normalized_topic:
             base_payload["topic"] = normalized_topic
-        if badge:
-            base_payload["badge"] = badge
         if tag:
             base_payload["tag"] = tag
         if actions:
@@ -786,6 +792,9 @@ async def create_notifications_for_users(
 
         send_jobs: list[tuple[Any, Any]] = []
         tasks: list[Awaitable[WebPushResult]] = []
+        languages: dict[uuid.UUID, str] = {}
+        if title_map or body_map:
+            languages = await subscription_languages(db, subs)
 
         # Use a high-level semaphore to control fan-out concurrency.
         # While the underlying service has its own lock, managing 5000+
@@ -845,6 +854,9 @@ async def create_notifications_for_users(
                 )
                 continue
             payload_for_subscription = dict(base_payload)
+            if language := languages.get(sub.id):
+                payload_for_subscription["title"] = title_map.get(language, title)
+                payload_for_subscription["body"] = body_map.get(language, body or "")
             payload_for_subscription["tag"] = str(notification_id)
             payload_for_subscription["data"] = build_notification_metadata(
                 notification_id=uuid.UUID(str(notification_id)),

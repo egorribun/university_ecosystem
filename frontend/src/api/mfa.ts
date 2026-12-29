@@ -5,9 +5,7 @@ import {
   deleteTotpEnrollmentApiV1AuthMfaTotpEnrollmentIdDelete,
   disableEmailMfaEndpointApiV1AuthMfaEmailDelete,
   generateRecoveryCodesEndpointApiV1AuthMfaRecoveryCodesPost,
-  listTotpEnrollmentsApiV1AuthMfaTotpGet,
   resendEmailMfaChallengeApiV1AuthMfaEmailResendPost,
-  requestStepUpApiV1AuthMfaStepUpPost,
   startEmailMfaEnablementApiV1AuthMfaEmailEnablePost,
   startEmailVerificationApiV1AuthMfaEmailVerificationStartPost,
   startTotpEnrollmentEndpointApiV1AuthMfaTotpStartPost,
@@ -19,7 +17,6 @@ import type {
   TotpEnrollmentStartPayload,
   TotpEnrollmentStart,
   MfaVerifyPayload,
-  StepUpResponse,
 } from "@/types/Mfa"
 
 /** Start a TOTP enrollment session, propagating API errors to the caller. */
@@ -37,11 +34,6 @@ export const confirmTotpEnrollment = async (payload: TotpEnrollmentConfirmPayloa
     throwOnError: true,
   })
   return data as MfaTotpEnrollment
-}
-
-export const listTotpEnrollments = async () => {
-  const { data } = await listTotpEnrollmentsApiV1AuthMfaTotpGet({ throwOnError: true })
-  return data as MfaTotpEnrollment[]
 }
 
 export const deleteTotpEnrollment = async (enrollmentId: string) => {
@@ -67,11 +59,6 @@ export const verifyMfaChallenge = async (payload: MfaVerifyPayload) => {
     requestOptions
   )
   return data
-}
-
-export const requestStepUpChallenge = async () => {
-  const { data } = await requestStepUpApiV1AuthMfaStepUpPost({ throwOnError: true })
-  return data as StepUpResponse
 }
 
 export const startEmailVerification = async () => {

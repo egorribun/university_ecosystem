@@ -14,8 +14,6 @@ const mocks = vi.hoisted(() => ({
   apiPost: vi.fn(),
   logError: vi.fn(),
   parseWsMessage: vi.fn(),
-  dbUpsert: vi.fn(),
-  dbLoad: vi.fn(),
 }))
 
 class ScriptedWebSocket {
@@ -72,9 +70,6 @@ class ScriptedWebSocket {
 vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 vi.mock("@/api/schemas/wsMessage", () => ({ parseWsMessage: mocks.parseWsMessage }))
-vi.mock("@/db/lazy", () => ({
-  getDatabaseLazily: mocks.dbLoad,
-}))
 
 import {
   chatApi,
@@ -182,8 +177,6 @@ beforeEach(() => {
   vi.spyOn(Math, "random").mockReturnValue(0)
   mocks.apiPost.mockReset().mockResolvedValue(TICKET)
   mocks.parseWsMessage.mockReset().mockReturnValue(null)
-  mocks.dbUpsert.mockResolvedValue(undefined)
-  mocks.dbLoad.mockReset().mockResolvedValue({ messages: { upsert: mocks.dbUpsert } })
 })
 
 afterEach(() => {
@@ -276,10 +269,10 @@ describe("ticket exchange", () => {
         rejectTicket = reject
       })
     )
-    const { result } = setup()
+    setup()
     await flush()
 
-    act(() => result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
     rejectTicket({ response: { status: 503 } })
     for (let step = 0; step < 5; step += 1) await flush()
 
@@ -363,10 +356,8 @@ describe("connection lifecycle", () => {
     )
   })
 
-  it("does not publish a message after a cache subscriber synchronously changes accounts", async () => {
-    const onNewMessageA = vi.fn()
-    const onNewMessageB = vi.fn()
-    const session = await connected({ currentUserId: "user-a", onNewMessage: onNewMessageA })
+  it("does not checkpoint a message after a cache subscriber synchronously changes accounts", async () => {
+    const session = await connected({ currentUserId: "user-a" })
     session.queryClient.setQueryData<ChatsListResponse>(["chats"], {
       items: [],
       has_more: false,
@@ -383,7 +374,6 @@ describe("connection lifecycle", () => {
           session.rerender({
             enabled: true,
             currentUserId: "user-b",
-            onNewMessage: onNewMessageB,
           })
         )
       }
@@ -403,9 +393,6 @@ describe("connection lifecycle", () => {
 
     expect(session.socket.close).toHaveBeenCalledOnce()
     expect(sockets()).toHaveLength(2)
-    expect(onNewMessageA).not.toHaveBeenCalled()
-    expect(onNewMessageB).not.toHaveBeenCalled()
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
 
@@ -414,7 +401,9 @@ describe("connection lifecycle", () => {
     act(() =>
       lastSocket().receive({ type: "new_message", chat_id: OTHER_CHAT, message: incomingB })
     )
-    expect(onNewMessageB).toHaveBeenCalledExactlyOnceWith(incomingB, OTHER_CHAT)
+    expect(
+      session.queryClient.getQueryData<MessagesListResponse>(["messages", OTHER_CHAT])?.items
+    ).toStrictEqual([incomingB])
   })
 
   it.each(["account change", "same-account reconnect"])(
@@ -485,31 +474,7 @@ describe("connection lifecycle", () => {
     )
   })
 
-  it("does not commit an old checkpoint when the message callback switches accounts", async () => {
-    const onNewMessage = vi.fn(() => {
-      flushSync(() => session.rerender({ enabled: true, currentUserId: "user-b", onNewMessage }))
-    })
-    const session = await connected({ currentUserId: "user-a", onNewMessage })
-
-    act(() =>
-      session.socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: message(),
-        stream_seq: 5,
-        resume_token: "checkpoint-a",
-      })
-    )
-    await flush()
-
-    expect(onNewMessage).toHaveBeenCalledOnce()
-    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
-    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
-  })
-
-  it("does not deliver old presence to the new account's online callback after a synchronous switch", async () => {
-    const onOnlineStatusA = vi.fn()
-    const onOnlineStatusB = vi.fn()
+  it("does not deliver old presence to the new account's presence callback after a synchronous switch", async () => {
     const onPresenceUpdateB = vi.fn()
     const onPresenceUpdateA = vi.fn(() => {
       flushSync(() =>
@@ -517,14 +482,12 @@ describe("connection lifecycle", () => {
           enabled: true,
           currentUserId: "user-b",
           onPresenceUpdate: onPresenceUpdateB,
-          onOnlineStatus: onOnlineStatusB,
         })
       )
     })
     const session = await connected({
       currentUserId: "user-a",
       onPresenceUpdate: onPresenceUpdateA,
-      onOnlineStatus: onOnlineStatusA,
     })
 
     act(() =>
@@ -538,9 +501,7 @@ describe("connection lifecycle", () => {
     await flush()
 
     expect(onPresenceUpdateA).toHaveBeenCalledExactlyOnceWith("peer-a", true, null)
-    expect(onOnlineStatusA).not.toHaveBeenCalled()
     expect(onPresenceUpdateB).not.toHaveBeenCalled()
-    expect(onOnlineStatusB).not.toHaveBeenCalled()
 
     act(() => lastSocket().onopen?.())
     act(() =>
@@ -556,42 +517,7 @@ describe("connection lifecycle", () => {
       false,
       "2026-08-25T12:00:00.000Z"
     )
-    expect(onOnlineStatusB).toHaveBeenCalledExactlyOnceWith("peer-b", false)
   })
-
-  it.each(["account change", "account round trip", "same-account reconnect"])(
-    "guards deferred offline persistence across %s",
-    async (transition) => {
-      let resolveDatabase!: (value: { messages: { upsert: typeof mocks.dbUpsert } }) => void
-      mocks.dbLoad.mockReturnValueOnce(
-        new Promise((resolve) => {
-          resolveDatabase = resolve
-        })
-      )
-      const session = await connected({ currentUserId: "user-a" })
-      const incoming = message({ id: "accepted-a" })
-      act(() => session.socket.receive({ type: "new_message", chat_id: CHAT, message: incoming }))
-      expect(mocks.dbLoad).toHaveBeenCalledOnce()
-      expect(mocks.dbUpsert).not.toHaveBeenCalled()
-
-      if (transition !== "same-account reconnect")
-        session.rerender({ enabled: true, currentUserId: "user-b" })
-      else act(() => session.socket.close(1006))
-      await flush()
-      if (transition === "account round trip") {
-        session.rerender({ enabled: true, currentUserId: "user-a" })
-        await flush()
-      }
-      resolveDatabase({ messages: { upsert: mocks.dbUpsert } })
-      await flush()
-
-      if (transition !== "same-account reconnect") expect(mocks.dbUpsert).not.toHaveBeenCalled()
-      else
-        expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith(
-          expect.objectContaining({ id: "accepted-a" })
-        )
-    }
-  )
 
   it("replaces the transport on account changes without rejoining the previous account's room", async () => {
     const session = await connected({ currentUserId: "user-a" })
@@ -608,9 +534,8 @@ describe("connection lifecycle", () => {
   })
 
   it("ignores the old account's open and private frames but accepts the new account's frames", async () => {
-    const onNewMessage = vi.fn()
-    const session = await connected({ currentUserId: "user-a", onNewMessage })
-    session.rerender({ enabled: true, currentUserId: "user-b", onNewMessage })
+    const session = await connected({ currentUserId: "user-a" })
+    session.rerender({ enabled: true, currentUserId: "user-b" })
 
     act(() => {
       session.socket.onopen?.()
@@ -632,8 +557,6 @@ describe("connection lifecycle", () => {
 
     expect(session.result.current.isConnected).toBe(false)
     expect(session.queryClient.getQueryData(["messages", CHAT])).toBeUndefined()
-    expect(onNewMessage).not.toHaveBeenCalled()
-    expect(mocks.dbUpsert).not.toHaveBeenCalled()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
     expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
 
@@ -657,8 +580,6 @@ describe("connection lifecycle", () => {
     expect(
       session.queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items
     ).toStrictEqual([incoming])
-    expect(onNewMessage).toHaveBeenCalledExactlyOnceWith(incoming, CHAT)
-    expect(mocks.dbUpsert).toHaveBeenCalledOnce()
     expect(
       JSON.parse(window.sessionStorage.getItem("university.chat.replay.v2:user-b")!)
     ).toStrictEqual({
@@ -725,10 +646,8 @@ describe("connection lifecycle", () => {
   it.each(["disabled", "unmounted"])(
     "ignores stale open and private frames after the hook is %s",
     async (state) => {
-      const onNewMessage = vi.fn()
-      const session = await connected({ currentUserId: "user-a", onNewMessage })
-      if (state === "disabled")
-        session.rerender({ enabled: false, currentUserId: "user-a", onNewMessage })
+      const session = await connected({ currentUserId: "user-a" })
+      if (state === "disabled") session.rerender({ enabled: false, currentUserId: "user-a" })
       else session.unmount()
 
       act(() => {
@@ -737,38 +656,35 @@ describe("connection lifecycle", () => {
       })
       await flush()
 
-      expect(onNewMessage).not.toHaveBeenCalled()
-      expect(mocks.dbUpsert).not.toHaveBeenCalled()
       expect(session.queryClient.getQueryData(["messages", CHAT])).toBeUndefined()
       if (state === "disabled") expect(session.result.current.isConnected).toBe(false)
     }
   )
 
-  it("ignores reconnect requests while disabled or after unmount", async () => {
-    const disabled = setup({ enabled: false })
+  it("ignores online reconnect events while disabled or after unmount", async () => {
+    setup({ enabled: false })
     await flush()
-    act(() => disabled.result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     expect(mocks.apiPost).not.toHaveBeenCalled()
 
-    const { result, unmount } = await connected()
-    const reconnect = result.current.reconnect
+    const { unmount } = await connected()
     lastSocket().readyState = ScriptedWebSocket.CLOSED
     unmount()
-    act(() => reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     expect(mocks.apiPost).toHaveBeenCalledTimes(1)
   })
 
   it("replaces a socket that closed before its close event arrived", async () => {
-    const { result, socket } = await connected()
+    const { socket } = await connected()
 
-    act(() => result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     expect(mocks.apiPost).toHaveBeenCalledTimes(1)
 
     socket.readyState = ScriptedWebSocket.CLOSED
-    act(() => result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     expect(mocks.apiPost).toHaveBeenCalledTimes(2)
     expect(sockets()).toHaveLength(2)
@@ -779,7 +695,7 @@ describe("connection lifecycle", () => {
     socket.close = vi.fn()
     expect(result.current.isConnected).toBe(true)
 
-    act(() => result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
 
     expect(socket.close).toHaveBeenCalledExactlyOnceWith(1000)
     expect(result.current.isConnected).toBe(false)
@@ -794,10 +710,10 @@ describe("connection lifecycle", () => {
   })
 
   it("cancels a scheduled reconnect on disconnect", async () => {
-    const { result, socket } = await connected()
+    const { socket } = await connected()
     act(() => socket.close(1006))
 
-    act(() => result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
     await act(() => vi.advanceTimersByTimeAsync(60_000))
 
     expect(mocks.apiPost).toHaveBeenCalledTimes(1)
@@ -990,7 +906,7 @@ describe("typing indicators", () => {
       if (transition === "disable") session.rerender({ enabled: false, currentUserId: "user-a" })
       else if (transition === "account switch")
         session.rerender({ enabled: true, currentUserId: "user-b" })
-      else act(() => session.result.current.disconnect())
+      else act(() => window.dispatchEvent(new Event("offline")))
       await flush()
 
       expect(session.result.current.getTypingUsersForChat(CHAT)).toStrictEqual([])
@@ -1085,7 +1001,7 @@ describe("typing indicators", () => {
     act(() => vi.advanceTimersByTime(1_000))
     act(() => socket.receive(typing("u1")))
     expect(result.current.getTypingUsersForChat(CHAT)).toStrictEqual([])
-    act(() => result.current.reconnect())
+    act(() => window.dispatchEvent(new Event("online")))
     await flush()
     act(() => {
       lastSocket().onopen?.()
@@ -1122,29 +1038,6 @@ describe("new_message reconciliation", () => {
       refetchType: "none",
     })
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"], refetchType: "none" })
-    expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith({
-      id: "m-1",
-      chat_id: CHAT,
-      sender_id: "peer",
-      content: "",
-      created_at: "2026-08-25T12:00:00.000Z",
-      read_status: false,
-      read_at: null,
-      edited_at: null,
-      deleted_at: null,
-      attachments: [],
-      reactions: [],
-      sync_status: "synced",
-    })
-  })
-
-  it("stores the message content offline", async () => {
-    const { socket } = await connected()
-
-    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: message() }))
-    await flush()
-
-    expect(mocks.dbUpsert.mock.calls[0]?.[0]).toMatchObject({ content: "hello" })
   })
 
   it("refetches the active history when the cached history has an unreadable timestamp", async () => {
@@ -1850,7 +1743,7 @@ describe("frame side effects", () => {
     socket.receive({ type: "replay_checkpoint", chat_id: CHAT, stream_seq: 3, resume_token: "t3" })
     act(() => result.current.sendJoin(CHAT))
     act(() => socket.receive({ type: "error", code: "replay_join_rate_limited", room: CHAT }))
-    act(() => result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
 
     await act(() => vi.advanceTimersByTimeAsync(1_050))
 
@@ -2008,64 +1901,6 @@ describe("remaining selected WebSocket decisions", () => {
     expect(heartbeatIntervals()).toHaveLength(1)
     act(() => session.socket.onopen?.())
     expect(heartbeatIntervals()).toHaveLength(1)
-  })
-
-  it("uses safe offline defaults for absent message fields", async () => {
-    const { socket } = await connected()
-    const receivedAt = new Date(Date.now()).toISOString()
-
-    act(() =>
-      socket.receive({
-        type: "new_message",
-        chat_id: CHAT,
-        message: {
-          id: "defaults",
-          sender_id: "peer",
-          content: "",
-          created_at: "",
-          read_status: null,
-          read_at: null,
-          edited_at: null,
-          deleted_at: null,
-          attachments: null,
-          reactions: null,
-        },
-      })
-    )
-    await flush()
-
-    expect(mocks.dbUpsert).toHaveBeenCalledExactlyOnceWith({
-      id: "defaults",
-      chat_id: CHAT,
-      sender_id: "peer",
-      content: "",
-      created_at: receivedAt,
-      read_status: false,
-      read_at: null,
-      edited_at: null,
-      deleted_at: null,
-      attachments: [],
-      reactions: [],
-      sync_status: "synced",
-    })
-  })
-
-  it("swallows lazy database and message upsert failures", async () => {
-    const { socket } = await connected()
-    mocks.dbLoad.mockRejectedValueOnce(new Error("database unavailable"))
-    act(() => socket.receive({ type: "new_message", chat_id: CHAT, message: message() }))
-    await flush()
-
-    mocks.dbUpsert.mockRejectedValueOnce(new Error("write unavailable"))
-    mocks.dbLoad.mockResolvedValueOnce({ messages: { upsert: mocks.dbUpsert } })
-    act(() =>
-      socket.receive({ type: "new_message", chat_id: CHAT, message: message({ id: "m-2" }) })
-    )
-    await flush()
-
-    expect(mocks.dbLoad).toHaveBeenCalledTimes(2)
-    expect(mocks.dbUpsert).toHaveBeenCalledOnce()
-    expect(mocks.logError).not.toHaveBeenCalled()
   })
 
   it("logs a parser exception from a malformed socket frame", async () => {
@@ -2494,7 +2329,7 @@ describe("application heartbeat", () => {
     const timeoutCallback = timeoutSpy.mock.calls.find(([, delay]) => delay === 10_000)?.[0]
     expect(typeof timeoutCallback).toBe("function")
 
-    act(() => session.result.current.disconnect())
+    act(() => window.dispatchEvent(new Event("offline")))
     const closeCallsAfterDisconnect = session.socket.close.mock.calls.length
     act(() => (timeoutCallback as () => void)())
 
@@ -2630,10 +2465,10 @@ describe("application heartbeat", () => {
     await act(() => vi.advanceTimersByTimeAsync(30_000))
     const ping = sentHeartbeats(stableSocket)[0]!
     act(() => stableSocket.receive({ type: "heartbeat_pong", nonce: ping.nonce }))
-    // Disconnect invalidates ownership before its close callback, so only the
+    // Disabling invalidates ownership before its close callback, so only the
     // matching ACK can reset the retry budget for the next short-lived socket.
-    act(() => session.result.current.disconnect())
-    act(() => session.result.current.reconnect())
+    session.rerender({ enabled: false })
+    session.rerender({ enabled: true })
     await flush()
     expect(sockets()).toHaveLength(3)
     const shortLivedSocket = lastSocket()
@@ -2787,7 +2622,7 @@ describe("application heartbeat", () => {
     }
   })
 
-  it.each(["server close", "manual disconnect", "disabled", "account change", "logout", "unmount"])(
+  it.each(["server close", "offline", "disabled", "account change", "logout", "unmount"])(
     "clears the heartbeat timer on %s",
     async (transition) => {
       const session = await connected({ currentUserId: "user-a" })
@@ -2795,7 +2630,7 @@ describe("application heartbeat", () => {
       socket.autoAcknowledgeHeartbeats = false
 
       if (transition === "server close") act(() => socket.close(1000))
-      else if (transition === "manual disconnect") act(() => session.result.current.disconnect())
+      else if (transition === "offline") act(() => window.dispatchEvent(new Event("offline")))
       else if (transition === "disabled")
         session.rerender({ enabled: false, currentUserId: "user-a" })
       else if (transition === "account change")

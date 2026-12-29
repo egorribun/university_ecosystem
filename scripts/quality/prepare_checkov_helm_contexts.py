@@ -72,7 +72,6 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "fileProcessor.image.digest": "",
     "outboxWorker.image.repository": "",
     "outboxWorker.image.digest": "",
-    "backend.config.elasticsearchURL": "https://elasticsearch.staging.internal",
     "backend.config.flagdHost": "flagd.staging.internal",
     "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
     "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
@@ -90,15 +89,8 @@ STAGING_OVERRIDES: dict[str, Any] = {
     "ingress.tls[0].hosts[1]": "api.university.staging.example.org",
     "wsHub.config.allowedOrigins[0]": "https://university.staging.example.org",
     "wsHub.config.otelEndpoint": "otel-collector.staging.internal:4317",
-    "cwv.releaseSHA": "",
-    "cwv.frontendImageDigest": "",
-    "cwv.deploymentURL": "https://university.staging.example.org",
-    "cwv.allowedOrigins[0]": "https://university.staging.example.org",
     "networkPolicy.gatewayJWKS.egressCIDRs[0]": "192.0.2.0/24",
     "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
-    "networkPolicy.outboxWorkerHTTPSEgress.egressCIDRs[0]": "192.0.2.0/24",
-    "cwv.deploymentRunID": 0,
-    "cwv.deploymentRunAttempt": 0,
 }
 
 REVOCATION_RELEASE = "checkov-revocation"
@@ -583,10 +575,6 @@ def prepare(
             ],
             "redis.metrics.passwordFileInitImage.digest": backend_digest,
             "redis.metrics.passwordFileInitImage.tag": "",
-            "cwv.releaseSHA": source_sha,
-            "cwv.frontendImageDigest": images["frontend"]["digest"],
-            "cwv.deploymentRunID": run_id,
-            "cwv.deploymentRunAttempt": run_attempt,
         }
     )
     revocation = {

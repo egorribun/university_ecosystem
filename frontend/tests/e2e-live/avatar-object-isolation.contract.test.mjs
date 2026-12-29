@@ -180,9 +180,12 @@ test("the backend generates, scopes and serves avatar objects as the acceptance 
   assert.match(files, /return f"\{safe_prefix\}_\{token\}\{ext\}"/u)
   assert.match(
     media,
-    /async def upload_avatar\(self, user: UserLike, file: UploadFile\) -> UserDTO:\n {8}user_identity = extract_user_id\(user\)/u
+    /async def upload_avatar\(\s*self, user: UserLike, file: UploadFile, \*, locale: str \| None = None\s*\) -> UserDTO:\n {8}user_identity = extract_user_id\(user\)/u
   )
-  assert.match(media, /save_upload\(file, "avatars", f"user_\{user_identity\}_avatar"\)/u)
+  assert.match(
+    media,
+    /save_upload\(\s*file, "avatars", f"user_\{user_identity\}_avatar", locale=locale\s*\)/u
+  )
   // (b) Deletion only removes keys under the owner's own prefix.
   assert.match(
     logic,
@@ -240,7 +243,7 @@ test("avatar writes exist only as /users/me/avatar", async () => {
   // Both handlers act on the session user, never on a user id from the request.
   assert.match(
     users,
-    /async def upload_avatar\([\s\S]*?user: UserAuthDTO = Depends\(deps\.get_current_user_auth_dto\),[\s\S]*?service\.upload_avatar\(user, file\)/u
+    /async def upload_avatar\([\s\S]*?user: UserAuthDTO = Depends\(deps\.get_current_user_auth_dto\),[\s\S]*?service\.upload_avatar\(user, file, locale=locale\)/u
   )
   assert.match(
     users,

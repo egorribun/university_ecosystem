@@ -8,6 +8,7 @@ import pytest
 
 from app.api.ws.serializers import serialize_message
 from app.models import User, UserProfile
+from app.models.chat import Chat, Message
 from app.schemas.chat import PresenceStatus, ReplyPreview
 from app.schemas.dtos.chat import ChatParticipantDTO
 
@@ -139,3 +140,56 @@ def test_live_frame_reports_when_the_sender_was_last_seen(last_seen, expected):
     frame = serialize_message(message, presence)
 
     assert frame["sender_presence"] == {"active": True, "last_seen_at": expected}
+
+
+async def _stored_message(db_session, user_factory) -> Message:
+    user = await user_factory(full_name="Test User")
+    chat = Chat(id=uuid4())
+    db_session.add(chat)
+    await db_session.commit()
+    message = Message(
+        id=uuid4(),
+        chat_id=chat.id,
+        sender_id=user.id,
+        content="Hello!",
+        created_at=datetime.now(UTC),
+        read_status=False,
+    )
+    db_session.add(message)
+    await db_session.commit()
+    await db_session.refresh(message)
+    message.sender = user
+    return message
+
+
+@pytest.mark.asyncio
+async def test_serialize_message_of_a_stored_row_names_no_email_address(
+    db_session, user_factory
+):
+    message = await _stored_message(db_session, user_factory)
+
+    result = serialize_message(message)
+
+    assert result["id"] == message.id
+    assert result["chat_id"] == message.chat_id
+    assert result["sender_id"] == message.sender_id
+    assert result["content"] == "Hello!"
+    assert result["read_status"] is False
+    assert result["sender"]["email"] == ""
+    assert message.sender.email not in result["sender"].values()
+    assert "attachments" in result
+
+
+@pytest.mark.asyncio
+async def test_serialize_message_carries_the_presence_of_its_sender_only(
+    db_session, user_factory
+):
+    message = await _stored_message(db_session, user_factory)
+    status = PresenceStatus(active=True, last_seen_at=datetime.now(UTC))
+
+    result = serialize_message(message, presence={message.sender_id: status})
+    of_another = serialize_message(message, presence={uuid4(): status})
+
+    assert result["sender_presence"]["active"] is True
+    assert result["sender_presence"]["last_seen_at"] == status.last_seen_at.isoformat()
+    assert of_another["sender_presence"] is None

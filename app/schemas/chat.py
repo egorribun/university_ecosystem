@@ -108,12 +108,6 @@ class MessageBase(SecureBaseModel):
     content: str = Field(..., min_length=1, max_length=CHAT_MAX_MESSAGE_LENGTH)
 
 
-class MessageCreate(MessageBase):
-    # Optional reply target. The send endpoint accepts this as a Form
-    # field; this schema documents the create shape.
-    reply_to_message_id: UUID | None = None
-
-
 class AttachmentResponse(SecureBaseModel):
     model_config = ConfigDict(from_attributes=True)
 

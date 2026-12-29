@@ -17,7 +17,6 @@ from app.core.exceptions.domain import EntityNotFound
 from app.core.localization import normalize_locale, translate
 from app.core.log_reference import log_reference
 from app.core.logging import get_logger
-from app.core.metrics import record_event_registration
 from app.models import Event
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
@@ -415,6 +414,8 @@ class EventService:
             decoded_cursor = decode_ranked_datetime_cursor(
                 cursor
             ) or decode_datetime_cursor(cursor)
+            if cursor and decoded_cursor is None:
+                raise InvalidEventsCursor("Invalid events cursor")
         else:
             cursor_binding = _events_cursor_binding(
                 user_id=user_id,
@@ -596,10 +597,6 @@ class EventService:
         async with self.uow:
             await self.uow.commit()
 
-        from app.services import search_indexer
-
-        await search_indexer.remove_document(search_indexer.EVENTS_INDEX, event_id)
-
         from app.utils.files import delete_static_file
 
         if image_url:
@@ -687,7 +684,6 @@ class EventService:
             async with self.uow:
                 await self.uow.commit()
             await events_cache_version.increment()
-            record_event_registration()
             # No domain event covers attendance, so SpiceDB is synced after commit.
             await sync_event_attendee(data.event_id, user_id, attending=True)
         except IntegrityError as exc:
