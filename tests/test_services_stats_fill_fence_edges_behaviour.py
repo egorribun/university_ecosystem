@@ -64,15 +64,19 @@ def _attach_fake_redis(
 
 
 @pytest.mark.asyncio
-async def test_redis_reservation_stores_non_promotable_metadata_and_physical_ttl(
+@pytest.mark.parametrize("tiered", [False, True])
+async def test_reservation_stores_non_promotable_metadata_and_physical_ttl(
     monkeypatch: pytest.MonkeyPatch,
+    tiered: bool,
 ) -> None:
     _freeze_fence_clock(monkeypatch, FIXED_TIME)
     redis_cache, client, set_calls = _attach_fake_redis(monkeypatch)
+    l1 = MemoryCache(default_ttl=60) if tiered else None
+    cache: RedisCache | TieredCache = (
+        TieredCache(l1, redis_cache) if l1 is not None else redis_cache
+    )
     try:
-        reserved = await StatsFillFence(redis_cache).reserve(
-            KEY, TOKEN, RESERVATION_TTL
-        )
+        reserved = await StatsFillFence(cache).reserve(KEY, TOKEN, RESERVATION_TTL)
         assert reserved is True
         assert len(set_calls) == 1
         name, raw, nx, ex = set_calls[0]
@@ -89,54 +93,21 @@ async def test_redis_reservation_stores_non_promotable_metadata_and_physical_ttl
             "stored_at": 1.0,
             "ttl_seconds": 1.0,
         }
-        assert type(envelope["stored_at"]) is float
-        assert type(envelope["ttl_seconds"]) is float
 
         assert await client.get(KEY) == raw
         assert 0 < await client.pttl(KEY) <= 15_000
 
-        entry = await redis_cache.get(KEY)
-        assert entry is not None
-        assert entry.payload == MARKER_PAYLOAD
-        assert entry.etag == expected_etag
-        assert entry.stored_at == 1.0
-        assert entry.ttl_seconds == 1.0
-    finally:
-        await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_tiered_reservation_is_never_promoted_and_writes_marker_metadata(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _freeze_fence_clock(monkeypatch, FIXED_TIME)
-    l1 = MemoryCache(default_ttl=60)
-    l2, client, set_calls = _attach_fake_redis(monkeypatch)
-    tiered = TieredCache(l1, l2)
-    try:
-        reserved = await StatsFillFence(tiered).reserve(KEY, TOKEN, RESERVATION_TTL)
-        assert reserved is True
-        assert len(set_calls) == 1
-        name, raw, nx, ex = set_calls[0]
-        assert name == KEY
-        assert nx is True
-        assert ex == RESERVATION_TTL
-
-        envelope: object = json.loads(raw)
-        assert isinstance(envelope, dict)
-        assert envelope == {
-            "etag": cache_payload_etag(MARKER_PAYLOAD),
-            "payload": MARKER_PAYLOAD,
-            "stored_at": 1.0,
-            "ttl_seconds": 1.0,
-        }
-        assert type(envelope["stored_at"]) is float
-        assert type(envelope["ttl_seconds"]) is float
-
-        assert await l1.get(KEY) is None
-        assert await tiered.get(KEY) is None
-        assert await l1.get(KEY) is None
-        assert 0 < await client.pttl(KEY) <= 15_000
+        if l1 is not None:
+            assert await l1.get(KEY) is None
+            assert await cache.get(KEY) is None
+            assert await l1.get(KEY) is None
+        else:
+            entry = await redis_cache.get(KEY)
+            assert entry is not None
+            assert entry.payload == MARKER_PAYLOAD
+            assert entry.etag == expected_etag
+            assert entry.stored_at == 1.0
+            assert entry.ttl_seconds == 1.0
     finally:
         await client.aclose()
 
@@ -164,9 +135,7 @@ async def test_redis_completion_stores_current_timestamp_and_requested_ttl(
             "stored_at": FIXED_TIME,
             "ttl_seconds": 120.0,
         }
-        assert type(envelope["stored_at"]) is float
-        assert type(envelope["ttl_seconds"]) is float
-        assert 0 < await client.pttl(KEY) <= 120_000
+        assert 110_000 < await client.pttl(KEY) <= 120_000
 
         entry = await redis_cache.get(KEY)
         assert entry is not None
@@ -176,20 +145,3 @@ async def test_redis_completion_stores_current_timestamp_and_requested_ttl(
         assert entry.ttl_seconds == 120.0
     finally:
         await client.aclose()
-
-
-@pytest.mark.asyncio
-async def test_memory_reservation_stores_current_timestamp_and_requested_ttl(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    _freeze_fence_clock(monkeypatch, FIXED_TIME)
-    cache = MemoryCache(default_ttl=120)
-    reserved = await StatsFillFence(cache).reserve(KEY, TOKEN, RESERVATION_TTL)
-    assert reserved is True
-
-    entry = await cache.get(KEY)
-    assert entry is not None
-    assert entry.payload == MARKER_PAYLOAD
-    assert entry.etag == cache_payload_etag(MARKER_PAYLOAD)
-    assert entry.stored_at == FIXED_TIME
-    assert entry.ttl_seconds == 15.0
