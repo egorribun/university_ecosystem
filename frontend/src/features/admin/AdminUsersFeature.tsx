@@ -55,6 +55,8 @@ function deleteMutationScope(userId: string): MutationScope {
 const isStepUpError = (error: unknown): boolean =>
   isAxiosError(error) && error.response?.status === 428
 
+const userDisplayName = (user: AdminUser) => user.full_name || user.email
+
 /**
  * AdminUsersFeature — orchestrator.
  *
@@ -163,7 +165,7 @@ export function AdminUsersFeature() {
   )
 
   const handleDelete = useCallback((user: AdminUser) => {
-    setConfirmDeleteName(user.full_name)
+    setConfirmDeleteName(userDisplayName(user))
     setUserToDelete(user)
   }, [])
 
@@ -222,7 +224,7 @@ export function AdminUsersFeature() {
         cell: ({ row }) => (
           <Avatar
             src={buildAvatarUrl(row.original.avatar_url, row.original.id)}
-            alt={row.original.full_name}
+            alt={userDisplayName(row.original)}
             className="h-10 w-10"
           />
         ),
@@ -265,7 +267,7 @@ export function AdminUsersFeature() {
               onChange={(event) => void handleGroupChange(user.id, event.target.value)}
               disabled={groupsUnavailable}
               className={selectClassName}
-              aria-label={t("users.table.groupFor", { name: user.full_name })}
+              aria-label={t("users.table.groupFor", { name: userDisplayName(user) })}
             >
               <option value="">-</option>
               {groupsUnavailable && user.group_id ? (
@@ -291,8 +293,8 @@ export function AdminUsersFeature() {
                 type="button"
                 onClick={() => void handleDelete(row.original)}
                 className={deleteButtonClassName}
-                aria-label={t("users.table.deleteUserFor", { name: row.original.full_name })}
-                title={t("users.table.deleteUserFor", { name: row.original.full_name })}
+                aria-label={t("users.table.deleteUserFor", { name: userDisplayName(row.original) })}
+                title={t("users.table.deleteUserFor", { name: userDisplayName(row.original) })}
               >
                 <Trash2 className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -402,16 +404,16 @@ export function AdminUsersFeature() {
                   >
                     <Avatar
                       src={buildAvatarUrl(user.avatar_url, user.id)}
-                      alt={user.full_name}
+                      alt={userDisplayName(user)}
                       className="h-12 w-12"
                     />
                     <div className="flex flex-1 flex-col min-w-0 pr-11">
                       {/* A truncated value stays readable on hover. */}
                       <h3
                         className="truncate text-sm font-medium text-text-primary"
-                        title={user.full_name}
+                        title={userDisplayName(user)}
                       >
-                        {user.full_name}
+                        {userDisplayName(user)}
                       </h3>
                       <p className="truncate text-sm text-text-secondary" title={user.email}>
                         {user.email}
@@ -426,7 +428,7 @@ export function AdminUsersFeature() {
                             }
                             disabled={groupsUnavailable}
                             className={cn(selectClassName, "max-w-full min-w-0")}
-                            aria-label={t("users.table.groupFor", { name: user.full_name })}
+                            aria-label={t("users.table.groupFor", { name: userDisplayName(user) })}
                           >
                             <option value="">-</option>
                             {groupsUnavailable && user.group_id ? (
@@ -448,8 +450,8 @@ export function AdminUsersFeature() {
                         type="button"
                         onClick={() => void handleDelete(user)}
                         className={cn(deleteButtonClassName, "absolute top-3 right-3")}
-                        aria-label={t("users.table.deleteUserFor", { name: user.full_name })}
-                        title={t("users.table.deleteUserFor", { name: user.full_name })}
+                        aria-label={t("users.table.deleteUserFor", { name: userDisplayName(user) })}
+                        title={t("users.table.deleteUserFor", { name: userDisplayName(user) })}
                       >
                         <Trash2 className="h-5 w-5" aria-hidden="true" />
                       </button>
@@ -487,7 +489,7 @@ export function AdminUsersFeature() {
         open={userToDelete !== null}
         title={t("users.confirmDelete")}
         message={t("users.confirmDeleteDescription", {
-          name: userToDelete?.full_name ?? confirmDeleteName,
+          name: userToDelete ? userDisplayName(userToDelete) : confirmDeleteName,
         })}
         confirmText={t("common:buttons.delete")}
         cancelText={t("common:buttons.cancel")}

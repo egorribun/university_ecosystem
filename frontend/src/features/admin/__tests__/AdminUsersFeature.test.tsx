@@ -472,6 +472,50 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(cancelButton).toBeEnabled()
   })
 
+  it.each([null, ""])(
+    "uses email in delete labels and confirmation when full_name is %j",
+    async (fullName) => {
+      const unnamedUser: AdminUser = {
+        id: "u-unnamed",
+        full_name: fullName,
+        email: "noname@example.com",
+        role: "student",
+        group_id: null,
+        avatar_url: null,
+      }
+      apiGetMock.mockImplementation(async (url: string) => {
+        if (url === "/users") return makeAxiosResponse([...sampleUsers, unnamedUser])
+        if (url === "/groups") return makeAxiosResponse(sampleGroups)
+        return makeAxiosResponse([])
+      })
+
+      const { user } = renderFeature()
+      const table = await screen.findByRole("table")
+      const desktopRow = getDesktopRow(table, "noname@example.com")
+      const desktopDeleteButton = within(desktopRow).getByRole("button", {
+        name: "Delete user noname@example.com",
+      })
+      expect(desktopDeleteButton).toHaveAttribute("aria-label", "Delete user noname@example.com")
+      expect(desktopDeleteButton).toHaveAttribute("title", "Delete user noname@example.com")
+
+      const deleteButtons = screen.getAllByRole("button", {
+        name: "Delete user noname@example.com",
+      })
+      expect(deleteButtons).toHaveLength(2)
+      const mobileDeleteButton = deleteButtons.find((button) => !table.contains(button))
+      if (!mobileDeleteButton) {
+        throw new Error("Mobile delete button not found for noname@example.com")
+      }
+      expect(mobileDeleteButton).toHaveAttribute("aria-label", "Delete user noname@example.com")
+      expect(mobileDeleteButton).toHaveAttribute("title", "Delete user noname@example.com")
+
+      await user.click(desktopDeleteButton)
+
+      const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+      expect(dialog).toHaveAccessibleDescription(/noname@example\.com/)
+    }
+  )
+
   it("resets delete busy state on acting admin switch and ignores stale completion for the same target user", async () => {
     const firstDelete = deferred<AxiosResponse<unknown>>()
     const secondDelete = deferred<AxiosResponse<unknown>>()

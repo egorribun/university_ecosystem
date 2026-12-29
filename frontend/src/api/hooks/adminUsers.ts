@@ -46,7 +46,7 @@ export type UserRole = "student" | "teacher" | "admin"
 
 export type AdminUser = {
   id: string
-  full_name: string
+  full_name: string | null
   email: string
   role: UserRole
   group_id: string | null
