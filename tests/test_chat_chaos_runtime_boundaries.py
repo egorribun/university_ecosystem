@@ -394,7 +394,7 @@ def test_valkey_resilience_does_not_hide_a_gateway_disconnect(
     assert commands == ["stop valkey", "start valkey"]
 
 
-def test_valkey_resilience_accepts_a_gateway_timeout(
+def test_valkey_resilience_rejects_gateway_timeout_and_fail_open_burst(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(resilience, "GATEWAY_URL", "http://chaos.invalid")
@@ -402,20 +402,77 @@ def test_valkey_resilience_accepts_a_gateway_timeout(
     commands: list[str] = []
     monkeypatch.setattr(resilience, "_run_docker_compose", commands.append)
 
-    def handle(request: httpx.Request) -> httpx.Response:
+    def handle_timeout(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/health":
             return httpx.Response(200)
         raise httpx.ReadTimeout("rate limit probe timed out", request=request)
 
-    real_client = httpx.Client
+    active_handler: Callable[[httpx.Request], httpx.Response] = handle_timeout
+    _mock_clients(monkeypatch, resilience, lambda request: active_handler(request))
 
-    def local_client(*args: object, **kwargs: object) -> httpx.Client:
-        return real_client(*args, **kwargs, transport=httpx.MockTransport(handle))
-
-    monkeypatch.setattr(resilience.httpx, "Client", local_client)
-    resilience.test_valkey_redis_down_resilience(None)
-
+    with pytest.raises(httpx.ReadTimeout, match="rate limit probe timed out"):
+        resilience.test_valkey_redis_down_resilience(None)
     assert commands == ["stop valkey", "start valkey"]
+
+    def handle_fail_open(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200)
+
+    commands.clear()
+    active_handler = handle_fail_open
+    with pytest.raises(AssertionError, match="Expected fallback rate limiting"):
+        resilience.test_valkey_redis_down_resilience(None)
+    assert commands == ["stop valkey", "start valkey"]
+
+    commands.clear()
+    probes = 0
+
+    def handle_fallback_limit(request: httpx.Request) -> httpx.Response:
+        nonlocal probes
+        if request.url.path == "/health":
+            return httpx.Response(200)
+        probes += 1
+        return httpx.Response(200 if probes == 1 else 429)
+
+    active_handler = handle_fallback_limit
+    resilience.test_valkey_redis_down_resilience(None)
+    assert probes == 10
+    assert commands == ["stop valkey", "start valkey"]
+
+
+def test_nats_down_resilience_requires_healthy_json_payload(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(resilience, "BASE_URL", "http://chaos.invalid")
+    monkeypatch.setattr(resilience, "time", SimpleNamespace(sleep=lambda _: None))
+    commands: list[str] = []
+    monkeypatch.setattr(resilience, "_run_docker_compose", commands.append)
+
+    def handle_unavailable(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"status": "degraded"})
+
+    def handle_degraded(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": "degraded", "db": "ok"})
+
+    def handle_ok(_request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"status": "ok", "db": "ok"})
+
+    active_handler: Callable[[httpx.Request], httpx.Response] = handle_unavailable
+    _mock_clients(monkeypatch, resilience, lambda request: active_handler(request))
+
+    with pytest.raises(AssertionError, match="Expected /healthz to stay 200"):
+        resilience.test_nats_down_outbox_queue_resilience(None)
+    assert commands == ["stop nats", "start nats"]
+
+    commands.clear()
+    active_handler = handle_degraded
+    with pytest.raises(AssertionError, match="Unexpected /healthz payload"):
+        resilience.test_nats_down_outbox_queue_resilience(None)
+    assert commands == ["stop nats", "start nats"]
+
+    commands.clear()
+    active_handler = handle_ok
+    resilience.test_nats_down_outbox_queue_resilience(None)
+    assert commands == ["stop nats", "start nats"]
 
 
 @pytest.mark.parametrize("status_code", [404, 503])
