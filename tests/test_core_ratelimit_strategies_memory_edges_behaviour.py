@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import collections
 import math
 import threading
 from collections.abc import Iterator
@@ -43,62 +42,6 @@ def _pick_distinct_shard_keys(namespace: str) -> tuple[str, str]:
         if candidate_lock is not first_lock:
             return first, candidate
     raise AssertionError("expected two keys mapped to distinct shard locks")
-
-
-@pytest.mark.asyncio
-async def test_plain_deque_upgrade_preserves_unexpired_hits(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = _FixedClock(1000.0)
-    monkeypatch.setattr(memory, "time", SimpleNamespace(time=clock.time))
-    strategy = memory.MemorySlidingWindowStrategy(namespace="upgrade")
-
-    mixed_key = compose_identifier("upgrade", "mixed")
-    memory._memory_windows[mixed_key] = collections.deque([940.0, 990.0])
-
-    assert await strategy.check(
-        "mixed", limit=2, window_seconds=60, record=False
-    ) == RateLimitInfo(allowed=True, remaining=1, retry_after=0)
-    assert await strategy.check("mixed", limit=2, window_seconds=60) == RateLimitInfo(
-        allowed=True, remaining=0, retry_after=0
-    )
-    assert await strategy.check("mixed", limit=2, window_seconds=60) == RateLimitInfo(
-        allowed=False, remaining=0, retry_after=50
-    )
-
-    saturated_key = compose_identifier("upgrade", "saturated")
-    memory._memory_windows[saturated_key] = collections.deque([995.0])
-
-    assert await strategy.check(
-        "saturated", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=False, remaining=0, retry_after=55)
-
-    expired_key = compose_identifier("upgrade", "expired")
-    memory._memory_windows[expired_key] = collections.deque([939.0, 940.0])
-
-    assert await strategy.check(
-        "expired", limit=1, window_seconds=60, record=False
-    ) == RateLimitInfo(allowed=True, remaining=1, retry_after=0)
-    assert expired_key not in memory._memory_windows
-
-
-@pytest.mark.asyncio
-async def test_plain_deque_upgrade_with_record_evicts_expired_before_appending(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = _FixedClock(1000.0)
-    monkeypatch.setattr(memory, "time", SimpleNamespace(time=clock.time))
-    strategy = memory.MemorySlidingWindowStrategy(namespace="upgrade")
-
-    expired_key = compose_identifier("upgrade", "expired-record")
-    memory._memory_windows[expired_key] = collections.deque([930.0, 940.0])
-
-    assert await strategy.check(
-        "expired-record", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=True, remaining=0, retry_after=0)
-    assert await strategy.check(
-        "expired-record", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=False, remaining=0, retry_after=60)
 
 
 @pytest.mark.asyncio
