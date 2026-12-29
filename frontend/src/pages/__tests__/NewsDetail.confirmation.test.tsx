@@ -18,6 +18,7 @@ const NEWS_ID = "019961d3-bb00-7000-8000-000000000020"
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: "019961d3-bb00-7000-8000-000000000020" }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
 }))
 vi.mock("@/hooks/useRelatedNews", () => ({ useRelatedNews: () => [] }))
 vi.mock("@/hooks/useArticleNavigation", () => ({

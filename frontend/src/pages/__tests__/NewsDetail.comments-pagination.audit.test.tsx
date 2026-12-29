@@ -28,6 +28,7 @@ vi.hoisted(() => vi.stubEnv("VITE_API_RATE_LIMIT_PER_MINUTE", "1000"))
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => vi.fn(),
   useParams: () => ({ id: fixture.newsId }),
+  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
 }))
 vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ user: fixture.user }) }))
 vi.mock("@/contexts/LanguageContext", () => ({ useLanguage: () => ({ language: "en" }) }))
