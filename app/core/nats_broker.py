@@ -203,11 +203,17 @@ def _serialize_task_uuid(value: Any) -> str:
     raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
 
 
+def _noop() -> None:
+    return None
+
+
 # Semgrep cannot parse the PEP 695 form of a generic function, so the type is named.
-def _iter_pending(msgs: Sequence[Msg], pending: dict[int, Msg]) -> Iterator[Msg]:
+def _iter_pending(
+    msgs: Sequence[Msg], pending: dict[int, Msg]
+) -> Iterator[tuple[int, Msg]]:
     for idx, msg in enumerate(msgs):
         try:
-            yield msg
+            yield idx, msg
         finally:
             pending.pop(idx, None)
 
@@ -681,12 +687,18 @@ class NatsTaskBroker:
             )
 
     async def _retry_or_dead_letter(
-        self, msg: Any, payload: _NatsTaskPayload, error: str
+        self,
+        msg: Any,
+        payload: _NatsTaskPayload,
+        error: str,
+        *,
+        before_settle: Callable[[], None] = _noop,
     ) -> None:
         """NAK with back-off, or park the task in the DLQ once retries are spent."""
         delivered = self._num_delivered(msg)
         if delivered >= _MAX_DELIVERIES:
             if await self._dead_letter(payload, error, delivered):
+                before_settle()
                 await msg.term()
                 await self._erase_auth_email_message(msg)
                 return
@@ -703,6 +715,7 @@ class NatsTaskBroker:
         else:
             # Invalid configuration policy is unchanged by this bounded fix.
             delay = min(_RETRY_BASE_DELAY_S * 2 ** (delivered - 1), _RETRY_MAX_DELAY_S)
+        before_settle()
         await msg.nak(delay=delay)
 
     async def _dead_letter(
@@ -886,7 +899,7 @@ class NatsTaskBroker:
                 msgs = await sub.fetch(_batch_size, timeout=5)
                 pending = dict(enumerate(msgs))
                 heartbeat_task = asyncio.create_task(self._heartbeat_pending(pending))
-                for msg in _iter_pending(msgs, pending):
+                for idx, msg in _iter_pending(msgs, pending):
                     # P1-W5-09: Validate schema before touching any field.
                     try:
                         payload = _NatsTaskPayload.model_validate(
@@ -903,6 +916,7 @@ class NatsTaskBroker:
                             len(msg.data),
                         )
                         # ACK to prevent infinite re-delivery of permanently invalid messages.
+                        pending.pop(idx, None)
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                         continue
@@ -938,6 +952,9 @@ class NatsTaskBroker:
                                     msg,
                                     payload,
                                     f"no handler registered for task: {task_name}",
+                                    before_settle=functools.partial(
+                                        pending.pop, idx, None
+                                    ),
                                 )
                                 continue
 
@@ -1007,16 +1024,25 @@ class NatsTaskBroker:
                                     _DEFAULT_TASK_TIMEOUT_S,
                                 )
                                 await self._retry_or_dead_letter(
-                                    msg, payload, "task timed out"
+                                    msg,
+                                    payload,
+                                    "task timed out",
+                                    before_settle=functools.partial(
+                                        pending.pop, idx, None
+                                    ),
                                 )
                                 continue
 
+                        pending.pop(idx, None)
                         await msg.ack()
                         await self._erase_auth_email_message(msg)
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
                         _log_worker_task_failure(task_name, exc)
                         await self._retry_or_dead_letter(
-                            msg, payload, safe_error_text(exc)
+                            msg,
+                            payload,
+                            safe_error_text(exc),
+                            before_settle=functools.partial(pending.pop, idx, None),
                         )
             except nats.errors.TimeoutError:
                 continue

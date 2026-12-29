@@ -587,3 +587,187 @@ async def test_run_worker_reprovisions_jetstream_and_resubscribes_after_dead_sub
     assert handled.is_set()
     msg.ack.assert_awaited_once()
     msg.nak.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "case",
+    ["ack_success", "ack_invalid_payload", "nak_retry"],
+)
+async def test_run_worker_heartbeat_stops_before_settlement(
+    monkeypatch: pytest.MonkeyPatch,
+    case: str,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    target_msg = _message(f"worker.settle.{case}")
+    if case == "ack_invalid_payload":
+        target_msg.data = b"{not-json"
+    sibling_msg = _message(f"worker.settle.{case}.sibling")
+    mock_sub.fetch.side_effect = [
+        [target_msg, sibling_msg],
+        asyncio.CancelledError(),
+    ]
+
+    entered_settle = asyncio.Event()
+    release_settle = asyncio.Event()
+    sibling_twice = asyncio.Event()
+    count_at_enter = 0
+    sibling_ticks = 0
+
+    async def fake_settle(*_args: object, **_kwargs: object) -> None:
+        nonlocal count_at_enter
+        count_at_enter = target_msg.in_progress.await_count
+        entered_settle.set()
+        await release_settle.wait()
+
+    async def sibling_in_progress() -> None:
+        nonlocal sibling_ticks
+        if entered_settle.is_set():
+            sibling_ticks += 1
+            if sibling_ticks >= 2:
+                sibling_twice.set()
+
+    settle_mock = target_msg.nak if case == "nak_retry" else target_msg.ack
+    settle_mock.side_effect = fake_settle
+    sibling_msg.in_progress.side_effect = sibling_in_progress
+
+    if case == "ack_success":
+
+        @broker.task(name=f"worker.settle.{case}")
+        async def success_handler() -> None:
+            return None
+
+    elif case == "nak_retry":
+
+        @broker.task(name=f"worker.settle.{case}")
+        async def failing_handler() -> None:
+            raise ValueError("retry later")
+
+    @broker.task(name=f"worker.settle.{case}.sibling")
+    async def sibling_handler() -> None:
+        return None
+
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.01)
+    monkeypatch.setattr(nats_broker_module, "_MAX_DELIVERIES", 5)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(entered_settle.wait(), timeout=2.0)
+        await asyncio.wait_for(sibling_twice.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count == count_at_enter
+
+        release_settle.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        release_settle.set()
+        await _stop(worker_task)
+
+    settle_mock.assert_awaited_once()
+    if case == "nak_retry":
+        target_msg.ack.assert_not_awaited()
+    else:
+        target_msg.nak.assert_not_awaited()
+    target_msg.term.assert_not_awaited()
+    sibling_msg.ack.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_run_worker_heartbeat_keeps_beating_during_dlq_and_stops_before_term(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broker = NatsTaskBroker()
+    mock_js = AsyncMock()
+    mock_sub = AsyncMock()
+    mock_js.pull_subscribe.return_value = mock_sub
+    broker._js = mock_js
+
+    target_msg = _message("worker.settle.term_dlq")
+    target_msg.metadata = SimpleNamespace(num_delivered=3)
+    sibling_msg = _message("worker.settle.term_dlq.sibling")
+    mock_sub.fetch.side_effect = [
+        [target_msg, sibling_msg],
+        asyncio.CancelledError(),
+    ]
+
+    entered_dlq = asyncio.Event()
+    release_dlq = asyncio.Event()
+    target_beat_during_dlq = asyncio.Event()
+    entered_term = asyncio.Event()
+    release_term = asyncio.Event()
+    sibling_twice_during_term = asyncio.Event()
+    count_at_dlq_enter = 0
+    count_at_term_enter = 0
+    sibling_ticks = 0
+
+    async def target_in_progress() -> None:
+        if entered_dlq.is_set() and not entered_term.is_set():
+            target_beat_during_dlq.set()
+
+    async def sibling_in_progress() -> None:
+        nonlocal sibling_ticks
+        if entered_term.is_set():
+            sibling_ticks += 1
+            if sibling_ticks >= 2:
+                sibling_twice_during_term.set()
+
+    async def fake_dead_letter(_payload: object, _error: str, _delivered: int) -> bool:
+        nonlocal count_at_dlq_enter
+        count_at_dlq_enter = target_msg.in_progress.await_count
+        entered_dlq.set()
+        await release_dlq.wait()
+        return True
+
+    async def fake_term() -> None:
+        nonlocal count_at_term_enter
+        count_at_term_enter = target_msg.in_progress.await_count
+        entered_term.set()
+        await release_term.wait()
+
+    target_msg.in_progress.side_effect = target_in_progress
+    sibling_msg.in_progress.side_effect = sibling_in_progress
+    target_msg.term.side_effect = fake_term
+
+    @broker.task(name="worker.settle.term_dlq")
+    async def failing_handler() -> None:
+        raise ValueError("permanent failure")
+
+    @broker.task(name="worker.settle.term_dlq.sibling")
+    async def sibling_handler() -> None:
+        return None
+
+    monkeypatch.setattr(broker, "_dead_letter", fake_dead_letter)
+    monkeypatch.setattr(nats_broker_module, "_IN_PROGRESS_INTERVAL_S", 0.01)
+    monkeypatch.setattr(nats_broker_module, "_MAX_DELIVERIES", 3)
+    monkeypatch.setattr(nats_broker_module, "_app", None)
+
+    worker_task = asyncio.create_task(broker.run_worker())
+    try:
+        await asyncio.wait_for(entered_dlq.wait(), timeout=2.0)
+        await asyncio.wait_for(target_beat_during_dlq.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count > count_at_dlq_enter
+        assert not entered_term.is_set()
+
+        release_dlq.set()
+        await asyncio.wait_for(entered_term.wait(), timeout=2.0)
+        await asyncio.wait_for(sibling_twice_during_term.wait(), timeout=2.0)
+        assert target_msg.in_progress.await_count == count_at_term_enter
+
+        release_term.set()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(worker_task, timeout=2.0)
+    finally:
+        release_dlq.set()
+        release_term.set()
+        await _stop(worker_task)
+
+    target_msg.term.assert_awaited_once()
+    target_msg.ack.assert_not_awaited()
+    target_msg.nak.assert_not_awaited()
+    sibling_msg.ack.assert_awaited_once()
