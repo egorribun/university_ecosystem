@@ -14,11 +14,14 @@ at all is visible.
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from itertools import batched
+from pathlib import PurePosixPath
 from time import monotonic
 from typing import TYPE_CHECKING, Any
+from urllib.parse import unquote, urlsplit
 
 from sqlalchemy import (
     JSON,
@@ -26,6 +29,7 @@ from sqlalchemy import (
     String,
     Text,
     cast,
+    delete,
     func,
     literal,
     or_,
@@ -43,11 +47,12 @@ from app.core.tenant import (
     bypass_rls_ctx,
     get_bypass_rls,
     get_current_tenant,
+    maintenance_tenant_scope,
     set_bypass_rls,
     set_current_tenant,
     tenant_id_ctx,
 )
-from app.models import Event
+from app.models import Event, EventAttendance, EventFile
 from app.utils.files import _get_storage_backend
 
 if TYPE_CHECKING:
@@ -100,6 +105,14 @@ _DELETE_BATCH = 200
 # The task that runs the job is cancelled after 30 seconds: no batch is started
 # later than this, and what is left waits for the next run.
 _NEW_BATCHES_WITHIN_S = 15.0
+_ABANDONED_DRAFT_RETENTION = timedelta(hours=24)
+_MAX_DRAFTS_PER_RUN = 500
+_DRAFT_NEW_BATCHES_WITHIN_S = 5.0
+_EVENT_IMAGE_OWNER_RE = re.compile(
+    r"event_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"
+    r"_[0-9a-f]{32}\.(?:jpg|png|webp)",
+    re.ASCII,
+)
 _METRICS = get_periodic_task_metrics("event_image_cleanup")
 
 
@@ -207,20 +220,58 @@ async def find_unreferenced_event_images(
     return await _without_references(db, candidates)
 
 
-async def is_referenced(db: AsyncSession, key: str) -> bool:
-    """Ask the database, now, whether anything mentions this object."""
-    wanted = _random_part(key.lower())
+async def _any_table_contains(db: AsyncSession, needle: str) -> bool:
+    """Return True if any searchable column in any table contains ``needle``."""
+    lowered = needle.lower()
     found = await db.scalar(
         union_all(
             *(
                 select(literal(1))
                 .select_from(table)
-                .where(_row_text(columns).contains(wanted, autoescape=True))
+                .where(_row_text(columns).contains(lowered, autoescape=True))
                 for table, columns in _reference_tables(db.get_bind().dialect.name)
             )
         ).limit(1)
     )
     return found is not None
+
+
+async def is_referenced(db: AsyncSession, key: str) -> bool:
+    """Ask the database, now, whether anything mentions this object."""
+    return await _any_table_contains(db, _random_part(key))
+
+
+_ATTACHMENT_TOKEN = re.compile(r"_([0-9a-f]{32})(?:\.[a-z0-9]+)?$", re.ASCII)
+
+
+def _file_url_reference_needle(file_url: str, storage: object) -> str:
+    """Extract the unquoted random token (or basename) to search references to ``file_url``."""
+    key: object = None
+    extract_relative = getattr(storage, "_extract_relative_path", None)
+    extract_key = getattr(storage, "_extract_key", None)
+    if callable(extract_relative):
+        key = extract_relative(file_url)
+    elif callable(extract_key):
+        key = extract_key(file_url)
+    if key:
+        raw_name = PurePosixPath(str(key).replace("\\", "/")).name
+    else:
+        raw_name = PurePosixPath(urlsplit(file_url).path).name or file_url.strip()
+    basename = unquote(raw_name).lower()
+    token_match = _ATTACHMENT_TOKEN.search(basename)
+    if token_match is not None:
+        return token_match.group(1)
+    return basename
+
+
+async def _is_file_url_referenced(
+    db: AsyncSession, file_url: str, storage: object
+) -> bool:
+    """Return True when ``file_url`` is empty or referenced anywhere in the database."""
+    needle = _file_url_reference_needle(file_url, storage)
+    if not needle:
+        return True
+    return await _any_table_contains(db, needle)
 
 
 def _expired_uploads(
@@ -354,4 +405,182 @@ async def cleanup_orphan_event_images(
         if still_unmentioned:
             deleted += len(still_unmentioned)
             logger.info("event_image_orphans_removed", count=len(still_unmentioned))
+    return deleted
+
+
+async def cleanup_abandoned_event_drafts(
+    *,
+    db: AsyncSession | None = None,
+    backend: S3Storage | StaticFSStorage | None = None,
+    now: datetime | None = None,
+) -> int:
+    """Remove unpublished event drafts older than 24 hours and their unreferenced images."""
+    if db is None:
+        with maintenance_tenant_scope():
+            async with async_session() as session:
+                return await cleanup_abandoned_event_drafts(
+                    db=session, backend=backend, now=now
+                )
+
+    started = monotonic()
+    if now is None:
+        now = datetime.now(UTC)
+    elif now.tzinfo is None:
+        now = now.replace(tzinfo=UTC)
+    else:
+        now = now.astimezone(UTC)
+    cutoff = now - _ABANDONED_DRAFT_RETENTION
+
+    candidate_ids = list(
+        (
+            await db.scalars(
+                select(Event.id)
+                .where(
+                    Event.is_active.is_(False),
+                    Event.is_published.is_(False),
+                    Event.created_at <= cutoff,
+                )
+                .order_by(Event.created_at, Event.id)
+                .limit(_MAX_DRAFTS_PER_RUN)
+            )
+        ).all()
+    )
+    if not candidate_ids:
+        return 0
+
+    reason = await why_rows_may_be_hidden(db)
+    if reason is not None:
+        _METRICS.errors_total.inc()
+        logger.warning(
+            "abandoned_event_draft_cleanup_refused",
+            reason=reason,
+            candidates=len(candidate_ids),
+        )
+        return 0
+
+    storage = backend or _get_storage_backend()
+    # Close the read transaction before external storage listing.
+    await db.rollback()
+    listed = await storage.list_objects(EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN)
+    listed_by_event: dict[uuid.UUID, list[str]] = {}
+    for stored in listed:
+        if not stored.key.startswith(EVENT_IMAGE_PREFIX):
+            continue
+        match = _EVENT_IMAGE_OWNER_RE.fullmatch(
+            stored.key.removeprefix(EVENT_IMAGE_PREFIX)
+        )
+        if match is None:
+            continue
+        owner_id = uuid.UUID(match.group(1))
+        listed_by_event.setdefault(owner_id, []).append(stored.key)
+
+    deleted = 0
+    for index, draft_id in enumerate(candidate_ids):
+        if monotonic() - started > _DRAFT_NEW_BATCHES_WITHIN_S:
+            logger.warning(
+                "abandoned_event_draft_cleanup_out_of_time",
+                remaining=len(candidate_ids) - index,
+            )
+            break
+
+        locked = await db.scalar(
+            select(Event)
+            .where(Event.id == draft_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
+        if locked is None:
+            await db.rollback()
+            continue
+        created_at = (
+            locked.created_at.replace(tzinfo=UTC)
+            if locked.created_at.tzinfo is None
+            else locked.created_at.astimezone(UTC)
+        )
+        if (
+            locked.is_active is not False
+            or locked.is_published is not False
+            or created_at > cutoff
+        ):
+            await db.rollback()
+            continue
+
+        has_attendance = await db.scalar(
+            select(EventAttendance.id)
+            .where(EventAttendance.event_id == draft_id)
+            .limit(1)
+        )
+        if has_attendance is not None:
+            await db.rollback()
+            continue
+
+        draft_keys = list(dict.fromkeys(listed_by_event.get(draft_id, ())))
+        for match in _EVENT_IMAGE_OWNER_RE.finditer((locked.image_url or "").lower()):
+            if uuid.UUID(match.group(1)) == draft_id:
+                candidate_key = f"{EVENT_IMAGE_PREFIX}{match.group(0)}"
+                if candidate_key not in draft_keys:
+                    draft_keys.append(candidate_key)
+
+        file_urls = list(
+            dict.fromkeys(
+                url
+                for url in (
+                    await db.execute(
+                        delete(EventFile)
+                        .where(EventFile.event_id == draft_id)
+                        .returning(EventFile.file_url)
+                    )
+                )
+                .scalars()
+                .all()
+                if url
+            )
+        )
+        result = await db.execute(
+            delete(Event)
+            .where(
+                Event.id == draft_id,
+                Event.is_active.is_(False),
+                Event.is_published.is_(False),
+                Event.created_at <= cutoff,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        if (getattr(result, "rowcount", 0) or 0) != 1:
+            await db.rollback()
+            continue
+
+        await db.commit()
+        if locked in db:
+            db.expunge(locked)
+        deleted += 1
+
+        for key in draft_keys:
+            referenced = await is_referenced(db, key)
+            await db.rollback()
+            if not referenced:
+                try:
+                    await storage.delete_file(key)
+                except (OSError, ValueError) as exc:  # RZ-22-01
+                    logger.warning(
+                        "abandoned_event_draft_image_delete_failed",
+                        event_id=str(draft_id),
+                        error_type=type(exc).__name__,
+                    )
+
+        for file_url in file_urls:
+            referenced = await _is_file_url_referenced(db, file_url, storage)
+            await db.rollback()
+            if not referenced:
+                try:
+                    await storage.delete_file(file_url)
+                except (OSError, ValueError) as exc:  # RZ-22-01
+                    logger.warning(
+                        "abandoned_event_draft_file_delete_failed",
+                        event_id=str(draft_id),
+                        error_type=type(exc).__name__,
+                    )
+
+    if deleted > 0:
+        logger.info("abandoned_event_drafts_removed", count=deleted)
     return deleted

@@ -19,7 +19,7 @@ from sqlalchemy import (
     update,
 )
 from sqlalchemy.orm import aliased, selectinload
-from sqlalchemy.orm.attributes import flag_dirty
+from sqlalchemy.orm.attributes import flag_dirty, set_committed_value
 
 import app.models as models
 from app.core.events import EventCreated, EventUpdated
@@ -62,30 +62,69 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     async def create(
         self, obj_in: dict[str, Any], *, locale: str | None = None
     ) -> EventDTO:
-        result = await super().create(obj_in)
+        data = dict(obj_in)
+        is_active = data.get("is_active")
+        data["is_published"] = True if is_active is None else bool(is_active)
+        result = await super().create(data)
         record = await self._get_orm(result.id)
-        assert record is not None  # noqa: S101
-        record.record_event(
-            EventCreated(
-                event_id_entity=record.id,
-                title=record.title,
-                organizer_id=record.created_by,
-                locale=locale,
+        if record is not None and record.is_active:
+            record.record_event(
+                EventCreated(
+                    event_id_entity=record.id,
+                    title=record.title,
+                    organizer_id=record.created_by,
+                    locale=locale,
+                )
             )
-        )
-        # Capture in this transaction so rollback cannot retain an emitter.
-        flag_dirty(record)
-        await self.db.flush()
+            # Capture in this transaction so rollback cannot retain an emitter.
+            flag_dirty(record)
+            await self.db.flush()
         return result
 
-    async def update(self, id: Any, obj_in: dict[str, Any]) -> EventDTO | None:
-        result = await super().update(id, obj_in)
+    async def update(
+        self, id: Any, obj_in: dict[str, Any], *, locale: str | None = None
+    ) -> EventDTO | None:
+        existing = await self._get_orm(id)
+        if existing is None:
+            return None
+        was_active = bool(existing.is_active)
+        was_unpublished = existing.is_published is False
+        data = {k: v for k, v in obj_in.items() if k != "is_published"}
+        claimed_first_publish = False
+        if data.get("is_active") is True and was_unpublished:
+            claimed = await self.db.execute(
+                update(Event)
+                .where(Event.id == existing.id, Event.is_published.is_(False))
+                .values(is_published=True)
+                .execution_options(synchronize_session=False)
+            )
+            claimed_first_publish = (getattr(claimed, "rowcount", 0) or 0) == 1
+            if claimed_first_publish:
+                set_committed_value(existing, "is_published", True)
+            else:
+                current_row = await self.db.execute(
+                    select(Event.is_published).where(Event.id == existing.id)
+                )
+                current_is_published = current_row.first()
+                if current_is_published is not None:
+                    set_committed_value(
+                        existing, "is_published", current_is_published[0]
+                    )
+        result = await super().update(id, data)
         if result is not None:
-            record = await self._get_orm(result.id)
-            assert record is not None  # noqa: S101
+            record = existing
             record.record_event(
                 EventUpdated(event_id_entity=record.id, title=record.title)
             )
+            if not was_active and claimed_first_publish and record.is_active:
+                record.record_event(
+                    EventCreated(
+                        event_id_entity=record.id,
+                        title=record.title,
+                        organizer_id=record.created_by,
+                        locale=locale,
+                    )
+                )
             # Capture in this transaction so rollback cannot retain an emitter.
             flag_dirty(record)
             await self.db.flush()

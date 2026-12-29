@@ -578,6 +578,7 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
                 search_vector TEXT,
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
                 is_active BOOLEAN DEFAULT 1,
+                is_published BOOLEAN,
                 speaker VARCHAR,
                 image_url VARCHAR,
                 about TEXT,

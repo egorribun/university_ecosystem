@@ -1363,4 +1363,63 @@ describe("EventCreateDialog", () => {
       "common:dialogs.unsavedChanges.description"
     )
   })
+
+  it("calls onDiscardCreatedEvent only when discarding a draft whose event was already created", async () => {
+    const urlCtor = URL as unknown as {
+      createObjectURL?: (obj: unknown) => string
+      revokeObjectURL?: (url: string) => void
+    }
+    const prevCreate = urlCtor.createObjectURL
+    const prevRevoke = urlCtor.revokeObjectURL
+    urlCtor.createObjectURL = vi.fn(() => "blob:discard-created")
+    urlCtor.revokeObjectURL = vi.fn()
+
+    try {
+      const user = userEvent.setup()
+      const onDiscardCreatedEvent = vi.fn()
+      const onClose = vi.fn()
+      const onCreated = vi.fn().mockRejectedValueOnce(new EventImageAttachError("event-uuid-12"))
+
+      render(
+        <EventCreateDialog
+          {...baseProps}
+          onCreated={onCreated}
+          onClose={onClose}
+          onDiscardCreatedEvent={onDiscardCreatedEvent}
+        />
+      )
+
+      await user.type(fieldByLabel("events:form.title"), "Draft only")
+      await user.keyboard("{Escape}")
+      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+
+      expect(onClose).toHaveBeenCalledTimes(1)
+      expect(onDiscardCreatedEvent).not.toHaveBeenCalled()
+
+      await user.type(fieldByLabel("events:form.title"), "Created draft")
+      await user.type(fieldByLabel("events:form.location"), "Hall D")
+      await user.type(fieldByLabel("events:form.start"), "2030-01-15T10:00")
+      await user.type(fieldByLabel("events:form.end"), "2030-01-15T11:00")
+      await user.upload(
+        document.querySelector<HTMLInputElement>('input[type="file"]')!,
+        new File([PNG_BYTES], "cover.png", { type: "image/png" })
+      )
+      await screen.findByAltText("events:alt.preview")
+
+      await user.click(screen.getByRole("button", { name: "common:buttons.create" }))
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "events:detail.upload.errors.failed"
+      )
+
+      await user.keyboard("{Escape}")
+      await user.click(screen.getByRole("button", { name: "common:buttons.discardChanges" }))
+
+      expect(onClose).toHaveBeenCalledTimes(2)
+      expect(onDiscardCreatedEvent).toHaveBeenCalledOnce()
+      expect(onDiscardCreatedEvent).toHaveBeenCalledWith("event-uuid-12")
+    } finally {
+      urlCtor.createObjectURL = prevCreate
+      urlCtor.revokeObjectURL = prevRevoke
+    }
+  })
 })

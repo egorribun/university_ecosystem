@@ -206,6 +206,8 @@ async def notify_about_event(
     db: AsyncSession, event: Event, *, locale: str | None = None
 ) -> int:
     """Create notifications and enqueue push delivery for a new event."""
+    if not getattr(event, "is_active", True):
+        return 0
 
     def _variant(
         locale_option: str | None,

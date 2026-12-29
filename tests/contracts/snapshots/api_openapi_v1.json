@@ -1088,6 +1088,11 @@
             ],
             "title": "Image Url"
           },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
           "location": {
             "anyOf": [
               {

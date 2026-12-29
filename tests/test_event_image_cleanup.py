@@ -329,12 +329,15 @@ async def test_scheduled_task_honours_the_enable_switch(
 ) -> None:
     from app.tasks import cleanups
 
+    draft_cleanup = AsyncMock(return_value=0)
     cleanup = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
     monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", cleanup)
     monkeypatch.setattr(settings, "event_image_cleanup_enabled", enabled)
 
     await cleanups.cleanup_event_images_task()
 
+    assert draft_cleanup.await_count == int(enabled)
     assert cleanup.await_count == int(enabled)
 
 
@@ -872,3 +875,25 @@ async def test_the_search_reads_each_table_once() -> None:
     statement = str(session.stream_scalars.await_args.args[0])
     tables = event_image_cleanup._reference_tables("sqlite")
     assert statement.count("UNION ALL") == len(tables) - 1
+
+
+@pytest.mark.asyncio
+async def test_cleanup_event_images_task_runs_orphan_cleanup_when_draft_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.tasks import cleanups
+
+    draft_cleanup = AsyncMock(side_effect=RuntimeError("draft cleanup boom"))
+    orphan_cleanup = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
+    monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", orphan_cleanup)
+    monkeypatch.setattr(settings, "event_image_cleanup_enabled", True)
+
+    with captured_log_events(cleanups) as events:
+        await cleanups.cleanup_event_images_task()
+
+    draft_cleanup.assert_awaited_once()
+    orphan_cleanup.assert_awaited_once()
+    assert any(
+        entry.get("event") == "abandoned_event_draft_cleanup_failed" for entry in events
+    )
