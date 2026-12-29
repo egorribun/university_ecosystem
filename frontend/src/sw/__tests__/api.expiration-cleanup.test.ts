@@ -107,11 +107,32 @@ let api: typeof import("../api")
 let CacheExpirationCtor: typeof import("workbox-expiration").CacheExpiration
 const fetchMock = vi.fn<typeof fetch>()
 
-async function seedCache(name: string, url = "https://app.test/api/v1/private/item") {
+async function seedCache(
+  name: string,
+  url = "https://app.test/api/v1/private/item",
+  response = new Response("cached")
+) {
   const cache = await storage.open(name)
-  await cache.put(new Request(url), new Response("cached"))
+  await cache.put(new Request(url), response)
   const expiration = new CacheExpirationCtor(name, { maxEntries: 100, maxAgeSeconds: 3600 })
   await expiration.updateTimestamp(url)
+}
+
+function runRouteRequest(url: string) {
+  const req = new Request(url)
+  const waits: Promise<unknown>[] = []
+  const event = Object.assign(new Event("fetch"), {
+    clientId: "client-a",
+    waitUntil: (pending: Promise<unknown>) => {
+      waits.push(pending)
+    },
+  }) as unknown as ExtendableEvent
+  const route = routes.find((item) => item.match({ url: new URL(req.url), request: req }))
+  expect(route).toBeDefined()
+  return {
+    responsePromise: route!.handle({ request: req, event }),
+    waits,
+  }
 }
 
 beforeEach(async () => {
@@ -309,5 +330,203 @@ describe("service-worker expiration metadata cleanup", () => {
     } finally {
       deleteSpy.mockRestore()
     }
+  })
+
+  it("leaves no cache bucket or expiration metadata when a cache-hit timestamp update finishes after logout", async () => {
+    api.setSessionHash("hash-hit-ts")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const retiredCacheName = `api-cache:${scope}`
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(retiredCacheName, url)
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const updateStarted = deferred<void>()
+    const releaseUpdate = deferred<void>()
+    const originalUpdate = CacheExpirationCtor.prototype.updateTimestamp
+    vi.spyOn(CacheExpirationCtor.prototype, "updateTimestamp").mockImplementationOnce(
+      async function (this: InstanceType<typeof CacheExpirationCtor>, targetUrl: string) {
+        updateStarted.resolve()
+        await releaseUpdate.promise
+        await originalUpdate.call(this, targetUrl)
+      }
+    )
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    await updateStarted.promise
+    await api.clearSessionCaches()
+    releaseUpdate.resolve()
+
+    await responsePromise
+    await Promise.all(waits)
+
+    expect(await storage.keys()).not.toContain(retiredCacheName)
+    expect(await readMetadataCacheNames()).not.toContain(retiredCacheName)
+  })
+
+  it("leaves no cache bucket or expiration metadata when a cache-hit expiration sweep finishes after logout", async () => {
+    api.setSessionHash("hash-hit-expire")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const retiredCacheName = `api-cache:${scope}`
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(retiredCacheName, url)
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const expireStarted = deferred<void>()
+    const releaseExpire = deferred<void>()
+    const expireFinished = deferred<void>()
+    const originalExpire = CacheExpirationCtor.prototype.expireEntries
+    vi.spyOn(CacheExpirationCtor.prototype, "expireEntries").mockImplementationOnce(async function (
+      this: InstanceType<typeof CacheExpirationCtor>
+    ) {
+      expireStarted.resolve()
+      await releaseExpire.promise
+      try {
+        await originalExpire.call(this)
+      } finally {
+        expireFinished.resolve()
+      }
+    })
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    await expireStarted.promise
+    await api.clearSessionCaches()
+    releaseExpire.resolve()
+
+    await expireFinished.promise
+    await responsePromise
+    await Promise.all(waits)
+
+    expect(await storage.keys()).not.toContain(retiredCacheName)
+    expect(await readMetadataCacheNames()).not.toContain(retiredCacheName)
+  })
+
+  it("sweeps orphaned session expiration metadata after a transient CacheExpiration delete failure", async () => {
+    await seedCache("api-cache:hash-orphan:scope-1")
+    await seedCache("fonts-cache")
+    vi.spyOn(CacheExpirationCtor.prototype, "delete").mockRejectedValueOnce(
+      new Error("transient idb")
+    )
+
+    await api.clearSessionCaches()
+    await api.clearSessionCaches()
+
+    const metadataCacheNames = await readMetadataCacheNames()
+    expect(metadataCacheNames).not.toContain("api-cache:hash-orphan:scope-1")
+    expect(metadataCacheNames).toContain("fonts-cache")
+  })
+
+  it("sweeps orphaned session and legacy expiration metadata after IndexedDB recovers", async () => {
+    const idb = new IDBFactory()
+    vi.stubGlobal("indexedDB", idb)
+    await seedCache("api-cache:hash-blocked:scope-1")
+    await seedCache("api-news-cache")
+    await seedCache("fonts-cache")
+
+    try {
+      vi.stubGlobal("indexedDB", createFailingIndexedDB())
+      await api.clearSessionCaches()
+      await api.purgeLegacyCaches()
+    } finally {
+      vi.stubGlobal("indexedDB", idb)
+    }
+
+    await api.clearSessionCaches()
+    await api.purgeLegacyCaches()
+
+    const metadataCacheNames = await readMetadataCacheNames()
+    expect(metadataCacheNames).not.toContain("api-cache:hash-blocked:scope-1")
+    expect(metadataCacheNames).not.toContain("api-news-cache")
+    expect(metadataCacheNames).toContain("fonts-cache")
+  })
+
+  it("serves an offline cached response with a fresh Date header", async () => {
+    api.setSessionHash("hash-fresh-date")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(
+      `api-cache:${scope}`,
+      url,
+      new Response("fresh-date", { headers: { Date: new Date().toUTCString() } })
+    )
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    const response = await responsePromise
+    await Promise.all(waits)
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe("fresh-date")
+  })
+
+  it("serves an offline cached response with an invalid Date header", async () => {
+    api.setSessionHash("hash-invalid-date")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(
+      `api-cache:${scope}`,
+      url,
+      new Response("invalid-date", { headers: { Date: "not-a-date" } })
+    )
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    const response = await responsePromise
+    await Promise.all(waits)
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe("invalid-date")
+  })
+
+  it("rejects an offline cached response with an expired Date header", async () => {
+    api.setSessionHash("hash-expired-date")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(
+      `api-cache:${scope}`,
+      url,
+      new Response("expired-date", {
+        headers: { Date: new Date(Date.now() - 2 * 60 * 60 * 1000).toUTCString() },
+      })
+    )
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    await expect(responsePromise).rejects.toMatchObject({ name: "no-response" })
+    await Promise.all(waits)
+  })
+
+  it("returns the cached response without failing when cache-hit timestamp update rejects", async () => {
+    api.setSessionHash("hash-hit-update-error")
+    const scope = api.getSessionCacheScope()
+    expect(scope).toBeTruthy()
+    const url = "https://app.test/api/v1/events/private"
+    await seedCache(`api-cache:${scope}`, url)
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+    vi.spyOn(CacheExpirationCtor.prototype, "updateTimestamp").mockRejectedValueOnce(
+      new Error("update failed")
+    )
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    const response = await responsePromise
+    await Promise.all(waits)
+
+    expect(response.status).toBe(200)
+    expect(await response.text()).toBe("cached")
+  })
+
+  it("rejects when offline and no cached response exists", async () => {
+    api.setSessionHash("hash-cache-miss")
+    expect(api.getSessionCacheScope()).toBeTruthy()
+    const url = "https://app.test/api/v1/events/private"
+    fetchMock.mockRejectedValueOnce(new Error("offline"))
+
+    const { responsePromise, waits } = runRouteRequest(url)
+    await expect(responsePromise).rejects.toMatchObject({ name: "no-response" })
+    await Promise.all(waits)
   })
 })

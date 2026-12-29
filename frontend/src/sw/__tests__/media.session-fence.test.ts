@@ -53,7 +53,7 @@ describe("handleMediaRequest session suspension and null-scope fence", () => {
       },
     })
     await clearSessionCaches()
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   })
 
   afterEach(async () => {

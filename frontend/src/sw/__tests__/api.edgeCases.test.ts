@@ -59,7 +59,7 @@ describe("service-worker api session state edge cases", () => {
   })
 
   it("clears the earlier suspension timer so a prior suspension cannot prematurely end a later one", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     api.setSessionHash("hash-a", "hash-a:scope-1")
 
     await api.suspendSessionCaches()
@@ -84,7 +84,7 @@ describe("service-worker api session state edge cases", () => {
   })
 
   it("clears the earlier identity-window timer so a prior window cannot prematurely close a later one", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
 
     await api.suspendSessionCaches()
     await vi.advanceTimersByTimeAsync(1_000)
@@ -251,7 +251,7 @@ describe("service-worker api session state edge cases", () => {
   })
 
   it("ends an active suspension immediately when setSessionHash establishes a different session", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     api.setSessionHash("hash-a", "hash-a:scope-1")
     const fenceA = api.captureSessionFence()
 
@@ -283,7 +283,7 @@ describe("service-worker api session state edge cases", () => {
   })
 
   it("resolves ownsSession to false immediately when suspended with no active session", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     try {
       const fence = api.captureSessionFence()
       expect(fence.scope).toBeNull()
@@ -306,7 +306,7 @@ describe("service-worker api session state edge cases", () => {
 
   describe("while a suspension is waiting for the page to publish its identity", () => {
     async function suspendedFence() {
-      vi.useFakeTimers()
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       api.setSessionHash("hash-a", "hash-a:scope-1")
       const fence = api.captureSessionFence()
       await api.suspendSessionCaches()
@@ -423,7 +423,7 @@ describe("service-worker api session state edge cases", () => {
         { sessionHash: "hash-b", sessionScope: "other:scope-1" },
       ],
     ])("rejects %s and keeps the established session", async (_label, reply) => {
-      vi.useFakeTimers()
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       api.setSessionHash("hash-a", "hash-a:scope-1")
       stubWorkerClient(answeringWindow(reply))
 
@@ -444,7 +444,7 @@ describe("service-worker api session state edge cases", () => {
     })
 
     it("leaves no timer behind once a window has answered", async () => {
-      vi.useFakeTimers()
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       stubWorkerClient(answeringWindow({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" }))
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(true)
@@ -453,7 +453,7 @@ describe("service-worker api session state edge cases", () => {
     })
 
     it("answers false at once and leaves no timer behind when the window cannot be messaged", async () => {
-      vi.useFakeTimers()
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
       stubWorkerClient({
         type: "window",
         postMessage: () => {
