@@ -17,10 +17,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts/k8s"))
 
 
-def test_backup_job_helper_is_available() -> None:
-    assert importlib.util.find_spec("networkpolicy_runtime_backup_job") is not None
-
-
 @pytest.fixture(scope="module")
 def proof() -> Any:
     name = "networkpolicy_runtime_backup_job"
