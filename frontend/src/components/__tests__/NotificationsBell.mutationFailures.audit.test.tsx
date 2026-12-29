@@ -336,4 +336,41 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
     expect(retryButton).toHaveClass("max-w-full", "whitespace-normal", "text-left", "min-h-11")
     expect(retryButton).not.toHaveClass("shrink-0")
   })
+
+  it("allows a failed mark-read retry button to break a long unbroken notification title", async () => {
+    const longTitle = `https://example.invalid/${"a".repeat(80)}`
+    const baseResponse = createListResponse()
+    const itemResponse = {
+      ...baseResponse,
+      items: [{ ...baseResponse.items[0], title: longTitle }],
+    }
+    server.use(
+      http.post("*api/v1/notifications/check-schedule", () => HttpResponse.json(itemResponse)),
+      http.get("*api/v1/notifications", () => HttpResponse.json(itemResponse)),
+      http.patch(`*${readPath}`, () => HttpResponse.json(failureBody, { status: 503 }))
+    )
+    renderBell()
+    const user = userEvent.setup()
+    await user.click(await screen.findByRole("button", { name: "Open notifications" }))
+    await screen.findByText(longTitle)
+
+    await user.click(screen.getByTitle("Mark as read"))
+    const alert = await screen.findByRole("alert")
+    const expectedMessage = `Something went wrong: Mark as read: ${longTitle}`
+    const expectedRetryLabel = `Try again: Mark as read: ${longTitle}`
+    expect(alert).toHaveTextContent(expectedMessage)
+    expect(alert).toHaveClass("flex-wrap")
+
+    const retryButton = within(alert).getByRole("button", { name: expectedRetryLabel })
+    expect(retryButton).toHaveAttribute("aria-label", expectedRetryLabel)
+    expect(retryButton).toHaveClass(
+      "min-w-0",
+      "break-words",
+      "max-w-full",
+      "whitespace-normal",
+      "text-left",
+      "min-h-11"
+    )
+    expect(retryButton).not.toHaveClass("shrink-0")
+  })
 })

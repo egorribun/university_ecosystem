@@ -413,7 +413,7 @@ export default function NotificationsBell() {
                               })
                               .catch(() => undefined)
                           }}
-                          className="min-h-11 max-w-full whitespace-normal rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-left text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
+                          className="min-h-11 min-w-0 max-w-full whitespace-normal break-words rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-left text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {retryLabel}
                         </button>
