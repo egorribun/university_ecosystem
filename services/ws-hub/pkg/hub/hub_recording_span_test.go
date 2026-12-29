@@ -46,18 +46,12 @@ func TestHub_RecordingSpanAttributes(t *testing.T) {
 		audienceUserIDs: map[string]struct{}{roomClient.UserID: {}},
 	}, audienceSpan)
 	require.Len(t, recipients, 1)
-	require.Same(t, roomClient, recipients[0].client)
+	require.Same(t, roomClient, recipients[0])
 	audienceSpan.End()
 
-	_, directSpan := tracer.Start(ctx, "direct")
-	recipients = h.collectRecipients(&Message{To: directClient.ID}, directSpan)
-	require.Len(t, recipients, 1)
-	directSpan.End()
-
-	_, globalSpan := tracer.Start(ctx, "global")
-	recipients = h.collectRecipients(&Message{}, globalSpan)
-	require.Len(t, recipients, 2)
-	globalSpan.End()
+	_, missingRoomSpan := tracer.Start(ctx, "missing-room")
+	require.True(t, h.missingBroadcastRoom(ctx, &Message{Type: "test"}, missingRoomSpan))
+	missingRoomSpan.End()
 
 	_, oversizedSpan := tracer.Start(ctx, "oversized")
 	require.True(t, h.isOversized(ctx, &Message{Type: "test", Room: "room"}, make([]byte, 60*1024+1), oversizedSpan))

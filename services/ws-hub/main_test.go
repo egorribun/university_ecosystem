@@ -52,13 +52,11 @@ func TestMessage_JSONTags(t *testing.T) {
 		Room:    "room-1",
 		Payload: []byte(`{"text":"hello"}`),
 		From:    "user-1",
-		To:      "user-2",
 	}
 
 	assert.Equal(t, "chat", msg.Type)
 	assert.Equal(t, "room-1", msg.Room)
 	assert.Equal(t, "user-1", msg.From)
-	assert.Equal(t, "user-2", msg.To)
 }
 
 func TestClient_InitialState(t *testing.T) {

@@ -53,7 +53,6 @@ func FuzzParseMessage(f *testing.F) {
 		_ = msg.Type
 		_ = msg.Room
 		_ = msg.From
-		_ = msg.To
 		_ = len(msg.Payload)
 	})
 }

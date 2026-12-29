@@ -47,7 +47,6 @@ type Message struct {
 	Room    string          `json:"room,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 	From    string          `json:"from,omitempty"`
-	To      string          `json:"to,omitempty"`
 	// audience metadata is parsed only at the trusted NATS ingress. It is
 	// intentionally private so client input cannot set it and JSON output cannot
 	// expose the recipient list.
@@ -1454,58 +1453,32 @@ func (h *Hub) handleUnregister(ctx context.Context, client *Client) {
 	}
 }
 
-type recipient struct {
-	client      *Client
-	evictOnFull bool
-}
-
-// collectRecipients gathers target clients under a read-lock.
-// Collect recipients under read-lock,
-// then fan-out writes lock-free. Go 1.24 range-over-map is stable for sets.
-func (h *Hub) collectRecipients(msg *Message, span trace.Span) []recipient {
+// collectRecipients gathers room target clients under a read-lock so fan-out
+// writes run lock-free.
+func (h *Hub) collectRecipients(msg *Message, span trace.Span) []*Client {
+	if msg == nil || msg.Room == "" {
+		return nil
+	}
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	switch {
-	case msg.Room != "":
-		return h.collectRoomRecipientsLocked(msg, span)
-	case msg.To != "":
-		c, ok := h.Clients[msg.To]
-		if !ok {
-			return nil
-		}
-		if span != nil && span.IsRecording() {
-			span.SetAttributes(attribute.Int("recipient.count", 1))
-		}
-		return []recipient{{client: c}}
-	default:
-		if span != nil && span.IsRecording() {
-			span.SetAttributes(attribute.Int("recipient.count", len(h.Clients)))
-		}
-		recipients := make([]recipient, len(h.Clients))
-		i := 0
-		for _, c := range h.Clients {
-			recipients[i] = recipient{client: c, evictOnFull: true}
-			i++
-		}
-		return recipients
-	}
+	return h.collectRoomRecipientsLocked(msg, span)
 }
 
 // collectRoomRecipientsLocked requires Hub.mu to be held for reading.
-func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []recipient {
+func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []*Client {
 	clients, ok := h.Rooms[msg.Room]
 	if !ok {
 		return nil
 	}
 	if msg.audiencePresent {
-		recipients := make([]recipient, 0, min(len(clients), len(msg.audienceUserIDs)))
+		recipients := make([]*Client, 0, min(len(clients), len(msg.audienceUserIDs)))
 		for client := range clients {
 			if client == nil {
 				continue
 			}
 			if _, allowed := msg.audienceUserIDs[client.UserID]; allowed {
-				recipients = append(recipients, recipient{client: client})
+				recipients = append(recipients, client)
 			}
 		}
 		if span != nil && span.IsRecording() {
@@ -1516,10 +1489,10 @@ func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []recip
 	if span != nil && span.IsRecording() {
 		span.SetAttributes(attribute.Int("recipient.count", len(clients)))
 	}
-	recipients := make([]recipient, len(clients))
+	recipients := make([]*Client, len(clients))
 	i := 0
 	for client := range clients {
-		recipients[i] = recipient{client: client}
+		recipients[i] = client
 		i++
 	}
 	return recipients
@@ -1527,6 +1500,25 @@ func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []recip
 
 // maxBroadcastBytes bounds one fanned-out frame (AGENTS.md section 3.2).
 const maxBroadcastBytes = 60 * 1024 // 60 KB
+
+func (h *Hub) missingBroadcastRoom(bctx context.Context, msg *Message, span trace.Span) bool {
+	if msg != nil && msg.Room != "" {
+		return false
+	}
+	msgType := ""
+	if msg != nil {
+		msgType = msg.Type
+	}
+	if h.Logger != nil && h.Logger.Enabled(bctx, slog.LevelWarn) {
+		h.Logger.WarnContext(bctx, "Broadcast message missing room, dropping",
+			"type", msgType)
+	}
+	BroadcastDropsTotal.Inc()
+	if span != nil && span.IsRecording() {
+		span.SetAttributes(attribute.Bool("dropped.missing_room", true))
+	}
+	return true
+}
 
 func (h *Hub) isOversized(bctx context.Context, msg *Message, data []byte, span trace.Span) bool {
 	if len(data) <= maxBroadcastBytes {
@@ -1549,15 +1541,23 @@ func (h *Hub) isOversized(bctx context.Context, msg *Message, data []byte, span 
 func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 	bctx := parentCtx
 
+	msgType, msgRoom := "", ""
+	if msg != nil {
+		msgType, msgRoom = msg.Type, msg.Room
+	}
+
 	tr := otel.Tracer("hub")
 	_, span := tr.Start(bctx, "Hub.broadcastMessage",
 		trace.WithAttributes(
-			attribute.String("msg.type", msg.Type),
-			attribute.String("msg.room", msg.Room),
-			attribute.String("msg.to", msg.To),
+			attribute.String("msg.type", msgType),
+			attribute.String("msg.room", msgRoom),
 		),
 	)
 	defer span.End()
+
+	if h.missingBroadcastRoom(bctx, msg, span) {
+		return
+	}
 
 	data := msg.marshaledData
 	if len(data) == 0 {
@@ -1576,22 +1576,20 @@ func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 	}
 
 	recipients := h.collectRecipients(msg, span)
-	for _, r := range recipients {
-		h.deliverBroadcastRecipient(bctx, msg, data, r)
+	for _, client := range recipients {
+		h.deliverBroadcastRecipient(msg, data, client)
 	}
 }
 
-func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data []byte, recipient recipient) {
+func (h *Hub) deliverBroadcastRecipient(msg *Message, data []byte, client *Client) {
 	enqueueResult, deliver := func() (roomEnqueueResult, bool) {
-		if msg != nil && msg.Room != "" {
-			lock := h.roomMembershipLock(recipient.client.UserID, msg.Room)
-			lock.Lock()
-			defer lock.Unlock()
-			if !h.isRoomMember(msg.Room, recipient.client) {
-				return roomEnqueueDelivered, false
-			}
+		lock := h.roomMembershipLock(client.UserID, msg.Room)
+		lock.Lock()
+		defer lock.Unlock()
+		if !h.isRoomMember(msg.Room, client) {
+			return roomEnqueueDelivered, false
 		}
-		return recipient.client.enqueueRoomBroadcast(msg, data), true
+		return client.enqueueRoomBroadcast(msg, data), true
 	}()
 	if !deliver {
 		return
@@ -1606,16 +1604,8 @@ func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data 
 	}
 	if enqueueResult == roomEnqueueReplayFatal ||
 		(msg.replaySequence() > 0 && enqueueResult == roomEnqueueBackpressured) {
-		h.scheduleClientEviction(recipient.client)
-		return
+		h.scheduleClientEviction(client)
 	}
-	if !recipient.evictOnFull {
-		return
-	}
-	if h.Logger != nil && h.Logger.Enabled(ctx, slog.LevelWarn) {
-		h.Logger.WarnContext(ctx, "Client buffer full or closed, evicting", "id", recipient.client.ID)
-	}
-	h.scheduleClientEviction(recipient.client)
 }
 func (h *Hub) isRoomMember(room string, client *Client) bool {
 	h.mu.RLock()
