@@ -1609,11 +1609,14 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 	t.Run("handleNotifications after stopped flag set before drain closes is not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
+		require.NotNil(t, h.dedupCache)
+		h.dedupCache.Add("dup-stopped-id", time.Now())
 		h.stopped.Store(true)
 
 		notifMsg := &nats.Msg{
 			Subject: "notifications.user-1",
 			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
+			Header:  nats.Header{"Nats-Msg-Id": []string{"dup-stopped-id"}},
 			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
 		}
 
