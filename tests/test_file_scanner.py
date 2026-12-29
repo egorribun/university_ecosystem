@@ -638,3 +638,31 @@ async def test_check_file_scanner_health_unsupported():
             FileScannerUnavailableError, match="unsupported scanner backend"
         ):
             await check_file_scanner_health()
+
+
+@pytest.mark.anyio
+async def test_scan_for_malware_rejects_infected_starlette_upload_file():
+    from starlette.datastructures import UploadFile as StarletteUploadFile
+
+    upload = StarletteUploadFile(
+        file=io.BytesIO(b"eicar-payload"), filename="sample.png"
+    )
+    scan_result = _ScanResult(
+        signature="Eicar-Test-Signature", duration=0.01, bytes_scanned=13
+    )
+    with (
+        patch("app.services.file_scanner.settings") as mock_settings,
+        patch(
+            "app.services.file_scanner._scan_upload_with_clamd",
+            new=AsyncMock(return_value=scan_result),
+        ) as mock_scan,
+    ):
+        mock_settings.event_file_scanner_enabled = True
+        mock_settings.event_file_scanner_backend = "clamd"
+        mock_settings.event_file_scanner_max_size_mb = 25.0
+        mock_settings.event_file_scanner_max_duration_sec = 5.0
+        with pytest.raises(HTTPException) as exc_info:
+            await scan_for_malware(upload, locale="en", size_bytes=13)
+
+    assert exc_info.value.status_code == 400
+    mock_scan.assert_awaited_once()
