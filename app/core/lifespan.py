@@ -313,6 +313,7 @@ async def _periodic_scheduler_loop() -> None:
       can signal termination and the task exits in under 1 s instead of
       blocking for up to 3600 s.
     """
+    from app.core.nats_broker import _SCHEDULED_MSG_ID
     from app.tasks.cleanups import (
         cleanup_email_change_tokens_task,
         cleanup_event_images_task,
@@ -324,18 +325,21 @@ async def _periodic_scheduler_loop() -> None:
         cleanup_stories_task,
     )
 
-    async def _kick(task: Any) -> None:
+    async def _kick(task: Any, slot: str) -> None:
+        task_name = getattr(task, "__name__", type(task).__name__)
+        token = _SCHEDULED_MSG_ID.set(f"periodic:{task_name}:{slot}")
         try:
             async with asyncio.timeout(300):
                 await task.kick()
         except Exception:  # RZ-22-01-JUSTIFIED: handler-nak — cleanup task failure must not crash scheduler
             # A broker task is a wrapper function: its type is just "function".
-            task_name = getattr(task, "__name__", type(task).__name__)
             _logger.exception("Cleanup failed for %s", task_name)
             # Increment Prometheus counter for Grafana alerting.
             from app.core.metrics import record_background_task_error
 
             record_background_task_error(task_name)
+        finally:
+            _SCHEDULED_MSG_ID.reset(token)
 
     async def _sleep_or_stop(seconds: float) -> bool:
         """Sleep for *seconds* or return True immediately if stop is signalled."""
@@ -390,9 +394,10 @@ async def _periodic_scheduler_loop() -> None:
             # will never see a propagating exception here; this change is
             # forward-safe for any future _kick() refactor that drops the
             # bare-except.  Python 3.11+ required (available since py3.12 env).
+            slot = f"{now_utc.year}-{current_key[0]}-{current_key[1]}"
             async with asyncio.TaskGroup() as tg:
                 for task in tasks:
-                    tg.create_task(_kick(task))
+                    tg.create_task(_kick(task, slot))
             _last_ran = current_key
 
         if await _sleep_or_stop(3600):

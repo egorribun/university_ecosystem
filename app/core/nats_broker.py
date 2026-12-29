@@ -8,6 +8,7 @@ import math
 import os
 import uuid
 from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
+from contextvars import ContextVar
 from typing import TYPE_CHECKING, Any, ParamSpec, Protocol, TypeVar, cast
 
 import nats
@@ -34,6 +35,9 @@ R_co = TypeVar("R_co", covariant=True)
 
 _SEVEN_DAYS_SECONDS = 7 * 24 * 3600  # 604,800 seconds
 _AUTH_EMAIL_TASK = "app.tasks.email.send_auth_email"
+_SCHEDULED_MSG_ID: ContextVar[str | None] = ContextVar(
+    "nats_scheduled_msg_id", default=None
+)
 
 
 class Task(Protocol[P, R_co]):
@@ -305,6 +309,7 @@ class NatsTaskBroker:
                             storage=StorageType.FILE,
                             retention=RetentionPolicy.LIMITS,
                             max_age=_SEVEN_DAYS_SECONDS,
+                            duplicate_window=3600,
                         ),
                         StreamConfig(
                             name=self._files_process_stream_name,
@@ -571,7 +576,7 @@ class NatsTaskBroker:
         with tracer.start_as_current_span(
             f"nats.enqueue:{task_name}", kind=SpanKind.PRODUCER
         ) as span:
-            task_id = str(uuid.uuid4())
+            task_id = _SCHEDULED_MSG_ID.get() or str(uuid.uuid4())
 
             # Inject trace context into headers/metadata
             headers: dict[str, str] = {}
