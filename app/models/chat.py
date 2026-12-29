@@ -34,6 +34,12 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def dm_key_for(user1_id: uuid.UUID, user2_id: uuid.UUID) -> str:
+    """Return the canonical pair key '<lower_uuid>:<higher_uuid>' for a DM."""
+    low, high = sorted((user1_id, user2_id))
+    return f"{low}:{high}"
+
+
 class ChatParticipant(Base):
     """One member of a chat: the association between Chat and User.
 
@@ -112,10 +118,22 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     demo_seed_key: Mapped[str | None] = mapped_column(
         String(96), nullable=True, default=None
     )
+    # Canonical pair key "<lower_uuid>:<higher_uuid>" for 1-on-1 DMs.
+    # NULL for groups, legacy duplicate DMs, and erased accounts.
+    # Internal to persistence; never exposed in DTOs, responses, logs, or events.
+    dm_key: Mapped[str | None] = mapped_column(String(73), nullable=True)
 
     __table_args__ = (
         CheckConstraint("chat_type IN ('dm', 'group')", name="ck_chats_chat_type"),
+        CheckConstraint("dm_key IS NULL OR chat_type = 'dm'", name="ck_chats_dm_key"),
         UniqueConstraint("demo_seed_key", name="uq_chats_demo_seed_key"),
+        Index(
+            "uq_chats_dm_key",
+            "dm_key",
+            unique=True,
+            postgresql_where=text("dm_key IS NOT NULL"),
+            sqlite_where=text("dm_key IS NOT NULL"),
+        ),
     )
 
     # Changed lazy="selectin" → lazy="noload".

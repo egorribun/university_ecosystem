@@ -10,13 +10,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING, Any
+
+from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
     from app.models import User
     from app.repositories.unit_of_work import UnitOfWork
-    from app.schemas.dtos.chat import ChatParticipantDTO
+    from app.schemas.dtos.chat import ChatDTO, ChatParticipantDTO
 
 from app.api.validation import ensure_exists, raise_validation_error
 from app.api.ws.presence import (
@@ -28,7 +31,39 @@ from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
+from app.models.chat import dm_key_for
 from app.schemas.chat import ChatParticipant, ChatResponse, PresenceStatus
+
+
+def _is_dm_key_conflict(exc: IntegrityError) -> bool:
+    """Recognize only the chats.dm_key uniqueness constraint from our schemas."""
+    current: BaseException | None = exc.orig
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        diagnostic = getattr(current, "diag", current)
+        sqlstate = getattr(current, "sqlstate", None) or getattr(
+            current, "pgcode", None
+        )
+        if (
+            sqlstate == "23505"
+            and getattr(diagnostic, "constraint_name", None) == "uq_chats_dm_key"
+            and getattr(diagnostic, "table_name", None) in (None, "chats")
+        ):
+            return True
+        if (
+            isinstance(current, sqlite3.IntegrityError)
+            and getattr(current, "sqlite_errorcode", None)
+            == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+            and str(current)
+            in {
+                "UNIQUE constraint failed: chats.dm_key",
+                "UNIQUE constraint failed: index 'uq_chats_dm_key'",
+            }
+        ):
+            return True
+        current = current.__cause__
+    return False
 
 
 class ChatCreationService:
@@ -88,8 +123,8 @@ class ChatCreationService:
         if not user.id or not participant_id:
             raise BusinessRuleViolation("errors.chat.invalid_participants")
 
-        min_id, max_id = sorted([user.id, participant_id])
-        lock_name = f"chat_init:{min_id}:{max_id}"
+        user_id = user.id
+        lock_name = f"chat_init:{dm_key_for(user_id, participant_id)}"
 
         # Use explicit acquire/release with try/finally so the
         # distributed lock is guaranteed to be released even when
@@ -106,24 +141,27 @@ class ChatCreationService:
                     raise_validation_error("errors.chat.lock_timeout", locale)
 
                 existing_chat = await self.repository.find_existing_dm(
-                    user.id, participant_id
+                    user_id, participant_id
                 )
                 if existing_chat:
-                    return ChatResponse(
-                        id=existing_chat.id,
-                        chat_type=existing_chat.chat_type,
-                        name=existing_chat.name,
-                        created_by=existing_chat.created_by,
-                        participants=await self._project_participants(
-                            existing_chat.participants
-                        ),
-                        created_at=existing_chat.created_at,
-                        updated_at=existing_chat.updated_at,
-                    )
+                    return await self._existing_chat_response(existing_chat)
 
-                new_chat = await self.repository.create_chat([user, participant])
-                async with self.uow:
-                    await self.uow.commit()
+                try:
+                    async with self.uow:
+                        new_chat = await self.repository.create_chat(
+                            [user, participant]
+                        )
+                        await self.uow.commit()
+                except IntegrityError as exc:
+                    if not _is_dm_key_conflict(exc):
+                        raise
+                    # UnitOfWork.__aexit__ already rolled back the failed transaction.
+                    existing_chat = await self.repository.find_existing_dm(
+                        user_id, participant_id
+                    )
+                    if existing_chat is None:
+                        raise
+                    return await self._existing_chat_response(existing_chat)
         except TimeoutError:
             raise_validation_error("errors.chat.lock_timeout", locale)
         finally:
@@ -231,6 +269,17 @@ class ChatCreationService:
                 p.id: presence_map.get(p.id, PresenceStatus())
                 for p in new_chat.participants
             },
+        )
+
+    async def _existing_chat_response(self, existing_chat: ChatDTO) -> ChatResponse:
+        return ChatResponse(
+            id=existing_chat.id,
+            chat_type=existing_chat.chat_type,
+            name=existing_chat.name,
+            created_by=existing_chat.created_by,
+            participants=await self._project_participants(existing_chat.participants),
+            created_at=existing_chat.created_at,
+            updated_at=existing_chat.updated_at,
         )
 
     async def _project_participants(

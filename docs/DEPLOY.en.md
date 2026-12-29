@@ -667,6 +667,38 @@ reconciliation proof, and an explicit rollout applies the new values.
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
   the stored choices; stop the upgraded application first.
+- Revision `202612290001` adds the nullable column `events.is_published`
+  without rewriting the table; lock waits fail after 10 seconds. For a database
+  already at `202612280001`, apply it before starting the upgraded application;
+  earlier instances keep working. Events that exist already count as published,
+  so the clean-up of abandoned drafts never takes them
+  ([retention runbook](runbooks/event-image-retention.md#abandoned-event-drafts)).
+  Downgrade drops the column; stop the upgraded application first.
+- Revision `202612290002` adds the nullable column `chats.dm_key`
+  (`varchar(73)`) without rewriting the table and enforces
+  `CHECK (dm_key IS NULL OR chat_type = 'dm')`, added `NOT VALID` and validated
+  in its own step. A batched backfill under `ue_rls_bypass` assigns the key only
+  to the oldest direct chat per pair by `(created_at, id)`; existing duplicate
+  direct chats stay unmerged with `dm_key = NULL`, and direct chats involving an
+  erased account stay `dm_key = NULL` (never backfilled). The partial unique
+  index `uq_chats_dm_key` is built concurrently so writes continue; lock waits
+  fail after 10 seconds, and `statement_timeout = '15min'` spans the entire
+  `DO $$` backfill block (not per 1,000-row commit) as well as the index
+  statements (re-run safely after an interruption). For a database already at
+  `202612290001`, apply it before starting the upgraded application; earlier
+  instances keep working. Because `alembic upgrade head` will not re-run
+  `202612290002` once it is stamped, after the rolling deploy finishes run the
+  backfill SQL (`_BACKFILL_DM_KEYS` from
+  `202612290002_enforce_unique_dm_chat_per_pair.py`) once more directly as a
+  `ue_rls_bypass` role outside an explicit transaction block (autocommit mode,
+  required by `COMMIT;` inside `DO $$`), with session `lock_timeout = '10s'` and
+  `statement_timeout = '15min'` reset to `DEFAULT` afterwards;
+  `_BACKFILL_DM_KEYS` checks the `ue_rls_bypass` row-level security guard itself
+  when run directly. Because `uq_chats_dm_key` is already active under
+  `READ COMMITTED`, handle or retry `unique_violation` (`23505`) if upgraded
+  instances are creating direct chats concurrently. Downgrade drops the index
+  concurrently, then the check constraint and column; stop the upgraded
+  application first.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

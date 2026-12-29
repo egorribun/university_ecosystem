@@ -150,6 +150,7 @@ def test_baseline_revision_remains_the_graph_root(
         "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
         "202612290001_add_event_is_published.py",
+        "202612290002_enforce_unique_dm_chat_per_pair.py",
     ]
 
 

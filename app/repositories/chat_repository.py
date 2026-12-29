@@ -43,6 +43,7 @@ from app.models.chat import (
     Message,
     MessageReaction,
     chat_participants,
+    dm_key_for,
     utc_now,
 )
 from app.models.chat_send_receipt import ChatSendReceipt
@@ -692,6 +693,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         Find an existing Direct Message (DM) chat between two users.
         """
+        by_key_stmt = (
+            select(Chat)
+            .where(Chat.dm_key == dm_key_for(user1_id, user2_id))
+            .limit(1)
+            .options(selectinload(Chat.participants))
+        )
+        by_key_result = await self.db.execute(by_key_stmt)
+        row = by_key_result.scalars().first()
+        if row is not None:
+            return self._to_dto(row)
+
         cp = chat_participants
         existing_chat_stmt = (
             select(Chat)
@@ -717,7 +729,24 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         Create a new chat with the given participants.
         """
-        new_chat = Chat()
+        dm_key: str | None = None
+        if len(participants) == 2 and participants[0].id != participants[1].id:
+            pair_ids = sorted((participants[0].id, participants[1].id))
+            # Share-lock both user rows in canonical UUID order (matching
+            # admin_delete_user's users -> chats lock order) so concurrent
+            # erasure either completes before this check or waits until our
+            # chat commits.
+            rows = (
+                await self.db.execute(
+                    select(User.id, _account_erased())
+                    .where(User.id.in_(pair_ids))
+                    .order_by(User.id)
+                    .with_for_update(read=True)
+                )
+            ).all()
+            if not any(is_erased for _, is_erased in rows):
+                dm_key = dm_key_for(pair_ids[0], pair_ids[1])
+        new_chat = Chat(dm_key=dm_key)
         for p in participants:
             new_chat.participants.append(p)
         self.db.add(new_chat)
