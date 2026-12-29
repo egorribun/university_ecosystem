@@ -15,22 +15,24 @@ package middleware
 // not chased here (observation only).
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/pem"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -413,22 +415,48 @@ func TestWarmL1CacheStopsAtMaximumKeyLimit(t *testing.T) {
 
 func TestStartJWKSRefresher_EqualKeyNoRotation(t *testing.T) {
 	_, pubPEM := rsaTestKeys(t)
+	var polls atomic.Int32
+	pollsCh := make(chan struct{}, 16)
 	// JWKS endpoint that always returns the SAME PEM → the refresher should
 	// detect the unchanged key and NOT count a rotation on the periodic poll.
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		polls.Add(1)
+		select {
+		case pollsCh <- struct{}{}:
+		default:
+		}
 		_, _ = w.Write([]byte(pubPEM)) //nolint:errcheck // test server best-effort
 	}))
 	defer srv.Close()
 
 	m := NewJWTMiddlewareWithConfig(testSecret, pubPEM, nil, DefaultL1CacheConfig())
+	initialKey := m.rsaPublicKey.Load()
+	if initialKey == nil {
+		t.Fatal("expected initial public key to be loaded")
+	}
+	rotationsBefore := testutil.ToFloat64(jwksKeyRotations)
 	ctx, cancel := context.WithCancel(context.Background())
-	// StartJWKSRefresher dereferences its logger arg (no nil-guard), so pass a
-	// real discard logger. Very short interval so a couple of polls happen.
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	go m.StartJWKSRefresher(ctx, srv.URL, 20*time.Millisecond, logger)
-	time.Sleep(80 * time.Millisecond)
-	cancel()
+	defer cancel()
+	var logBuf bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuf, nil))
+	m.StartJWKSRefresher(ctx, srv.URL, 20*time.Millisecond, logger)
 
-	// The key is still loaded and usable (equal-key poll didn't clobber it).
-	assert.NotNil(t, m.rsaPublicKey.Load(), "public key remains loaded after equal-key polls")
+	deadline := time.NewTimer(2 * time.Second)
+	defer deadline.Stop()
+	for i := 0; i < 3; i++ {
+		select {
+		case <-pollsCh:
+		case <-deadline.C:
+			t.Fatalf("timed out waiting for equal-key JWKS poll %d (got %d)", i+1, polls.Load())
+		}
+	}
+	cancel()
+	m.jwksWG.Wait()
+
+	assert.GreaterOrEqual(t, polls.Load(), int32(3), "refresher must poll the JWKS endpoint repeatedly")
+	currentKey := m.rsaPublicKey.Load()
+	require.NotNil(t, currentKey, "equal-key poll must keep a public key loaded")
+	assert.True(t, currentKey.Equal(initialKey), "equal-key poll must preserve the active public key material")
+	assert.Equal(t, rotationsBefore, testutil.ToFloat64(jwksKeyRotations), "equal-key polls must not increment rotation counter")
+	assert.NotContains(t, logBuf.String(), "JWKS key rotated successfully")
 }
