@@ -51,6 +51,7 @@ class ScheduleRepository(
 
     # Safety cap: a group cannot realistically have more schedule items than this.
     _MAX_ITEMS_PER_GROUP: int = 500
+    _TEACHER_WHITESPACE: str = " \t\n\r\v\f\u00a0"
 
     async def lock_schedule_mutations(self) -> None:
         """Serialize schedule conflict checks and writes for the active transaction.
@@ -100,7 +101,9 @@ class ScheduleRepository(
                 criteria.append(self.model.teacher.is_not(None))
             else:
                 criteria.append(
-                    func.lower(func.trim(self.model.teacher)).in_(normalized_teachers)
+                    func.lower(
+                        func.btrim(self.model.teacher, self._TEACHER_WHITESPACE)
+                    ).in_(normalized_teachers)
                 )
         if teacher_id is not None:
             criteria.append(self.model.teacher_id == teacher_id)

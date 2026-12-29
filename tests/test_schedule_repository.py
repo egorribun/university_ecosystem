@@ -362,3 +362,29 @@ async def test_conflict_candidates_match_unicode_teacher_names_on_sqlite(db_sess
     for teacher_query in ("Иванов И.И.", "иванов и.и.", "  ИВАНОВ И.И.  "):
         candidates = await repo.get_conflict_candidates(group_b.id, teacher_query)
         assert {row.id for row in candidates} == expected_ids
+
+
+async def test_conflict_candidates_trim_non_space_teacher_whitespace_on_sqlite(
+    db_session,
+):
+    group_a = models.Group(name="Group A")
+    group_b = models.Group(name="Group B")
+    db_session.add_all([group_a, group_b])
+    await db_session.flush()
+
+    matched = models.Schedule(
+        group_id=group_a.id,
+        subject="Topology",
+        teacher="\tИванов И.И.\n\u00a0",
+        teacher_id=None,
+        weekday="thursday",
+        start_time=datetime(2026, 9, 4, 9, 0, tzinfo=UTC),
+        end_time=datetime(2026, 9, 4, 10, 30, tzinfo=UTC),
+    )
+    db_session.add(matched)
+    await db_session.flush()
+
+    candidates = await ScheduleRepository(db_session).get_conflict_candidates(
+        group_b.id, "\r\nиванов и.и.\t"
+    )
+    assert [row.id for row in candidates] == [matched.id]
