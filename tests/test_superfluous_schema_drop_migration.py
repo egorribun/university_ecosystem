@@ -183,8 +183,11 @@ def test_upgrade_resets_session_timeouts_if_autocommit_step_fails(
     with pytest.raises(RuntimeError, match="boom"):
         migration.upgrade()
 
-    assert "SET lock_timeout = DEFAULT" in executed
-    assert "SET statement_timeout = DEFAULT" in executed
+    assert executed[-3].startswith("DROP INDEX CONCURRENTLY IF EXISTS ")
+    assert executed[-2:] == [
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+    ]
 
 
 def test_downgrade_restores_table_columns_fks_then_indexes_concurrently() -> None:
@@ -305,8 +308,11 @@ def test_downgrade_resets_session_timeouts_if_autocommit_step_fails(
     with pytest.raises(RuntimeError, match="boom"):
         migration.downgrade()
 
-    assert "SET lock_timeout = DEFAULT" in executed
-    assert "SET statement_timeout = DEFAULT" in executed
+    assert executed[-3].startswith("CREATE INDEX CONCURRENTLY IF NOT EXISTS ")
+    assert executed[-2:] == [
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+    ]
 
 
 @pytest.mark.parametrize("dialect_name", ["postgresql", "sqlite"])
