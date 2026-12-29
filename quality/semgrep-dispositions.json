@@ -479,7 +479,7 @@
         {
           "path": "frontend/package.json",
           "projection": "npm-manifest-sanitizer/v1",
-          "sha256": "b687e3c65f5120440f207d05145b025b7e05e0485326dcf0805919798469598f"
+          "sha256": "a4c0c63a9e5a40f625032fc4429a53763a7a73001eb1501b3d60e2a5f04f48f2"
         },
         {
           "path": "frontend/package-lock.json",

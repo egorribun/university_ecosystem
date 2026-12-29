@@ -92855,6 +92855,26 @@ _UNUSEDGONE_PINS = {
             " 5a 49 fc 16 ca 5f 7d 71 5a e1 92 ef c4 a3 1f 75"
         ),
     ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "74 b3 6e 14 af a1 42 db e8 fd 6f 32 8a 32 a7 6e"
+            " 61 c0 a2 61 ba 01 bf 1a ad d0 5d d4 41 50 e3 0e"
+        ),
+        bytes.fromhex(
+            "1d 59 80 45 ec 49 18 eb e2 56 6f b5 98 fb d7 93"
+            " 29 be 35 dd 44 15 b1 4a 5e c4 7f 3a 06 64 a8 e2"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "14 ce 88 b1 84 10 33 ce 94 3a 03 30 9f 74 c8 ef"
+            " f5 1f f0 27 d8 77 6e 5d a3 db c9 f6 a0 17 47 13"
+        ),
+        bytes.fromhex(
+            "27 97 2c b3 d4 40 15 2d 5b 1b 68 59 85 2d 67 7d"
+            " 44 b0 5d 54 8c 10 0a dc 1e 4a 30 4a 4e 84 bd 2e"
+        ),
+    ),
     "scripts/kind/internal_mtls_proof.sh": (
         bytes.fromhex(
             "08 73 60 3a 1f 6a 67 0c e9 a6 1d 0d cc 6b 33 1b"
@@ -93194,6 +93214,34 @@ _UNUSEDGONE_HUNKS = {
     ),
     "frontend/scripts/frontend-quality-contract.test.mjs": bytes.fromhex(
         "78 da 8b 8e 36 34 34 30 d5 31 d4 89 8e 8d 8d 05 00 17 1d 03 79"
+    ),
+    "quality/security-false-positive-dispositions.json": bytes.fromhex(
+        "78 da 5d 50 cb 52 c3 30 0c fc 15 4d ce 4e c9 fb"
+        " 41 4f 9d e1 c0 91 19 86 53 92 83 e3 88 56 90 38"
+        " 21 76 3a f0 f7 28 05 5a 62 9d bc d2 ee 6a e5 aa"
+        " 0a d3 38 2e 45 28 2a 0f 2e 55 7b 78 a6 0e b5 c2"
+        " da bb 67 f4 b4 b4 3d 29 78 7e 3c f8 51 9a 81 19"
+        " 97 59 a1 df 92 ee 48 1f 61 40 2b 3b 69 25 90 86"
+        " 8f 45 f6 64 bf ee 0c 0e c7 19 27 bf 23 33 8d 86"
+        " 2c 8d da ec de cc a8 41 5a e8 49 23 24 79 2e e0"
+        " 95 b0 ef c0 9c 24 db ee c1 9e 10 f0 53 2a fb bb"
+        " 01 94 e4 0d 6c 8d 7f 4c c6 3f 6a 39 23 b4 e3 c2"
+        " 90 97 ae ba 69 a6 33 13 e1 f0 f2 e0 c7 45 00 93"
+        " 54 ef 68 f7 a0 47 0b 6a 46 3e c6 92 ec 61 60 ce"
+        " cc 8f 5d ed 09 af 69 c4 7a 7a 12 8b 30 b8 de be"
+        " 56 1e 0b 1e df 70 58 e6 4e 23 0d 5c 46 b9 6d 44"
+        " 81 eb 11 a4 db 46 19 5e 13 a4 c9 bf cf bf 90 a3"
+        " c4 f5 df e2 c2 81 4e 9c d2 99 3b f1 73 c7 2d 2c"
+        " b2 5b 96 4c e4 9b 2c 51 ec 98 25 91 a3 ce 4a 16"
+        " 37 df da 6e 87 d4"
+    ),
+    "quality/semgrep-dispositions.json": bytes.fromhex(
+        "78 da 3d c6 31 0e c3 30 08 05 d0 ab 54 cc 19 80"
+        " f0 31 f4 2a b6 87 38 b1 95 3d f7 97 d2 a9 6f 7a"
+        " b5 5a c8 26 5b a5 cf 5f a3 e7 3e 14 de e8 fb fb"
+        " f0 28 73 3f 1d 0b a2 6c c6 4b b9 5c 0c 31 0c 56"
+        " 8c 32 19 93 2d b0 ab 5f e7 e2 60 a4 64 c9 30 4f"
+        " 64 ac 46 d4 7b 7f 01 e4 7e 18 b4"
     ),
     "scripts/kind/internal_mtls_proof.sh": bytes.fromhex(
         "78 da 85 53 6d 6b db 30 10 fe 2b 87 5b 68 42 ed"
