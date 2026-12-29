@@ -176,6 +176,9 @@ describe("EventCreateDialog contracts", () => {
     rerenderOpen(false)
     rerenderOpen(true)
     expect(screen.getByRole("dialog", { name: t("events:dialogs.create.title") })).toBeVisible()
+    expect(
+      screen.queryByRole("dialog", { name: t("common:dialogs.unsavedChanges.title") })
+    ).not.toBeInTheDocument()
   })
 
   it("drops a pending image check and submit lock when closed and reopened", async () => {
