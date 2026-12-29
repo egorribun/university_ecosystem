@@ -15,9 +15,11 @@ import pytest
 from sqlalchemy import delete, event, func, select
 from sqlalchemy.exc import IntegrityError
 
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.models import User
 from app.models.chat import Chat, Message, chat_participants
 from app.models.domain_events import StoredEvent
+from app.models.enums import UserRole
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
@@ -634,22 +636,57 @@ async def test_account_erasure_clears_dm_key_for_erased_user_only(
     ).all()
     assert len(kept_messages) == 2
 
+    admin = await user_factory(role=UserRole.ADMIN)
     erased_user = await user_factory(email=f"dm-comp-{uuid.uuid4().hex}@example.com")
     other_user = await user_factory(email=f"dm-other-{uuid.uuid4().hex}@example.com")
+    bystander_peer_a = await user_factory(
+        email=f"dm-comp-by-a-{uuid.uuid4().hex}@example.com"
+    )
+    bystander_peer_b = await user_factory(
+        email=f"dm-comp-by-b-{uuid.uuid4().hex}@example.com"
+    )
+    comp_bystander_key = dm_key_for(bystander_peer_a.id, bystander_peer_b.id)
     compliance_chat = Chat(
         chat_type="dm",
         dm_key=dm_key_for(erased_user.id, other_user.id),
         participants=[erased_user, other_user],
     )
-    db_session.add(compliance_chat)
+    comp_bystander = Chat(
+        chat_type="dm",
+        dm_key=comp_bystander_key,
+        participants=[bystander_peer_a, bystander_peer_b],
+    )
+    db_session.add_all([compliance_chat, comp_bystander])
     await db_session.flush()
+    compliance_msg = Message(
+        chat_id=compliance_chat.id,
+        sender_id=erased_user.id,
+        content="kept message",
+    )
+    db_session.add(compliance_msg)
+    await db_session.flush()
+    erased_user_id = erased_user.id
     compliance_chat_id = compliance_chat.id
+    comp_bystander_id = comp_bystander.id
+    compliance_msg_id = compliance_msg.id
     await db_session.commit()
 
     service = UserComplianceService(uow_from_session(db_session), AuditService())
     with patch.object(service, "_revoke_user_sessions", new=AsyncMock(return_value=0)):
-        await service.delete_user_data(erased_user, _request(), confirm=True)
+        await service.admin_delete_user(erased_user_id, _request(), admin)
 
     db_session.expire_all()
     compliance_row = await db_session.get(Chat, compliance_chat_id)
+    comp_bystander_row = await db_session.get(Chat, comp_bystander_id)
+    erased_row = await db_session.get(User, erased_user_id)
     assert compliance_row is not None and compliance_row.dm_key is None
+    assert (
+        comp_bystander_row is not None
+        and comp_bystander_row.dm_key == comp_bystander_key
+    )
+    assert await db_session.get(Message, compliance_msg_id) is not None
+    assert (
+        erased_row is not None
+        and erased_row.is_active is False
+        and erased_row.hashed_password == ANONYMIZED_USER_CREDENTIAL
+    )
