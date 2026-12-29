@@ -77,7 +77,6 @@ type Config struct {
 	// public key as an explicitly reviewed trust root.
 	RSAPublicKeyPEM  string `mapstructure:"rsa_public_key_pem"`
 	RSAPublicKeyFile string `mapstructure:"rsa_public_key_file"`
-	SentryDSN        string `mapstructure:"sentry_dsn"`
 	Environment      string `mapstructure:"environment"`
 
 	// OTLPEndpoint is the OpenTelemetry collector gRPC endpoint.
@@ -196,7 +195,6 @@ func bindConfigEnvironment() error {
 		"revocation_redis_url",
 		"rsa_public_key_pem",
 		"rsa_public_key_file",
-		"sentry_dsn",
 		"otlp_endpoint",
 		"otlp_insecure",
 		"spiffe_enabled",

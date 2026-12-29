@@ -38,7 +38,6 @@ import (
 	"google.golang.org/grpc/health/grpc_health_v1"
 	"google.golang.org/grpc/status"
 
-	"github.com/getsentry/sentry-go"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 	"go.opentelemetry.io/otel"
@@ -182,7 +181,6 @@ func runMain(ctx context.Context) error {
 		return err
 	}
 	defer closeRevocation()
-	initSentry(ctx, cfg, logger)
 
 	defer initializeTracerShutdown(ctx, cfg, logger)()
 
@@ -395,23 +393,6 @@ func initSpiffeClient(ctx context.Context, cfg *config.Config, logger *slog.Logg
 
 func initLogger() *slog.Logger {
 	return logging.NewJSONLogger(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
-}
-
-func initSentry(ctx context.Context, cfg *config.Config, logger *slog.Logger) {
-	if cfg.SentryDSN == "" {
-		return
-	}
-	err := sentry.Init(sentry.ClientOptions{
-		Dsn:              cfg.SentryDSN,
-		Environment:      cfg.Environment,
-		Release:          "file-processor@1.0.0",
-		TracesSampleRate: 1.0,
-	})
-	if err != nil {
-		logger.ErrorContext(ctx, "Sentry initialization failed")
-	} else {
-		logger.InfoContext(ctx, "Sentry initialized", "environment", cfg.Environment)
-	}
 }
 
 func connectTemporal(ctx context.Context, cfg *config.Config, logger *slog.Logger) (client.Client, error) {

@@ -33,7 +33,6 @@ type Config struct {
 	NatsPassword   string
 	NatsAuthToken  string
 	AllowedOrigins []string
-	SentryDSN      string
 	Environment    string
 	// BackendURL is the internal base URL of the Python FastAPI service.
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
@@ -295,7 +294,6 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		SentryDSN:     getEnv("SENTRY_DSN", ""),
 		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local

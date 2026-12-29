@@ -1,7 +1,7 @@
 package main
 
 // Coverage tests (testing session 16) for cmd bootstrap helpers that don't need
-// a live Temporal/NATS/MinIO connection: initLogger, initSentry (no-DSN + bad-DSN),
+// a live Temporal/NATS/MinIO connection: initLogger,
 // initTracer (production-insecure guard + dev success path), stream-auth
 // behavior, and runMain's startup error propagation through narrow function
 // seams. The genuinely infrastructure-shaped success paths (connectTemporal
@@ -13,7 +13,6 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/tls"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -26,7 +25,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/getsentry/sentry-go"
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -67,32 +65,6 @@ func TestInitLogger_ReturnsJSONLogger(t *testing.T) {
 	require.NotNil(t, logger)
 	// Smoke: a log call must not panic with the custom ReplaceAttr time handler.
 	logger.InfoContext(context.Background(), "init-logger-smoke", "k", "v")
-}
-
-func TestInitSentry_NoDSNIsNoOp(t *testing.T) {
-	// Empty DSN takes the early return without logging or replacing the hub client.
-	hub := sentry.CurrentHub()
-	client := hub.Client()
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	initSentry(context.Background(), &config.Config{SentryDSN: "", Environment: "test"}, logger)
-	require.Empty(t, output.String())
-	require.Same(t, hub, sentry.CurrentHub())
-	require.True(t, client == sentry.CurrentHub().Client(), "empty DSN changed the Sentry hub client")
-}
-
-func TestInitSentry_MalformedDSNLogsError(t *testing.T) {
-	// A malformed DSN makes sentry.Init return an error → the error branch runs.
-	// sentry.Init parses the DSN synchronously and does no network on a bad parse.
-	const malformedDSN = "not-a-valid-dsn"
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	initSentry(context.Background(), &config.Config{SentryDSN: malformedDSN, Environment: "test"}, logger)
-	var record map[string]any
-	require.NoError(t, json.Unmarshal(output.Bytes(), &record))
-	require.Equal(t, "ERROR", record["level"])
-	require.Equal(t, "Sentry initialization failed", record["msg"])
-	require.NotContains(t, output.String(), malformedDSN)
 }
 
 func TestInitSpiffeClient_DisabledReturnsNil(t *testing.T) {
@@ -826,34 +798,6 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("runMain did not exit cleanly within 5 seconds")
 	}
-}
-
-func TestInitSentry_ValidDSNSucceeds(t *testing.T) {
-	hub := sentry.CurrentHub()
-	previousClient := hub.Client()
-	t.Cleanup(func() {
-		createdClient := hub.Client()
-		hub.BindClient(previousClient)
-		if createdClient != nil && createdClient != previousClient {
-			createdClient.Close()
-		}
-	})
-	var output bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&output, nil))
-	const dsn = "http://pubkey@127.0.0.1/1"
-
-	initSentry(context.Background(), &config.Config{SentryDSN: dsn, Environment: "test"}, logger)
-
-	client := hub.Client()
-	require.NotNil(t, client)
-	require.True(t, previousClient != client, "valid DSN must replace the Sentry client")
-	require.Equal(t, dsn, client.Options().Dsn)
-	require.Equal(t, "test", client.Options().Environment)
-	require.Equal(t, "file-processor@1.0.0", client.Options().Release)
-	var record map[string]any
-	require.NoError(t, json.Unmarshal(output.Bytes(), &record))
-	require.Equal(t, "INFO", record["level"])
-	require.Equal(t, "Sentry initialized", record["msg"])
 }
 
 func TestParseRSAPublicKey_InvalidPEM(t *testing.T) {

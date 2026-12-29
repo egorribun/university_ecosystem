@@ -3,7 +3,6 @@ module github.com/university-ecosystem/file-processor
 go 1.26.11
 
 require (
-	github.com/getsentry/sentry-go v0.50.1
 	github.com/golang-jwt/jwt/v5 v5.4.0
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4
 	github.com/grpc-ecosystem/go-grpc-prometheus v1.2.0
