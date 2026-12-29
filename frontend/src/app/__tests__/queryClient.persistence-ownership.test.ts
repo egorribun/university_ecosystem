@@ -1540,11 +1540,18 @@ describe("offline data left at rest by an account", () => {
 
   it("clears a persisted etag cache on sign-in without purging the offline database", async () => {
     const entryKey = "/api/v1/events"
-    localStorage.setItem(
-      "ue:etag-cache:v1",
-      JSON.stringify([[entryKey, { tag: 'W/"sample-etag"', lastUsed: 1 }]])
-    )
+    const originalVisibilityState = Object.getOwnPropertyDescriptor(document, "visibilityState")
     try {
+      etagCache.set(entryKey, 'W/"sample-etag"')
+      // Flush the 30s debounced localStorage write immediately using the same hide signal.
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        value: "hidden",
+      })
+      document.dispatchEvent(new Event("visibilitychange"))
+      expect(localStorage.getItem("ue:etag-cache:v1")).not.toBeNull()
+      expect(etagCache.get(entryKey)).toBe('W/"sample-etag"')
+
       publishAccount("A")
       await idbPersister.removeClient()
 
@@ -1552,6 +1559,11 @@ describe("offline data left at rest by an account", () => {
       expect(etagCache.get(entryKey)).toBeUndefined()
       expect(purgeOfflineDatabase).not.toHaveBeenCalled()
     } finally {
+      if (originalVisibilityState) {
+        Object.defineProperty(document, "visibilityState", originalVisibilityState)
+      } else {
+        Reflect.deleteProperty(document, "visibilityState")
+      }
       etagCache.clear()
     }
   })
