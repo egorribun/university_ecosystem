@@ -8,6 +8,7 @@ import sys
 from collections import UserString
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
@@ -80,21 +81,6 @@ def _event(
         prev_hash="0" * 64,
         hash="hash",
     )
-
-
-class _EventWithChangingPrevHash:
-    """Model a row-like value changing while the Python fallback rechecks it."""
-
-    def __init__(self, event: SimpleNamespace, prev_hash_values: list[str]) -> None:
-        self.__dict__.update(vars(event))
-        self._prev_hash_values = prev_hash_values
-        self._prev_hash_reads = 0
-
-    @property
-    def prev_hash(self) -> str:
-        index = min(self._prev_hash_reads, len(self._prev_hash_values) - 1)
-        self._prev_hash_reads += 1
-        return self._prev_hash_values[index]
 
 
 def _audit_log_stub(*, signature: str | None = None) -> SimpleNamespace:
@@ -762,15 +748,29 @@ async def test_verify_chain_integrity_fallback_rechecks_link_discontinuity():
         "CUSTOM", {"value": 2}, created_at=datetime.now(UTC), sequence_number=2
     )
     second.hash = "nonempty-unverified-hash"
-    changing_second = _EventWithChangingPrevHash(second, [first.hash, "broken"])
-    db.execute = _answers(_Result([first, changing_second]))
+    second.prev_hash = first.hash
+    db.execute = _answers(_Result([first, second]))
+    canonicalize = service._canonicalize_stored_event
 
-    with patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}):
+    def change_after_preflight(event: Any) -> str:
+        # Only the fallback loop canonicalizes: it is verifying the first row
+        # when the link of the second one changes under it.
+        second.prev_hash = "broken"
+        return canonicalize(event)
+
+    with (
+        patch.dict(sys.modules, {"rust_ext": SimpleNamespace()}),
+        patch.object(service, "_canonicalize_stored_event", change_after_preflight),
+    ):
         valid, failed_id, error = await service.verify_chain_integrity(db)
 
     assert valid is False
     assert failed_id == second.id
-    assert "Chain discontinuity at index 1" in str(error)
+    # The preflight words the same finding without the event id.
+    assert error == (
+        f"Chain discontinuity at index 1 (event {second.id}): "
+        f"expected prev_hash {first.hash}, got broken"
+    )
 
 
 @pytest.mark.asyncio

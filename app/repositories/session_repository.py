@@ -37,14 +37,6 @@ class SessionRepository(
     def dto_class(self) -> type[ActiveSessionDTO]:
         return ActiveSessionDTO
 
-    async def get_by_jti(self, jti: str) -> ActiveSessionDTO | None:
-        """Get session by JTI (JWT ID)."""
-        result = await self.db.execute(
-            select(ActiveSession).where(ActiveSession.jti == jti)
-        )
-        row = result.scalars().first()
-        return self._to_dto(row) if row else None
-
     async def revoke_all_except(
         self, user_id: uuid.UUID | str | int, current_session_id: uuid.UUID | str | int
     ) -> int:

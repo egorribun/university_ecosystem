@@ -326,16 +326,7 @@ class TestSessionRepository:
     async def test_session_repository_imports(self):
         from app.repositories.session_repository import SessionRepository
 
-        assert callable(SessionRepository.get_by_jti)
         assert callable(SessionRepository.touch_by_jtis)
-
-    @pytest.mark.asyncio
-    async def test_get_by_jti(self, db_session):
-        from app.repositories.session_repository import SessionRepository
-
-        repo = SessionRepository(db_session)
-        result = await repo.get_by_jti("nonexistent-jti")
-        assert result is None
 
     @pytest.mark.asyncio
     async def test_touch_by_jtis(self, db_session):

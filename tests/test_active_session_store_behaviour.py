@@ -39,7 +39,7 @@ async def _insert_session(
 
 
 @pytest.mark.asyncio
-async def test_create_and_get_by_jti_roundtrip(
+async def test_create_persists_the_session(
     db_session: AsyncSession, user_factory: Callable[..., Awaitable[User]]
 ) -> None:
     repo = ActiveSessionRepository(db_session)
@@ -57,10 +57,9 @@ async def test_create_and_get_by_jti_roundtrip(
 
     assert created.user_id == user.id
     assert created.jti == "session-roundtrip"
-    fetched = await repo.get_by_jti("session-roundtrip")
-    assert fetched is not None
-    assert fetched.id == created.id
-    assert await repo.get_by_jti("missing-jti") is None
+    stored = await db_session.get(ActiveSession, created.id)
+    assert stored is not None
+    assert (stored.jti, stored.user_id) == ("session-roundtrip", user.id)
 
 
 @pytest.mark.asyncio

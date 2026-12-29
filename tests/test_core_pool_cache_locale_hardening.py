@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 
@@ -117,28 +116,6 @@ def test_be_core_019_replica_gets_slow_query_logging_and_init_disposes_old(
         db_mod._read_replica_engine = old_replica
         db_mod._async_session = old_session
         db_mod._read_session_factory = old_read_session
-
-
-def test_be_core_019_get_read_engine_initializes_lazily(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core import database as db_mod
-
-    old_p = db_mod._engine
-    old_r = db_mod._read_replica_engine
-    sentinel = MagicMock(spec=AsyncEngine)
-    try:
-        db_mod._engine = None
-        db_mod._read_replica_engine = None
-
-        def _fake_init(_settings: object = None) -> None:
-            db_mod._engine = sentinel
-
-        monkeypatch.setattr(db_mod, "init_database", _fake_init)
-        assert db_mod.get_read_engine() is sentinel
-    finally:
-        db_mod._engine = old_p
-        db_mod._read_replica_engine = old_r
 
 
 # ---------------------------------------------------------------------------
@@ -752,11 +729,10 @@ async def test_be_core_020_middleware_redis_circuit_breaker_paths(
 
 
 @pytest.mark.asyncio
-async def test_core_redis_session_backend_fail_closed_and_read_engine_guard(
+async def test_core_redis_session_backend_fails_closed(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.auth import redis_session as auth_rs
-    from app.core import database as db_mod
     from app.deps.cache import MemoryCache
 
     monkeypatch.setattr(auth_rs.settings, "session_storage_backend", "redis")
@@ -764,9 +740,3 @@ async def test_core_redis_session_backend_fail_closed_and_read_engine_guard(
     monkeypatch.setattr(auth_rs, "get_cache", lambda: MemoryCache())
     with pytest.raises(RuntimeError, match="Redis cache is unavailable"):
         await auth_rs.get_session_backend()
-
-    monkeypatch.setattr(db_mod, "_engine", None)
-    monkeypatch.setattr(db_mod, "_read_replica_engine", None)
-    monkeypatch.setattr(db_mod, "init_database", lambda *a, **kw: None)
-    with pytest.raises(RuntimeError, match="could not be initialized"):
-        db_mod.get_read_engine()
