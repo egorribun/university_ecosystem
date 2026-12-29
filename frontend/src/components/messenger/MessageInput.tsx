@@ -149,6 +149,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
   // React reconciliation deterministic regardless of duplicates.
   // Extended with `previewUrl` for Blob URL lifetime mgmt.
   const [selectedFiles, setSelectedFiles] = useState<SelectedFile[]>([])
+  const selectedFilesRef = useRef<SelectedFile[]>([])
   // Why a pick was refused; it clears itself after a moment.
   const [attachmentNotice, setAttachmentNotice] = useState<string | null>(null)
   // A refused or failed send keeps the draft; this says why it is still there.
@@ -232,7 +233,9 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       // controller owns its own optimistic-message URLs.
       sentFiles.forEach((entry) => releasePreview(entry.previewUrl))
       setText((current) => (current === sentText ? "" : current))
-      setSelectedFiles((current) => current.filter((entry) => !sentFiles.includes(entry)))
+      const nextFiles = selectedFilesRef.current.filter((entry) => !sentFiles.includes(entry))
+      selectedFilesRef.current = nextFiles
+      setSelectedFiles(nextFiles)
       setShowAttachMenu(false)
     }
 
@@ -314,7 +317,7 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
     const validFiles = filteredFiles.filter((file): file is File => !!file)
     const svgRejected = validFiles.length < filteredFiles.length
     const screened = screenAttachments(
-      selectedFiles.map((entry) => entry.file),
+      selectedFilesRef.current.map((entry) => entry.file),
       validFiles
     )
     const notice = svgRejected
@@ -340,14 +343,18 @@ export function MessageInput({ onSend, replyingTo, onCancelReply, onTyping }: Me
       previewUrlsRef.current.add(previewUrl)
       return { id, file, previewUrl }
     })
-    setSelectedFiles((previousFiles) => [...previousFiles, ...additions])
+    const nextFiles = [...selectedFilesRef.current, ...additions]
+    selectedFilesRef.current = nextFiles
+    setSelectedFiles(nextFiles)
     resetFileInput(input)
   }
 
   // The chip passes its own entry, so removal never depends on a lookup.
   const removeFile = (removed: SelectedFile) => {
     releasePreview(removed.previewUrl)
-    setSelectedFiles((previousFiles) => previousFiles.filter((entry) => entry.id !== removed.id))
+    const nextFiles = selectedFilesRef.current.filter((entry) => entry.id !== removed.id)
+    selectedFilesRef.current = nextFiles
+    setSelectedFiles(nextFiles)
   }
 
   return (
