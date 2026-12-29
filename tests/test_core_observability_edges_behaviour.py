@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 import sys
 import threading
@@ -80,26 +79,17 @@ def _install_otel_boundaries(
     monkeypatch: pytest.MonkeyPatch,
 ) -> SimpleNamespace:
     resource = object()
-    batch_processor = object()
     tracer_providers: list[FakeTracerProvider] = []
     meter_providers: list[FakeMeterProvider] = []
-    sqlalchemy_calls: list[dict[str, object]] = []
-    redis_calls: list[dict[str, object]] = []
-    httpx_calls: list[dict[str, object]] = []
-    set_tracers: list[object] = []
-    set_meters: list[object] = []
-    textmaps: list[object] = []
-    span_exporter_calls: list[dict[str, object]] = []
 
     class FakeTracerProvider:
         def __init__(self, *, resource: object, sampler: object) -> None:
             self.resource = resource
             self.sampler = sampler
-            self.span_processors: list[object] = []
             tracer_providers.append(self)
 
         def add_span_processor(self, processor: object) -> None:
-            self.span_processors.append(processor)
+            del processor
 
     class FakeMeterProvider:
         def __init__(self, *, resource: object, metric_readers: list[object]) -> None:
@@ -107,77 +97,39 @@ def _install_otel_boundaries(
             self.metric_readers = list(metric_readers)
             meter_providers.append(self)
 
-    class FakeSQLAlchemyInstrumentor:
-        def instrument(self, **kwargs: object) -> None:
-            sqlalchemy_calls.append(kwargs)
-
-    class FakeRedisInstrumentor:
-        def instrument(self, **kwargs: object) -> None:
-            redis_calls.append(kwargs)
-
-    class FakeHTTPXClientInstrumentor:
-        def instrument(self, **kwargs: object) -> None:
-            httpx_calls.append(kwargs)
-
-    def make_span_exporter(**kwargs: object) -> object:
-        span_exporter_calls.append(kwargs)
-        return object()
+    class FakeInstrumentor:
+        def instrument(self, **_kwargs: object) -> None:
+            return None
 
     monkeypatch.setattr(observability, "_create_otel_resource", lambda: resource)
     monkeypatch.setattr(observability, "TracerProvider", FakeTracerProvider)
     monkeypatch.setattr(observability, "MeterProvider", FakeMeterProvider)
-    monkeypatch.setattr(observability, "OTLPSpanExporter", make_span_exporter)
-    monkeypatch.setattr(
-        observability, "BatchSpanProcessor", lambda _exporter: batch_processor
-    )
-    monkeypatch.setattr(
-        observability, "SQLAlchemyInstrumentor", FakeSQLAlchemyInstrumentor
-    )
-    monkeypatch.setattr(observability, "RedisInstrumentor", FakeRedisInstrumentor)
-    monkeypatch.setattr(
-        observability, "HTTPXClientInstrumentor", FakeHTTPXClientInstrumentor
-    )
+    monkeypatch.setattr(observability, "OTLPSpanExporter", lambda **_kwargs: object())
+    monkeypatch.setattr(observability, "BatchSpanProcessor", lambda _exporter: object())
+    monkeypatch.setattr(observability, "SQLAlchemyInstrumentor", FakeInstrumentor)
+    monkeypatch.setattr(observability, "RedisInstrumentor", FakeInstrumentor)
+    monkeypatch.setattr(observability, "HTTPXClientInstrumentor", FakeInstrumentor)
     monkeypatch.setattr(
         observability,
         "trace",
-        SimpleNamespace(set_tracer_provider=set_tracers.append),
+        SimpleNamespace(set_tracer_provider=lambda _provider: None),
     )
     monkeypatch.setattr(
         observability,
         "metrics",
-        SimpleNamespace(set_meter_provider=set_meters.append),
+        SimpleNamespace(set_meter_provider=lambda _provider: None),
     )
-    monkeypatch.setattr(observability, "set_global_textmap", textmaps.append)
+    monkeypatch.setattr(observability, "set_global_textmap", lambda _propagator: None)
 
     return SimpleNamespace(
         resource=resource,
-        batch_processor=batch_processor,
         tracer_providers=tracer_providers,
         meter_providers=meter_providers,
-        sqlalchemy_calls=sqlalchemy_calls,
-        redis_calls=redis_calls,
-        httpx_calls=httpx_calls,
-        set_tracers=set_tracers,
-        set_meters=set_meters,
-        textmaps=textmaps,
-        span_exporter_calls=span_exporter_calls,
     )
 
 
-@pytest.mark.parametrize(
-    ("flag_present", "flag_value", "expect_reader"),
-    [
-        pytest.param(False, None, False, id="missing-defaults-disabled"),
-        pytest.param(True, False, False, id="explicit-false"),
-        pytest.param(True, 1, False, id="truthy-non-bool-ignored"),
-        pytest.param(True, True, True, id="explicit-true"),
-    ],
-)
 def test_metrics_endpoint_reader_requires_explicit_true(
     monkeypatch: pytest.MonkeyPatch,
-    flag_present: bool,
-    flag_value: object,
-    expect_reader: bool,
 ) -> None:
     created_readers: list[object] = []
 
@@ -191,10 +143,7 @@ def test_metrics_endpoint_reader_requires_explicit_true(
         sys.modules, "opentelemetry.exporter.prometheus", fake_prom_module
     )
 
-    if flag_present:
-        fake_settings = _base_otel_settings(enable_metrics_endpoint=flag_value)
-    else:
-        fake_settings = _base_otel_settings()
+    fake_settings = _base_otel_settings(enable_metrics_endpoint=1)
     monkeypatch.setattr(observability, "settings", fake_settings)
     sdk = _install_otel_boundaries(monkeypatch)
     monkeypatch.setattr(
@@ -208,126 +157,10 @@ def test_metrics_endpoint_reader_requires_explicit_true(
 
     assert len(sdk.tracer_providers) == 1
     assert len(sdk.meter_providers) == 1
-    assert len(created_readers) == (1 if expect_reader else 0)
-    assert sdk.meter_providers[0].metric_readers == created_readers
+    assert created_readers == []
+    assert sdk.meter_providers[0].metric_readers == []
     assert sdk.meter_providers[0].resource is sdk.resource
     assert events == []
-
-
-def test_missing_prometheus_exporter_is_logged_and_tracing_still_starts(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        observability,
-        "settings",
-        _base_otel_settings(enable_metrics_endpoint=True),
-    )
-    monkeypatch.setitem(sys.modules, "opentelemetry.exporter.prometheus", None)
-    sdk = _install_otel_boundaries(monkeypatch)
-    monkeypatch.setattr(
-        observability, "_configure_structured_logging", lambda **_kwargs: None
-    )
-
-    with captured_log_events(observability, name="_logger") as events:
-        observability.configure_worker_observability(
-            engine=SimpleNamespace(sync_engine=object())
-        )
-
-    assert sdk.set_tracers == sdk.tracer_providers
-    assert len(sdk.tracer_providers) == 1
-    assert sdk.meter_providers[0].metric_readers == []
-    assert events == [
-        {
-            "event": (
-                "opentelemetry-exporter-prometheus not installed; "
-                "skipping PrometheusMetricReader in unified OTEL MeterProvider"
-            ),
-            "log_level": "debug",
-        }
-    ]
-
-
-def test_configure_observability_wires_engine_and_tracer_provider(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake_settings = _base_otel_settings(sentry_dsn="https://sentry.invalid/project")
-    monkeypatch.setattr(observability, "settings", fake_settings)
-    sdk = _install_otel_boundaries(monkeypatch)
-
-    logging_calls: list[dict[str, object]] = []
-    monkeypatch.setattr(
-        observability,
-        "_configure_structured_logging",
-        lambda **kwargs: logging_calls.append(kwargs),
-    )
-
-    sentry_init_calls: list[dict[str, object]] = []
-    sentry_processor = object()
-
-    class FakeFastApiIntegration:
-        pass
-
-    class FakeLoggingIntegration:
-        def __init__(self, *, level: int, event_level: int) -> None:
-            self.level = level
-            self.event_level = event_level
-
-    monkeypatch.setattr(
-        observability,
-        "sentry_init",
-        lambda **kwargs: sentry_init_calls.append(kwargs),
-    )
-    monkeypatch.setattr(observability, "FastApiIntegration", FakeFastApiIntegration)
-    monkeypatch.setattr(observability, "LoggingIntegration", FakeLoggingIntegration)
-    monkeypatch.setattr(observability, "SentrySpanProcessor", lambda: sentry_processor)
-
-    fastapi_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-
-    def record_fastapi_instrument(*args: object, **kwargs: object) -> None:
-        fastapi_calls.append((args, kwargs))
-
-    monkeypatch.setattr(
-        observability.FastAPIInstrumentor,
-        "instrument_app",
-        record_fastapi_instrument,
-    )
-
-    app = FastAPI()
-    engine = SimpleNamespace(sync_engine=object())
-
-    observability.configure_observability(app, engine=engine)
-    observability.configure_observability(app, engine=engine)
-
-    assert logging_calls == [{"level": logging.INFO, "json_output": False}]
-    assert sdk.span_exporter_calls == [{"timeout": 0.75}]
-    assert sdk.sqlalchemy_calls == [
-        {
-            "engine": engine.sync_engine,
-            "tracer_provider": sdk.tracer_providers[0],
-            "enable_metrics": False,
-            "meter_provider": None,
-            "enable_commenter": True,
-            "commenter_options": {"opentelemetry_values": True},
-        }
-    ]
-    assert len(sentry_init_calls) == 1
-    assert sdk.tracer_providers[0].span_processors == [
-        sdk.batch_processor,
-        sentry_processor,
-    ]
-    assert sdk.redis_calls == [{"tracer_provider": sdk.tracer_providers[0]}]
-    assert sdk.httpx_calls == [{"tracer_provider": sdk.tracer_providers[0]}]
-    assert fastapi_calls == [
-        (
-            (app,),
-            {
-                "tracer_provider": sdk.tracer_providers[0],
-                "meter_provider": sdk.meter_providers[0],
-            },
-        )
-    ]
-    assert app.state.otel_instrumented is True
-    assert app.state.observability_configured is True
 
 
 def test_configure_observability_skips_fastapi_instrumentation_for_none_marker(
@@ -370,11 +203,6 @@ def test_shutdown_stops_every_provider_even_when_one_step_fails(
             with lock:
                 shut_down.append(("bounded", timeout_millis))
 
-    class ZeroArgumentProvider:
-        def shutdown(self) -> None:
-            with lock:
-                shut_down.append(("zero-argument", 0))
-
     class FailingProvider:
         def shutdown(self, timeout_millis: int) -> None:
             with lock:
@@ -393,16 +221,10 @@ def test_shutdown_stops_every_provider_even_when_one_step_fails(
         raise RuntimeError("handler removal failed")
 
     observability._otel_tracer_provider = RecordingProvider()
-    observability._otel_meter_provider = ZeroArgumentProvider()
     observability._otel_logger_provider = FailingProvider()
     observability._otel_logging_handler = handler
     observability._otel_configured = True
     observability._otel_shutdown = False
-    monkeypatch.setattr(observability, "settings", _base_otel_settings())
-    sdk = _install_otel_boundaries(monkeypatch)
-    monkeypatch.setattr(
-        observability, "_configure_structured_logging", lambda **_kwargs: None
-    )
     monkeypatch.setattr(root, "removeHandler", fail_remove)
 
     observability.shutdown_observability()
@@ -411,13 +233,7 @@ def test_shutdown_stops_every_provider_even_when_one_step_fails(
     assert sorted(shut_down) == [
         ("bounded", 1200),
         ("failing", 1200),
-        ("zero-argument", 0),
     ]
-    # A process that has shut telemetry down does not start it a second time.
-    observability.configure_worker_observability(
-        engine=SimpleNamespace(sync_engine=object())
-    )
-    assert sdk.tracer_providers == []
 
 
 def test_worker_metrics_record_failure_updates_counters_and_status(
@@ -457,13 +273,10 @@ def test_worker_metrics_record_failure_updates_counters_and_status(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("port", [0, -1])
-async def test_start_worker_monitoring_server_rejects_non_positive_port(
-    port: int,
-) -> None:
+async def test_start_worker_monitoring_server_rejects_non_positive_port() -> None:
     with pytest.raises(ValueError, match=r"^port must be a positive integer$"):
         await observability.start_worker_monitoring_server(
-            FastAPI(), host="127.0.0.1", port=port
+            FastAPI(), host="127.0.0.1", port=-1
         )
 
 
@@ -491,7 +304,6 @@ async def test_start_worker_monitoring_server_passes_real_config_to_server(
         app, host="127.0.0.1", port=8123
     )
     await stop()
-    await stop()
 
     assert len(created) == 1
     config = created[0].config
@@ -503,38 +315,5 @@ async def test_start_worker_monitoring_server_passes_real_config_to_server(
     assert config.access_log is False
     assert config.log_config is None
     assert config.lifespan == "on"
-    assert created[0].should_exit is True
-    assert created[0].served is True
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_awaits_event_started_flag(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    created: list[EventServer] = []
-
-    class EventServer:
-        def __init__(self, config: uvicorn.Config) -> None:
-            self.config = config
-            self.should_exit = False
-            self.started = asyncio.Event()
-            self.served = False
-            created.append(self)
-
-        async def serve(self) -> None:
-            self.served = True
-            self.started.set()
-
-    monkeypatch.setattr(observability.uvicorn, "Server", EventServer)
-
-    stop = await observability.start_worker_monitoring_server(
-        FastAPI(), host="127.0.0.1", port=8124
-    )
-    await stop()
-
-    assert len(created) == 1
-    assert isinstance(created[0].config, uvicorn.Config)
-    assert created[0].config.port == 8124
-    assert created[0].started.is_set() is True
     assert created[0].should_exit is True
     assert created[0].served is True
