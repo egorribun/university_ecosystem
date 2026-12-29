@@ -328,7 +328,7 @@ describe("search dialog: own schedule", () => {
   it("works offline from the cached schedule and says what was not searched", async () => {
     onlineManager.setOnline(false)
     const { input, client } = renderDialog()
-    client.setQueryData(["schedule", "group", "group-1"], LESSONS)
+    client.setQueryData(["schedule", "group", "group-1", "en"], LESSONS)
     await search(input, "linear")
 
     expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
