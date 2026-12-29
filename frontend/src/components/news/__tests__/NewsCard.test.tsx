@@ -4,6 +4,18 @@ import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 type AuthUserStub = { role: string } | null
+type InteractionSummaryStub = {
+  likes_count?: number
+  comments_count?: number
+  is_liked?: boolean
+}
+type InteractionCallStub = {
+  newsId: string
+  options?: {
+    initialData?: InteractionSummaryStub
+    loadComments?: boolean
+  }
+}
 
 const mocks = vi.hoisted(() => {
   let currentUser: AuthUserStub = null
@@ -30,6 +42,7 @@ const mocks = vi.hoisted(() => {
     t: (key: string) => key,
     toggleLikeAsync: vi.fn((): Promise<void> => Promise.resolve()),
     fetchNewsItem: vi.fn(),
+    interactionCalls: [] as InteractionCallStub[],
   }
 })
 
@@ -48,10 +61,23 @@ vi.mock("react-i18next", () => ({
   useTranslation: () => ({ t: mocks.t }),
 }))
 vi.mock("@/hooks/useNewsInteraction", () => ({
-  useNewsInteraction: () => ({
-    interactions: { likes_count: 1, comments_count: 0, is_liked: false },
-    toggleLikeAsync: mocks.toggleLikeAsync,
-  }),
+  useNewsInteraction: (
+    newsId: string,
+    options?: {
+      initialData?: InteractionSummaryStub
+      loadComments?: boolean
+    }
+  ) => {
+    mocks.interactionCalls.push({ newsId, options })
+    return {
+      interactions: {
+        likes_count: options?.initialData?.likes_count ?? 1,
+        comments_count: options?.initialData?.comments_count ?? 0,
+        is_liked: options?.initialData?.is_liked ?? false,
+      },
+      toggleLikeAsync: mocks.toggleLikeAsync,
+    }
+  },
 }))
 vi.mock("@/hooks/useBookmarks", () => ({
   useIsBookmarked: () => false,
@@ -69,12 +95,18 @@ vi.mock("@/api/client", () => ({
 vi.mock("@/components/news/NewsCardView", () => ({
   NewsCardView: (props: {
     isAdmin: boolean
+    isLiked: boolean
+    likesCount: number
+    commentsCount: number
     editOpen: boolean
     error: string
     onEditOpen: () => void
     onToggleLike: () => void
   }) => (
     <div>
+      <span data-testid="interaction-summary">
+        {`${props.isLiked ? "liked" : "unliked"}:${props.likesCount}:${props.commentsCount}`}
+      </span>
       <button type="button" onClick={props.onToggleLike}>
         Toggle like
       </button>
@@ -107,6 +139,7 @@ describe("NewsCard behavioral contracts", () => {
     mocks.language = "en"
     mocks.t = (key: string) => key
     mocks.toggleLikeAsync = vi.fn((): Promise<void> => Promise.resolve())
+    mocks.interactionCalls.length = 0
     mocks.fetchNewsItem.mockReset().mockResolvedValue({
       status: 200,
       data: {
@@ -176,4 +209,58 @@ describe("NewsCard behavioral contracts", () => {
     expect(secondToggleLike).toHaveBeenCalledOnce()
     expect(firstToggleLike).not.toHaveBeenCalled()
   })
+
+  it.each([
+    {
+      label: "likes_count",
+      updated: { likes_count: 9, comments_count: 2, is_liked: false },
+      expectedSummary: "unliked:9:2",
+    },
+    {
+      label: "comments_count",
+      updated: { likes_count: 5, comments_count: 7, is_liked: false },
+      expectedSummary: "unliked:5:7",
+    },
+    {
+      label: "is_liked",
+      updated: { likes_count: 5, comments_count: 2, is_liked: true },
+      expectedSummary: "liked:5:2",
+    },
+  ])(
+    "updates rendered counts and interaction seed when only $label changes",
+    async ({ updated, expectedSummary }) => {
+      const { rerender, unmount } = render(
+        <Suspense fallback={null}>
+          <NewsCard {...baseProps} likes_count={5} comments_count={2} is_liked={false} />
+        </Suspense>
+      )
+      try {
+        expect(await screen.findByTestId("interaction-summary")).toHaveTextContent("unliked:5:2")
+        expect(mocks.interactionCalls.at(-1)).toEqual({
+          newsId: baseProps.id,
+          options: {
+            initialData: { likes_count: 5, comments_count: 2, is_liked: false },
+            loadComments: false,
+          },
+        })
+
+        rerender(
+          <Suspense fallback={null}>
+            <NewsCard {...baseProps} {...updated} />
+          </Suspense>
+        )
+
+        expect(screen.getByTestId("interaction-summary")).toHaveTextContent(expectedSummary)
+        expect(mocks.interactionCalls.at(-1)).toEqual({
+          newsId: baseProps.id,
+          options: {
+            initialData: updated,
+            loadComments: false,
+          },
+        })
+      } finally {
+        unmount()
+      }
+    }
+  )
 })
