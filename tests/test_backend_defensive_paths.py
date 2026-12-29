@@ -348,21 +348,6 @@ def test_api_notifications_serialize_notification_validation_error() -> None:
 
 
 # ---------------------------------------------------------------------------
-# app/api/notifications.py  lines 413, 427  — SQLAlchemyError fallbacks
-# Covered indirectly: tests confirm the helper symbols exist and are callable.
-# The DB-interaction branches require a live session and are best validated
-# by the integration test suite already in place.
-# ---------------------------------------------------------------------------
-
-
-def test_api_notifications_fetch_rows_helper_exists() -> None:
-    """Ensure _fetch_notification_rows is importable (guards lines 413, 427)."""
-    from app.api.notifications import _fetch_notification_rows
-
-    assert callable(_fetch_notification_rows)
-
-
-# ---------------------------------------------------------------------------
 # app/core/metrics.py  — configure_metrics without the OTel exporter
 # ---------------------------------------------------------------------------
 

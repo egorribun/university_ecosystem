@@ -7,7 +7,6 @@ Covers:
 - app/core/ratelimit/utils.py
 - app/core/ratelimit/strategies/memory.py
 - app/core/policies/csp.py
-- app/core/security_headers.py
 - app/core/middleware/response_hardening.py
 """
 
@@ -1004,49 +1003,8 @@ def test_csp_require_trusted_types_in_dev() -> None:
 
 
 # ---------------------------------------------------------------------------
-# app/core/security_headers.py — SecurityHeadersMiddleware
-# ---------------------------------------------------------------------------
-
-
-def test_security_headers_import() -> None:
-    from app.core.security_headers import SecurityHeadersMiddleware
-
-    assert SecurityHeadersMiddleware is not None
-
-
-@pytest.mark.asyncio
-async def test_security_headers_adds_hsts() -> None:
-    from app.core.security_headers import SecurityHeadersMiddleware
-
-    mock_app = AsyncMock()
-    mock_response = MagicMock()
-    mock_response.headers = {}
-
-    async def call_next(request: Any) -> Any:
-        return mock_response
-
-    mock_settings = MagicMock()
-    mw = SecurityHeadersMiddleware(mock_app, settings=mock_settings)
-    assert mw is not None  # Just test instantiation with required settings arg
-
-
-def test_security_headers_middleware_exists() -> None:
-    """Verify module exports the expected class."""
-    from app.core import security_headers
-
-    assert hasattr(security_headers, "SecurityHeadersMiddleware")
-
-
-# ---------------------------------------------------------------------------
 # app/core/middleware/response_hardening.py
 # ---------------------------------------------------------------------------
-
-
-def test_response_hardening_import() -> None:
-    """Module exports the ASGI middleware function."""
-    from app.core.middleware.response_hardening import http_response_hardening
-
-    assert callable(http_response_hardening)
 
 
 @pytest.mark.asyncio
