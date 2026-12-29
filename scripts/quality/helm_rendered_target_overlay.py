@@ -850,6 +850,8 @@ def _commands(root: Path, helm: str) -> list[dict[str, Any]]:
         "temporal.server.enabled=true",
         "--set-string",
         "temporal.server.database.host=postgres.ci.example.org",
+        "--set-json",
+        'temporal.server.database.egressCIDRs=["192.0.2.0/24"]',
         "--set-string",
         "temporal.server.jwks.url=https://jwks.ci.example.org/keys.json",
         "--set-json",
