@@ -22,6 +22,7 @@ import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { pushSubStorage } from "@/utils/storage"
 import type { PushTopicsResponse } from "@/types/notifications"
 import { useTranslation } from "react-i18next"
 import {
@@ -381,6 +382,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
       if (serverDeleted && !unsubscribed) {
         droppedEndpointRef.current = endpoint
+        pushSubStorage.remove()
       }
       if (unsubscribed || serverDeleted) {
         setPushSubscription(null)

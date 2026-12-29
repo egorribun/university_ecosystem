@@ -21,6 +21,7 @@ import { evaluateAuthGuard } from "@/routes/guards"
 import { NotificationsSection } from "@/pages/settings/sections/NotificationsSection"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { acceptBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
+import { pushOwnerStorage, pushSubStorage } from "@/utils/storage"
 
 // Motion values are not evaluated by jsdom; retain the real controls while
 // rendering their decorative animated elements as ordinary DOM elements.
@@ -2297,6 +2298,37 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith(
       expect.objectContaining({ droppedEndpoint: "https://endpoint" })
     )
+  })
+
+  it("clears the stored payload while keeping the owner marker when server deletion succeeds after unsubscribe fails", async () => {
+    const endpoint = "https://endpoint"
+    const sub = {
+      endpoint,
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockResolvedValue(undefined)
+    pushSubStorage.set({ endpoint })
+    pushOwnerStorage.set("7")
+    try {
+      const { result } = await renderReady()
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.disableNotifications()
+      })
+
+      expect(mockDeleteSubscription).toHaveBeenCalledWith(endpoint)
+      expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
+      expect(pushOwnerStorage.get()).toBe("7")
+      expect(pushSubStorage.get()).toBeNull()
+    } finally {
+      localStorage.clear()
+    }
   })
 
   it("does not carry a replaced endpoint from a previous account whose topics resolve late", async () => {
