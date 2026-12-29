@@ -1,9 +1,7 @@
 // Package telemetry — extra coverage tests.
-// WHY: telemetry_test.go covers only the success path of InitTracer and the
-// three InitSentry branches. The two error-return branches inside InitTracer
-// (exporter creation failure and resource detection failure) are left uncovered
-// at 85.7%. This file adds tests that exercise those branches without requiring
-// a live OTel collector.
+// Covers the two error-return branches inside InitTracer (exporter creation
+// failure and resource detection failure) without requiring a live OTel
+// collector.
 package telemetry
 
 import (
@@ -74,28 +72,6 @@ func TestInitTracer_ExporterFailsWithCancelledContext(t *testing.T) {
 			_ = tp.Shutdown(context.Background()) //nolint:errcheck // test cleanup
 		})
 	}
-}
-
-// TestInitSentry_AllBranchesRobust re-verifies that InitSentry is idempotent
-// under repeated calls — calling it multiple times should not panic or mutate
-// shared state unexpectedly.
-func TestInitSentry_AllBranchesRobust(t *testing.T) {
-	t.Run("empty_dsn_is_noop", func(t *testing.T) {
-		// Calling multiple times must be safe.
-		for range 3 {
-			err := InitSentry(&config.Config{SentryDSN: ""})
-			require.NoError(t, err)
-		}
-	})
-
-	t.Run("valid_looking_dsn_succeeds", func(t *testing.T) {
-		cfg := &config.Config{
-			SentryDSN:   "http://abc123@sentry.example.com/42",
-			Environment: "unit-test",
-		}
-		err := InitSentry(cfg)
-		require.NoError(t, err)
-	})
 }
 
 // TestInitTracer_SuccessShutdown verifies that the TracerProvider returned on

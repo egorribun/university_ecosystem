@@ -1,7 +1,6 @@
 """Coverage: core infrastructure modules.
 
 Covers:
-- app/core/event_dlq.py
 - app/core/internal_access.py
 - app/core/ratelimit/logic.py
 - app/core/ratelimit/utils.py
@@ -12,110 +11,10 @@ Covers:
 
 from __future__ import annotations
 
-import uuid
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-# ---------------------------------------------------------------------------
-# app/core/event_dlq.py — DeadLetterQueue
-# ---------------------------------------------------------------------------
-
-
-def _make_mock_event(event_type: str = "test.event") -> MagicMock:
-    event = MagicMock()
-    event.event_id = str(uuid.uuid4())
-    event.event_type = event_type
-    event.metadata = MagicMock()
-    event.metadata.retry_count = 0
-    return event
-
-
-@pytest.mark.asyncio
-async def test_dlq_add_and_size() -> None:
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue(max_size=100)
-    assert dlq.size == 0
-
-    event = _make_mock_event()
-    await dlq.add(event, ValueError("test error"), handler_name="test_handler")
-    assert dlq.size == 1
-    assert dlq.max_size == 100
-
-
-@pytest.mark.asyncio
-async def test_dlq_add_no_metadata() -> None:
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue()
-
-    event = MagicMock()
-    event.event_id = str(uuid.uuid4())
-    event.event_type = "test"
-    # no metadata attribute
-    del event.metadata
-
-    await dlq.add(event, RuntimeError("no meta"))
-    assert dlq.size == 1
-
-
-@pytest.mark.asyncio
-async def test_dlq_remove_existing() -> None:
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue()
-    event = _make_mock_event()
-    await dlq.add(event, Exception("e"))
-
-    removed = await dlq.remove(event.event_id)
-    assert removed is True
-    assert dlq.size == 0
-
-
-@pytest.mark.asyncio
-async def test_dlq_remove_nonexistent() -> None:
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue()
-    removed = await dlq.remove("nonexistent-id")
-    assert removed is False
-
-
-def test_failed_event_to_dict() -> None:
-    from app.core.event_dlq import FailedEvent
-
-    event = _make_mock_event("test.type")
-    failed = FailedEvent(
-        event=event,
-        error="some error",
-        error_type="ValueError",
-        handler_name="test_handler",
-        retry_count=2,
-    )
-    d = failed.to_dict()
-    assert d["event_id"] == event.event_id
-    assert d["event_type"] == "test.type"
-    assert d["error"] == "some error"
-    assert d["retry_count"] == 2
-    assert d["handler_name"] == "test_handler"
-
-
-@pytest.mark.asyncio
-async def test_dlq_max_size_eviction() -> None:
-    """When max_size is reached, oldest events are evicted."""
-
-    from app.core.event_dlq import DeadLetterQueue
-
-    dlq = DeadLetterQueue(max_size=2)
-
-    for i in range(3):
-        await dlq.add(_make_mock_event(f"type.{i}"), Exception(str(i)))
-
-    # deque(maxlen=2) keeps only the last 2
-    assert dlq.size == 2
-
 
 # ---------------------------------------------------------------------------
 # app/core/event_retry.py — RetryMiddleware

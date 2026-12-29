@@ -277,6 +277,22 @@ NOT_COPIED_BY_DESIGN = {
         "runs its Compose teardown check only where the file exists"
     ),
     "cspell.json": "test_cspell_gate_contract skips when the spelling gate assets are absent",
+    "frontend/visual-baselines": (
+        "approved PNG baseline archive omitted from mutmut's isolated copy; "
+        "test_removed_e2e_specs_contract returns cleanly when the directory is absent"
+    ),
+    "frontend/visual-baselines/live": (
+        "approved PNG baseline archive omitted from mutmut's isolated copy; "
+        "test_removed_e2e_specs_contract returns cleanly when the directory is absent"
+    ),
+    "frontend/visual-baselines/live/home-empty": (
+        "approved PNG baseline archive omitted from mutmut's isolated copy; "
+        "test_removed_e2e_specs_contract returns cleanly when the directory is absent"
+    ),
+    "frontend/visual-baselines/live/home-empty/README.md": (
+        "approved PNG baseline archive omitted from mutmut's isolated copy; "
+        "test_removed_e2e_specs_contract returns cleanly when the directory is absent"
+    ),
 }
 
 

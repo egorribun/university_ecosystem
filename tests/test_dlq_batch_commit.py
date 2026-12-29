@@ -157,8 +157,6 @@ async def test_trigger_dlq_replay_preserves_skip_locked_and_response(
         assert response == DLQReplayResponse(
             success=True,
             target="db",
-            in_memory_replayed=0,
-            in_memory_failed=0,
             db_replayed=3,
             db_failed=0,
             message="Replayed 3 items (0 failures)",

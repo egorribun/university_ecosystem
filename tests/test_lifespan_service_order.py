@@ -34,7 +34,6 @@ START = [
 WORKERS_WIRED = [
     "outbox resolved",
     "task bus resolved",
-    "dead letter queue attached",
     "partitions ensured",
     "partition scheduler started",
     "rate limit cleanup started",
@@ -225,7 +224,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
         "app.services.event_handlers.configure_event_handlers": seen.call(
             "event handlers configured"
         ),
-        "app.core.events.event_bus.set_dlq": seen.call("dead letter queue attached"),
         "app.core.spicedb_watch.start_permission_watch": permission_watch,
         "app.services.quarantine.QuarantineService": _Quarantine,
         "app.utils.files._get_storage_backend": object,

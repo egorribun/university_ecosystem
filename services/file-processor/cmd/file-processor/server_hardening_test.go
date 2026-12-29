@@ -21,7 +21,6 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/university-ecosystem/file-processor/internal/config"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 type recordingWorker struct {
@@ -218,9 +217,6 @@ func TestRunMain_DrainsNatsBeforeStoppingTemporalAndClosesJWKSLast(t *testing.T)
 			events = append(events, "nats_stop")
 			mu.Unlock()
 		}, nil
-	}
-	initSpiffeClientFunc = func(context.Context, *config.Config, *slog.Logger) (*spiffe.Client, error) {
-		return nil, nil
 	}
 	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
 		return grpc.NewServer(), nil

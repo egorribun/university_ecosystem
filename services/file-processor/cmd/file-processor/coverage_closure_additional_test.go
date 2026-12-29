@@ -112,7 +112,10 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 	t.Setenv("FP_MINIO_SECRET_KEY", "release-secret-key")
 	t.Setenv("FP_TEMPORAL_TLS_DISABLED", "false")
 	t.Setenv("FP_OTLP_INSECURE", "false")
-	t.Setenv("FP_SPIFFE_ENABLED", "true")
+	t.Setenv("FP_GRPC_TLS_CERT_FILE", "/run/secrets/internal-grpc-mtls/tls.crt")
+	t.Setenv("FP_GRPC_TLS_KEY_FILE", "/run/secrets/internal-grpc-mtls/tls.key")
+	t.Setenv("FP_GRPC_CLIENT_CA_FILE", "/run/secrets/internal-grpc-mtls/ca.crt")
+	t.Setenv("FP_GRPC_ALLOWED_CLIENT_URIS", "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway")
 	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "")
@@ -172,7 +175,7 @@ func TestCloseRevocationRedisLogsCloseFailure(t *testing.T) {
 
 func TestGRPCAuthorizationOptionBranches(t *testing.T) {
 	replayGuard := pb.NewCapabilityReplayRegistry(1)
-	logger, _, provided, parsedReplay := parseGRPCServerOptions(jwtAuthOptions{Audience: "audience"}, replayGuard)
+	logger, provided, parsedReplay := parseGRPCServerOptions(jwtAuthOptions{Audience: "audience"}, replayGuard)
 	require.NotNil(t, logger)
 	require.NotNil(t, provided)
 	require.Same(t, replayGuard, parsedReplay)

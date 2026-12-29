@@ -442,21 +442,14 @@ async def test_event_bus_successful_chain_and_handler_registry_lifecycle() -> No
 
 
 @pytest.mark.asyncio
-async def test_safe_handle_reports_dlq_failure() -> None:
+async def test_safe_handle_contains_handler_failure() -> None:
     bus = EventBus()
     event = EventUpdated(title="user@example.com")
 
     async def failing_handler(_event: object) -> None:
         raise RuntimeError("handler failed")
 
-    dlq = MagicMock()
-    dlq.add = AsyncMock(side_effect=RuntimeError("dlq failed"))
-    bus.set_dlq(dlq)
     await bus._safe_handle(failing_handler, event)
-    dlq.add.assert_awaited_once()
-
-    no_dlq_bus = EventBus()
-    await no_dlq_bus._safe_handle(failing_handler, event)
 
 
 def test_subscriptions_and_middleware_are_reported() -> None:

@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/file-processor/internal/config"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 func TestInitRevocationAndReplayWithoutRedisUsesLocalRegistry(t *testing.T) {
@@ -54,24 +53,4 @@ func TestLogCloseErrorRecordsFailureWithoutPropagating(t *testing.T) {
 	logCloseError(context.Background(), logger, "close failed", func() error { return errors.New("boom") })
 	assert.True(t, strings.Contains(buf.String(), "close failed"))
 	assert.True(t, strings.Contains(buf.String(), "boom"))
-}
-
-func TestCloseSpiffeClientOnExitHandlesDisabledAndActiveClients(t *testing.T) {
-	ctx := context.Background()
-	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
-
-	original := closeSpiffeClientFunc
-	t.Cleanup(func() { closeSpiffeClientFunc = original })
-	var closed []*spiffe.Client
-	closeSpiffeClientFunc = func(client *spiffe.Client) error {
-		closed = append(closed, client)
-		return nil
-	}
-
-	closeSpiffeClientOnExit(ctx, logger, nil)
-	assert.Empty(t, closed, "a disabled SPIFFE client has nothing to close")
-
-	active := &spiffe.Client{}
-	closeSpiffeClientOnExit(ctx, logger, active)
-	assert.Equal(t, []*spiffe.Client{active}, closed)
 }

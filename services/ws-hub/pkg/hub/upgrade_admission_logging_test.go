@@ -13,7 +13,8 @@ import (
 )
 
 func TestUpgradeAdmissionLogsOmitRequestMetadata(t *testing.T) {
-	t.Setenv("WS_ALLOWED_ORIGINS", "https://allowed.example")
+	SetAllowedOrigins([]string{"https://allowed.example"})
+	t.Cleanup(func() { SetAllowedOrigins(nil) })
 
 	const clientIP = "192.0.2.23"
 	const blockedOrigin = "https://private-client.example"

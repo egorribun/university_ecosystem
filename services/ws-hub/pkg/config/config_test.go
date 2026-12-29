@@ -20,7 +20,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	// non-empty value bleeding from the developer's shell would be caught.
 	envVars := []string{
 		"WS_HUB_PORT", "NATS_URL", "NATS_USER", "NATS_PASSWORD", "NATS_AUTH_TOKEN",
-		"SENTRY_DSN", "VITE_ENVIRONMENT",
+		"VITE_ENVIRONMENT",
 		"ALLOWED_ORIGINS", "TRUSTED_PROXIES", "BACKEND_INTERNAL_URL",
 		"JWKS_URL", "WS_SEND_BUFFER_SIZE", "WS_BROADCAST_BUFFER_SIZE",
 		"WS_BROADCAST_WORKERS", "WS_HUB_INTERNAL_SECRET", "INTERNAL_AUTH_TOKEN", "WS_HUB_MAX_CLIENTS",
@@ -46,7 +46,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, "", cfg.NatsUser)
 	require.Equal(t, "", cfg.NatsPassword)
 	require.Equal(t, "", cfg.NatsAuthToken)
-	require.Equal(t, "", cfg.SentryDSN)
 	require.Equal(t, "development", cfg.Environment)
 	require.Equal(t, []string{"http://localhost", "http://localhost:80", "http://localhost:3000", "http://localhost:5173"}, cfg.AllowedOrigins)
 	require.Contains(t, cfg.TrustedProxiesSet, "127.0.0.1")
@@ -75,7 +74,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("NATS_USER", "testuser")
 	t.Setenv("NATS_PASSWORD", "testpass")
 	t.Setenv("NATS_AUTH_TOKEN", "testtoken")
-	t.Setenv("SENTRY_DSN", "https://sentry")
 	t.Setenv("VITE_ENVIRONMENT", "production")
 	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com")
 	t.Setenv("TRUSTED_PROXIES", "10.0.0.1, 192.168.1.0/24, invalid-cidr/abc")
@@ -102,7 +100,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Equal(t, "testuser", cfg.NatsUser)
 	require.Equal(t, "testpass", cfg.NatsPassword)
 	require.Equal(t, "testtoken", cfg.NatsAuthToken)
-	require.Equal(t, "https://sentry", cfg.SentryDSN)
 	require.Equal(t, "production", cfg.Environment)
 	require.Equal(t, []string{"https://app.example.com"}, cfg.AllowedOrigins)
 	require.Contains(t, cfg.TrustedProxiesSet, "10.0.0.1")
