@@ -949,6 +949,16 @@ func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *t
 	assert.Zero(t, afterStopCount)
 }
 
+func TestMarkStopping_ClosesAdmissionBeforeStop(t *testing.T) {
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+	require.False(t, h.AdmissionClosed())
+
+	h.MarkStopping()
+
+	assert.True(t, h.AdmissionClosed())
+}
+
 func TestDrainSubscriptions_IgnoresNilSubscription(t *testing.T) {
 	var logs bytes.Buffer
 	h := setupTestHub()
