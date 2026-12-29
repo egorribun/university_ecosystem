@@ -17,6 +17,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -741,7 +742,8 @@ async def test_cache_version_manager_redis_get_none() -> None:
         return_value=mock_client,
     ):
         version = await mgr.get_version(cache=mock_cache)
-    assert version == "0"
+    assert version != "0"
+    assert re.fullmatch(r"[0-9a-f]{32}", version) is not None
 
 
 @pytest.mark.asyncio
@@ -763,7 +765,8 @@ async def test_cache_version_manager_redis_get_invalid_value() -> None:
         return_value=mock_client,
     ):
         version = await mgr.get_version(cache=mock_cache)
-    assert version == "0"
+    assert version != "0"
+    assert re.fullmatch(r"[0-9a-f]{32}", version) is not None
 
 
 @pytest.mark.asyncio
@@ -784,7 +787,8 @@ async def test_cache_version_manager_redis_error_fallback() -> None:
         side_effect=RedisError("connection failed"),
     ):
         version = await mgr.get_version(cache=mock_cache)
-    assert version == "0"
+    assert version != "0"
+    assert re.fullmatch(r"[0-9a-f]{32}", version) is not None
 
 
 @pytest.mark.asyncio
@@ -852,7 +856,8 @@ async def test_cache_version_manager_reset() -> None:
         return_value=mock_client,
     ):
         await mgr.reset(cache=mock_cache)
-    mock_client.set.assert_awaited_once_with(mgr.version_key, "0")
+    mock_client.incr.assert_awaited_once_with(mgr.version_key)
+    mock_client.set.assert_not_awaited()
 
 
 def test_global_cache_version_instances() -> None:

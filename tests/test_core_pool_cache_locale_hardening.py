@@ -7,7 +7,7 @@ import time
 import uuid
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, call
 
 import pytest
 from pydantic import ValidationError
@@ -286,7 +286,12 @@ async def test_be_core_021_cache_version_uses_passed_redis_cache() -> None:
     await mgr.increment(cache=passed_cache)
     passed_client.incr.assert_awaited_once_with("events:test:version")
     await mgr.reset(cache=passed_cache)
-    passed_client.set.assert_awaited_once_with("events:test:version", "0")
+    assert passed_client.incr.await_count == 2
+    assert passed_client.incr.await_args_list == [
+        call("events:test:version"),
+        call("events:test:version"),
+    ]
+    passed_client.set.assert_not_awaited()
 
 
 @pytest.mark.asyncio

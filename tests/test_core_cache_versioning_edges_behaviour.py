@@ -45,7 +45,7 @@ def _is_hex_generation(value: str) -> bool:
     [RedisError, OSError],
     ids=["redis-error", "os-error"],
 )
-async def test_get_version_logs_debug_and_returns_zero_when_redis_read_fails(
+async def test_get_version_logs_debug_and_returns_hex_when_redis_read_fails(
     error_type: type[Exception],
 ) -> None:
     manager = CacheVersionManager(prefix="events:list")
@@ -56,11 +56,15 @@ async def test_get_version_logs_debug_and_returns_zero_when_redis_read_fails(
     with captured_log_events(cache_versioning) as events:
         result = await manager.get_version(cache)
 
-    assert result == "0"
+    assert _is_hex_generation(result)
+    assert result != "0"
     cache.get_client.assert_awaited_once_with()
     client.get.assert_awaited_once_with("events:list:version")
     assert events == [
-        {"event": "Cache version read failed, returning zero", "log_level": "debug"}
+        {
+            "event": "Cache version read failed, returning uncached generation",
+            "log_level": "debug",
+        }
     ]
 
 
@@ -79,7 +83,7 @@ async def test_get_version_logs_debug_and_returns_zero_when_redis_read_fails(
         "default-os-error",
     ],
 )
-async def test_get_version_logs_debug_and_returns_zero_when_client_resolution_fails(
+async def test_get_version_logs_debug_and_returns_hex_when_client_resolution_fails(
     via_patched_getter: bool,
     error_type: type[Exception],
 ) -> None:
@@ -99,12 +103,16 @@ async def test_get_version_logs_debug_and_returns_zero_when_client_resolution_fa
     with captured_log_events(cache_versioning) as events, patch_ctx:
         result = await manager.get_version(cache)
 
-    assert result == "0"
+    assert _is_hex_generation(result)
+    assert result != "0"
     failing_getter.assert_awaited_once_with()
     if via_patched_getter:
         unused_factory.assert_not_awaited()
     assert events == [
-        {"event": "Cache version read failed, returning zero", "log_level": "debug"}
+        {
+            "event": "Cache version read failed, returning uncached generation",
+            "log_level": "debug",
+        }
     ]
 
 
@@ -113,7 +121,7 @@ async def test_get_version_logs_debug_and_returns_zero_when_client_resolution_fa
     [None, b"abc", "not-an-int", b"", object()],
     ids=["missing", "invalid-bytes", "invalid-str", "empty-bytes", "non-numeric"],
 )
-async def test_get_version_returns_zero_silently_for_missing_or_invalid_redis_values(
+async def test_get_version_returns_hex_silently_for_missing_or_invalid_redis_values(
     raw_value: object,
 ) -> None:
     manager = CacheVersionManager(prefix="news:list")
@@ -124,7 +132,8 @@ async def test_get_version_returns_zero_silently_for_missing_or_invalid_redis_va
     with captured_log_events(cache_versioning) as events:
         result = await manager.get_version(cache)
 
-    assert result == "0"
+    assert _is_hex_generation(result)
+    assert result != "0"
     client.get.assert_awaited_once_with("news:list:version")
     assert events == []
 
@@ -187,11 +196,16 @@ async def test_get_version_routes_global_and_tiered_caches() -> None:
     )
 
     with captured_log_events(cache_versioning) as events:
-        assert await manager.get_version(tiered_redis) == "0"
+        tiered_result = await manager.get_version(tiered_redis)
 
+    assert _is_hex_generation(tiered_result)
+    assert tiered_result != "0"
     failing_client.get.assert_awaited_once_with("events:list:version")
     assert events == [
-        {"event": "Cache version read failed, returning zero", "log_level": "debug"}
+        {
+            "event": "Cache version read failed, returning uncached generation",
+            "log_level": "debug",
+        }
     ]
 
     tiered_local_only = TieredCache(l1=local, l2=NullCache())
@@ -218,11 +232,16 @@ async def test_get_version_routes_global_and_tiered_caches() -> None:
     )
 
     with captured_log_events(cache_versioning) as global_events:
-        assert await manager.get_version() == "0"
+        global_result = await manager.get_version()
 
+    assert _is_hex_generation(global_result)
+    assert global_result != "0"
     global_client.get.assert_awaited_once_with("events:list:version")
     assert global_events == [
-        {"event": "Cache version read failed, returning zero", "log_level": "debug"}
+        {
+            "event": "Cache version read failed, returning uncached generation",
+            "log_level": "debug",
+        }
     ]
 
 
