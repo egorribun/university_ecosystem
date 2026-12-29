@@ -938,7 +938,9 @@ class EventService:
         attendee's registration; a visible event without that registration and
         a missing event are indistinguishable to the caller.
         """
-        result = await self.repo.get_event_with_details(event_id, user_id)
+        result = await self.repo.get_event_with_details(
+            event_id, user_id, include_files=False
+        )
         if result is None or result.user_attendance is None:
             return None
         attendance = await self._with_secret_material(

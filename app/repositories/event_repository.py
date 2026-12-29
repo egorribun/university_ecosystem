@@ -352,7 +352,11 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         ]
 
     async def get_event_with_details(
-        self, event_id: uuid.UUID | int | str, user_id: uuid.UUID | int | str | None
+        self,
+        event_id: uuid.UUID | int | str,
+        user_id: uuid.UUID | int | str | None,
+        *,
+        include_files: bool = True,
     ) -> EventSearchResultDTO | None:
         """Fetch a visible event with participant count and user attendance.
 
@@ -391,8 +395,7 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         attendance_dto = (
             EventAttendanceDTO.model_validate(first[2]) if first[2] else None
         )
-        file_rows = await self.get_event_files(event_id)
-        from app.schemas.dtos.event import EventSearchResultDTO
+        file_rows = await self.get_event_files(event_id) if include_files else []
 
         return EventSearchResultDTO(
             event=self._to_dto(first[0]),
