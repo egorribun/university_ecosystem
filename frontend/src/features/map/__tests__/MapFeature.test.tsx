@@ -20,8 +20,14 @@ vi.mock("react-i18next", () => ({
 const mq = vi.hoisted(() => ({ value: false }))
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => mq.value }))
 
-/* Sidestep the entire maplibre stack — the lazy child is replaced with null. */
-vi.mock("@/components/map/MapLibreMap", () => ({ MapLibreMapComponent: () => null }))
+const capturedMapProps = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
+/* Sidestep the entire maplibre stack — the lazy child captures props and renders null. */
+vi.mock("@/components/map/MapLibreMap", () => ({
+  MapLibreMapComponent: (props: Record<string, unknown>) => {
+    capturedMapProps.current = props
+    return null
+  },
+}))
 
 /* MapFeature's lazy loader also imports MapLibre's worker asset. Mock the
    loader at this unit-test boundary so shell renders never depend on the
@@ -80,6 +86,7 @@ async function renderFeature() {
 describe("MapFeature", () => {
   afterEach(() => {
     mq.value = false
+    capturedMapProps.current = {}
     mapEventsState.events = []
     mapEventsState.hasMoreEvents = false
     mapEventsState.isLoadingMoreEvents = false
@@ -163,5 +170,16 @@ describe("MapFeature", () => {
     ).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "events.retry" }))
     expect(mapEventsState.loadMoreEvents).toHaveBeenCalledOnce()
+  })
+
+  it("passes suppressBuildingPopup when narrow and not fullscreen", async () => {
+    mq.value = false
+    const { unmount } = await renderFeature()
+    expect(capturedMapProps.current.suppressBuildingPopup).toBe(false)
+    unmount()
+
+    mq.value = true
+    await renderFeature()
+    expect(capturedMapProps.current.suppressBuildingPopup).toBe(true)
   })
 })
