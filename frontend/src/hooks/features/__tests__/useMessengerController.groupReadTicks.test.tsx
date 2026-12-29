@@ -319,6 +319,58 @@ describe("useMessengerController — group read receipt status", () => {
     })
   })
 
+  it("keeps sent status when a group message is microseconds newer than another member receipt in the same millisecond", async () => {
+    const groupChat = makeGroupChat()
+    const queryClient = createQueryClient()
+    mocks.paramsRef.current = { chatId: "group-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [groupChat],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getChat.mockResolvedValue({
+      ...groupChat,
+      read_receipts: [{ user_id: "peer-a", last_read_at: "2026-12-01T12:00:00.123400Z" }],
+    })
+    mocks.chatApi.getMessages.mockResolvedValue({
+      items: [
+        makeControllerMessage("msg-exact", {
+          chat_id: "group-1",
+          sender_id: "user-1",
+          created_at: "2026-12-01T12:00:00.123400Z",
+          read_status: false,
+        }),
+        makeControllerMessage("msg-later", {
+          chat_id: "group-1",
+          sender_id: "user-1",
+          created_at: "2026-12-01T12:00:00.123600Z",
+          read_status: false,
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const { HookWrapper } = createControllerHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.messages).toHaveLength(2)
+      expect(result.current.activeChat?.read_receipts).toHaveLength(1)
+    })
+
+    expect(result.current.messages.find((message) => message.id === "msg-exact")).toMatchObject({
+      status: "read",
+      seenByCount: 1,
+      seenByTotal: 2,
+    })
+    expect(result.current.messages.find((message) => message.id === "msg-later")).toMatchObject({
+      status: "sent",
+      seenByCount: 0,
+      seenByTotal: 2,
+    })
+  })
+
   it("keeps direct chat status driven by read_status without group seen counts", async () => {
     const directChat = makeControllerChat("chat-1", { chat_type: "dm" })
     const queryClient = createQueryClient()
