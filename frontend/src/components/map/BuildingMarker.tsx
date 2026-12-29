@@ -110,7 +110,6 @@ export function BuildingMarker({
           style={
             {
               "--stagger-index": index,
-              "--_pin-color": building.colorHex,
               minWidth: MAP_INTERACTIVE_TARGET_PX,
               minHeight: MAP_INTERACTIVE_TARGET_PX,
             } as React.CSSProperties
