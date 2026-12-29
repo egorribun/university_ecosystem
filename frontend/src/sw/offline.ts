@@ -311,10 +311,15 @@ async function replayRecord(
       const outcome = await commitReplayRecord(db, store, record, ownership, { kind: "delete" })
       if (outcome === "stop") return "stop"
       if (outcome === "committed") {
-        warn("Dropped expired offline record from another browser session", {
-          store,
-          id: record.id,
-        })
+        warn(
+          record.sessionNonce
+            ? "Dropped expired offline record from another browser session"
+            : "Dropped expired unbound offline record",
+          {
+            store,
+            id: record.id,
+          }
+        )
       }
     }
     return

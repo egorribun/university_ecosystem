@@ -535,6 +535,48 @@ describe(": session-bound records replay under the window's CSRF proof", () => {
     expect(await readPendingReports()).toHaveLength(2)
   })
 
+  it("drops an expired unbound record with an unbound warning and keeps the other-session warning distinct", async () => {
+    stubWindows([answeringWindow()])
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({
+          label: "m-unbound-expired",
+          idempotencyKey: "op-unbound-expired",
+          sessionNonce: undefined,
+          timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+        })
+      )
+    )
+    await addRecord(
+      STORES.REPORT,
+      reportRecord(
+        queuedRecord({
+          label: "m-other-expired",
+          idempotencyKey: "op-other-expired",
+          sessionNonce: "session-C",
+          timestamp: NOW - OTHER_SESSION_RECORD_TTL_MS,
+        })
+      )
+    )
+    const fetchMock = vi.fn()
+    vi.stubGlobal("fetch", fetchMock)
+
+    await processOfflineQueues()
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(await readPendingReports()).toEqual([])
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(warn).toHaveBeenCalledWith(
+      "Dropped expired unbound offline record",
+      expect.objectContaining({ store: STORES.REPORT })
+    )
+    expect(warn).toHaveBeenCalledWith(
+      "Dropped expired offline record from another browser session",
+      expect.objectContaining({ store: STORES.REPORT })
+    )
+  })
+
   it("serializes replay across two workers through navigator.locks so a record is sent once", async () => {
     const locks = fakeLockManager()
     Object.defineProperty(navigator, "locks", { value: locks, configurable: true })
