@@ -1401,4 +1401,46 @@ describe("useNotifications — cross-tab sync, stale failure pruning, and markRe
     await waitFor(() => expect(result.current.mutationFailures).toHaveLength(1))
     expect(result.current.mutationFailures[0]?.operation).toBe("mark-read")
   })
+
+  it("clears an older failure when an overlapping newer markRead succeeds while a third attempt is pending", async () => {
+    const secondRead = deferred<void>()
+    const thirdRead = deferred<void>()
+    api.markNotificationRead
+      .mockRejectedValueOnce(new Error("initial failure"))
+      .mockImplementationOnce(() => secondRead.promise)
+      .mockImplementationOnce(() => thirdRead.promise)
+    const client = createQueryClient()
+
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    await act(async () => {
+      await result.current.markRead("1").catch(() => undefined)
+    })
+    await waitFor(() => expect(result.current.mutationFailures).toHaveLength(1))
+
+    let secondCall: Promise<void> = Promise.resolve()
+    let thirdCall: Promise<void> = Promise.resolve()
+    act(() => {
+      secondCall = result.current.markRead("1")
+      thirdCall = result.current.markRead("1")
+    })
+    await waitFor(() => expect(api.markNotificationRead).toHaveBeenCalledTimes(3))
+
+    await act(async () => {
+      secondRead.resolve(undefined)
+      await secondCall.catch((error: unknown) => {
+        if (!(error instanceof Error) || error.name !== "NotificationMutationSupersededError") {
+          throw error
+        }
+      })
+    })
+    expect(result.current.mutationFailures).toEqual([])
+
+    await act(async () => {
+      thirdRead.reject(new Error("late failure after success"))
+      await thirdCall.catch(() => undefined)
+    })
+    expect(result.current.mutationFailures).toEqual([])
+  })
 })
