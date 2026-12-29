@@ -112,7 +112,7 @@ async def _active_members(
     db: AsyncDatabaseSession, group_ids: list[uuid.UUID]
 ) -> list[uuid.UUID]:
     members: list[uuid.UUID] = []
-    for group_chunk in batched(group_ids, IN_LIST_CHUNK, strict=False):
+    for group_chunk in batched(dict.fromkeys(group_ids), IN_LIST_CHUNK, strict=False):
         rows = await db.execute(
             select(User.id)
             .where(User.group_id.in_(list(group_chunk)))

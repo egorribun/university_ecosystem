@@ -509,9 +509,10 @@ async def test_notify_about_schedule_change_chunks_large_user_in_list() -> None:
 
 @pytest.mark.asyncio
 async def test_active_members_chunks_large_group_in_list() -> None:
-    group_ids = [uuid.UUID(int=1_000 + index) for index in range(10_005)]
+    unique_group_ids = [uuid.UUID(int=1_000 + index) for index in range(10_005)]
+    group_ids = [*unique_group_ids, unique_group_ids[0]]
     member_by_group = {
-        gid: uuid.UUID(int=20_000 + index) for index, gid in enumerate(group_ids)
+        gid: uuid.UUID(int=20_000 + index) for index, gid in enumerate(unique_group_ids)
     }
 
     pg_dialect = postgresql.dialect()
@@ -534,7 +535,9 @@ async def test_active_members_chunks_large_group_in_list() -> None:
             }
             queried_group_union.update(queried_groups)
             chunk_members = [
-                member_by_group[gid] for gid in group_ids if gid in queried_groups
+                member_by_group[gid]
+                for gid in unique_group_ids
+                if gid in queried_groups
             ]
             return SimpleNamespace(
                 scalars=lambda: SimpleNamespace(all=lambda: chunk_members)
@@ -545,6 +548,7 @@ async def test_active_members_chunks_large_group_in_list() -> None:
     assert param_counts
     assert max(param_counts) <= 32_767
     assert len(param_counts) >= 2
-    assert queried_group_union == set(group_ids)
-    assert len(members) == len(group_ids)
+    assert queried_group_union == set(unique_group_ids)
+    assert len(members) == len(unique_group_ids)
+    assert len(members) == len(set(members))
     assert set(members) == set(member_by_group.values())

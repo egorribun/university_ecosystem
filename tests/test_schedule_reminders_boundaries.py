@@ -909,6 +909,7 @@ async def test_generate_reminders_chunks_large_group_and_dedupe_in_lists(
     param_counts: list[int] = []
     users_param_counts: list[int] = []
     notification_param_counts: list[int] = []
+    dedupe_key_counts: list[int] = []
     queried_group_union: set[uuid.UUID] = set()
     queried_dedupe_union: set[str] = set()
     notified_users: list[uuid.UUID] = []
@@ -951,11 +952,13 @@ async def test_generate_reminders_chunks_large_group_and_dedupe_in_lists(
                 )
             if "FROM notifications" in sql:
                 notification_param_counts.append(len(bound))
-                queried_dedupe_union.update(
+                chunk_keys = [
                     value
                     for value in bound.values()
                     if isinstance(value, str) and value.startswith("schedule-reminder:")
-                )
+                ]
+                dedupe_key_counts.append(len(chunk_keys))
+                queried_dedupe_union.update(chunk_keys)
                 return _FakeResult()
             raise AssertionError(f"Unexpected query: {sql}")
 
@@ -979,7 +982,8 @@ async def test_generate_reminders_chunks_large_group_and_dedupe_in_lists(
     assert param_counts
     assert max(param_counts) <= 32_767
     assert len(users_param_counts) >= 2
-    assert len(notification_param_counts) >= 2
+    assert len(notification_param_counts) >= 4
+    assert max(dedupe_key_counts) <= schedule_reminders.IN_LIST_CHUNK
     assert queried_group_union == set(user_by_group)
     assert queried_dedupe_union == expected_dedupe_keys
     assert len(notified_users) == group_count
