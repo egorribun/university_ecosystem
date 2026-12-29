@@ -373,6 +373,21 @@ describe("NewsShortcutsOverlay", () => {
     expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 
+  it("ignores defaultPrevented Escape keydown events on the backdrop", () => {
+    renderOverlay()
+    pressKey("?")
+    const dialog = screen.getByRole("dialog")
+
+    const event = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })
+    event.preventDefault()
+    expect(event.defaultPrevented).toBe(true)
+    act(() => {
+      dialog.dispatchEvent(event)
+    })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
   it("opens when '?' is pressed on a non-HTML Element such as SVG", () => {
     const { container } = renderOverlay()
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")

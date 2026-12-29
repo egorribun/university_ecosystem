@@ -60,7 +60,7 @@ export function NewsShortcutsOverlay() {
         if (e.target === e.currentTarget) setOpen(false)
       }}
       onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false)
+        if (e.key === "Escape" && !e.defaultPrevented) setOpen(false)
       }}
       role="dialog"
       aria-modal="true"
