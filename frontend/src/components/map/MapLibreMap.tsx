@@ -345,6 +345,32 @@ export function MapLibreMapComponent({
     panTo(requestedPlace?.coords)
   }, [requestedPlace, panTo])
 
+  /* ── Close open popup on Escape ── */
+  useEffect(() => {
+    if (activePopupId === null) return
+    const handle = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target
+      if (
+        target instanceof Element &&
+        target.closest('dialog, [role="dialog"], [role="alertdialog"]')
+      ) {
+        return
+      }
+      e.preventDefault()
+      setActivePopupId(null)
+    }
+    const handleWindow = (e: KeyboardEvent) => {
+      if (e.target === e.currentTarget) handle(e)
+    }
+    document.addEventListener("keydown", handle)
+    window.addEventListener("keydown", handleWindow)
+    return () => {
+      document.removeEventListener("keydown", handle)
+      window.removeEventListener("keydown", handleWindow)
+    }
+  }, [activePopupId])
+
   /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 
   /** Event counts per building — used for indicator badges on markers. */

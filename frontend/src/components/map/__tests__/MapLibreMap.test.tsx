@@ -1103,6 +1103,97 @@ describe("MapLibreMap", () => {
     expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
   })
 
+  it("closes an open POI popup on Escape dispatched on window", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const escapeEvent = new KeyboardEvent("keydown", { key: "Escape", cancelable: true })
+    act(() => {
+      window.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+  })
+
+  it("closes an open event popup on Escape dispatched on document", () => {
+    render(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={makeRef(makeMap())}
+        mapEvents={[{ id: "event-1", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] } as never]}
+      />
+    )
+
+    fireEvent.click(screen.getByTestId("event-open"))
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    })
+    act(() => {
+      document.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
+  })
+
+  it.each(["dialog", "alertdialog"] as const)(
+    "keeps a POI popup open when Escape starts inside a %s",
+    (role) => {
+      render(
+        <div>
+          <MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />
+          <div role={role}>
+            <button type="button" data-testid="modal-button">
+              close
+            </button>
+          </div>
+        </div>
+      )
+
+      fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+      expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      })
+      act(() => {
+        screen.getByTestId("modal-button").dispatchEvent(escapeEvent)
+      })
+
+      expect(escapeEvent.defaultPrevented).toBe(false)
+      expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+    }
+  )
+
+  it("keeps a POI popup open when Escape was already prevented", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const escapeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+      bubbles: true,
+    })
+    escapeEvent.preventDefault()
+    act(() => {
+      window.dispatchEvent(escapeEvent)
+    })
+
+    expect(escapeEvent.defaultPrevented).toBe(true)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+  })
+
   it("forwards selection and highlight state only to the matching building", () => {
     const onSelectBuilding = vi.fn()
     render(
