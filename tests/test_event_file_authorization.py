@@ -273,13 +273,19 @@ async def test_invalid_download_path_precedes_membership_read(
     file_authorization_case, monkeypatch
 ):
     case = file_authorization_case
+    get_event = AsyncMock(
+        side_effect=AssertionError("Event lookup before path validation")
+    )
     scalar = AsyncMock(
         side_effect=AssertionError("Membership read before path validation")
     )
+    monkeypatch.setattr(case.db, "get", get_event)
     monkeypatch.setattr(case.db, "scalar", scalar)
     with pytest.raises(HTTPException) as denied:
         await case.invoke(filename="../secret.pdf")
     assert denied.value.status_code == 404
+    assert denied.value.detail == "Not found"
+    get_event.assert_not_awaited()
     scalar.assert_not_awaited()
     assert case.permissions == []
     case.reader.assert_not_awaited()
