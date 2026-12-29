@@ -1538,6 +1538,24 @@ describe("offline data left at rest by an account", () => {
     }
   })
 
+  it("clears a persisted etag cache on sign-in without purging the offline database", async () => {
+    const entryKey = "/api/v1/events"
+    localStorage.setItem(
+      "ue:etag-cache:v1",
+      JSON.stringify([[entryKey, { tag: 'W/"sample-etag"', lastUsed: 1 }]])
+    )
+    try {
+      publishAccount("A")
+      await idbPersister.removeClient()
+
+      expect(localStorage.getItem("ue:etag-cache:v1")).toBeNull()
+      expect(etagCache.get(entryKey)).toBeUndefined()
+      expect(purgeOfflineDatabase).not.toHaveBeenCalled()
+    } finally {
+      etagCache.clear()
+    }
+  })
+
   describe("lesson notes", () => {
     const noteKey = (owner: string, lesson: string) =>
       `schedule:notes:v2:${JSON.stringify([owner, lesson])}`

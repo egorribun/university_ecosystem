@@ -2,7 +2,6 @@ import { AxiosHeaders } from "axios"
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios"
 import * as v from "valibot"
 import { logWarning } from "@/app/logger"
-import { ETAG_CACHE_STORAGE_KEY } from "@/utils/accountLocalData"
 
 // ETag strings may survive reloads, but automatic conditional requests require
 // a live response body and signing key. Response payloads stay in memory only
@@ -10,7 +9,7 @@ import { ETAG_CACHE_STORAGE_KEY } from "@/utils/accountLocalData"
 //
 // Versioned key so stale localStorage entries from
 // previous schema versions are ignored automatically after deployment.
-const ETAG_CACHE_KEY = ETAG_CACHE_STORAGE_KEY
+const ETAG_CACHE_KEY = "ue:etag-cache:v1"
 // Increased from 50 → 200.
 // A power-user with 10 open chats + feed + schedule + profile needs 17+ URLs.
 // At 50 entries, frequently-accessed ETags were evicted by low-frequency ones,

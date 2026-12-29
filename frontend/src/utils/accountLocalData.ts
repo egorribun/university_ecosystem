@@ -16,7 +16,6 @@ const PUSH_EDUCATION_DISMISS_PREFIX = "ecosystem.push.education.dismissedAt:"
 const EVENT_REGISTRATION_PREFIX = "event:reg:"
 const EVENT_QR_PREFIX = "event:qr:"
 export const PUSH_TOPICS_KEY = "push:last_topics"
-export const ETAG_CACHE_STORAGE_KEY = "ue:etag-cache:v1"
 const PUSH_TOPICS_VERSION = 2
 // What removed features stored (releases up to 1.0.1): the last Spotify track and
 // the buffers of the live push pop-ups. Nothing writes these now, so they are
@@ -70,7 +69,6 @@ const LOCAL_STORAGE_FAMILIES: readonly LocalFamily[] = [
   { prefix: RECENT_SEARCHES_KEY, isOwnedBy: (key, owner) => key === recentSearchesKey(owner) },
   { prefix: BOOKMARKS_KEY, isOwnedBy: (key, owner) => key === bookmarksKey(owner) },
   ...RETIRED_KEY_PREFIXES.map((prefix) => ({ prefix, isOwnedBy: () => false })),
-  { prefix: ETAG_CACHE_STORAGE_KEY, isOwnedBy: () => false },
   {
     prefix: NEWS_LIST_ACCOUNT_PREFIX,
     isOwnedBy: (key, owner) => key.startsWith(newsListOwnerPrefix(owner)),
