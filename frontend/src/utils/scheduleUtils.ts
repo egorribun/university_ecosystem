@@ -74,10 +74,10 @@ export const weekStartParity = (weekStart: number) => {
   return calendarDateParity(monday.getUTCFullYear(), monday.getUTCMonth(), monday.getUTCDate())
 }
 
-/** Whether `offset` weeks from `today` gives a representable calendar week. */
-export const isValidWeekOffset = (offset: number, today: Date = new Date()): boolean => {
+/** Whether `offset` weeks from today is a representable calendar week. */
+export const isValidWeekOffset = (offset: number): boolean => {
   if (!Number.isSafeInteger(offset)) return false
-  const weekStart = offsetWeekStart(today, offset)
+  const weekStart = offsetWeekStart(new Date(), offset)
   const monday = new Date(weekStart)
   const sunday = new Date(weekStart + 6 * DAY_MS)
   return (

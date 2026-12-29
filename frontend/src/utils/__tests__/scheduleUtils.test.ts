@@ -157,33 +157,36 @@ describe("calendar weeks", () => {
 })
 
 describe("isValidWeekOffset", () => {
-  const today = new Date(2026, 5, 15)
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 5, 15, 12, 0, 0))
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
 
   it("accepts representable week offsets including the representable boundaries", () => {
     for (const offset of [0, 1, -1, 52, -52, 100, 14282767, -14288619]) {
-      expect(isValidWeekOffset(offset, today)).toBe(true)
+      expect(isValidWeekOffset(offset)).toBe(true)
     }
-  })
-
-  it("uses today as the default reference date", () => {
-    expect(isValidWeekOffset(0)).toBe(true)
   })
 
   it("rejects offsets that are not safe integers", () => {
     for (const offset of [1.5, Number.NaN, Number.POSITIVE_INFINITY, 1e20]) {
-      expect(isValidWeekOffset(offset, today)).toBe(false)
+      expect(isValidWeekOffset(offset)).toBe(false)
     }
   })
 
   it("rejects offsets outside the representable calendar range", () => {
-    expect(isValidWeekOffset(99_999_999_999, today)).toBe(false)
-    expect(isValidWeekOffset(-99_999_999_999, today)).toBe(false)
-    expect(isValidWeekOffset(20_000_000, today)).toBe(false)
+    expect(isValidWeekOffset(99_999_999_999)).toBe(false)
+    expect(isValidWeekOffset(-99_999_999_999)).toBe(false)
+    expect(isValidWeekOffset(20_000_000)).toBe(false)
     // Monday is valid, Sunday overflows Date range.
-    expect(isValidWeekOffset(14282768, today)).toBe(false)
+    expect(isValidWeekOffset(14282768)).toBe(false)
     // Monday overflows Date range, Sunday is valid.
-    expect(isValidWeekOffset(-14288660, today)).toBe(false)
+    expect(isValidWeekOffset(-14288660)).toBe(false)
     // Monday and Sunday are valid, ISO year start overflows Date range.
-    expect(isValidWeekOffset(-14288659, today)).toBe(false)
+    expect(isValidWeekOffset(-14288659)).toBe(false)
   })
 })
