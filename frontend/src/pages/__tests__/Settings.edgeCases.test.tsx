@@ -267,8 +267,13 @@ describe("Settings page edge cases", () => {
     expect(toast).toHaveTextContent("Profile saved")
     expect(toast).toHaveAttribute("aria-live", "off")
     // The page anchors its toast bottom-right; the other anchors choose other classes.
-    expect(toast.parentElement).toHaveClass("right-8", "md:bottom-8")
-    expect(toast.parentElement).not.toHaveClass("left-8", "top-1/2")
+    expect(toast.parentElement).toHaveClass(
+      "right-4",
+      "sm:right-8",
+      "max-w-[calc(100vw-2rem)]",
+      "md:bottom-8"
+    )
+    expect(toast.parentElement).not.toHaveClass("left-4", "sm:left-8", "top-1/2")
   })
 
   it("renders a panel's failure report as an assertive alert without silencing aria-live", async () => {

@@ -55,6 +55,8 @@ function deleteMutationScope(userId: string): MutationScope {
 const isStepUpError = (error: unknown): boolean =>
   isAxiosError(error) && error.response?.status === 428
 
+const userDisplayName = (user: AdminUser) => user.full_name?.trim() || user.email
+
 /**
  * AdminUsersFeature — orchestrator.
  *
@@ -87,18 +89,20 @@ export function AdminUsersFeature() {
   const { dialogId, openStepUpFor, closeStepUp, completeStepUp } = useStepUpAction()
   const actingUserId = userContext?.id
   const { t } = useTranslation("admin")
-  const [userToDelete, setUserToDelete] = useState<string | null>(null)
+  const [userToDelete, setUserToDelete] = useState<AdminUser | null>(null)
+  const [confirmDeleteName, setConfirmDeleteName] = useState("")
   const [deletingMutationScope, setDeletingMutationScope] = useState<MutationScope | null>(null)
   const [mutationErrors, setMutationErrors] = useState<Map<MutationScope, true>>(() => new Map())
   const latestMutationRequestIds = useRef(new Map<MutationScope, number>())
   const nextMutationRequestId = useRef(0)
   const isDeleting =
-    userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete)
+    userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete.id)
 
   useEffect(() => {
     latestMutationRequestIds.current.clear()
     setMutationErrors(new Map())
     setUserToDelete(null)
+    setConfirmDeleteName("")
     setDeletingMutationScope(null)
   }, [actingUserId])
 
@@ -145,6 +149,7 @@ export function AdminUsersFeature() {
       const nextGroup = groupId || null
       try {
         await api.patch(`/users/${userId}`, { group_id: nextGroup })
+        if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
@@ -161,8 +166,9 @@ export function AdminUsersFeature() {
     [beginMutation, openStepUpFor, queryClient, reportMutationError]
   )
 
-  const handleDelete = useCallback((userId: string) => {
-    setUserToDelete(userId)
+  const handleDelete = useCallback((user: AdminUser) => {
+    setConfirmDeleteName(userDisplayName(user))
+    setUserToDelete(user)
   }, [])
 
   const executeDelete = useCallback(
@@ -174,14 +180,14 @@ export function AdminUsersFeature() {
         await api.delete(`/users/${userId}`)
         if (latestMutationRequestIds.current.get(scope) !== requestId) return
         void invalidateAllAdminUsers(queryClient)
-        setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+        setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
       } catch (error) {
         if (!options?.skipStepUp && isStepUpError(error)) {
           // The deletion was already confirmed: close that dialog, verify MFA,
           // then send it once more without asking again. A late refusal of a
           // previous administrator must not close the dialog now open.
           if (latestMutationRequestIds.current.get(scope) === requestId) {
-            setUserToDelete((currentUserId) => (currentUserId === userId ? null : currentUserId))
+            setUserToDelete((currentUser) => (currentUser?.id === userId ? null : currentUser))
             openStepUpFor(() => executeDelete(userId, { skipStepUp: true }))
           }
           return
@@ -215,11 +221,12 @@ export function AdminUsersFeature() {
     () => [
       {
         accessorKey: "avatar_url",
+        enableSorting: false,
         header: t("users.table.avatar"),
         cell: ({ row }) => (
           <Avatar
             src={buildAvatarUrl(row.original.avatar_url, row.original.id)}
-            alt={row.original.full_name}
+            alt={userDisplayName(row.original)}
             className="h-10 w-10"
           />
         ),
@@ -230,7 +237,7 @@ export function AdminUsersFeature() {
           <DataTableColumnHeader column={column} title={t("users.table.fullName")} />
         ),
         cell: ({ row }) => (
-          <div className="font-medium text-text-primary">{row.getValue("full_name")}</div>
+          <div className="font-medium text-text-primary">{userDisplayName(row.original)}</div>
         ),
       },
       {
@@ -242,6 +249,7 @@ export function AdminUsersFeature() {
       },
       {
         accessorKey: "role",
+        enableSorting: false,
         header: t("users.table.role"),
         cell: ({ row }) => (
           <span className={roleBadgeClassName}>{roleOptions[row.original.role]}</span>
@@ -249,6 +257,7 @@ export function AdminUsersFeature() {
       },
       {
         accessorKey: "group_id",
+        enableSorting: false,
         header: t("users.table.group"),
         cell: ({ row }) => {
           const user = row.original
@@ -260,7 +269,7 @@ export function AdminUsersFeature() {
               onChange={(event) => void handleGroupChange(user.id, event.target.value)}
               disabled={groupsUnavailable}
               className={selectClassName}
-              aria-label={t("users.table.groupFor", { name: user.full_name })}
+              aria-label={t("users.table.groupFor", { name: userDisplayName(user) })}
             >
               <option value="">-</option>
               {groupsUnavailable && user.group_id ? (
@@ -284,10 +293,10 @@ export function AdminUsersFeature() {
             <div className="text-right">
               <button
                 type="button"
-                onClick={() => void handleDelete(row.original.id)}
+                onClick={() => void handleDelete(row.original)}
                 className={deleteButtonClassName}
-                aria-label={t("users.table.deleteUser")}
-                title={t("users.table.deleteUser")}
+                aria-label={t("users.table.deleteUserFor", { name: userDisplayName(row.original) })}
+                title={t("users.table.deleteUserFor", { name: userDisplayName(row.original) })}
               >
                 <Trash2 className="h-5 w-5" aria-hidden="true" />
               </button>
@@ -375,7 +384,12 @@ export function AdminUsersFeature() {
             <>
               {/* Desktop Table - Hidden on mobile, valid since we have cards for mobile */}
               <div className="hidden md:block">
-                <DataTable columns={columns} data={users} />
+                <DataTable
+                  columns={columns}
+                  data={users}
+                  autoResetPageIndex={false}
+                  resetKey={JSON.stringify(debouncedFilters)}
+                />
               </div>
 
               {/* Mobile Cards */}
@@ -392,16 +406,16 @@ export function AdminUsersFeature() {
                   >
                     <Avatar
                       src={buildAvatarUrl(user.avatar_url, user.id)}
-                      alt={user.full_name}
+                      alt={userDisplayName(user)}
                       className="h-12 w-12"
                     />
                     <div className="flex flex-1 flex-col min-w-0 pr-11">
                       {/* A truncated value stays readable on hover. */}
                       <h3
                         className="truncate text-sm font-medium text-text-primary"
-                        title={user.full_name}
+                        title={userDisplayName(user)}
                       >
-                        {user.full_name}
+                        {userDisplayName(user)}
                       </h3>
                       <p className="truncate text-sm text-text-secondary" title={user.email}>
                         {user.email}
@@ -416,7 +430,7 @@ export function AdminUsersFeature() {
                             }
                             disabled={groupsUnavailable}
                             className={cn(selectClassName, "max-w-full min-w-0")}
-                            aria-label={t("users.table.groupFor", { name: user.full_name })}
+                            aria-label={t("users.table.groupFor", { name: userDisplayName(user) })}
                           >
                             <option value="">-</option>
                             {groupsUnavailable && user.group_id ? (
@@ -436,10 +450,10 @@ export function AdminUsersFeature() {
                     {user.id !== userContext?.id && (
                       <button
                         type="button"
-                        onClick={() => void handleDelete(user.id)}
+                        onClick={() => void handleDelete(user)}
                         className={cn(deleteButtonClassName, "absolute top-3 right-3")}
-                        aria-label={t("users.table.deleteUser")}
-                        title={t("users.table.deleteUser")}
+                        aria-label={t("users.table.deleteUserFor", { name: userDisplayName(user) })}
+                        title={t("users.table.deleteUserFor", { name: userDisplayName(user) })}
                       >
                         <Trash2 className="h-5 w-5" aria-hidden="true" />
                       </button>
@@ -470,17 +484,21 @@ export function AdminUsersFeature() {
             </>
           )}
 
-          <TeacherLinksCard />
+          <TeacherLinksCard key={actingUserId ?? "none"} />
         </div>
       </div>
       <ConfirmDialog
         open={userToDelete !== null}
         title={t("users.confirmDelete")}
-        message={t("users.confirmDeleteDescription")}
+        message={t("users.confirmDeleteDescription", {
+          name: userToDelete ? userDisplayName(userToDelete) : confirmDeleteName,
+        })}
         confirmText={t("common:buttons.delete")}
         cancelText={t("common:buttons.cancel")}
         variant="danger"
-        onConfirm={() => void executeDelete(userToDelete!)}
+        onConfirm={() => {
+          if (userToDelete) void executeDelete(userToDelete.id)
+        }}
         onCancel={() => setUserToDelete(null)}
         isLoading={isDeleting}
       />

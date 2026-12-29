@@ -100,4 +100,46 @@ describe("DataTable and DataTableColumnHeader behavior", () => {
       expect(zeroColCell).toHaveTextContent("No results.")
     })
   })
+
+  it("resets pagination to page 1 when sorting changes with autoResetPageIndex disabled", async () => {
+    const user = userEvent.setup()
+    const sortableColumns: DataTableColumnDef<StudentRow>[] = [
+      { accessorKey: "name", header: "Name" },
+      {
+        accessorKey: "score",
+        header: ({ column }) => <DataTableColumnHeader column={column} title="Score" />,
+      },
+    ]
+    const sortableData: StudentRow[] = Array.from({ length: 25 }, (_, index) => ({
+      id: `${index + 1}`,
+      name: `Student ${String(25 - index).padStart(2, "0")}`,
+      score: ((index * 7 + 10) % 25) + 1,
+      notes: `Note ${index + 1}`,
+    }))
+
+    renderWithOnDemandCommonI18n(
+      <DataTable columns={sortableColumns} data={sortableData} autoResetPageIndex={false} />
+    )
+
+    expect(await screen.findByText("Page 1 of 3")).toBeInTheDocument()
+    const body = screen.getByRole("table").querySelector("tbody")!
+    expect(within(body).getAllByRole("row")[0]!).toHaveTextContent("Student 25")
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }))
+    expect(screen.getByText("Page 2 of 3")).toBeInTheDocument()
+    const pageTwoRows = within(body).getAllByRole("row")
+    expect(pageTwoRows).toHaveLength(10)
+    expect(pageTwoRows[0]!).toHaveTextContent("Student 15")
+    expect(within(body).queryByText("Student 05")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Score, not sorted" }))
+    expect(screen.getByRole("button", { name: "Score, sorted ascending" })).toBeInTheDocument()
+    await waitFor(() => {
+      expect(screen.getByText("Page 1 of 3")).toBeInTheDocument()
+    })
+    const sortedRows = within(body).getAllByRole("row")
+    expect(sortedRows).toHaveLength(10)
+    const firstSortedCells = within(sortedRows[0]!).getAllByRole("cell")
+    expect(firstSortedCells.map((cell) => cell.textContent)).toEqual(["Student 05", "1"])
+  })
 })

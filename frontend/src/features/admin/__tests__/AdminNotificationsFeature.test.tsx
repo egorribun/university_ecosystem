@@ -1,5 +1,6 @@
 import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
+import { AxiosError, AxiosHeaders } from "axios"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -39,6 +40,16 @@ const sampleTopics: Topics = {
 }
 
 const activeClients: QueryClient[] = []
+
+function makeStructuredAxiosError(status: number, errorCode: string, message: string): AxiosError {
+  return new AxiosError("Request failed", "ERR_BAD_REQUEST", undefined, undefined, {
+    data: { detail: { error: errorCode, message } },
+    status,
+    statusText: message,
+    headers: new AxiosHeaders(),
+    config: { headers: new AxiosHeaders() },
+  })
+}
 
 function renderFeature(queryClient = createTestQueryClient(), preloadedNamespaces: string[] = []) {
   activeClients.push(queryClient)
@@ -181,5 +192,55 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
 
     await user.type(userIdInput, "2")
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
+  })
+
+  it("shows structured Axios error detail messages when loading or saving topics fails", async () => {
+    vi.mocked(fetchAdminUserTopics)
+      .mockRejectedValueOnce(makeStructuredAxiosError(404, "user_not_found", "User not found"))
+      .mockResolvedValueOnce(sampleTopics)
+    vi.mocked(updateAdminUserTopics).mockRejectedValueOnce(
+      makeStructuredAxiosError(422, "invalid_topic", "Topic is not allowed")
+    )
+
+    const { user } = renderFeature()
+
+    const input = screen.getByRole("textbox", { name: "User ID" })
+    await user.click(input)
+    await user.paste(sampleTopics.user_id)
+    await user.click(screen.getByRole("button", { name: "Load topics" }))
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("User not found")
+
+    await user.click(screen.getByRole("button", { name: "Load topics" }))
+    const saveButton = await screen.findByRole("button", { name: "Save topics" })
+    await user.click(saveButton)
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Topic is not allowed")
+  })
+
+  it("shows localized fallback alerts instead of raw non-Axios Error messages", async () => {
+    vi.mocked(fetchAdminUserTopics)
+      .mockRejectedValueOnce(new Error("Invalid API response..."))
+      .mockResolvedValueOnce(sampleTopics)
+    vi.mocked(updateAdminUserTopics).mockRejectedValueOnce(new Error("Invalid API response..."))
+
+    const { user } = renderFeature()
+
+    const input = screen.getByRole("textbox", { name: "User ID" })
+    await user.click(input)
+    await user.paste(sampleTopics.user_id)
+    await user.click(screen.getByRole("button", { name: "Load topics" }))
+
+    const loadAlert = await screen.findByRole("alert")
+    expect(loadAlert).toHaveTextContent(enAdmin.notifications.topics.loadError)
+    expect(loadAlert).not.toHaveTextContent("Invalid API response...")
+
+    await user.click(screen.getByRole("button", { name: "Load topics" }))
+    const saveButton = await screen.findByRole("button", { name: "Save topics" })
+    await user.click(saveButton)
+
+    const saveAlert = await screen.findByRole("alert")
+    expect(saveAlert).toHaveTextContent(enAdmin.notifications.topics.saveError)
+    expect(saveAlert).not.toHaveTextContent("Invalid API response...")
   })
 })

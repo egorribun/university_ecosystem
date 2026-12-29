@@ -12,13 +12,12 @@ import { NOTIFICATION_TOPIC_LABEL_KEYS, normalizeNotificationTopic } from "@/not
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
-    const detail = error.response?.data as { detail?: unknown } | undefined
-    const message = detail && typeof detail.detail === "string" ? detail.detail : undefined
-    // The transport's own message is English and names no cause.
-    return message || fallback
-  }
-  if (error instanceof Error && error.message) {
-    return error.message
+    const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+    if (typeof detail === "string" && detail) return detail
+    if (detail && typeof detail === "object") {
+      const message = (detail as { message?: unknown }).message
+      if (typeof message === "string" && message) return message
+    }
   }
   return fallback
 }
