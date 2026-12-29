@@ -29,12 +29,8 @@ def _set_stats_headers(
     # The private cache is browser-local, not account-local.
     _ensure_vary_headers(response, "Accept-Language", "Cookie", "Authorization")
     response.headers["Content-Language"] = locale
-    # P3-fix (audit 2026-02-26): compute Cache-Control lazily so that unit tests
-    # that override settings.stats_cache_ttl_seconds see the correct value instead
-    # of the import-time snapshot.
-    response.headers["Cache-Control"] = (
-        f"private, max-age={settings.stats_cache_ttl_seconds}"
-    )
+    # Stats responses must be revalidated so clients do not serve stale cached data.
+    response.headers["Cache-Control"] = "private, no-cache"
     if etag:
         response.headers["ETag"] = format_etag(etag)
 
