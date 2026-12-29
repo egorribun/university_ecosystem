@@ -105,7 +105,7 @@ function renderSchedule(
   activeClient = client
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
   for (const [groupId, lessons] of Object.entries(lessonsByGroup)) {
-    client.setQueryData(pageScheduleQueryOptions(groupId).queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions(groupId, false, "en").queryKey, lessons)
   }
   const i18n = createSyncI18n(
     { en: { schedule: enSchedule, common: enCommon } },
@@ -251,7 +251,7 @@ describe("Schedule delete rollback", () => {
     })
 
     act(() => {
-      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id).queryKey, [lesson2])
+      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey, [lesson2])
       fireEvent.click(confirmButton)
     })
 
@@ -344,9 +344,10 @@ describe("Schedule delete rollback", () => {
     await expectDeleteErrorAlert()
     expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
     expect(within(timetable()).queryByText("Linear Algebra")).not.toBeInTheDocument()
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
   })
 
   it("invalidates original group and own lessons when delete succeeds after switch", async () => {
@@ -389,12 +390,14 @@ describe("Schedule delete rollback", () => {
       ).toBe(true)
     })
     expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_2.id).queryKey)?.isInvalidated).toBe(
-      false
-    )
-    expect(client.getQueryState(pageScheduleQueryOptions(GROUP_1.id).queryKey)?.isInvalidated).toBe(
-      true
-    )
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_2.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(false)
+    expect(
+      client.getQueryState(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
+        ?.isInvalidated
+    ).toBe(true)
     expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
 
     fireEvent.click(screen.getByRole("combobox", { name: enSchedule.form.groupLabel }))
@@ -414,7 +417,7 @@ describe("Schedule delete rollback", () => {
     })
 
     act(() => {
-      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id).queryKey, [lesson2])
+      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey, [lesson2])
       fireEvent.click(confirmButton)
     })
 
@@ -432,7 +435,10 @@ describe("Schedule delete rollback", () => {
     expect(within(timetable()).queryByText("Linear Algebra")).not.toBeInTheDocument()
 
     act(() => {
-      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id).queryKey, [lesson1, lesson2])
+      client.setQueryData(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey, [
+        lesson1,
+        lesson2,
+      ])
     })
     await waitFor(() => {
       expect(within(timetable()).getAllByText("Linear Algebra")).toHaveLength(1)
@@ -490,7 +496,7 @@ describe("Schedule delete rollback", () => {
     expect(within(timetable()).queryByText("Quantum Mechanics")).not.toBeInTheDocument()
     expect(
       client
-        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP_1.id).queryKey)
+        .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
         ?.map((lesson) => lesson.id)
     ).toEqual(["lesson-1", "lesson-3"])
   })

@@ -122,7 +122,7 @@ function campusBoundaryClient(groupId: string): QueryClient {
     },
   ]
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Campus" }])
-  client.setQueryData(pageScheduleQueryOptions(groupId).queryKey, lessons)
+  client.setQueryData(pageScheduleQueryOptions(groupId, false, "en").queryKey, lessons)
   setAuthFixture({
     id: "campus-fixture-user",
     role: "student",
@@ -149,7 +149,7 @@ describe("useScheduleData (factory integration)", () => {
     const second = { id: "owner-b", role: "student", group_id: "group-b" } as UserState
     const client = createQueryClient()
     setAuthFixture(first)
-    const oldKey = pageScheduleQueryOptions("group-a").queryKey
+    const oldKey = pageScheduleQueryOptions("group-a", false, "en").queryKey
     const oldLesson = {
       id: "old-lesson",
       group_id: "group-a",
@@ -215,7 +215,7 @@ describe("useScheduleData (factory integration)", () => {
     const client = createQueryClient()
     setAuthFixture(first)
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-a").queryKey, [firstLesson])
+    client.setQueryData(pageScheduleQueryOptions("group-a", false, "en").queryKey, [firstLesson])
     apiGetMock.mockImplementation(async (url) => {
       if (url === "/groups") return { data: groups } as never
       if (url === "/schedule/group-b") return { data: [secondLesson] } as never
@@ -242,7 +242,7 @@ describe("useScheduleData (factory integration)", () => {
     const teacher = { id: "owner-a", role: "teacher" } as UserState
     const client = createQueryClient()
     setAuthFixture(teacher)
-    const oldKey = pageScheduleQueryOptions("group-a").queryKey
+    const oldKey = pageScheduleQueryOptions("group-a", false, "en").queryKey
     const oldLesson = {
       id: "old-lesson",
       group_id: "group-a",
@@ -551,7 +551,7 @@ describe("useScheduleData (factory integration)", () => {
   it("preserves an explicitly cleared selection until group data changes", async () => {
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: "group-1", name: "Group 1" }])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
     setAuthFixture({ id: "u1", role: "student", group_id: "group-1" } as UserState)
 
     const { result } = renderHook(() => useScheduleData(), { wrapper: wrapper(client) })
@@ -573,8 +573,8 @@ describe("useScheduleData (factory integration)", () => {
       { id: "group-1", name: "Group 1" },
       { id: "group-2", name: "Group 2" },
     ])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2", false, "en").queryKey, [])
     setAuthFixture({ id: "u1", role: "student", group_id: "group-1" } as UserState)
     const { result, rerender } = renderHook(() => useScheduleData(), { wrapper: wrapper(client) })
 
@@ -593,8 +593,8 @@ describe("useScheduleData (factory integration)", () => {
       { id: "group-1", name: "Group 1" },
       { id: "group-2", name: "Group 2" },
     ])
-    client.setQueryData(pageScheduleQueryOptions("group-1").queryKey, [])
-    client.setQueryData(pageScheduleQueryOptions("group-2").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-1", false, "en").queryKey, [])
+    client.setQueryData(pageScheduleQueryOptions("group-2", false, "en").queryKey, [])
     setAuthFixture({ id: "u1", role: "student", group_id: "group-1" } as UserState)
     const firstSelection: (string | null)[] = []
 
@@ -618,7 +618,7 @@ describe("useScheduleData (factory integration)", () => {
 
   it("schedule queryKey matches pageScheduleQueryOptions(groupId) shape", () => {
     const opts = pageScheduleQueryOptions("group-test")
-    expect(opts.queryKey).toEqual(["schedule", "group", "group-test"])
+    expect(opts.queryKey).toEqual(["schedule", "group", "group-test", "ru"])
   })
 
   it("groups queryKey shape preserved across factory refactor (cache identity)", () => {
@@ -663,7 +663,7 @@ describe("useScheduleData (factory integration)", () => {
       group_id: "group-A",
     })
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-A").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-A", false, "en").queryKey, lessons)
 
     // useAuth mirrors what AuthProvider would surface from /users/me on hydration.
     setAuthFixture({
@@ -753,7 +753,7 @@ describe("useScheduleData (factory integration)", () => {
     ] as unknown as Lesson[]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-object").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-object", false, "en").queryKey, lessons)
 
     setAuthFixture({
       id: "u-object",
@@ -776,14 +776,16 @@ describe("useScheduleData (factory integration)", () => {
         { ...lessons[0]!, id: "lesson-added", parity: "both" },
       ])
     })
-    expect(client.getQueryData(pageScheduleQueryOptions("group-object").queryKey)).toHaveLength(4)
+    expect(
+      client.getQueryData(pageScheduleQueryOptions("group-object", false, "en").queryKey)
+    ).toHaveLength(4)
 
     const invalidateQueries = vi.spyOn(client, "invalidateQueries")
     act(() => {
       result.current.refresh()
     })
     expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: pageScheduleQueryOptions("group-object").queryKey,
+      queryKey: pageScheduleQueryOptions("group-object", false, "en").queryKey,
     })
   })
 
@@ -808,7 +810,7 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Unrelated lesson",
     }
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Group" }])
     // These aliases force useScheduleData's real normalizeLessons callback to
     // canonicalize the cache value on each applyScheduleUpdate call.
@@ -873,7 +875,7 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Remove me",
     }
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Group" }])
     client.setQueryData(scheduleKey, [target, unrelated, removed])
     setAuthFixture({
@@ -928,7 +930,7 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Original",
     }
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Group" }])
     client.setQueryData(scheduleKey, [original])
     setAuthFixture({
@@ -978,7 +980,7 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Before save",
     }
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Group" }])
     client.setQueryData(scheduleKey, [original])
     setAuthFixture({
@@ -1015,7 +1017,7 @@ describe("useScheduleData (factory integration)", () => {
     } as never)
     await act(async () => {
       await client.fetchQuery({
-        ...pageScheduleQueryOptions(groupId),
+        ...pageScheduleQueryOptions(groupId, false, "en"),
         staleTime: 0,
         queryFn: async () => [{ ...optimistic }],
       })
@@ -1054,7 +1056,9 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Before save",
     })
     const client = newClient()
-    const scheduleKeys = groupIds.map((groupId) => pageScheduleQueryOptions(groupId).queryKey)
+    const scheduleKeys = groupIds.map(
+      (groupId) => pageScheduleQueryOptions(groupId, false, "en").queryKey
+    )
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [
       { id: groupIds[0], name: "Group A" },
       { id: groupIds[1], name: "Group B" },
@@ -1148,7 +1152,7 @@ describe("useScheduleData (factory integration)", () => {
       subject: "Original",
     }
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: groupId, name: "Group" }])
     client.setQueryData(scheduleKey, [original])
     setAuthFixture({
@@ -1212,7 +1216,7 @@ describe("useScheduleData (factory integration)", () => {
     ]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-defensive").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-defensive", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-defensive",
       role: "student",
@@ -1228,7 +1232,7 @@ describe("useScheduleData (factory integration)", () => {
       expect(result.current.rawSchedule).toHaveLength(2)
     })
 
-    const scheduleKey = pageScheduleQueryOptions("group-defensive").queryKey
+    const scheduleKey = pageScheduleQueryOptions("group-defensive", false, "en").queryKey
     client.setQueryData(scheduleKey, null)
     await waitFor(() => expect(result.current.rawSchedule).toEqual([]))
 
@@ -1269,13 +1273,15 @@ describe("useScheduleData (factory integration)", () => {
       },
     ]
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
     client.setQueryDefaults(scheduleKey, { initialData: lessons })
     setAuthFixture({ id: "u-scope-remove", role: "student", group_id: groupId } as UserState)
 
     const cache = client.getQueryCache()
-    const queryHash = client.defaultQueryOptions(pageScheduleQueryOptions(groupId)).queryHash
+    const queryHash = client.defaultQueryOptions(
+      pageScheduleQueryOptions(groupId, false, "en")
+    ).queryHash
     let matchingAddedEvents = 0
     let absentDuringAddedEvent = false
     const unsubscribe: (() => void) | undefined = cache.subscribe((event) => {
@@ -1329,7 +1335,7 @@ describe("useScheduleData (factory integration)", () => {
       },
     ]
     const client = newClient()
-    const scheduleKey = pageScheduleQueryOptions(groupId).queryKey
+    const scheduleKey = pageScheduleQueryOptions(groupId, false, "en").queryKey
     let structuralSharingCalls = 0
     client.setQueryDefaults(scheduleKey, {
       structuralSharing: (_oldData, newData) => {
@@ -1407,7 +1413,7 @@ describe("useScheduleData (factory integration)", () => {
     ] as unknown as Lesson[]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-falsy").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-falsy", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-falsy",
       role: "student",
@@ -1471,7 +1477,7 @@ describe("useScheduleData (factory integration)", () => {
     ]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-today").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-today", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-today",
       role: "student",
@@ -1521,7 +1527,7 @@ describe("useScheduleData (factory integration)", () => {
     ]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-even").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-even", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-even",
       role: "student",
@@ -1573,7 +1579,7 @@ describe("useScheduleData (factory integration)", () => {
     ]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-boundary").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-boundary", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-boundary",
       role: "student",
@@ -1626,7 +1632,7 @@ describe("useScheduleData (factory integration)", () => {
     ]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-cal").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-cal", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-cal",
       role: "student",
@@ -1662,7 +1668,7 @@ describe("useScheduleData (factory integration)", () => {
     ] as unknown as Lesson[]
     const client = newClient()
     client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
-    client.setQueryData(pageScheduleQueryOptions("group-nullish").queryKey, lessons)
+    client.setQueryData(pageScheduleQueryOptions("group-nullish", false, "en").queryKey, lessons)
     setAuthFixture({
       id: "u-nullish",
       role: "student",

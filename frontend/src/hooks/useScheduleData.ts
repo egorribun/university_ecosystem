@@ -224,9 +224,9 @@ export function useScheduleData() {
       activeGroupId == null
         ? null
         : anonymous
-          ? anonymousScheduleQueryKey(activeGroupId)
-          : scheduleQueryKey(activeGroupId),
-    [activeGroupId, anonymous]
+          ? ([...anonymousScheduleQueryKey(activeGroupId), translation.language] as const)
+          : ([...scheduleQueryKey(activeGroupId), translation.language] as const),
+    [activeGroupId, anonymous, translation.language]
   )
   const scheduleOptions = pageScheduleQueryOptions(activeGroupId, anonymous, translation.language)
   const scheduleQuery = useQuery({
