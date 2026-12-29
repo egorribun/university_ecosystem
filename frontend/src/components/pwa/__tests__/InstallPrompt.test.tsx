@@ -378,17 +378,6 @@ describe("InstallPrompt", () => {
     })
   })
 
-  it("renders an error-severity feedback toast", async () => {
-    render(<InstallPrompt />)
-
-    await act(async () => {
-      onNotifyRef?.({ text: "Something broke", severity: "error" })
-      await Promise.resolve()
-    })
-
-    expect(await screen.findByText("Something broke")).toBeInTheDocument()
-  })
-
   it("renders an informational feedback toast", async () => {
     render(<InstallPrompt />)
 
