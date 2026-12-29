@@ -19,6 +19,8 @@ logger = get_logger(__name__)
 # The WebSocket hub asks here whether a user may join a chat room.  The route
 # answers 403 for "not a participant", so a refused token must look different.
 ROOM_JOIN_CALLBACK_PATH = f"{API_V1_PREFIX}/chat/check-participant"
+# The hub reports who connected and disconnected here (docs/adr/ADR-067).
+PRESENCE_CALLBACK_PATH = f"{API_V1_PREFIX}/chat/presence-changes"
 
 
 def has_valid_internal_token(

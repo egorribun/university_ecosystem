@@ -61,6 +61,7 @@ func TestRouterMetricsNeitherReadAnUnsignedBodyNorLetTheClientNameSeries(t *test
 		request.Host = fmt.Sprintf("probe-host-%d.test", attempt)
 		response, err := gateway.Client().Do(request)
 		require.NoError(t, err)
+		require.NotNil(t, response)
 		require.NoError(t, response.Body.Close())
 	}
 

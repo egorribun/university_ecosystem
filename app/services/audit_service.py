@@ -12,7 +12,8 @@ import json
 import logging
 import threading
 import uuid
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections import Counter
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from enum import StrEnum
@@ -410,9 +411,14 @@ class AuditHeadProblem:
 class AuditChainReport:
     """What verifying the chains and their head marks found."""
 
-    # (event id, error) of the first bad record of every chain that does not verify.
+    # (event id, error) of the first bad record of every chain that does not
+    # verify, and every head mark at fault. Both are empty when the findings
+    # were only counted.
     chain_failures: tuple[tuple[str | None, str | None], ...]
     head_problems: tuple[AuditHeadProblem, ...]
+    # Chains that do not verify, and head marks at fault by reason.
+    broken_chains: int
+    head_faults: Mapping[AuditHeadFault, int]
     # Chains read.
     chains: int
     # Chains that have no mark yet; older than the marks, so not a fault.
@@ -422,7 +428,7 @@ class AuditChainReport:
 
     @property
     def is_valid(self) -> bool:
-        return not self.chain_failures and not self.head_problems
+        return not self.broken_chains and not self.head_faults
 
 
 @dataclass
@@ -431,6 +437,8 @@ class _ScannedChain:
 
     chain: ChainKey
     failure: tuple[str | None, str | None] | None = None
+    # False while only rows that name an actor and have no chain field were read.
+    chained: bool = False
     # The newest position written with a mark; None when no record says so.
     flagged: int | None = None
 
@@ -1600,6 +1608,8 @@ class SecureAuditService:
         fault.
         """
         for event in events:
+            if (event.sequence_number, event.prev_hash, event.hash) != (None,) * 3:
+                scanned.chained = True
             # A chained record whose signature scheme covers its metadata.
             metadata = getattr(event, "metadata_", None)
             if (
@@ -1668,8 +1678,12 @@ class SecureAuditService:
         db: AsyncDatabaseSession,
         aggregate_type: str | None,
         aggregate_id: str | None,
-    ) -> list[Any]:
-        """Head marks of chains with no record left: no page of the scan has them."""
+        batch_size: int,
+    ) -> AsyncIterator[Any]:
+        """Head marks of chains with no record left: no page of the scan has them.
+
+        Read page by page: a lost table of records leaves every mark here.
+        """
         records = (
             select(StoredEvent.id)
             .where(
@@ -1684,7 +1698,21 @@ class SecureAuditService:
             statement = statement.where(AuditChainHead.aggregate_type == aggregate_type)
         if aggregate_id is not None:
             statement = statement.where(AuditChainHead.aggregate_id == aggregate_id)
-        return list((await db.execute(statement)).all())
+        key = tuple_(AuditChainHead.aggregate_type, AuditChainHead.aggregate_id)
+        statement = statement.order_by(
+            AuditChainHead.aggregate_type, AuditChainHead.aggregate_id
+        ).limit(batch_size)
+        page = statement
+        while True:
+            rows = (await db.execute(page)).all()
+            for row in rows:
+                yield row
+            if len(rows) < batch_size:
+                return
+            last = rows[-1]
+            page = statement.where(
+                key > tuple_(literal(last.aggregate_type), literal(last.aggregate_id))
+            )
 
     async def verify_chains(
         self,
@@ -1693,45 +1721,65 @@ class SecureAuditService:
         aggregate_id: str | uuid.UUID | None = None,
         *,
         batch_size: int = 1000,
+        list_findings: bool = True,
     ) -> AuditChainReport:
-        """Verify the chains and every head mark, and report all head problems."""
+        """Verify the chains and every head mark, and report all head problems.
+
+        With ``list_findings=False`` the report holds counts only and nothing is
+        kept per faulty chain: after a replaced key every chain is faulty.
+        """
         chain_type = aggregate_type or None
         chain_id = str(aggregate_id) if aggregate_id else None
-        failures: dict[ChainKey, tuple[str | None, str | None]] = {}
-        problems: dict[ChainKey, AuditHeadProblem] = {}
-        chains = unmarked = behind = 0
+        failures: list[tuple[str | None, str | None]] = []
+        problems: list[AuditHeadProblem] = []
+        head_faults: Counter[AuditHeadFault] = Counter()
+        broken = chains = unmarked = behind = 0
 
         async for finished in self._scan_chains(db, chain_type, chain_id, batch_size):
             marks = await self._marks_of(db, [scanned.chain for scanned in finished])
             for scanned in finished:
                 chains += 1
                 if scanned.failure is not None:
-                    failures[scanned.chain] = scanned.failure
+                    broken += 1
+                    if list_findings:
+                        failures.append(scanned.failure)
                 mark = marks.get(scanned.chain)
+                problem: AuditHeadProblem | None = None
                 if mark is None:
                     if scanned.flagged is None:
                         unmarked += 1
                     else:
-                        problems[scanned.chain] = AuditHeadProblem(
+                        problem = AuditHeadProblem(
                             scanned.chain,
                             AuditHeadFault.MISSING,
                             "the head mark is missing, although the chain holds"
                             " records that were written with one",
                         )
-                    continue
-                problem = self._head_problem(mark, scanned.flagged or 0)
+                elif scanned.chained:
+                    # Otherwise its mark is one of those without records, below.
+                    problem = self._head_problem(mark, scanned.flagged or 0)
+                    if problem is None and mark.newest > mark.last_sequence:
+                        behind += 1
                 if problem is not None:
-                    problems[scanned.chain] = problem
-                elif mark.newest > mark.last_sequence:
-                    behind += 1
+                    head_faults[problem.fault] += 1
+                    if list_findings:
+                        problems.append(problem)
 
-        unmet = await self._marks_without_records(db, chain_type, chain_id)
-        found = (self._head_problem(mark, 0) for mark in unmet)
-        problems.update((problem.chain, problem) for problem in found if problem)
+        unmet = self._marks_without_records(
+            db, chain_type, chain_id, max(1, batch_size)
+        )
+        async for mark in unmet:
+            problem = self._head_problem(mark, 0)
+            if problem is not None:
+                head_faults[problem.fault] += 1
+                if list_findings:
+                    problems.append(problem)
 
         return AuditChainReport(
-            chain_failures=tuple(failures.values()),
-            head_problems=tuple(problems[chain] for chain in sorted(problems)),
+            chain_failures=tuple(failures),
+            head_problems=tuple(sorted(problems, key=lambda found: found.chain)),
+            broken_chains=broken,
+            head_faults=dict(head_faults),
             chains=chains,
             unmarked=unmarked,
             behind=behind,

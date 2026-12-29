@@ -6,9 +6,6 @@ from pathlib import Path
 from pydantic import AliasChoices, Field, field_validator
 
 from app.core.chat_constants import CHAT_MAX_MESSAGE_LENGTH as CHAT_MAX_MESSAGE_LENGTH
-from app.core.chat_constants import (
-    CHAT_MAX_WEBSOCKET_FRAME_BYTES as CHAT_MAX_WEBSOCKET_FRAME_BYTES,
-)
 from app.core.storage_urls import (
     DEFAULT_STATIC_STORAGE_ORIGIN,
     validate_static_storage_origin,

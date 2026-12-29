@@ -687,8 +687,8 @@ async def test_one_page_holds_a_thousand_rows_by_default(
 
     await signer.verify_chain_integrity(SimpleNamespace(execute=execute))
 
-    # A page of records, then the marks of chains that no page could hold.
-    assert [list(s.compile().params.values()) for s in statements] == [[1000], []]
+    # A page of records, then a page of the marks of chains that no page could hold.
+    assert [list(s.compile().params.values()) for s in statements] == [[1000], [1000]]
 
 
 # --- writing into the chain ---------------------------------------------------

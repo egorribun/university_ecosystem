@@ -879,3 +879,98 @@ async def test_on_postgresql_a_mark_is_written_as_an_upsert(
 
     (statement,) = database.statements
     assert "ON CONFLICT (aggregate_type, aggregate_id) DO UPDATE SET" in statement
+
+
+@pytest.mark.parametrize("batch_size", [1, 2, 1000])
+async def test_counting_finds_what_listing_finds(
+    db_session, signer: SecureAuditService, batch_size: int
+) -> None:
+    names = ("cut", "gone-a", "gone-b", "stripped", "unmarked", "rewound", "tampered")
+    written = {
+        name: await _write(signer, db_session, 2, chain=("grade", name))
+        for name in (*names, "intact")
+    }
+    await _remove(db_session, written["cut"][-1])
+    await _remove(db_session, *written["gone-a"], *written["gone-b"])
+    await db_session.execute(
+        update(StoredEvent)
+        .where(StoredEvent.aggregate_id == "stripped")
+        .values(sequence_number=None, prev_hash=None, hash=None)
+    )
+    await db_session.execute(
+        delete(AuditChainHead).where(AuditChainHead.aggregate_id == "unmarked")
+    )
+    first = written["rewound"][0]
+    await _set_mark(
+        db_session,
+        ("grade", "rewound"),
+        last_sequence=1,
+        last_hash=first.hash,
+        signature=signer._head_signature(("grade", "rewound"), (1, first.hash)),
+    )
+    await db_session.execute(
+        update(StoredEvent)
+        .where(StoredEvent.id == written["tampered"][0].id)
+        .values(payload={"score": 100})
+    )
+    db_session.expire_all()
+
+    listed = await signer.verify_chains(db_session, batch_size=batch_size)
+    counted = await signer.verify_chains(
+        db_session, batch_size=batch_size, list_findings=False
+    )
+
+    assert (counted.chain_failures, counted.head_problems) == ((), ())
+    # The stripped chain and the tampered one.
+    assert counted.broken_chains == listed.broken_chains == len(listed.chain_failures)
+    assert counted.broken_chains == 2
+    assert [(p.chain[1], p.fault) for p in listed.head_problems] == [
+        ("cut", AuditHeadFault.SHORTENED),
+        ("gone-a", AuditHeadFault.SHORTENED),
+        ("gone-b", AuditHeadFault.SHORTENED),
+        ("rewound", AuditHeadFault.OUTDATED),
+        ("stripped", AuditHeadFault.SHORTENED),
+        ("unmarked", AuditHeadFault.MISSING),
+    ]
+    assert (
+        counted.head_faults
+        == listed.head_faults
+        == {
+            AuditHeadFault.SHORTENED: 4,
+            AuditHeadFault.OUTDATED: 1,
+            AuditHeadFault.MISSING: 1,
+        }
+    )
+    assert (counted.chains, counted.unmarked, counted.behind) == (
+        listed.chains,
+        listed.unmarked,
+        listed.behind,
+    )
+    assert not counted.is_valid
+
+
+async def test_marks_without_records_are_read_page_by_page(
+    db_session, signer: SecureAuditService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A lost table of records leaves every mark without one."""
+    for name in ("a", "b", "c"):
+        await _remove(
+            db_session, *await _write(signer, db_session, chain=("grade", name))
+        )
+    pages: list[int] = []
+    execute = db_session.execute
+
+    async def measured(statement):
+        result = await execute(statement)
+        if statement.column_descriptions[0]["entity"] is not AuditChainHead:
+            return result
+        rows = result.all()
+        pages.append(len(rows))
+        return SimpleNamespace(all=lambda: rows)
+
+    monkeypatch.setattr(db_session, "execute", measured)
+
+    report = await signer.verify_chains(db_session, batch_size=2, list_findings=False)
+
+    assert report.head_faults == {AuditHeadFault.SHORTENED: 3}
+    assert pages == [2, 1]

@@ -328,8 +328,11 @@ class ChatQueryService:
             else {}
         )
 
+        # Presence is for people who share a chat: a sender who left or was
+        # removed gets no status here.
         presence_map = await build_presence_map(
-            {msg.sender_id for msg in messages}, db=self.session
+            participant_ids.intersection(msg.sender_id for msg in messages),
+            db=self.session,
         )
 
         response_items = [

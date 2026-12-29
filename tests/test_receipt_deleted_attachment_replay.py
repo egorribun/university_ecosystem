@@ -45,7 +45,6 @@ async def test_receipt_replay_preserves_only_live_message_attachments(
     dispatcher.repository = SimpleNamespace(
         get_message_by_id=AsyncMock(return_value=message)
     )
-    monkeypatch.setattr(COMMAND_SERVICE.ws_manager, "is_online", lambda _: False)
 
     response = await dispatcher._send_receipt_response(
         chat_id,

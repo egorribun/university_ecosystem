@@ -125,6 +125,16 @@ export const chatApi = {
     return response.data
   },
 
+  /**
+   * The chat as the server holds it now. For an ordinary read the service worker
+   * answers from its cache when the network is slow; this one is never cached.
+   */
+  getCurrentChat: async (chatId: string): Promise<Chat> => {
+    const url = `/chats/${encodePathIdentifier(chatId)}`
+    const response = await client.get<Chat>(url, { headers: { "Cache-Control": "no-store" } })
+    return response.data
+  },
+
   createChat: async (participantId: string) => {
     const response = await client.post<Chat>("/chats", {
       participant_id: participantId,

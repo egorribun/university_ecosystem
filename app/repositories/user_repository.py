@@ -745,6 +745,13 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         await self.db.execute(
             delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
         )
+        # A group of which this account was the last member goes with its history,
+        # in the transaction of the erasure. Imported here as above.
+        from app.services.chat.group_deletion import (
+            delete_groups_left_by_erased_account,
+        )
+
+        await delete_groups_left_by_erased_account(self.db, user_id)
 
     # Hard-cap at 200. The old default of 2000 was an
     # OOM risk — a single GDPR export call could return multi-MB payloads.

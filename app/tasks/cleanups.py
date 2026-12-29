@@ -1,5 +1,6 @@
 from app.core.config import settings
 from app.core.nats_broker import broker
+from app.services.chat.group_deletion import delete_abandoned_group_chats
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
 from app.services.event_image_cleanup import cleanup_orphan_event_images
 from app.services.mfa_challenge_cleanup import cleanup_stale_mfa_challenges
@@ -72,3 +73,5 @@ async def cleanup_privacy_artifacts_task() -> None:
         interval_seconds=settings.privacy_cleanup_interval_seconds,
     )
     await cleanup_privacy_artifacts(config=config)
+    # Messages and files of a group that nobody can open any more.
+    await delete_abandoned_group_chats()

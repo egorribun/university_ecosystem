@@ -15,7 +15,7 @@ from app.core.lifespan import (
     _start_quarantine_retention_worker,
     _startup_background_workers,
     _startup_database_and_di,
-    _startup_websocket_and_flags,
+    _startup_feature_flags,
     _validate_di_container,
     _verify_database_readiness,
     lifespan,
@@ -38,24 +38,13 @@ async def test_startup_database_and_di_initializes_the_database_and_broker() -> 
 
 
 @pytest.mark.asyncio
-async def test_startup_websocket_and_flags() -> None:
-    app = FastAPI()
-    with (
-        patch("app.api.ws.connection_manager.ConnectionManager") as mock_cm_class,
-        patch(
-            "app.api.ws.presence.start_presence_pubsub", new_callable=AsyncMock
-        ) as mock_pubsub,
-        patch(
-            "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
-        ) as mock_flags,
-    ):
-        mock_cm = MagicMock()
-        mock_cm_class.return_value = mock_cm
+async def test_startup_feature_flags() -> None:
+    with patch(
+        "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
+    ) as mock_flags:
+        await _startup_feature_flags()
 
-        await _startup_websocket_and_flags(app)
-        assert app.state.connection_manager is mock_cm
-        mock_pubsub.assert_awaited_once()
-        mock_flags.assert_awaited_once()
+    mock_flags.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -705,8 +694,8 @@ async def test_lifespan_context_manager() -> None:
             "app.core.lifespan._startup_database_and_di", new_callable=AsyncMock
         ) as mock_db_di,
         patch(
-            "app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock
-        ) as mock_ws_flags,
+            "app.core.lifespan._startup_feature_flags", new_callable=AsyncMock
+        ) as mock_flags_startup,
         patch(
             "app.core.lifespan._validate_di_container", new_callable=AsyncMock
         ) as mock_di_val,
@@ -742,7 +731,7 @@ async def test_lifespan_context_manager() -> None:
         async with lifespan(app):
             # Lifespan context entered
             mock_db_di.assert_awaited_once_with(app)
-            mock_ws_flags.assert_awaited_once_with(app)
+            mock_flags_startup.assert_awaited_once_with()
             mock_di_val.assert_awaited_once_with(app)
             mock_db_ready.assert_awaited_once()
             mock_schema.assert_awaited_once()
@@ -758,7 +747,7 @@ async def test_lifespan_context_manager() -> None:
     # Lifespan hot-reload registered check bypass, warm_cache fails, prewarm fails
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -817,9 +806,6 @@ async def test_shutdown_subsystems() -> None:
         with (
             patch("app.api.health.set_shutdown_flag") as mock_probe,
             patch("app.core.lifespan._SCHEDULER_STOP") as mock_stop_event,
-            patch(
-                "app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock
-            ) as mock_presence,
             patch("app.core.lifespan.webpush.cleanup") as mock_webpush,
             patch(
                 "app.core.lifespan.shutdown_cache", new_callable=AsyncMock
@@ -848,7 +834,6 @@ async def test_shutdown_subsystems() -> None:
 
             mock_container.close.assert_awaited_once()
             assert app.state._dishka_container_closed is True
-            mock_presence.assert_awaited_once()
             mock_webpush.assert_called_once()
             mock_cache.assert_awaited_once()
             mock_stopper.assert_awaited_once()
@@ -870,7 +855,6 @@ async def test_shutdown_subsystems() -> None:
     with (
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
@@ -1011,7 +995,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
     # 9. lifespan catch error in _prewarm_jwt_public_key_cache
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1343,7 +1327,7 @@ async def test_periodic_scheduler_loop_all_hours(
 async def test_lifespan_warm_cache_production() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1375,7 +1359,7 @@ async def test_lifespan_warm_cache_production() -> None:
 async def test_lifespan_warm_cache_testing() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_websocket_and_flags", new_callable=AsyncMock),
+        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1555,7 +1539,7 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
         patch("app.core.lifespan.validate_api_smtp_configuration"),
         patch("app.core.lifespan._reset_closed_dishka_container"),
         patch("app.core.lifespan._startup_database_and_di", new=startup),
-        patch("app.core.lifespan._startup_websocket_and_flags", new=AsyncMock()),
+        patch("app.core.lifespan._startup_feature_flags", new=AsyncMock()),
         patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
         patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
         patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
@@ -1970,7 +1954,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
                 target, MagicMock(side_effect=lambda name=name: record(name))
             )
         for target, name in (
-            ("app.api.ws.presence.stop_presence_pubsub", "presence"),
             ("app.core.lifespan.shutdown_cache", "cache"),
             ("app.core.feature_flags.shutdown_feature_flags", "flags"),
             ("app.core.ratelimit.stop_memory_cleanup_task", "ratelimit"),
@@ -2012,7 +1995,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "scheduler",
             "background-cancelled",
             "container",
-            "presence",
             "webpush",
             "cache",
             "partition",
@@ -2388,7 +2370,6 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch("app.core.lifespan.settings") as mock_settings,
         patch("app.api.health.set_shutdown_flag"),
         patch("app.core.lifespan._SCHEDULER_STOP"),
-        patch("app.api.ws.presence.stop_presence_pubsub", new_callable=AsyncMock),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
         patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),

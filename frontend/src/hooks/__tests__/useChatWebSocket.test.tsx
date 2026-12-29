@@ -1350,6 +1350,34 @@ describe("useChatWebSocket", () => {
     vi.unstubAllGlobals()
   })
 
+  it("treats a revoked room as a notice: refreshes the lists and tells the view", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532628"
+    mocks.parseWsMessage.mockReturnValue({
+      type: "error",
+      code: "room_access_revoked",
+      room: chatId,
+    })
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const onRoomAccessRevoked = vi.fn()
+    const session = renderHook(
+      () => useChatWebSocket({ currentUserId: "revoked-user", onRoomAccessRevoked }),
+      { wrapper }
+    )
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => TestWebSocket.instances[0]?.onmessage?.({ data: "revoked" } as MessageEvent))
+
+    expect(onRoomAccessRevoked).toHaveBeenCalledExactlyOnceWith(chatId)
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["chats"] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["notifications"] })
+    expect(mocks.logError).not.toHaveBeenCalled()
+
+    session.unmount()
+    vi.unstubAllGlobals()
+  })
+
   it("treats invalidation of an absent replay checkpoint as an idempotent no-op", async () => {
     TestWebSocket.instances = []
     vi.stubGlobal("WebSocket", TestWebSocket)

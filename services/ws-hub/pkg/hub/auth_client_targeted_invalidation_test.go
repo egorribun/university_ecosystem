@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/redis/go-redis/v9"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,7 +46,7 @@ func TestTargetedInvalidationRetiresPendingAllowAndWaiter(t *testing.T) {
 			observed := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
 			waiter := make(chan bool, 1)
 			go func() {
-				allowed, _ := client.requestRoomAuthorization(observed, rdUser, rdRoom, rdUser+":"+rdRoom, 0)
+				allowed, _, _ := client.requestRoomAuthorization(observed, rdUser, rdRoom, rdUser+":"+rdRoom, 0)
 				waiter <- allowed
 			}()
 			waitRoomMembershipSignal(t, observed.observed, "waiter did not join old flight")
@@ -272,7 +274,7 @@ func TestTargetedInvalidationBlocksPublicationAfterRedisDelete(t *testing.T) {
 			// Real cache-miss/HTTP/publication path: without the barrier this
 			// obtains 200 and SETs L2 after DEL, beyond the final local sweep.
 			require.False(t, client.CanJoinRoom(context.Background(), userID, roomID))
-			allowed, _ := client.requestRoomAuthorization(context.Background(), userID, roomID, key, 0)
+			allowed, _, _ := client.requestRoomAuthorization(context.Background(), userID, roomID, key, 0)
 			require.False(t, allowed)
 			require.Zero(t, requests.Load())
 			assertRoomAuthorizationNotCached(t, mr, client, userID, roomID)
@@ -500,4 +502,199 @@ func TestPublishRoomAuthorizationRemovesL2EntryWhenSetOutcomeUnknown(t *testing.
 				"L1 keeps a still-current decision and drops a retired one")
 		})
 	}
+}
+
+// A full cache drops its oldest entry. The per-user index must drop it too: an
+// index that keeps it grows without bound, and every user-wide invalidation
+// then scans the whole cache under the lock.
+func TestCapacityEvictionKeepsTheUserIndexExact(t *testing.T) {
+	const otherUser = "44444444-4444-4444-4444-444444444444"
+	client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+	entry := cacheEntry{allowed: true, expiresAt: time.Now().Add(time.Minute)}
+	client.genMu.Lock()
+	defer client.genMu.Unlock()
+
+	client.addLocalCacheLocked(rdUser, rdUser+":"+rdRoom, entry)
+	for i := range authCacheCapacity {
+		client.addLocalCacheLocked(otherUser, otherUser+":"+strconv.Itoa(i), entry)
+	}
+
+	require.Equal(t, client.cache.Len(), client.indexedCacheKeys)
+	require.NotContains(t, client.keysByUser, rdUser, "the evicted member has no cached room left")
+
+	// Removing and purging report the same keys again; the count must not drop twice.
+	client.removeLocalCacheLocked(otherUser, otherUser+":7")
+	require.Equal(t, client.cache.Len(), client.indexedCacheKeys)
+	client.retireLocalRoomAuthorization(otherUser, "")
+	require.Zero(t, client.indexedCacheKeys)
+	require.Zero(t, client.cache.Len())
+	client.addLocalCacheLocked(rdUser, rdUser+":"+rdRoom, entry)
+	client.purgeLocalCacheLocked()
+	require.Zero(t, client.indexedCacheKeys)
+	require.Empty(t, client.keysByUser)
+}
+
+// A join that arrives while an invalidation is running is not a refusal: it
+// waits for the invalidation and then asks for the current decision.
+func TestJoinDuringAnInvalidationWaitsForTheCurrentDecision(t *testing.T) {
+	for _, mode := range []string{"room", "user"} {
+		t.Run(mode, func(t *testing.T) {
+			mr, rc := newMiniredisClient(t)
+			// A shared entry, so the user-wide sweep reaches DEL as well.
+			require.NoError(t, mr.Set("auth:perms:"+rdUser+":"+rdRoom, "0"))
+			deleted, release := make(chan struct{}), make(chan struct{})
+			var releaseOnce sync.Once
+			rc.AddHook(targetedInvalidationDeleteHook{after: func() {
+				close(deleted)
+				<-release
+			}})
+			server, requests := backendAnswer(t, http.StatusOK)
+			client := mustNewTestAuthClient(t, server.URL, "", rc)
+			room := rdRoom
+			if mode == "user" {
+				room = ""
+			}
+			invalidated := make(chan error, 1)
+			go func() {
+				invalidated <- client.invalidateRoomAuthorizationCache(context.Background(), rdUser, room)
+			}()
+			t.Cleanup(func() { releaseOnce.Do(func() { close(release) }) })
+			waitRoomMembershipSignal(t, deleted, "invalidation did not reach DEL")
+
+			waiting := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
+			joined := make(chan [2]bool, 1)
+			go func() {
+				allowed, unavailable := client.CheckRoomJoin(waiting, rdUser, rdRoom)
+				joined <- [2]bool{allowed, unavailable}
+			}()
+			select {
+			case <-waiting.observed:
+			case answer := <-joined:
+				t.Fatalf("answered (allowed, unavailable)=%v while the invalidation was still running", answer)
+			case <-time.After(2 * time.Second):
+				t.Fatal("the join neither waited nor answered")
+			}
+			releaseOnce.Do(func() { close(release) })
+			require.NoError(t, <-invalidated)
+			require.Equal(t, [2]bool{true, false}, <-joined)
+			require.EqualValues(t, 1, requests.Load())
+		})
+	}
+}
+
+// An invalidation that lands while the backend is answering takes that answer
+// back. The caller asks again instead of treating it as a refusal.
+func TestJoinWhoseAnswerAnInvalidationTookBackAsksAgain(t *testing.T) {
+	var client *InternalAPIAuthClient
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests.Add(1) == 1 {
+			assert.NoError(t, client.invalidateRoomAuthorizationCache(r.Context(), rdUser, rdRoom))
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	client = mustNewTestAuthClient(t, server.URL, "", nil)
+
+	allowed, unavailable := client.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+
+	require.True(t, allowed)
+	require.False(t, unavailable)
+	require.EqualValues(t, 2, requests.Load())
+}
+
+// Invalidations that never stop must not keep a join in a loop, and must not
+// turn into a refusal either: the hub is told to have the client try again.
+func TestJoinUnderRepeatedInvalidationsIsReportedUnavailable(t *testing.T) {
+	var client *InternalAPIAuthClient
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		assert.NoError(t, client.invalidateRoomAuthorizationCache(r.Context(), rdUser, ""))
+		w.WriteHeader(http.StatusOK)
+	}))
+	t.Cleanup(server.Close)
+	client = mustNewTestAuthClient(t, server.URL, "", nil)
+
+	allowed, unavailable := client.CheckRoomJoin(context.Background(), rdUser, rdRoom)
+
+	require.False(t, allowed)
+	require.True(t, unavailable)
+	require.EqualValues(t, 3, requests.Load())
+}
+
+// expiredContext reports an ended context without ever closing Done, which pins
+// the order "answer arrived, then the context ended" for a flight waiter.
+type expiredContext struct{ context.Context }
+
+func (expiredContext) Err() error { return context.Canceled }
+
+// The paths on which a join stops waiting all say "try again", never "refused".
+func TestJoinStopsWaitingForAnInvalidationWithoutRefusing(t *testing.T) {
+	blocked := func(t *testing.T) *InternalAPIAuthClient {
+		t.Helper()
+		client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+		client.invalidations = map[string]int{rdUser + ":" + rdRoom: 1}
+		return client
+	}
+	check := func(t *testing.T, client *InternalAPIAuthClient, ctx context.Context) {
+		t.Helper()
+		allowed, unavailable := client.CheckRoomJoin(ctx, rdUser, rdRoom)
+		require.False(t, allowed)
+		require.True(t, unavailable)
+	}
+
+	t.Run("the connection ends while waiting", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		check(t, blocked(t), ctx)
+	})
+	t.Run("a reset is running", func(t *testing.T) {
+		client := blocked(t)
+		client.resetsInFlight = 1
+		client.barrierWait = func(context.Context, <-chan struct{}) bool {
+			t.Fatal("a reset must not be waited for")
+			return false
+		}
+		check(t, client, context.Background())
+	})
+	t.Run("the barrier is gone and so is the connection", func(t *testing.T) {
+		client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		require.False(t, client.awaitRoomInvalidations(ctx, rdUser, rdUser+":"+rdRoom))
+	})
+	t.Run("a flight answer for an ended context is dropped", func(t *testing.T) {
+		client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+		flight := &call{done: make(chan struct{}), res: true}
+		close(flight.done)
+		allowed, unavailable, retired := client.awaitRoomAuthorization(
+			expiredContext{context.Background()}, rdUser, rdUser+":"+rdRoom, flight)
+		require.False(t, allowed)
+		require.False(t, unavailable)
+		require.False(t, retired)
+	})
+}
+
+// TestOneWaitLimitCoversAllWakeUpsOfAJoin: an invalidation of somebody else ends
+// while this join is still covered. The join waits on, against the same limit.
+func TestOneWaitLimitCoversAllWakeUpsOfAJoin(t *testing.T) {
+	client := mustNewTestAuthClient(t, "http://unused.invalid", "", nil)
+	key := rdUser + ":" + rdRoom
+	client.invalidations = map[string]int{key: 1}
+	var limits []time.Time
+	client.barrierWait = func(ctx context.Context, _ <-chan struct{}) bool {
+		limit, ok := ctx.Deadline()
+		require.True(t, ok, "the wait has no limit")
+		limits = append(limits, limit)
+		if len(limits) == 3 {
+			delete(client.invalidations, key)
+		}
+		return true
+	}
+
+	require.True(t, client.awaitRoomInvalidations(context.Background(), rdUser, key))
+	require.Len(t, limits, 3)
+	require.Equal(t, limits[0], limits[1])
+	require.Equal(t, limits[0], limits[2])
 }

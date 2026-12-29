@@ -1,6 +1,5 @@
 """WebSocket message serializers and presence map builder.
 
-Extracted from app/api/websocket.py.
 Single responsibility: convert domain objects to WebSocket-wire format.
 """
 

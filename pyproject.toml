@@ -226,7 +226,6 @@ module = [
   "argon2",
   "nats.*",
   "psutil",
-  "uvloop",
   "aioboto3.*",
   "botocore.*",
   "pydantic_settings.*",
@@ -509,7 +508,9 @@ known_first_party = ["app"]
 # backend image; protobuf - flagd/Authzed gRPC runtime (feature-flag contract).
 # minio - read-only scripts/s3_cutover_preflight.py mounted into the backend
 # image by docs/runbooks/s3-seaweedfs-cutover.md; it must remain in --no-dev installs.
-DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "python-dotenv", "python-multipart"]
+# uvloop - event loop of the server workers: app.server.spiffe_worker.BackendWorker
+# keeps uvicorn's loop="auto", which imports uvloop whenever it is installed.
+DEP002 = ["aiosqlite", "email-validator", "gunicorn", "minio", "protobuf", "python-dotenv", "python-multipart", "uvloop"]
 # Framework internals imported alongside the frameworks that pin them.
 DEP003 = ["pydantic_core"]
 

@@ -8,7 +8,12 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -104,6 +109,65 @@ func auditInvalidationSubscriptions(t *testing.T) map[string]string {
 		"revocationHandler": "cache.revoke",
 	}, subjects, "each invalidation class must have exactly one production subscription")
 	return subjects
+}
+
+// The presence artifact lies next to the cache-invalidation one.
+type presenceWireFixture struct {
+	auditWireFixture
+	ReportPath    string   `json:"report_path"`
+	ReportFields  []string `json:"report_fields"`
+	ChangeFields  []string `json:"change_fields"`
+	UserKeyPrefix string   `json:"user_key_prefix"`
+}
+
+func TestPythonPresenceWire(t *testing.T) {
+	path := os.Getenv("WS_HUB_WIRE_FIXTURES")
+	require.NotEmpty(t, path, "the Python producer artifact is required")
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(path), "ws-hub-presence.json"))
+	require.NoError(t, err)
+	var fixture presenceWireFixture
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	require.NotEmpty(t, fixture.TestHMACKey, "per-run test key is required")
+	require.Len(t, fixture.Events, 1)
+	require.Equal(t, presenceSubject, fixture.Events[0].Subject)
+	require.Equal(t, presenceUserKeyPrefix, fixture.UserKeyPrefix, "the backend reads the keys the hub writes")
+
+	const user = "11111111-1111-1111-1111-111111111111"
+	const viewer = "33333333-3333-3333-3333-333333333333"
+	h := newNatsTestHub(&auditRoomAuth{}, fixture.TestHMACKey, 10)
+	client := &Client{Send: make(chan []byte, 4)}
+	h.clientsByUserID = map[string]map[*Client]struct{}{viewer: {client: {}}}
+
+	h.deliverPresence(context.Background(), []byte(fixture.Events[0].Wire))
+
+	require.Len(t, client.Send, 1, "the hub accepts the backend's signature")
+	require.JSONEq(t, `{"type":"presence","user_id":"`+user+`","active":true,"last_seen":"2026-12-27T18:00:00+00:00"}`, string(<-client.Send))
+
+	var tampered map[string]any
+	require.NoError(t, json.Unmarshal([]byte(fixture.Events[0].Wire), &tampered))
+	content, ok := tampered["data"].(map[string]any)
+	require.True(t, ok)
+	content["active"] = false
+	body, err := json.Marshal(tampered)
+	require.NoError(t, err)
+	h.deliverPresence(context.Background(), body)
+	require.Empty(t, client.Send, "a tampered body must be rejected")
+
+	var sent map[string][]map[string]any
+	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != fixture.ReportPath || json.NewDecoder(r.Body).Decode(&sent) != nil {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer backend.Close()
+	reporter := &InternalAPIAuthClient{baseURL: backend.URL, httpClient: backend.Client()}
+	require.NoError(t, reporter.ReportPresence(context.Background(),
+		[]PresenceChange{{UserID: user, SessionIDs: []string{}, Connected: true}}))
+	require.Equal(t, fixture.ReportFields, slices.Sorted(maps.Keys(sent)))
+	require.Len(t, sent["changes"], 1)
+	require.Equal(t, fixture.ChangeFields, slices.Sorted(maps.Keys(sent["changes"][0])))
 }
 
 func TestPythonCacheInvalidationWire(t *testing.T) {

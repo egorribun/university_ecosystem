@@ -23,7 +23,7 @@ import (
 func TestNewInternalAPIAuthClient_ReturnsCacheConstructionFailure(t *testing.T) {
 	old := newAuthLRUFunc
 	t.Cleanup(func() { newAuthLRUFunc = old })
-	newAuthLRUFunc = func(int) (*lru.Cache[string, cacheEntry], error) {
+	newAuthLRUFunc = func(int, func(string, cacheEntry)) (*lru.Cache[string, cacheEntry], error) {
 		return nil, errors.New("synthetic auth cache failure")
 	}
 

@@ -11,7 +11,6 @@ from app.core.config.storage import StorageSettings
 from app.core.localization import translate
 from app.models.chat import Attachment, Chat
 from app.repositories.unit_of_work import uow_from_session
-from app.services.chat import attachment_service as attachment_module
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.chat.command_service import ChatMessageDispatcher
 from app.services.chat.notification_service import ChatNotificationService
@@ -238,7 +237,6 @@ async def test_real_static_chat_upload_persists_and_remains_readable(
     monkeypatch.setattr(
         files, "_storage_backend_snapshot", files._storage_backend_signature()
     )
-    monkeypatch.setattr(attachment_module, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(files, "scan_for_malware", AsyncMock())
     monkeypatch.setattr(ChatNotificationService, "notify_new_message", AsyncMock())
 

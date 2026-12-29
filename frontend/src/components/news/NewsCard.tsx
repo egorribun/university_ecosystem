@@ -6,11 +6,12 @@ import { localizeField } from "@/utils/localize"
 import { inferNewsCategory } from "@/features/news/categories"
 import { estimateReadingTime } from "@/utils/readingTime"
 import { fetchNewsItem } from "@/api/news"
-import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy } from "react"
+import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Suspense } from "react"
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
+import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
 
 const NewsCardView = lazy(() => import("./NewsCardView").then((m) => ({ default: m.NewsCardView })))
 
@@ -219,44 +220,49 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     onChange?.()
   }, [onChange])
 
+  // The view is its own chunk. Without a boundary here the first card would
+  // suspend the whole route: the page would give way to the pending screen and
+  // React would take its <title> with it.
   return (
-    <NewsCardView
-      id={id}
-      title={localizedTitle}
-      created_at={created_at}
-      image_url={image_url}
-      previewText={sanitizedPreview}
-      isLiked={isLiked}
-      likesCount={likesCount}
-      commentsCount={commentsCount}
-      isBookmarked={bookmarked}
-      isAdmin={isAdmin}
-      loading={loading}
-      error={error}
-      hoveringDisabled={Boolean(activeEditSession)}
-      readingTime={readingTime}
-      category={category}
-      editOpen={Boolean(activeEditSession)}
-      editTargetId={activeEditSession?.id}
-      confirmDeleteOpen={confirmDeleteOpen}
-      editData={activeEditSession?.initialData ?? editData}
-      onToggleLike={handleToggleLike}
-      onToggleBookmark={handleToggleBookmark}
-      onEditOpen={openEdit}
-      onEditClose={closeEdit}
-      onDeleteOpen={openDeletePrompt}
-      onDeleteClose={closeDeletePrompt}
-      onDeleteConfirm={() => void handleDelete()}
-      onEditSuccess={handleEditSuccess}
-      onErrorClose={closeError}
-      t={{
-        deleteTitle: t("news:dialogs.delete.title"),
-        deleteDesc: t("news:dialogs.delete.description"),
-        confirm: t("common:buttons.delete"),
-        cancel: t("common:buttons.cancel"),
-      }}
-      priority={priority}
-    />
+    <Suspense fallback={<NewsCardSkeleton />}>
+      <NewsCardView
+        id={id}
+        title={localizedTitle}
+        created_at={created_at}
+        image_url={image_url}
+        previewText={sanitizedPreview}
+        isLiked={isLiked}
+        likesCount={likesCount}
+        commentsCount={commentsCount}
+        isBookmarked={bookmarked}
+        isAdmin={isAdmin}
+        loading={loading}
+        error={error}
+        hoveringDisabled={Boolean(activeEditSession)}
+        readingTime={readingTime}
+        category={category}
+        editOpen={Boolean(activeEditSession)}
+        editTargetId={activeEditSession?.id}
+        confirmDeleteOpen={confirmDeleteOpen}
+        editData={activeEditSession?.initialData ?? editData}
+        onToggleLike={handleToggleLike}
+        onToggleBookmark={handleToggleBookmark}
+        onEditOpen={openEdit}
+        onEditClose={closeEdit}
+        onDeleteOpen={openDeletePrompt}
+        onDeleteClose={closeDeletePrompt}
+        onDeleteConfirm={() => void handleDelete()}
+        onEditSuccess={handleEditSuccess}
+        onErrorClose={closeError}
+        t={{
+          deleteTitle: t("news:dialogs.delete.title"),
+          deleteDesc: t("news:dialogs.delete.description"),
+          confirm: t("common:buttons.delete"),
+          cancel: t("common:buttons.cancel"),
+        }}
+        priority={priority}
+      />
+    </Suspense>
   )
 }
 

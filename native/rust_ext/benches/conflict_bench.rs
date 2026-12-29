@@ -25,7 +25,10 @@ fn make_items(n: usize) -> Vec<ScheduleItem> {
 /// read every time.
 fn bench_detect_conflicts(c: &mut Criterion) {
     // The pull request gate runs the base and the candidate benchmark and
-    // compares them by id, so the ids stay as they were recorded.
+    // compares them by id, so the ids stay as they were recorded with the batch
+    // detector. `batch_detect_conflicts/<size>` now means one lesson checked
+    // against `size` others; with the batch detector it meant a copy of the list
+    // and then every pair among its `size` lessons.
     let mut group = c.benchmark_group("batch_detect_conflicts");
     for size in [10, 50, 100, 500].iter() {
         group.bench_with_input(BenchmarkId::from_parameter(size), size, |b, &size| {
