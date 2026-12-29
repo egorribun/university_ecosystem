@@ -21,7 +21,7 @@ from fastapi import (
     status,
 )
 from sqlalchemy import func, select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 
 import app.models as models
 from app.api.deps import (
@@ -523,6 +523,17 @@ async def _cleanup_unreferenced_event_file(url: str) -> None:
         await delete_static_file(url)
 
 
+async def _rollback_and_cleanup_event_file(db: AsyncDatabaseSession, url: str) -> bool:
+    """Roll back the failed upload transaction and remove the file if unreferenced."""
+    try:
+        await db.rollback()
+    except (SQLAlchemyError, ConnectionError, OSError):
+        logger.warning("event_file_rollback_failed")
+        return False
+    await _cleanup_unreferenced_event_file(url)
+    return True
+
+
 @router.post(
     "/{event_id}/upload_file",
     response_model=schemas.EventFileOut,
@@ -558,15 +569,18 @@ async def upload_event_file(
     db.add(ef)
     try:
         await db.commit()
+    except IntegrityError:
+        if await _rollback_and_cleanup_event_file(db, str(url)):
+            remaining_event = await db.scalar(
+                select(models.Event)
+                .where(models.Event.id == event_id)
+                .execution_options(populate_existing=True)
+            )
+            if remaining_event is None:
+                raise_not_found("events", locale)
+        raise
     except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
-        rollback_succeeded = True
-        try:
-            await db.rollback()
-        except (SQLAlchemyError, ConnectionError, OSError):
-            rollback_succeeded = False
-            logger.warning("event_file_rollback_failed")
-        if rollback_succeeded:
-            await _cleanup_unreferenced_event_file(str(url))
+        await _rollback_and_cleanup_event_file(db, str(url))
         raise
     # The row is committed now: its file stays, whatever happens next.
     await db.refresh(ef)
