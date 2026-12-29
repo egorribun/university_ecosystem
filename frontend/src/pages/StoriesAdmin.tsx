@@ -211,10 +211,19 @@ type StoryAdminItemProps = {
   nowTick: Date
   localeCode: string
   timeZone: string | null
+  sessionSnapshot: string
   onRefresh: () => void
 }
 
-function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: StoryAdminItemProps) {
+function StoryAdminItem({
+  story,
+  nowTick,
+  localeCode,
+  timeZone,
+  sessionSnapshot,
+  onRefresh,
+}: StoryAdminItemProps) {
+  const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
   const { t } = useTranslation(["stories", "common", "news"])
   const [publishedAt, setPublishedAt] = useState(story.published_at)
   const [expiresAt, setExpiresAt] = useState(story.expires_at)
@@ -275,9 +284,12 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
           expires_at: dates.expires_at,
         })
       )
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
+      }
     } finally {
       setSavingTime(false)
     }
@@ -294,16 +306,20 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!checkedCover) return
+        if (!isCurrentSession() || !checkedCover) return
         coverToUpload = checkedCover
       }
       const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
+      if (!isCurrentSession()) return
       const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
       await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
+      if (!isCurrentSession()) return
       handleCoverReset()
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
+      }
     } finally {
       updatingCoverRef.current = false
       setUpdatingCover(false)
@@ -316,9 +332,12 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     setUnpublishing(true)
     try {
       await telemetryContext.run(() => updateStory(story.id, { is_active: false }))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
+      }
     } finally {
       setUnpublishing(false)
     }
@@ -330,10 +349,13 @@ function StoryAdminItem({ story, nowTick, localeCode, timeZone, onRefresh }: Sto
     setDeleting(true)
     try {
       await telemetryContext.run(() => deleteStory(story.id))
+      if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
       setShowDeleteConfirm(false)
     } catch (error: unknown) {
-      setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      if (isCurrentSession()) {
+        setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
+      }
     } finally {
       setDeleting(false)
     }
@@ -677,9 +699,10 @@ function StoriesAdminSession({
   }, [fetchStories, isAdmin])
 
   const refreshAfterChange = useCallback(() => {
+    if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
     void queryClient.invalidateQueries({ queryKey: ["dashboard", "stories"] })
     void fetchStories()
-  }, [fetchStories, queryClient])
+  }, [fetchStories, queryClient, sessionSnapshot])
 
   const handleFormChange = (field: keyof StoryFormState) => (value: string) => {
     setFormState((prev) => ({ ...prev, [field]: value }))
@@ -706,6 +729,7 @@ function StoriesAdminSession({
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
+    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
     submittingRef.current = true
     setSubmitting(true)
     try {
@@ -713,13 +737,14 @@ function StoriesAdminSession({
       const pendingCover = resolvePendingCover()
       if (pendingCover) {
         const checkedCover = await pendingCover
-        if (!mounted.current || sessionSnapshot !== getSessionIdentitySnapshot()) return
+        if (!mounted.current || !isCurrentSession()) return
         if (!checkedCover) return
         selectedCover = checkedCover
       }
       let coverUrl: string | null = null
       if (selectedCover) {
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
+        if (!isCurrentSession()) return
         coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
       }
       await telemetryContext.run(() =>
@@ -735,14 +760,17 @@ function StoriesAdminSession({
           is_active: true,
         })
       )
+      if (!mounted.current || !isCurrentSession()) return
       resetForm()
       setFormSuccess(t("stories:form.success"))
       void telemetryContext.run(refreshAfterChange)
     } catch (error: unknown) {
-      setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
+      if (mounted.current && isCurrentSession()) {
+        setFormError(getErrorMessage(error, t("stories:errors.createFailed")))
+      }
     } finally {
       submittingRef.current = false
-      setSubmitting(false)
+      if (mounted.current) setSubmitting(false)
     }
   }
 
@@ -950,6 +978,7 @@ function StoriesAdminSession({
                       nowTick={nowTick}
                       localeCode={localeCode}
                       timeZone={timeZone}
+                      sessionSnapshot={sessionSnapshot}
                       onRefresh={refreshAfterChange}
                     />
                   ))}
