@@ -114,6 +114,43 @@ describe("EventsShortcutsOverlay", () => {
     expect(screen.queryByRole("dialog")).toBe(dialog)
   })
 
+  it("ignores shortcut keys originating inside an alert dialog", () => {
+    const { container } = renderOverlay()
+    const alertDialog = document.createElement("div")
+    alertDialog.setAttribute("role", "alertdialog")
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = "Cancel"
+    alertDialog.appendChild(button)
+    container.appendChild(alertDialog)
+
+    fireEvent.keyDown(button, { key: "?" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    fireEvent.keyDown(button, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores keydown events whose target is not an Element", () => {
+    renderOverlay()
+
+    expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("opens when '?' is pressed on a non-HTML Element such as SVG", () => {
+    const { container } = renderOverlay()
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    container.appendChild(svg)
+
+    fireEvent.keyDown(svg, { key: "?" })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
   // ── content ────────────────────────────────────────────────────────────────
   it("renders all shortcut keys when open", () => {
     renderOverlay()

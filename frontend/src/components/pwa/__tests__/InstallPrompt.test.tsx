@@ -355,6 +355,36 @@ describe("InstallPrompt", () => {
     expect(update).not.toHaveBeenCalled()
   })
 
+  it("clears the mobile bottom navigation and allows the update toast row to wrap on narrow phones", async () => {
+    render(<InstallPrompt />)
+
+    await act(async () => {
+      window.dispatchEvent(
+        new CustomEvent(PWA_REFRESH_EVENT, {
+          detail: { update: vi.fn(() => Promise.resolve()) },
+        })
+      )
+      await Promise.resolve()
+    })
+
+    const message = screen.getByText("system:installPrompt.updateAvailable")
+    const outer = message.closest(".fixed")
+    expect(outer).not.toBeNull()
+    expect(outer).toHaveClass(
+      "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
+      "md:bottom-6",
+      "px-4",
+      "sm:px-6"
+    )
+    expect(outer).not.toHaveClass("bottom-24")
+    expect(outer).not.toHaveClass("px-6")
+
+    const messageWrapper = message.parentElement
+    expect(messageWrapper).toHaveClass("min-w-0", "basis-32")
+    const toastCard = messageWrapper!.parentElement
+    expect(toastCard).toHaveClass("flex-wrap")
+  })
+
   it("renders a feedback toast (success) when the hook's onNotify fires, and closes it", async () => {
     const user = userEvent.setup()
     render(<InstallPrompt />)

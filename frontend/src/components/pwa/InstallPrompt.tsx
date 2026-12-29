@@ -540,27 +540,29 @@ export default function InstallPrompt() {
             animate={UPDATE_TOAST_VARIANTS.animate}
             exit={UPDATE_TOAST_VARIANTS.exit}
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-            className="fixed inset-x-0 bottom-24 z-toast mx-auto w-full max-w-[28rem] px-6"
+            className="fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] z-toast mx-auto w-full max-w-[28rem] px-4 sm:px-6 md:bottom-6"
           >
-            <div className="flex items-center gap-3 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-border-subtle bg-surface-raised py-2 pl-4 pr-2 text-text-primary shadow-md">
               <RefreshCw
                 className="h-5 w-5 shrink-0 text-brand animate-spin motion-reduce:animate-none"
                 aria-hidden="true"
               />
-              <div className="flex-1 min-w-0">
+              <div className="min-w-0 flex-1 basis-32">
                 <p className="text-sm font-medium">{t("system:installPrompt.updateAvailable")}</p>
               </div>
-              <Button variant="solid" size="sm" onClick={handleUpdateReload}>
-                {t("system:installPrompt.reload")}
-              </Button>
-              <button
-                type="button"
-                onClick={handleCloseUpdateToast}
-                aria-label={t("common:buttons.close")}
-                className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
-              >
-                <X className="h-4 w-4" aria-hidden="true" />
-              </button>
+              <div className="ml-auto flex shrink-0 items-center gap-1">
+                <Button variant="solid" size="sm" onClick={handleUpdateReload}>
+                  {t("system:installPrompt.reload")}
+                </Button>
+                <button
+                  type="button"
+                  onClick={handleCloseUpdateToast}
+                  aria-label={t("common:buttons.close")}
+                  className="inline-flex min-h-11 min-w-11 items-center justify-center rounded-lg text-text-secondary transition-colors hover:bg-surface-hover hover:text-text-primary"
+                >
+                  <X className="h-4 w-4" aria-hidden="true" />
+                </button>
+              </div>
             </div>
           </m.div>
         )}

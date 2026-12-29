@@ -110,7 +110,7 @@ export function OfflineIndicator() {
           className={cn(
             // Centred by auto margins between both edges, so the entrance
             // slide owns the transform alone.
-            "fixed inset-x-0 bottom-24 z-toast mx-auto w-fit",
+            "fixed inset-x-0 bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] md:bottom-6 z-toast mx-auto w-fit",
             "flex items-center gap-2 rounded-lg px-4 py-2.5",
             "text-sm font-medium shadow-md border",
             "transition-opacity duration-slow ease-out animate-fade-in motion-reduce:transition-none motion-reduce:animate-none",
