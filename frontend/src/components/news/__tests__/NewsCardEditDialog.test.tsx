@@ -385,10 +385,14 @@ describe("NewsCardEditDialog", () => {
     fireEvent.change(fileInput as HTMLInputElement, {
       target: { files: [new File([PNG_BYTES], "image.png", { type: "image/png" })] },
     })
-    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+    await user.click(saveButton)
 
     await waitFor(() => expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument())
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
+    expect(saveButton).toHaveFocus()
+    expect(saveButton).toBeEnabled()
+    expect(saveButton).toHaveAttribute("aria-disabled", "true")
+    expect(saveButton).toHaveAttribute("aria-busy", "true")
 
     resolveUpload({ data: { url: "https://example.test/uploaded.png" } })
     await waitFor(() => expect(apiMocks.patch).toHaveBeenCalled())

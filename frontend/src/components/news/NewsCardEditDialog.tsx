@@ -398,7 +398,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <Button
               form={`news-edit-form-${id}`}
               type="submit"
-              disabled={!isValid || isSubmitting || imageLoading || blocksSaving(conflict.state)}
+              disabled={!isValid || blocksSaving(conflict.state)}
               loading={isSubmitting || imageLoading}
               className="w-full sm:w-auto"
             >
