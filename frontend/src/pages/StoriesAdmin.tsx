@@ -238,9 +238,10 @@ function StoryAdminItem({
     resolvePendingCover,
   } = useStoryCoverUpload((refusal) => setActionError(refusal ? t(refusal) : null))
   const [updatingCover, setUpdatingCover] = useState(false)
-  const updatingCoverRef = useRef(false)
+  const itemActionRef = useRef(false)
   const [unpublishing, setUnpublishing] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const itemBusy = savingTime || updatingCover || unpublishing || deleting
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
 
   useEffect(() => {
@@ -266,6 +267,7 @@ function StoryAdminItem({
   const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
+    if (itemActionRef.current) return
     setActionError(null)
     const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
       startsAt: story.published_at,
@@ -275,6 +277,7 @@ function StoryAdminItem({
       setActionError(t(dates.error))
       return
     }
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setSavingTime(true)
     try {
@@ -291,13 +294,14 @@ function StoryAdminItem({
         setActionError(getErrorMessage(error, t("stories:errors.updateFailed")))
       }
     } finally {
+      itemActionRef.current = false
       setSavingTime(false)
     }
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
-    if (updatingCoverRef.current) return
-    updatingCoverRef.current = true
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUpdatingCover(true)
@@ -321,12 +325,14 @@ function StoryAdminItem({
         setActionError(getErrorMessage(error, t("stories:errors.coverUpdateFailed")))
       }
     } finally {
-      updatingCoverRef.current = false
+      itemActionRef.current = false
       setUpdatingCover(false)
     }
   }
 
   const handleUnpublish = async () => {
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setUnpublishing(true)
@@ -339,11 +345,14 @@ function StoryAdminItem({
         setActionError(getErrorMessage(error, t("stories:errors.unpublishFailed")))
       }
     } finally {
+      itemActionRef.current = false
       setUnpublishing(false)
     }
   }
 
   const executeDelete = async () => {
+    if (itemActionRef.current) return
+    itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
     setDeleting(true)
@@ -357,11 +366,15 @@ function StoryAdminItem({
         setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
       }
     } finally {
+      itemActionRef.current = false
       setDeleting(false)
     }
   }
 
-  const handleDelete = () => setShowDeleteConfirm(true)
+  const handleDelete = () => {
+    if (itemActionRef.current) return
+    setShowDeleteConfirm(true)
+  }
 
   return (
     <Card padding="none" className="overflow-hidden">
@@ -453,7 +466,7 @@ function StoryAdminItem({
                     variant="outline"
                     size="sm"
                     className="flex-1"
-                    disabled={updatingCover}
+                    disabled={itemBusy}
                     startIcon={<PhotoCamera className="h-4 w-4" />}
                   >
                     {coverFile
@@ -464,7 +477,7 @@ function StoryAdminItem({
                     type="file"
                     accept={IMAGE_UPLOAD_ACCEPT}
                     hidden
-                    disabled={updatingCover}
+                    disabled={itemBusy}
                     aria-label={t("stories:list.actions.pickCover")}
                     onChange={handleCoverChange}
                     ref={fileInputRef}
@@ -473,7 +486,7 @@ function StoryAdminItem({
                     <Button
                       variant="outline"
                       size="sm"
-                      disabled={updatingCover}
+                      disabled={itemBusy}
                       onClick={handleCoverReset}
                       aria-label={t("stories:list.actions.clearCover")}
                       startIcon={<RestartAltIcon className="h-4 w-4" />}
@@ -485,7 +498,7 @@ function StoryAdminItem({
                   variant="solid"
                   size="sm"
                   className="w-full"
-                  disabled={!coverFile || updatingCover}
+                  disabled={!coverFile || itemBusy}
                   onClick={coverFile ? () => handleCoverUpdate(coverFile) : undefined}
                   loading={updatingCover}
                 >
@@ -518,7 +531,7 @@ function StoryAdminItem({
               <Button
                 variant="solid"
                 onClick={handleTimeSave}
-                disabled={savingTime}
+                disabled={itemBusy}
                 loading={savingTime}
               >
                 {t("stories:list.actions.updateTimer")}
@@ -527,7 +540,7 @@ function StoryAdminItem({
                 variant="outline"
                 className="text-warning-text hover:bg-warning-bg"
                 onClick={handleUnpublish}
-                disabled={unpublishing || !story.is_active}
+                disabled={itemBusy || !story.is_active}
                 loading={unpublishing}
               >
                 {t("stories:list.actions.unpublish")}
@@ -536,7 +549,7 @@ function StoryAdminItem({
                 variant="outline"
                 className="ml-auto text-error-text hover:bg-error-bg"
                 onClick={handleDelete}
-                disabled={deleting}
+                disabled={itemBusy}
                 loading={deleting}
                 startIcon={<DeleteIcon className="h-4 w-4" />}
               >

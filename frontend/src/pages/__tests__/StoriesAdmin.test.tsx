@@ -108,6 +108,7 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title,
     confirmText,
     cancelText,
+    isLoading,
     onConfirm,
     onCancel,
   }: {
@@ -115,13 +116,18 @@ vi.mock("@/components/ui/ConfirmDialog", () => ({
     title: string
     confirmText: string
     cancelText: string
+    isLoading?: boolean
     onConfirm: () => void
     onCancel: () => void
   }) =>
     open ? (
       <div role="alertdialog" aria-label={title}>
-        <button onClick={onCancel}>{cancelText}</button>
-        <button onClick={onConfirm}>{confirmText}</button>
+        <button disabled={isLoading} onClick={onCancel}>
+          {cancelText}
+        </button>
+        <button disabled={isLoading} onClick={onConfirm}>
+          {confirmText}
+        </button>
       </div>
     ) : null,
 }))
@@ -1916,6 +1922,172 @@ describe("StoriesAdmin", () => {
         })
       )
       await waitFor(() => expect(updateCover).toBeDisabled())
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores duplicate synchronous clicks on update timer and disables sibling item actions", async () => {
+    const pendingSave = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-timer")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("timer-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      act(() => {
+        updateTimer.click()
+        updateTimer.click()
+      })
+      expect(mocks.updateStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        updateTimer,
+        unpublish,
+        deleteBtn,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingSave.resolve()
+        await pendingSave.promise
+      })
+      await waitFor(() => expect(updateTimer).toBeEnabled())
+      expect(unpublish).toBeEnabled()
+      expect(deleteBtn).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores duplicate synchronous clicks on unpublish and disables sibling item actions", async () => {
+    const pendingSave = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-unpublish")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.updateStory.mockReturnValueOnce(pendingSave.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("unpublish-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      act(() => {
+        unpublish.click()
+        unpublish.click()
+      })
+      expect(mocks.updateStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        unpublish,
+        updateTimer,
+        deleteBtn,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingSave.resolve()
+        await pendingSave.promise
+      })
+      await waitFor(() => expect(updateTimer).toBeEnabled())
+      expect(deleteBtn).toBeEnabled()
+    } finally {
+      unmount()
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores duplicate synchronous clicks on delete confirmation and disables sibling item actions", async () => {
+    const pendingDelete = deferred<void>()
+    const createObjectUrl = vi
+      .spyOn(URL, "createObjectURL")
+      .mockReturnValue("blob:double-click-delete")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    mocks.getStories.mockResolvedValue({ data: [story] })
+    mocks.deleteStory.mockReturnValueOnce(pendingDelete.promise)
+    const { unmount } = renderStoriesAdmin()
+    try {
+      await screen.findByText(story.title)
+      const coverInput = screen.getByLabelText("stories:list.actions.pickCover")
+      fireEvent.change(coverInput, { target: { files: [pngFile("delete-item.png")] } })
+      const clearCover = await screen.findByRole("button", {
+        name: "stories:list.actions.clearCover",
+      })
+      const changePhoto = screen.getByRole("button", { name: "common:buttons.changePhoto" })
+      const updateCover = screen.getByRole("button", { name: "stories:list.actions.updateCover" })
+      const updateTimer = screen.getByRole("button", { name: "stories:list.actions.updateTimer" })
+      const unpublish = screen.getByRole("button", { name: "stories:list.actions.unpublish" })
+      const deleteBtn = screen.getByRole("button", { name: "common:buttons.delete" })
+      await waitFor(() => expect(updateCover).toBeEnabled())
+
+      fireEvent.click(deleteBtn)
+      const dialog = screen.getByRole("alertdialog")
+      const cancelBtn = within(dialog).getByRole("button", { name: "common:buttons.cancel" })
+      const confirmBtn = within(dialog).getByRole("button", { name: "common:buttons.delete" })
+
+      act(() => {
+        confirmBtn.click()
+        confirmBtn.click()
+      })
+      expect(mocks.deleteStory).toHaveBeenCalledTimes(1)
+      for (const control of [
+        confirmBtn,
+        cancelBtn,
+        deleteBtn,
+        updateTimer,
+        unpublish,
+        changePhoto,
+        coverInput,
+        clearCover,
+        updateCover,
+      ]) {
+        expect(control).toBeDisabled()
+      }
+
+      await act(async () => {
+        pendingDelete.resolve()
+        await pendingDelete.promise
+      })
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument())
     } finally {
       unmount()
       createObjectUrl.mockRestore()
