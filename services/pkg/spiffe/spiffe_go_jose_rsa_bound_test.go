@@ -373,19 +373,43 @@ func TestParseJWTBundleBoundsRSAModulus(t *testing.T) {
 		})
 	}
 
-	// Malformed or non-RSA keys are not oversized; jwtbundle.Parse reports them.
+	// Malformed or non-RSA keys are not oversized; ParseJWTBundle must delegate
+	// them to jwtbundle.Parse and preserve its exact outcome.
 	nonRSA := strings.Replace(string(oversizedRSAJWKS(t, MaxRSAModulusBits+1)), `"RSA"`, `"EC"`, 1)
-	for name, jwks := range map[string][]byte{
-		"non-rsa-key":      []byte(nonRSA),
-		"non-object-key":   []byte(`{"keys":[1]}`),
-		"invalid-encoding": []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"***","e":"AQAB"}]}`),
-		"empty-modulus":    []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"","e":"AQAB"}]}`),
-		"missing-exponent": []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"AQAB"}]}`),
+	for _, test := range []struct {
+		name    string
+		jwks    []byte
+		wantErr bool
+	}{
+		{name: "non-rsa-key", jwks: []byte(nonRSA)},
+		{name: "non-object-key", jwks: []byte(`{"keys":[1]}`), wantErr: true},
+		{name: "invalid-encoding", jwks: []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"***","e":"AQAB"}]}`), wantErr: true},
+		{name: "empty-modulus", jwks: []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"","e":"AQAB"}]}`)},
+		{name: "missing-exponent", jwks: []byte(`{"keys":[{"kid":"a","kty":"RSA","n":"AQAB"}]}`), wantErr: true},
 	} {
-		t.Run("delegates-"+name, func(t *testing.T) {
-			if _, err := ParseJWTBundle(td, jwks); err != nil &&
-				strings.Contains(err.Error(), "modulus too large") {
-				t.Fatalf("%s was treated as an oversized modulus", name)
+		t.Run("delegates-"+test.name, func(t *testing.T) {
+			wantBundle, wantErr := jwtbundle.Parse(td, test.jwks)
+			if test.wantErr && wantErr == nil {
+				t.Fatalf("expected jwtbundle.Parse to reject %s", test.name)
+			}
+			bundle, err := ParseJWTBundle(td, test.jwks)
+			if wantErr != nil {
+				if err == nil || bundle != nil {
+					t.Fatalf("%s did not preserve jwtbundle.Parse error %v (bundle=%v, err=%v)", test.name, wantErr, bundle, err)
+				}
+				if strings.Contains(err.Error(), "modulus too large") {
+					t.Fatalf("%s was treated as an oversized modulus: %v", test.name, err)
+				}
+				if err.Error() != wantErr.Error() {
+					t.Fatalf("%s error = %q, want %q", test.name, err.Error(), wantErr.Error())
+				}
+				return
+			}
+			if err != nil || bundle == nil || wantBundle == nil {
+				t.Fatalf("%s unexpected outcome: got (%v, %v), want (%v, %v)", test.name, bundle, err, wantBundle, wantErr)
+			}
+			if len(bundle.JWTAuthorities()) != len(wantBundle.JWTAuthorities()) {
+				t.Fatalf("%s authorities = %d, want %d", test.name, len(bundle.JWTAuthorities()), len(wantBundle.JWTAuthorities()))
 			}
 		})
 	}
