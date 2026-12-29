@@ -42,15 +42,23 @@ export function ConfirmDialog({
     active: open && isClient,
     allowOutsideClick: false,
     // Handle Escape without releasing containment until the owner closes the dialog.
-    escapeDeactivates: false,
+    onEscape: () => {
+      if (!isLoading) onCancel()
+    },
   })
   const wasLoadingRef = useRef(isLoading)
   useEffect(() => {
     const wasLoading = wasLoadingRef.current
     wasLoadingRef.current = isLoading
-    if (!open || isLoading || !wasLoading) return
+    if (!open) return
     const dialog = dialogRef.current!
-    if (!dialog.contains(document.activeElement)) {
+    if (isLoading) {
+      if (document.activeElement !== dialog) {
+        dialog.focus({ preventScroll: true })
+      }
+      return
+    }
+    if (wasLoading && !dialog.contains(document.activeElement)) {
       dialog.focus({ preventScroll: true })
     }
   }, [isLoading, open, dialogRef])
