@@ -111,7 +111,7 @@ describe("service-worker media caching edge cases", () => {
   })
 
   it("waits for an open identity window and stores privately after re-confirmation succeeds", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
     await api.suspendSessionCaches()
 
     let clientReply: Record<string, unknown> = {}
