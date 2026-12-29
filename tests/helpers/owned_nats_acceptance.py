@@ -8,8 +8,6 @@ from scripts.owned_nats_outage import ContainerSnapshot
 CORE_SERVICES = (
     "backend",
     "caddy",
-    "flagd",
-    "flagd-healthprobe",
     "frontend",
     "gateway",
     "mailpit",
@@ -30,7 +28,7 @@ CORE_SERVICES = (
     "tempo-healthprobe",
     "ws-hub",
 )
-NO_HEALTHCHECK = frozenset({"caddy", "flagd", "gateway", "mailpit", "tempo", "ws-hub"})
+NO_HEALTHCHECK = frozenset({"caddy", "gateway", "mailpit", "tempo", "ws-hub"})
 CORE_INITIALIZERS = frozenset(
     {
         "migrations",

@@ -83,6 +83,7 @@ identities before the admission hold can be lifted for that environment.
 
 First-party trust is restricted to the current release repository and its five
 deployed workload image names; the pinned flagd identity and existing Bitnami
-dependency patterns remain explicit. The current implementation uses ten
+dependency patterns remain explicit. (Status note 2026-12-27: flagd was removed
+with the feature flags, and its identity left the allowlist.) The current implementation uses ten
 Kyverno ValidatingPolicies; the original ClusterPolicy inventory above records
 the initial design.

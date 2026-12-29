@@ -670,16 +670,6 @@ spec:
         - protocol: TCP
           port: {{ .Values.backend.config.eventFileScannerPort | int }}
     {{- end }}
-    {{- if .Values.backend.config.flagdHost }}
-    # OpenFeature flagd gRPC evaluation (k8s/flagd/deployment.yaml).
-    - to:
-        - podSelector:
-            matchLabels:
-              app: flagd
-      ports:
-        - protocol: TCP
-          port: {{ .Values.backend.config.flagdPort | int }}
-    {{- end }}
     {{- with include "university-ecosystem.objectStoreEgressRules" . }}
     # In-cluster object storage.
     {{- . | nindent 4 }}

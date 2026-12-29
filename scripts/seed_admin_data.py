@@ -14,9 +14,8 @@ admin password; CI supplies a unique, masked value for each admin-smoke run.
 Creates:
 - 1 admin user: admin@university.dev (password supplied via TEST_PASSWORD)
 - 6 additional users (mix of students + teachers across 3 groups) for AdminUsers
-- 12 audit log entries for AdminAudit (signed via SecureAuditService)
+- 11 audit log entries for AdminAudit (signed via SecureAuditService)
 - 4 dead-letter worker jobs
-- Feature flags: none — the flagd registry is empty until a flag has a call site
 - Stories: created by seed_demo_data.py — no seeding needed here
 """
 
@@ -169,7 +168,6 @@ AUDIT_ACTIONS = [
     ("story", "story.create", "Created story 'День открытых дверей'"),
     ("auth", "auth.password_reset", "Password reset link sent to email"),
     ("auth", "auth.mfa_enable", "TOTP enrolled — 8 recovery codes generated"),
-    ("feature_flag", "feature_flag.update", "Flag 'push_batching' toggled enabled"),
     ("session", "session.revoke_all", "Revoked 3 active sessions across devices"),
 ]
 

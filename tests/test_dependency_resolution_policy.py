@@ -195,11 +195,12 @@ def test_cooldown_lock_metadata_and_emergency_runbook_are_auditable() -> None:
         "constraints"
     ]
 
+    # No locked package requires semver any more; the durable floor stays in the
+    # manifest for any later consumer.
     semver_packages = [
         package for package in lock["package"] if package["name"] == "semver"
     ]
-    assert len(semver_packages) == 1
-    assert semver_packages[0]["version"] == "3.1.3"
+    assert semver_packages == []
     assert {"name": "semver", "specifier": "==3.1.3"} not in lock["manifest"][
         "constraints"
     ]

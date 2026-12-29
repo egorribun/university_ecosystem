@@ -331,7 +331,6 @@ def _deploy_environment(**overrides: str) -> dict[str, str]:
         "API_HOST": "api.university.staging.example.org",
         "TLS_SECRET_NAME": _TLS_RESOURCE_NAME,
         "CERT_MANAGER_ISSUER_NAME": "university-issuer",
-        "FLAGD_HOST": "flagd.staging.example.org",
         "OTLP_ENDPOINT": "otel.staging.example.org:4317",
         "MINIO_ENDPOINT": "minio.staging.example.org:443",
         "TEMPORAL_HOST": "temporal.staging.example.org:7233",

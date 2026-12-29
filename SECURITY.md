@@ -19,11 +19,10 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 
 ---
 
-## 🔐 Zero-Trust ReBAC & Feature Flags
+## 🔐 Zero-Trust ReBAC
 
 - **Relationship-Based Access Control (ReBAC)**: Granular permission management is powered by **SpiceDB** (Zanzibar-inspired architecture defined in `schema.zed`).
 - **SpiceDB Watch Stream**: Real-time permission changes are monitored via `SpiceDB Watch API` (`app/core/spicedb_watch.py`) to evict local cache entries, attempt best-effort Redis invalidation, and attempt best-effort WebSocket disconnect control events on user-subject deletions.
-- **Feature Flags**: Dynamic feature flags managed via **OpenFeature** + **flagd** (`app/core/feature_flags.py`).
 
 ---
 

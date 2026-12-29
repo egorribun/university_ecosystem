@@ -43,7 +43,6 @@ interface FeatureErrorBoundaryState {
 const SECTION_TITLE_KEYS = new Map<string, string>([
   ["activity", "navigation:menu.activity"],
   ["admin-audit", "navigation:menu.audit"],
-  ["admin-feature-flags", "navigation:menu.featureFlags"],
   ["admin-notifications", "navigation:menu.notificationsAdmin"],
   ["admin-users", "navigation:menu.users"],
   ["map", "navigation:menu.map"],

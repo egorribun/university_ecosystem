@@ -19,7 +19,6 @@
     "logoutFailed": "Couldn't sign out. Try again.",
     "search": "Search",
     "notifications": "Notifications",
-    "featureFlags": "Feature flags",
     "audit": "Audit"
   },
   "role": {

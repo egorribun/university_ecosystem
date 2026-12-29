@@ -721,34 +721,6 @@ export const handlers = [
         : body;
     return respondWithGeneratedStatus(responseJson, init);
   }),
-  http.get(`${baseURL}/api/v1/admin/feature-flags`, async ({ request }) => {
-    const shouldEchoRequestBody = false;
-    let requestJson = null;
-    if (shouldEchoRequestBody && ["post", "put", "patch"].includes("get")) {
-      try {
-        requestJson = await request.clone().json();
-      } catch (e) {
-        requestJson = null;
-      }
-    }
-
-    const resultArray = [
-      [
-        await getListFeatureFlagsApiV1AdminFeatureFlagsGet200Response(),
-        { status: 200 },
-      ],
-      [undefined, { status: 401 }],
-      [undefined, { status: 403 }],
-    ] as [any, { status: number }][];
-
-    const [body, init] =
-      resultArray[next(`get /api/v1/admin/feature-flags`) % resultArray.length];
-    const responseJson =
-      requestJson && body && typeof body === "object" && !Array.isArray(body)
-        ? { ...body, ...requestJson }
-        : body;
-    return respondWithGeneratedStatus(responseJson, init);
-  }),
   http.get(`${baseURL}/api/v1/auth/csrf-cookie`, async ({ request }) => {
     const shouldEchoRequestBody = false;
     let requestJson = null;
@@ -3816,26 +3788,6 @@ export function getListAuditLogsApiV1AdminAuditGet422Response() {
       }));
     })(),
   };
-}
-
-export function getListFeatureFlagsApiV1AdminFeatureFlagsGet200Response() {
-  return (() => {
-    const arrayMin = 1;
-    const arrayMax = MAX_ARRAY_LENGTH;
-    const safeMin = Math.min(arrayMin, arrayMax);
-    return [
-      ...new Array(faker.number.int({ min: safeMin, max: arrayMax })).keys(),
-    ].map((_) => ({
-      config_path: faker.lorem.words(),
-      default: faker.datatype.boolean(),
-      description: faker.lorem.words(),
-      enabled: faker.datatype.boolean(),
-      evaluation_reason: faker.lorem.words(),
-      management: faker.lorem.words(),
-      name: faker.person.fullName(),
-      provider: faker.lorem.words(),
-    }));
-  })();
 }
 
 export function getGetCsrfCookieApiV1AuthCsrfCookieGet200Response() {

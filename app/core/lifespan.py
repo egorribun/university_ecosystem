@@ -57,13 +57,6 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     nats_broker.set_app(app)
 
 
-async def _startup_feature_flags() -> None:
-    """Stage 2: feature flag recovery."""
-    from app.core.feature_flags import initialize_feature_flags
-
-    await initialize_feature_flags()
-
-
 async def _verify_database_readiness() -> None:
     """Stage 3: Connectivity and migration alignment checks."""
     try:
@@ -498,7 +491,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         # 1. Bootstrapping
         await _startup_database_and_di(app)
-        await _startup_feature_flags()
 
         # 2. Validation
         await _validate_di_container(app)
@@ -549,7 +541,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.auth.security import close_hibp_client
     from app.core import nats_broker
     from app.core.database import dispose_database
-    from app.core.feature_flags import shutdown_feature_flags
     from app.core.ratelimit import stop_memory_cleanup_task
     from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
@@ -589,7 +580,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         cleanup.callback(shutdown_observability)
         cleanup.push_async_callback(close_global_spicedb_channel)
         cleanup.push_async_callback(stop_memory_cleanup_task)
-        cleanup.push_async_callback(shutdown_feature_flags)
 
         partition_stopper = getattr(app.state, "partition_stopper", None)
         if partition_stopper is not None:

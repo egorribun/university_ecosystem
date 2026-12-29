@@ -19,7 +19,6 @@
     "logoutFailed": "Не удалось выйти. Попробуйте ещё раз.",
     "search": "Поиск",
     "notifications": "Уведомления",
-    "featureFlags": "Флаги",
     "audit": "Аудит"
   },
   "role": {
