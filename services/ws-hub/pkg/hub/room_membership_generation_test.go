@@ -525,10 +525,11 @@ func TestTimedOutWriteDrainRetainsFenceUntilWriteEndsAndRechecksJoin(t *testing.
 	joined := atomic.Bool{}
 	joinResult := make(chan bool, 1)
 	go func() {
-		joinResult <- client.authorizeRoomJoin(joinCtx, roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(joinCtx, roomID, func() bool {
 			joined.Store(true)
 			return true
 		})
+		joinResult <- allowed
 	}()
 	select {
 	case allowed := <-joinResult:
@@ -563,7 +564,7 @@ func TestTimedOutWriteDrainRetainsFenceUntilWriteEndsAndRechecksJoin(t *testing.
 
 	joinCtx, cancelJoin = context.WithTimeout(context.Background(), time.Second)
 	defer cancelJoin()
-	allowed := client.authorizeRoomJoin(joinCtx, roomID, func() bool {
+	allowed, _ := client.authorizeRoomJoinWithStatus(joinCtx, roomID, func() bool {
 		joined.Store(true)
 		return true
 	})

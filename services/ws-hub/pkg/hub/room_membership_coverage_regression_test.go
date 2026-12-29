@@ -328,10 +328,11 @@ func TestRoomJoinStopsWhenClientContextIsCanceledBehindRevocation(t *testing.T) 
 	joinStarted = true
 	go func() {
 		defer close(joinExited)
-		joinDone <- client.authorizeRoomJoin(context.Background(), roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(context.Background(), roomID, func() bool {
 			commitCalled.Store(true)
 			return true
 		})
+		joinDone <- allowed
 	}()
 	require.Eventually(t, func() bool {
 		h.roomMembershipLocks.mu.Lock()
