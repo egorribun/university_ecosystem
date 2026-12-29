@@ -103,15 +103,16 @@ vi.mock("@/hooks/useURLState", () => ({
 vi.mock("@/hooks/useTimeOfDay", () => ({ useTimeOfDay: () => "afternoon" }))
 vi.mock("@/hooks/useSeason", () => ({ useSeason: () => "spring" }))
 
-const nextLesson = vi.hoisted(() => ({ value: null as { building: string } | null }))
-vi.mock("@/hooks/useNextLesson", () => ({ useNextLesson: () => nextLesson.value }))
-
 const scheduleData = vi.hoisted(() => ({
+  nextLesson: null as { room: string; subject: string } | null,
+  timeLeftShort: "",
   todayLessons: [{ id: "lesson-1" }] as unknown[],
   isOwnGroupSelected: false,
 }))
 vi.mock("@/hooks/useScheduleData", () => ({
   useScheduleData: () => ({
+    nextLesson: scheduleData.nextLesson,
+    timeLeftShort: scheduleData.timeLeftShort,
     todayLessons: scheduleData.todayLessons,
     isOwnGroupSelected: scheduleData.isOwnGroupSelected,
   }),
@@ -208,7 +209,8 @@ beforeEach(() => {
   urlState.setParams = vi.fn((..._a: unknown[]) => undefined)
   i18nMock.resolvedLanguage = "en"
   i18nMock.language = "en"
-  nextLesson.value = null
+  scheduleData.nextLesson = null
+  scheduleData.timeLeftShort = ""
   scheduleData.isOwnGroupSelected = false
   sidebarProps.current = null
   weather.value = undefined
@@ -568,14 +570,17 @@ describe("MapFeature — orchestration handlers", () => {
   })
 
   it("forwards nextLesson building as the highlighted building (branch 260)", async () => {
-    nextLesson.value = { building: "ПА" }
+    scheduleData.nextLesson = { room: "ПА-201", subject: "Physics" }
+    scheduleData.timeLeftShort = "10m"
+    scheduleData.isOwnGroupSelected = true
     renderFeature()
     await whenMapMounted()
     expect(mapProps.current!.highlightedBuilding).toBe("ПА")
   })
 
   it("forwards null highlighted building when there is no next lesson", async () => {
-    nextLesson.value = null
+    scheduleData.nextLesson = null
+    scheduleData.timeLeftShort = ""
     renderFeature()
     await whenMapMounted()
     expect(mapProps.current!.highlightedBuilding).toBeNull()

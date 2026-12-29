@@ -33,8 +33,15 @@ vi.mock("@/features/map/loadMapLibre", () => ({
 }))
 
 // Unrelated schedule/weather/router work is outside this pagination boundary.
-vi.mock("@/hooks/useNextLesson", () => ({ useNextLesson: () => null }))
-vi.mock("@/hooks/useScheduleData", () => ({ useScheduleData: () => ({ todayLessons: [] }) }))
+vi.mock("@/hooks/useNextLesson", () => ({ deriveNextLessonInfo: () => null }))
+vi.mock("@/hooks/useScheduleData", () => ({
+  useScheduleData: () => ({
+    nextLesson: null,
+    timeLeftShort: "",
+    todayLessons: [],
+    isOwnGroupSelected: false,
+  }),
+}))
 vi.mock("@/hooks/useMapWeather", () => ({
   useMapWeather: () => ({ data: undefined, isLoading: false }),
 }))

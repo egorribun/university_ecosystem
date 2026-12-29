@@ -55,9 +55,14 @@ vi.mock("@/hooks/useURLState", () => ({
 
 vi.mock("@/hooks/useTimeOfDay", () => ({ useTimeOfDay: () => "afternoon" }))
 vi.mock("@/hooks/useSeason", () => ({ useSeason: () => "spring" }))
-vi.mock("@/hooks/useNextLesson", () => ({ useNextLesson: () => null }))
+vi.mock("@/hooks/useNextLesson", () => ({ deriveNextLessonInfo: () => null }))
 vi.mock("@/hooks/useScheduleData", () => ({
-  useScheduleData: () => ({ todayLessons: [], isOwnGroupSelected: false }),
+  useScheduleData: () => ({
+    nextLesson: null,
+    timeLeftShort: "",
+    todayLessons: [],
+    isOwnGroupSelected: false,
+  }),
 }))
 vi.mock("@/hooks/useMapEvents", () => ({
   useMapEvents: () => ({
