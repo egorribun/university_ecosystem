@@ -60,6 +60,46 @@ function Harness({
   )
 }
 
+function LoadingOutcomeHarness({
+  loading,
+  openOverride,
+  onCancel = () => {},
+  onConfirm = () => {},
+}: {
+  loading?: boolean
+  openOverride?: boolean
+  onCancel?: () => void
+  onConfirm?: () => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [internalLoading, setInternalLoading] = useState(false)
+  const isOpen = openOverride ?? open
+  const isLoading = loading ?? internalLoading
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        Open confirmation
+      </button>
+      <ConfirmDialog
+        open={isOpen}
+        title="Delete item?"
+        message="This cannot be undone."
+        cancelText="Cancel"
+        confirmText="Delete"
+        isLoading={isLoading}
+        onCancel={() => {
+          onCancel()
+          setOpen(false)
+        }}
+        onConfirm={() => {
+          setInternalLoading(true)
+          onConfirm()
+        }}
+      />
+    </>
+  )
+}
+
 describe("ConfirmDialog focus lifecycle", () => {
   it("focuses Cancel, contains keyboard traversal and returns focus after Escape", async () => {
     const user = userEvent.setup()
@@ -163,5 +203,83 @@ describe("ConfirmDialog focus lifecycle", () => {
     expect(screen.getByRole("button", { name: "Outside action" })).toHaveFocus()
     await user.tab()
     expect(opener).toHaveFocus()
+  })
+
+  it("restores focus to the dialog and allows Escape after loading ends with the dialog open", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    const view = render(<LoadingOutcomeHarness onCancel={onCancel} onConfirm={onConfirm} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    const confirm = screen.getByRole("button", { name: "Delete" })
+    await user.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+
+    const activeElement = document.activeElement
+    if (dialog.contains(activeElement) && activeElement instanceof HTMLElement) {
+      act(() => activeElement.blur())
+    }
+    expect(dialog.contains(document.activeElement)).toBe(false)
+
+    view.rerender(
+      <LoadingOutcomeHarness loading={false} onCancel={onCancel} onConfirm={onConfirm} />
+    )
+    expect(dialog).toHaveFocus()
+
+    await user.keyboard("{Escape}")
+    expect(onCancel).toHaveBeenCalledOnce()
+    expect(onConfirm).toHaveBeenCalledOnce()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("returns focus to the opener when loading ends and the dialog closes together", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    const view = render(<LoadingOutcomeHarness onCancel={onCancel} onConfirm={onConfirm} />)
+    const opener = screen.getByRole("button", { name: "Open confirmation" })
+    await user.click(opener)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    const confirm = screen.getByRole("button", { name: "Delete" })
+    await user.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+
+    view.rerender(
+      <LoadingOutcomeHarness
+        loading={false}
+        openOverride={false}
+        onCancel={onCancel}
+        onConfirm={onConfirm}
+      />
+    )
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    await waitFor(() => expect(opener).toHaveFocus())
+  })
+
+  it("keeps focus inside the dialog when loading ends while the dialog still holds focus", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    const view = render(<LoadingOutcomeHarness onCancel={onCancel} onConfirm={onConfirm} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    const confirm = screen.getByRole("button", { name: "Delete" })
+    await user.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+
+    act(() => dialog.focus())
+    expect(dialog).toHaveFocus()
+
+    view.rerender(
+      <LoadingOutcomeHarness loading={false} onCancel={onCancel} onConfirm={onConfirm} />
+    )
+    expect(dialog).toHaveFocus()
+    expect(dialog.contains(document.activeElement)).toBe(true)
   })
 })

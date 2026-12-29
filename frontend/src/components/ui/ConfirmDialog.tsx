@@ -1,4 +1,4 @@
-import { useId } from "react"
+import { useEffect, useId, useRef } from "react"
 import { cn } from "@/utils/cn"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -44,6 +44,16 @@ export function ConfirmDialog({
     // Handle Escape without releasing containment until the owner closes the dialog.
     escapeDeactivates: false,
   })
+  const wasLoadingRef = useRef(isLoading)
+  useEffect(() => {
+    const wasLoading = wasLoadingRef.current
+    wasLoadingRef.current = isLoading
+    if (!open || isLoading || !wasLoading) return
+    const dialog = dialogRef.current!
+    if (!dialog.contains(document.activeElement)) {
+      dialog.focus({ preventScroll: true })
+    }
+  }, [isLoading, open, dialogRef])
 
   return (
     <BodyPortal>
