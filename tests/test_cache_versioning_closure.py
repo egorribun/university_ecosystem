@@ -309,6 +309,84 @@ async def test_stories_invalidation_stores_a_bounded_new_generation():
     assert _is_generation(generation)
 
 
+class _StatefulRedisClient:
+    """In-memory Redis double supporting GET, SET NX, and INCR."""
+
+    def __init__(self, initial: dict[str, bytes] | None = None) -> None:
+        self.store: dict[str, bytes] = dict(initial or {})
+        self.calls: list[tuple[object, ...]] = []
+
+    async def get(self, key: str) -> bytes | None:
+        self.calls.append(("get", key))
+        return self.store.get(key)
+
+    async def set(self, key: str, value: str, nx: bool = False) -> bool:
+        self.calls.append(("set", key, value, nx))
+        if nx and key in self.store:
+            return False
+        self.store[key] = value.encode()
+        return True
+
+    async def incr(self, key: str) -> int:
+        self.calls.append(("incr", key))
+        updated = int(self.store.get(key, b"0")) + 1
+        self.store[key] = str(updated).encode()
+        return updated
+
+
+@pytest.mark.asyncio
+async def test_missing_redis_key_is_seeded_once_with_set_nx_and_reused() -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    client = _StatefulRedisClient()
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        first = await manager.get_version(_redis_cache())
+        second = await manager.get_version(_redis_cache())
+        await manager.increment(_redis_cache())
+        after_increment = await manager.get_version(_redis_cache())
+
+    assert first != "0"
+    assert first.isdigit()
+    assert int(first) > 0
+    assert second == first
+    assert after_increment == str(int(first) + 1)
+    assert client.calls == [
+        ("get", "events:list:version"),
+        ("set", "events:list:version", first, True),
+        ("get", "events:list:version"),
+        ("get", "events:list:version"),
+        ("incr", "events:list:version"),
+        ("get", "events:list:version"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_missing_redis_key_evicted_after_set_nx_falls_back_to_hex() -> None:
+    manager = CacheVersionManager(prefix="events:list")
+    client = AsyncMock()
+    client.get.return_value = None
+
+    with patch(
+        "app.core.cache_versioning.get_cache_client",
+        new_callable=AsyncMock,
+        return_value=client,
+    ):
+        version = await manager.get_version(_redis_cache())
+
+    client.set.assert_awaited_once()
+    set_args, set_kwargs = client.set.await_args
+    assert set_args[0] == "events:list:version"
+    assert set_args[1].isdigit() and int(set_args[1]) > 0
+    assert set_kwargs == {"nx": True}
+    assert client.get.await_count == 2
+    assert version != "0"
+    assert _is_generation(version)
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", ["missing", "corrupt", "redis_error"])
 async def test_missing_corrupt_or_failed_redis_read_never_returns_zero_generation(
@@ -320,10 +398,30 @@ async def test_missing_corrupt_or_failed_redis_read_never_returns_zero_generatio
     await local.set(zero_key, {"stale": True})
     tiered = TieredCache(l1=local, l2=_redis_cache())
 
-    client = AsyncMock()
     if case == "missing":
-        client.get.return_value = None
-    elif case == "corrupt":
+        stateful = _StatefulRedisClient()
+        with patch(
+            "app.core.cache_versioning.get_cache_client",
+            new_callable=AsyncMock,
+            return_value=stateful,
+        ):
+            first = await manager.get_version(tiered)
+            second = await manager.get_version(tiered)
+            await manager.increment(tiered)
+            incremented = await manager.get_version(tiered)
+
+        assert first != "0"
+        assert first == second
+        assert first.isdigit()
+        assert int(first) > 0
+        assert incremented == str(int(first) + 1)
+        first_key = manager.build_cache_key(locale="en", version=first)
+        assert first_key != zero_key
+        assert await local.get(first_key) is None
+        return
+
+    client = AsyncMock()
+    if case == "corrupt":
         client.get.return_value = b"not-a-number"
     else:
         client.get.side_effect = RedisError("read failed")
