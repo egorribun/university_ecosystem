@@ -91,7 +91,6 @@ const renderMenu = async (overrides: Partial<Parameters<typeof NavbarOverflowMen
     isActive: () => false,
     go: vi.fn(),
     prefersReducedMotion: false,
-    isCompact: false,
     ...overrides,
   }
   const view = await renderWithRouter({

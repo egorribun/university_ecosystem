@@ -30,7 +30,6 @@ const renderMenu = async (overrides: Partial<Parameters<typeof NavbarOverflowMen
     isActive: () => false,
     go: vi.fn(),
     prefersReducedMotion: true,
-    isCompact: false,
     ...overrides,
   }
   await renderWithRouter({
@@ -171,8 +170,8 @@ describe("NavbarOverflowMenu", () => {
     expect(eventsLink).not.toHaveAttribute("data-active")
   })
 
-  it("respects compact sizing and non-reduced motion props", async () => {
-    await renderMenu({ isCompact: true, prefersReducedMotion: false })
+  it("renders 44px trigger sizing with non-reduced motion", async () => {
+    await renderMenu({ prefersReducedMotion: false })
     const trigger = screen.getByRole("button")
     expect(trigger.className).toContain("size-11")
     await userEvent.click(trigger)

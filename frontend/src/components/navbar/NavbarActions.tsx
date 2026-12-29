@@ -116,7 +116,6 @@ export const NavbarActions = ({ logic, morph }: NavbarActionsProps) => {
           isActive={isActive}
           go={go}
           prefersReducedMotion={prefersReducedMotion}
-          isCompact={isCompact}
         />
       )}
       <UserMenu

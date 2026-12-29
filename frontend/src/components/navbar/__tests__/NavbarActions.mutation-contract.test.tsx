@@ -111,12 +111,8 @@ vi.mock("../DesktopNav", () => ({
 }))
 
 vi.mock("../NavbarOverflowMenu", () => ({
-  NavbarOverflowMenu: (props: { isCompact: boolean; items: unknown[] }) => (
-    <div
-      data-compact={String(props.isCompact)}
-      data-items={JSON.stringify(props.items)}
-      data-testid="overflow-menu"
-    />
+  NavbarOverflowMenu: (props: { items: unknown[] }) => (
+    <div data-items={JSON.stringify(props.items)} data-testid="overflow-menu" />
   ),
 }))
 

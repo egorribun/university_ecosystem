@@ -12,7 +12,6 @@ interface NavbarOverflowMenuProps {
   isActive: (to: string) => boolean
   go: (to: string) => void
   prefersReducedMotion: boolean
-  isCompact: boolean
 }
 
 /** Focus the first menu item when the overflow menu opens. Null-safe for SSR/tests. */
