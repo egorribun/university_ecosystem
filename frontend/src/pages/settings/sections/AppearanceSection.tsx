@@ -17,9 +17,7 @@ import {
   type ThemeMode,
 } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
-
-export function AppearanceSection(_props: SettingsSectionProps) {
+export function AppearanceSection() {
   const { t } = useTranslation(["settings", "common"])
   const { language, setLanguage, available: availableLanguages } = useLanguage()
   const { theme, setTheme, resolvedTheme: resolvedColorScheme } = useTheme()

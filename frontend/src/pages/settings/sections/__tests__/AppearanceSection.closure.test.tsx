@@ -24,7 +24,7 @@ const renderSection = () =>
     <QueryClientProvider client={new QueryClient()}>
       <ThemeProvider>
         <LanguageProvider>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
