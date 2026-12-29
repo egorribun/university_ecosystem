@@ -574,15 +574,24 @@ func TestLoad_ReleaseGRPCTLSRequiresConventionalMTLSFiles(t *testing.T) {
 		"GRPC_SERVER_NAME":         "GRPC_SERVER_NAME",
 		"GRPC_CLIENT_IDENTITY_URI": "GRPC_CLIENT_IDENTITY_URI",
 	}
+	// SPIFFE covers the backend hops only; the gRPC files are checked either way.
+	cases := map[[2]string]string{}
 	for missing, expected := range required {
-		t.Run(missing, func(t *testing.T) {
+		cases[[2]string{missing, "false"}] = expected
+		cases[[2]string{missing, "true"}] = expected
+	}
+	for key, expected := range cases {
+		missing, spiffeEnabled := key[0], key[1]
+		t.Run(missing+"/spiffe="+spiffeEnabled, func(t *testing.T) {
 			t.Setenv("JWT_SECRET", "test-secret-at-least-32-chars-long")
 			t.Setenv("JWT_ISSUER", "https://issuer.example")
 			t.Setenv("INTERNAL_HMAC_SECRET", "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!")              // pragma: allowlist secret
 			t.Setenv("FILE_PROCESSING_CAPABILITY_SECRET", "6d4b4a4a-fd2f-4a74-a63a-746cc0f244f1/qX8!") // pragma: allowlist secret
 			t.Setenv("VITE_ENVIRONMENT", "staging")
 			t.Setenv("GRPC_USE_TLS", "true")
-			t.Setenv("SPIFFE_ENABLED", "false")
+			t.Setenv("SPIFFE_ENABLED", spiffeEnabled)
+			// SPIFFE_ENABLED also demands an https backend.
+			t.Setenv("BACKEND_URL", "https://backend:8000")
 			for name := range required {
 				t.Setenv(name, "/run/secrets/internal-grpc-mtls/value")
 			}
@@ -691,6 +700,11 @@ func TestValidateConfigRequiresStrongInternalHMACSecretInRelease(t *testing.T) {
 		GrpcUseTLS:                     true,
 		SpiffeEnabled:                  true,
 		BackendURL:                     "https://backend:8000",
+		GRPCCAFile:                     "/run/secrets/internal-grpc-mtls/ca.crt",
+		GRPCClientCertFile:             "/run/secrets/internal-grpc-mtls/tls.crt",
+		GRPCClientKeyFile:              "/run/secrets/internal-grpc-mtls/tls.key",
+		GRPCServerName:                 "file-processor",
+		GRPCClientIdentityURI:          "spiffe://university.ecosystem/ns/default/sa/gateway",
 		BackendSpiffeID:                "spiffe://university.ecosystem/ns/default/sa/app",
 		FileProcessingCapabilitySecret: randomStrongTestValue(t),
 	}
@@ -740,6 +754,11 @@ func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testin
 		GrpcUseTLS:                     true,
 		SpiffeEnabled:                  true,
 		BackendURL:                     "https://backend:8000",
+		GRPCCAFile:                     "/run/secrets/internal-grpc-mtls/ca.crt",
+		GRPCClientCertFile:             "/run/secrets/internal-grpc-mtls/tls.crt",
+		GRPCClientKeyFile:              "/run/secrets/internal-grpc-mtls/tls.key",
+		GRPCServerName:                 "file-processor",
+		GRPCClientIdentityURI:          "spiffe://university.ecosystem/ns/default/sa/gateway",
 		BackendSpiffeID:                "spiffe://university.ecosystem/ns/default/sa/app",
 		InternalHMACSecret:             randomStrongTestValue(t),
 		FileProcessingCapabilitySecret: "", // deliberately missing

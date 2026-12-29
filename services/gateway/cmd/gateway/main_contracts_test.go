@@ -22,7 +22,6 @@ import (
 
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
-	"github.com/university-ecosystem/services/pkg/spiffe"
 )
 
 type contractFileClient struct {
@@ -53,7 +52,7 @@ func TestRun_WithFileProcessingEnabledPassesConnectionAndClientToRouterAndCloses
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
 		return nil, errors.New("tracing disabled in test")
 	}
-	initGRPCFunc = func(*config.Config, *slog.Logger, ...*spiffe.Client) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
+	initGRPCFunc = func(*config.Config, *slog.Logger) (*grpc.ClientConn, pb.FileProcessingServiceClient, error) {
 		return wantConn, wantClient, nil
 	}
 	var gotConn *grpc.ClientConn
