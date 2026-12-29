@@ -1880,6 +1880,7 @@ describe("useEventRegistration (dashboard events widget)", () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["activity"] })
   })
 
   it("refreshes the widget when a failed registration turns out to have succeeded", async () => {
@@ -1895,6 +1896,7 @@ describe("useEventRegistration (dashboard events widget)", () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["activity"] })
   })
 
   it("refreshes the widget after an unregistration", async () => {
@@ -1907,6 +1909,7 @@ describe("useEventRegistration (dashboard events widget)", () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["activity"] })
   })
 
   it("refreshes the widget when a failed unregistration turns out to have succeeded", async () => {
@@ -1920,6 +1923,7 @@ describe("useEventRegistration (dashboard events widget)", () => {
 
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ["events"] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: dashboardKey })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["activity"] })
   })
 
   it("leaves the widget alone when the registration is rejected", async () => {
@@ -1931,5 +1935,6 @@ describe("useEventRegistration (dashboard events widget)", () => {
     })
 
     expect(invalidate).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["activity"] })
   })
 })
