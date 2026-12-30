@@ -152,7 +152,7 @@ export function EventDetailEditDialog({
               uploadedUrl = url
             }
           )
-          if (uploadSignal.aborted || !ownsSession()) return
+          if (uploadSignal.aborted || !ownsSession() || openingRef.current !== opening) return
           imageUrl = uploadedUrl
           uploadedImageCache.set(newImage, uploadedUrl)
           setImageLoading(false)

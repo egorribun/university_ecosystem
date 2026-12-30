@@ -75,6 +75,7 @@ import { useEventCardLogic } from "@/hooks/useEventCardLogic"
 import { createI18nInstance } from "@/i18n/config"
 import { editConflictError } from "@/tests/helpers/editConflictError"
 import { useAuthStore } from "@/stores/useAuthStore"
+import { eventFormDraft } from "@/utils/eventDraft"
 import type { Event } from "@/types/Event"
 import type { User } from "@/types/User"
 
@@ -834,5 +835,76 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
     expect(retrySignal?.aborted).toBe(true)
     expect(screen.getByTestId("snackbar")).toHaveTextContent("")
     expectCancelledRetry()
+  })
+})
+
+describe("EventEditDialog abort before imageLoading commits", () => {
+  afterEach(() => {
+    cleanup()
+  })
+
+  function renderControlledDialog(onSave: (signal: AbortSignal) => void) {
+    const i18n = createI18nInstance("en")
+    const draft = eventFormDraft(baseEvent)
+    const originalTimes = { startsAt: draft.starts_at, endsAt: draft.ends_at }
+    const onClose = vi.fn()
+    const setDraft = vi.fn()
+    const setNewImage = vi.fn()
+
+    const renderWithOpen = (open: boolean) => (
+      <I18nextProvider i18n={i18n}>
+        <CampusTimezoneProvider timeZone="America/New_York">
+          <EventEditDialog
+            open={open}
+            onClose={onClose}
+            draft={draft}
+            openedDraft={draft}
+            setDraft={setDraft}
+            onSave={onSave}
+            loading={false}
+            imageLoading={false}
+            originalTimes={originalTimes}
+            newImage={null}
+            setNewImage={setNewImage}
+            previewUrl={null}
+          />
+        </CampusTimezoneProvider>
+      </I18nextProvider>
+    )
+
+    const view = render(renderWithOpen(true))
+    return { ...view, renderWithOpen, user: userEvent.setup() }
+  }
+
+  it("aborts the active upload signal when closed before imageLoading becomes true", async () => {
+    let capturedSignal: AbortSignal | undefined
+    const onSave = vi.fn((signal: AbortSignal) => {
+      capturedSignal = signal
+    })
+    const { rerender, renderWithOpen, user } = renderControlledDialog(onSave)
+
+    await user.click(screen.getByRole("button", { name: COPY.en.save }))
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(capturedSignal).toBeInstanceOf(AbortSignal)
+    expect(capturedSignal?.aborted).toBe(false)
+
+    rerender(renderWithOpen(false))
+    expect(capturedSignal?.aborted).toBe(true)
+  })
+
+  it("aborts the active upload signal when unmounted before imageLoading becomes true", async () => {
+    let capturedSignal: AbortSignal | undefined
+    const onSave = vi.fn((signal: AbortSignal) => {
+      capturedSignal = signal
+    })
+    const { unmount, user } = renderControlledDialog(onSave)
+
+    await user.click(screen.getByRole("button", { name: COPY.en.save }))
+    expect(onSave).toHaveBeenCalledOnce()
+    expect(capturedSignal).toBeInstanceOf(AbortSignal)
+    expect(capturedSignal?.aborted).toBe(false)
+
+    unmount()
+    expect(capturedSignal?.aborted).toBe(true)
   })
 })
