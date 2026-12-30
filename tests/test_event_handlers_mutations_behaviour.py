@@ -78,7 +78,25 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
         deleted_at=None,
     )
     sender = SimpleNamespace(id=sender_id, profile=None)
+    events: list[str] = []
+    frame = {
+        "type": "new_message",
+        "chat_id": str(chat_id),
+        "message": {"id": str(message_id)},
+    }
+
+    async def _prepare(**_kwargs: object) -> dict[str, object]:
+        events.append("prepare")
+        return frame
+
+    async def _commit() -> None:
+        events.append("commit")
+
+    async def _broadcast(*_args: object, **_kwargs: object) -> None:
+        events.append("broadcast")
+
     db = _make_message_db(sender_id, message, sender=sender)
+    db.commit = AsyncMock(side_effect=_commit)
     repo = MagicMock()
     repo.get_by_id = AsyncMock(
         return_value=SimpleNamespace(
@@ -88,7 +106,8 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
         )
     )
     service = MagicMock()
-    service.notify_new_message = AsyncMock()
+    service.prepare_new_message_notifications = AsyncMock(side_effect=_prepare)
+    service.broadcast_new_message = AsyncMock(side_effect=_broadcast)
     event = MessageSent(
         message_id=message_id,
         chat_id=chat_id,
@@ -106,17 +125,22 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
     ):
         await event_handlers.handle_message_sent(event)
 
-    service.notify_new_message.assert_awaited_once_with(
+    service.prepare_new_message_notifications.assert_awaited_once_with(
         message=message,
         chat_participants=[sender],
         sender=sender,
         replied=None,
         chat_type="dm",
         chat_name=None,
+    )
+    db.commit.assert_awaited_once_with()
+    service.broadcast_new_message.assert_awaited_once_with(
+        chat_id,
+        frame,
         propagate_nats_failure=True,
         event_id=event_id,
     )
-    db.commit.assert_awaited_once_with()
+    assert events == ["prepare", "commit", "broadcast"]
 
 
 async def test_handle_message_edited_broadcasts_frame_with_event_id() -> None:

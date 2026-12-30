@@ -28,8 +28,8 @@ def _request_with_locale(locale: str) -> Request:
     )
 
 
-def _user(*, role: str = "student") -> SimpleNamespace:
-    return SimpleNamespace(id=uuid.uuid4(), role=role, preferred_locale=None)
+def _user() -> SimpleNamespace:
+    return SimpleNamespace(id=uuid.uuid4(), role="student", preferred_locale=None)
 
 
 @pytest.mark.asyncio

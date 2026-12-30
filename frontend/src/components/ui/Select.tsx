@@ -189,13 +189,7 @@ const Select = ({
         if (!isOpen) {
           openListbox()
         } else {
-          setActiveIndex((previous) =>
-            options.length === 0
-              ? undefined
-              : previous === undefined
-                ? 0
-                : Math.max(previous - 1, 0)
-          )
+          setActiveIndex((previous) => (previous === undefined ? 0 : Math.max(previous - 1, 0)))
         }
         break
       }

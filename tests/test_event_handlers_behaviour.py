@@ -334,7 +334,8 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
     monkeypatch.setattr(chat_repository, "ChatRepository", lambda _db: repo)
     notify_cls = MagicMock()
-    notify_cls.return_value.notify_new_message = AsyncMock()
+    notify_cls.return_value.prepare_new_message_notifications = AsyncMock()
+    notify_cls.return_value.broadcast_new_message = AsyncMock()
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", notify_cls
     )
@@ -351,7 +352,8 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     assert payload.get("log_level") == "error"
     assert payload.get("reason") == expected_reason
     assert payload.get("message_ref") == log_reference("chat-message", message_id)
-    notify_cls.return_value.notify_new_message.assert_not_awaited()
+    notify_cls.return_value.prepare_new_message_notifications.assert_not_awaited()
+    notify_cls.return_value.broadcast_new_message.assert_not_awaited()
     db.commit.assert_not_awaited()
 
 
@@ -730,10 +732,14 @@ async def test_group_notification_gets_the_sender_with_their_profile(
 
     names: list[str] = []
 
-    async def notify(**kwargs: object) -> None:
+    async def notify(**kwargs: object) -> dict[str, object]:
         names.append(kwargs["sender"].profile.full_name)
+        return {}
 
-    service = SimpleNamespace(notify_new_message=notify)
+    service = SimpleNamespace(
+        prepare_new_message_notifications=notify,
+        broadcast_new_message=AsyncMock(),
+    )
     monkeypatch.setattr(event_handlers, "async_session", factory)
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", lambda _db: service

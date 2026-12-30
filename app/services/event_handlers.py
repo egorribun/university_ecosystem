@@ -288,18 +288,23 @@ async def handle_message_sent(event: MessageSent) -> None:
         # group name + sender-prefixed body (DMs keep the sender-name title). chat
         # is a ChatDTO from get_by_id, so chat_type/name are already loaded.
         service = ChatNotificationService(db)
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message=message,
             chat_participants=chat.participants,
             sender=sender,
             replied=replied,
             chat_type=chat.chat_type,
             chat_name=chat.name,
-            propagate_nats_failure=True,
-            event_id=event.event_id,
         )
-        # Handle transaction for delivery.py updates
+        # Commit notifications before broadcasting so bell refetches see them.
         await db.commit()
+
+    await service.broadcast_new_message(
+        event.chat_id,
+        frame,
+        propagate_nats_failure=True,
+        event_id=event.event_id,
+    )
 
 
 async def handle_message_edited(event: MessageEdited) -> None:

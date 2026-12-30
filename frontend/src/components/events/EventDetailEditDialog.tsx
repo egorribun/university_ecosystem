@@ -32,8 +32,6 @@ interface EventDetailEditDialogProps {
 
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
 
-const toDraft = (event: Event): EventFormDraft => ({ id: event.id, ...eventFormDraft(event) })
-
 export function EventDetailEditDialog({
   open,
   onClose,
@@ -45,7 +43,7 @@ export function EventDetailEditDialog({
   const queryClient = useQueryClient()
   const campusTimezone = useCampusTimezone()
 
-  const initialDraft = useMemo(() => toDraft(event), [event])
+  const initialDraft = useMemo(() => eventFormDraft(event), [event])
 
   const [draft, setDraft] = useState<EventFormDraft>(initialDraft)
   // What the form was filled with: a save sends only what differs from it, so a
@@ -84,7 +82,7 @@ export function EventDetailEditDialog({
   const language = i18n.language.startsWith("en") ? "en" : "ru"
   const loadLatest = useCallback(async () => {
     const { data } = await api.get<Event>(`/events/${event.id}`, { params: { lang: language } })
-    return toDraft(data)
+    return eventFormDraft(data)
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
