@@ -189,6 +189,11 @@ def _one_encoded_character(word: str, index: int) -> str:
     return f"{word[:index]}%{ord(char):02x}{word[index + 1 :]}"
 
 
+def _one_encoded_uppercase_character(word: str, index: int) -> str:
+    char = word[index].upper()
+    return f"{word[:index]}%{ord(char):02x}{word[index + 1 :]}"
+
+
 def test_reset_password_uri_filter_covers_encoded_route_characters_and_separators() -> (
     None
 ):
@@ -403,19 +408,38 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
     )
     # One rule for every search parameter inside an encoded return address.
     encoded_rule = (
-        "(?i)(%(?:25){0,3}(?:3f|26)(?:q|search|query|full_name|location|loc)"
-        "(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "(?i)(%(?:25){0,3}(?:3f|26)(?:"
+        "(?:q|%71|%51)"
+        "|(?:s|%73|%53)(?:e|%65|%45)(?:a|%61|%41)(?:r|%72|%52)(?:c|%63|%43)(?:h|%68|%48)"
+        "|(?:q|%71|%51)(?:u|%75|%55)(?:e|%65|%45)(?:r|%72|%52)(?:y|%79|%59)"
+        "|(?:f|%66|%46)(?:u|%75|%55)(?:l|%6c|%4c)(?:l|%6c|%4c)(?:_|%5f)"
+        "(?:n|%6e|%4e)(?:a|%61|%41)(?:m|%6d|%4d)(?:e|%65|%45)"
+        "|(?:l|%6c|%4c)(?:o|%6f|%4f)(?:c|%63|%43)(?:a|%61|%41)"
+        "(?:t|%74|%54)(?:i|%69|%49)(?:o|%6f|%4f)(?:n|%6e|%4e)"
+        "|(?:l|%6c|%4c)(?:o|%6f|%4f)(?:c|%63|%43)"
+        ")(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
     )
     encoded_credential_rule = (
-        "(?i)(%(?:25){0,3}(?:(?:3f|26)(?:#|%(?:25){0,3}23)?|23)"
-        "(?:token|ticket|code|password|state|legacy(?:-|%(?:25){0,3}2d)token)"
-        "(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "(?i)(%(?:25){0,3}(?:(?:3f|26)(?:#|%(?:25){0,3}23)?|23)(?:"
+        "(?:t|%74|%54)(?:o|%6f|%4f)(?:k|%6b|%4b)(?:e|%65|%45)(?:n|%6e|%4e)"
+        "|(?:t|%74|%54)(?:i|%69|%49)(?:c|%63|%43)(?:k|%6b|%4b)(?:e|%65|%45)(?:t|%74|%54)"
+        "|(?:c|%63|%43)(?:o|%6f|%4f)(?:d|%64|%44)(?:e|%65|%45)"
+        "|(?:p|%70|%50)(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)"
+        "(?:w|%77|%57)(?:o|%6f|%4f)(?:r|%72|%52)(?:d|%64|%44)"
+        "|(?:s|%73|%53)(?:t|%74|%54)(?:a|%61|%41)(?:t|%74|%54)(?:e|%65|%45)"
+        "|(?:l|%6c|%4c)(?:e|%65|%45)(?:g|%67|%47)(?:a|%61|%41)(?:c|%63|%43)(?:y|%79|%59)"
+        "(?:-|%(?:25){0,3}2d)"
+        "(?:t|%74|%54)(?:o|%6f|%4f)(?:k|%6b|%4b)(?:e|%65|%45)(?:n|%6e|%4e)"
+        ")(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
     )
     encoded_reset_path_rule = (
         "(?i)((?:=|%(?:25){0,3}3d|/|%(?:25){0,3}2f|\\x5c|%(?:25){0,3}5c)"
-        "reset(?:-|%(?:25){0,3}2d)password"
+        "(?:r|%72|%52)(?:e|%65|%45)(?:s|%73|%53)(?:e|%65|%45)(?:t|%74|%54)"
+        "(?:-|%(?:25){0,3}2d)"
+        "(?:p|%70|%50)(?:a|%61|%41)(?:s|%73|%53)(?:s|%73|%53)"
+        "(?:w|%77|%57)(?:o|%6f|%4f)(?:r|%72|%52)(?:d|%64|%44)"
         "(?:/|%(?:25){0,3}2f|\\x5c|%(?:25){0,3}5c))"
         "(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
@@ -583,6 +607,113 @@ def test_uri_filter_preserves_safe_navigation_and_redirect_uris(
         for uri in safe_uris:
             assert _apply_caddy_uri_filter(operations, uri) == uri, (
                 f"Safe URI unexpectedly altered for {uri!r} in {relative_path}"
+            )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+def test_reset_password_uri_filter_covers_uppercase_encoded_characters(
+    relative_path: str,
+) -> None:
+    """Configured rules hide reset tokens when route letters use uppercase hex codes."""
+    from uuid import uuid4
+
+    marker = f"diag-{uuid4().hex}"
+    encoded_routes = [
+        _one_encoded_uppercase_character("reset-password", index)
+        for index in range(len("reset-password"))
+    ]
+    full_encoded = "".join(f"%{ord(char.upper()):02X}" for char in "reset-password")
+    route_paths = [
+        f"/%52eset-password/{marker}",
+        *(f"/app/{route}/{marker}" for route in encoded_routes),
+        f"/app/{full_encoded}/{marker}",
+        f"/app/%2f%52eset-password%2f{marker}",
+    ]
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        for uri in route_paths:
+            assert marker not in _apply_caddy_uri_filter(operations, uri), (
+                f"Reset marker leaked for {uri!r} in {relative_path}"
+            )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+def test_query_uri_filter_redacts_uppercase_encoded_credential_keys(
+    relative_path: str,
+) -> None:
+    """Configured rules redact query keys encoded as uppercase ASCII bytes."""
+    from uuid import uuid4
+
+    marker = f"diag-{uuid4().hex}"
+    cases: list[tuple[str, str]] = []
+    for name in (
+        "token",
+        "ticket",
+        "code",
+        "password",
+        "state",
+        "legacy-token",
+        "q",
+        "search",
+        "query",
+        "full_name",
+        "location",
+        "loc",
+    ):
+        variants = [
+            _one_encoded_uppercase_character(name, index) for index in range(len(name))
+        ]
+        variants.append("".join(f"%{ord(char.upper()):02X}" for char in name))
+        for encoded_name in variants:
+            cases.append((f"/other?{encoded_name}={marker}", f"/other?{name}=REDACTED"))
+            cases.append(
+                (
+                    f"/dashboard?tab=calendar&{encoded_name}={marker}&theme=dark&bad=%2",
+                    f"/dashboard?tab=calendar&{name}=REDACTED&theme=dark&bad=%2",
+                )
+            )
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        for uri, expected in cases:
+            assert _apply_caddy_uri_filter(operations, uri) == expected, (
+                f"Unexpected uppercase query redaction for {uri!r} in {relative_path}"
+            )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+@pytest.mark.parametrize(
+    "uri_template",
+    [
+        "/login?redirect=%2Fws%2Fchat%3F%54icket%3D{first}",
+        "/login?redirect=%2F%52eset-password%2F{first}",
+        "/login?redirect=%2Fauth%2Fcallback%3F%43ode%3D{first}%26%53tate%3D{second}",
+        "/login?redirect=%2Freset%3F%54oken%3D{first}",
+        "/login?next=%2Fsettings%3Ftab%3Dsecurity%26%50assword%3D{first}",
+        "/login?redirect=%2Freset%3Fok%3D1%26%4cegacy-token%3D{first}",
+        "/login?redirect=%2Fnews%3F%51%3D{first}%26page%3D2",
+        "/login?redirect=%2Fusers%3F%46ull_name%3D{first}",
+        "/login?redirect=%2Fevents%3F%4cocation%3D{first}",
+    ],
+)
+def test_uri_filter_redacts_uppercase_encoded_nested_redirect_parameters(
+    relative_path: str,
+    uri_template: str,
+) -> None:
+    """Configured rules redact uppercase-encoded nested credentials and search keys."""
+    from uuid import uuid4
+
+    first = f"diag-{uuid4().hex}"
+    second = f"diag-alt-{uuid4().hex}"
+    uri = uri_template.format(first=first, second=second)
+    expected_removed = [first]
+    if "{second}" in uri_template:
+        expected_removed.append(second)
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        filtered = _apply_caddy_uri_filter(operations, uri)
+        for marker in expected_removed:
+            assert marker not in filtered, (
+                f"Credential marker leaked for {uri!r} in {relative_path}"
             )
 
 
