@@ -167,6 +167,9 @@ describe("resolveLoaderLang", () => {
     Reflect.set(window, "__UE_SELECTED_LANG__", "fr")
     localStorage.setItem("ue:language", "en")
     expect(resolveLoaderLang()).toBe("en")
+
+    localStorage.removeItem("ue:language")
+    expect(resolveLoaderLang()).toBe("ru")
   })
 
   it("falls through cleanly when document is undefined", () => {
