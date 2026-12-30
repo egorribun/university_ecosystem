@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 
 const translations: Record<string, string> = {
@@ -25,7 +25,7 @@ vi.mock("@/hooks/useMediaQuery", () => ({
 }))
 
 import Layout from "@/components/Layout"
-import { OfflineIndicator } from "../OfflineIndicator"
+import { OfflineIndicator, registerLayoutOfflineBanner } from "../OfflineIndicator"
 
 function setOnline(value: boolean) {
   Object.defineProperty(navigator, "onLine", {
@@ -91,5 +91,42 @@ describe("OfflineIndicator layout banner registration edges", () => {
 
     expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument()
     expect(screen.getByTestId("offline-indicator-toast")).toHaveTextContent("You're offline")
+  })
+
+  it("ignores repeated cleanup calls for one banner registration while another remains", () => {
+    setOnline(false)
+    const unregisterFirst = registerLayoutOfflineBanner()
+    const unregisterSecond = registerLayoutOfflineBanner()
+    let releasedFirst = false
+    let releasedSecond = false
+
+    try {
+      render(<OfflineIndicator />)
+      expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
+
+      releasedFirst = true
+      act(() => {
+        unregisterFirst()
+      })
+      expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
+
+      act(() => {
+        unregisterFirst()
+      })
+      expect(screen.queryByTestId("offline-indicator-toast")).not.toBeInTheDocument()
+
+      releasedSecond = true
+      act(() => {
+        unregisterSecond()
+      })
+      expect(screen.getByTestId("offline-indicator-toast")).toHaveTextContent("You're offline")
+    } finally {
+      if (!releasedFirst || !releasedSecond) {
+        act(() => {
+          if (!releasedFirst) unregisterFirst()
+          if (!releasedSecond) unregisterSecond()
+        })
+      }
+    }
   })
 })

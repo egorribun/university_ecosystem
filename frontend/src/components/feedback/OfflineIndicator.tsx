@@ -11,7 +11,12 @@ const useLayoutOfflineBanners = create(() => ({ count: 0 }))
 
 export function registerLayoutOfflineBanner(): () => void {
   useLayoutOfflineBanners.setState(({ count }) => ({ count: count + 1 }))
-  return () => useLayoutOfflineBanners.setState(({ count }) => ({ count: count - 1 }))
+  let active = true
+  return () => {
+    if (!active) return
+    active = false
+    useLayoutOfflineBanners.setState(({ count }) => ({ count: count - 1 }))
+  }
 }
 
 /**
