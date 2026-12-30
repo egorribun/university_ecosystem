@@ -167,7 +167,7 @@ def _caddy_uri_filter_blocks(content: str) -> list[list[tuple[str, str]]]:
         re.findall(r"^\s*regexp\s+(\S+)\s+(\S+)\s*$", block, re.MULTILINE)
         for block in blocks
     ]
-    assert all(len(operations) == 13 for operations in parsed)
+    assert all(len(operations) == 16 for operations in parsed)
     return parsed
 
 
@@ -399,11 +399,25 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         "${1}full_name=REDACTED",
         "${1}location=REDACTED",
         "${1}loc=REDACTED",
+        "${1}legacy-token=REDACTED",
     )
     # One rule for every search parameter inside an encoded return address.
     encoded_rule = (
         "(?i)(%(?:25){0,3}(?:3f|26)(?:q|search|query|full_name|location|loc)"
         "(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "${1}REDACTED",
+    )
+    encoded_credential_rule = (
+        "(?i)(%(?:25){0,3}(?:(?:3f|26)(?:#|%(?:25){0,3}23)?|23)"
+        "(?:token|ticket|code|password|state|legacy(?:-|%(?:25){0,3}2d)token)"
+        "(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "${1}REDACTED",
+    )
+    encoded_reset_path_rule = (
+        "(?i)((?:=|%(?:25){0,3}3d|/|%(?:25){0,3}2f|\\x5c|%(?:25){0,3}5c)"
+        "reset(?:-|%(?:25){0,3}2d)password"
+        "(?:/|%(?:25){0,3}2f|\\x5c|%(?:25){0,3}5c))"
+        "(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
     )
     for relative_path in ("infrastructure/Caddyfile", "services/caddy/Caddyfile"):
@@ -413,8 +427,10 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
             assert path_pattern.startswith("(?i)^")
             assert path_replacement == "[REDACTED]"
 
-            assert operations[-1] == encoded_rule
-            query_operations = operations[1:-1]
+            assert operations[-3] == encoded_rule
+            assert operations[-2] == encoded_credential_rule
+            assert operations[-1] == encoded_reset_path_rule
+            query_operations = operations[1:-3]
             assert (
                 tuple(replacement for _, replacement in query_operations)
                 == expected_replacements
@@ -512,6 +528,62 @@ def test_search_text_is_redacted_from_access_log_uris() -> None:
                 assert _apply_caddy_uri_filter(operations, uri) == expected, (
                     f"Search text leaked for {uri!r} in {relative_path}"
                 )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+@pytest.mark.parametrize(
+    "uri_template",
+    [
+        "/login?redirect=%2Fws%2Fchat%3Fticket%3D{first}",
+        "/login?redirect=%2Freset-password%2F{first}",
+        "/other?legacy-token={first}",
+        "/other?%23legacy-token={first}",
+        "/login?redirect=%2Fauth%2Fcallback%3Fcode%3D{first}%26state%3D{second}",
+        "/login?redirect=%2Freset%3Ftoken%3D{first}",
+        "/login?next=%2Fsettings%3Ftab%3Dsecurity%26password%3D{first}",
+        "/login?next=%2Fauth%2Fcallback%3Fok%3D1%26state%3D{first}",
+        "/login?redirect=%2Freset%3Fok%3D1%26legacy-token%3D{first}",
+    ],
+)
+def test_uri_filter_redacts_nested_and_legacy_token_parameters(
+    relative_path: str,
+    uri_template: str,
+) -> None:
+    """Configured rules redact nested redirect credentials and legacy token keys."""
+    from uuid import uuid4
+
+    first = f"diag-{uuid4().hex}"
+    second = f"diag-alt-{uuid4().hex}"
+    uri = uri_template.format(first=first, second=second)
+    expected_removed = [first]
+    if "{second}" in uri_template:
+        expected_removed.append(second)
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        filtered = _apply_caddy_uri_filter(operations, uri)
+        for marker in expected_removed:
+            assert marker not in filtered, (
+                f"Credential marker leaked for {uri!r} in {relative_path}"
+            )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+def test_uri_filter_preserves_safe_navigation_and_redirect_uris(
+    relative_path: str,
+) -> None:
+    """Non-sensitive routes and encoded dashboard redirects stay untouched."""
+    safe_uris = (
+        "/reset-password-help/guide",
+        "/items?seq=7&faq=open",
+        "/search?research=a&subquery=b",
+        "/login?redirect=%2Fdashboard%3Ftab%3Doverview",
+    )
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        for uri in safe_uris:
+            assert _apply_caddy_uri_filter(operations, uri) == uri, (
+                f"Safe URI unexpectedly altered for {uri!r} in {relative_path}"
+            )
 
 
 def test_legacy_reset_links_redirect_to_fragment_form_before_any_document() -> None:
