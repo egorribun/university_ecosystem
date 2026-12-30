@@ -165,7 +165,6 @@ func TestOptional_ProxyHandler_Integration(t *testing.T) {
 				ID:        "sess-proxy-1",
 			},
 			UserID:   "user-proxy-1",
-			Role:     "student",
 			IsActive: true,
 			TenantID: "tenant-from-jwt-claim",
 		}

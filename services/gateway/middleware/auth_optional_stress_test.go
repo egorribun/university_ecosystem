@@ -21,9 +21,6 @@ func createOptionalTestRouter(m *JWTMiddleware, capturedState *map[string]interf
 		if val, exists := c.Get("user_id"); exists {
 			state["user_id"] = val
 		}
-		if val, exists := c.Get("user_role"); exists {
-			state["user_role"] = val
-		}
 		if val, exists := c.Get("session_id"); exists {
 			state["session_id"] = val
 		}
@@ -82,7 +79,6 @@ func TestOptional_TenantPropagation_TokenOnlyNoHeader(t *testing.T) {
 			ID:        "sess-jwt-1",
 		},
 		UserID:   "user-jwt-1",
-		Role:     "student",
 		IsActive: true,
 		TenantID: "tenant-jwt-200",
 	}
@@ -111,7 +107,6 @@ func TestOptional_TenantPropagation_HeaderAndTokenPrecedence(t *testing.T) {
 			ID:        "sess-jwt-2",
 		},
 		UserID:   "user-jwt-2",
-		Role:     "teacher",
 		IsActive: true,
 		TenantID: "tenant-jwt-from-claims",
 	}

@@ -370,7 +370,6 @@ func TestOptional_DowngradeAndServiceUnavailable(t *testing.T) {
 	// Create token signed with HS256 (Downgrade attempt against RSA configuration)
 	claims := Claims{
 		UserID: "student1",
-		Role:   "student",
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    DefaultJWTIssuer,
 			Audience:  jwt.ClaimStrings{DefaultJWTAudience},

@@ -264,12 +264,11 @@ var verifySessionFunc = func(
 // Email removed from claims. Including email in the
 // JWT body means it is base64-decoded by every proxy, CDN edge, and log aggregator
 // that handles the token — a GDPR Article 25 (Privacy by Design) violation.
-// The gateway only needs UserID, Role and IsActive for routing; if email is
+// The gateway only needs UserID and IsActive for routing; if email is
 // required in a handler, fetch it from the user-service cache via UserID.
 type Claims struct {
 	jwt.RegisteredClaims
 	UserID   string `json:"sub"`
-	Role     string `json:"role,omitempty"`
 	IsActive bool   `json:"is_active,omitempty"`
 	TenantID string `json:"tenant_id,omitempty"`
 }
@@ -1326,7 +1325,6 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 		// its operator-configured organization; the backend enforces that binding.
 		tenantID := claims.TenantID
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)
@@ -1430,7 +1428,6 @@ func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop //
 			tenantID = claims.TenantID
 		}
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)
