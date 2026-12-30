@@ -8866,6 +8866,8 @@ def _auth_http_diag_record(
         if operation == "student_admin_read"
         else 400
         if operation in {"password_change_invalid", "totp_recovery_replay"}
+        else 204
+        if operation in {"push_topics_initial", "push_topics_optout"}
         else 200
     )
     record: dict[str, object] = {
@@ -9033,6 +9035,10 @@ def test_live_playwright_auth_http_parser_rejects_unexpected_or_private_rows() -
         ),
         _auth_http_diag_record("totp_recovery_replay", expected_status=200),
         _auth_http_diag_record("totp_recovery_replay", expected_status=400, status=400),
+        _auth_http_diag_record("push_topics_initial", expected_status=200, status=500),
+        _auth_http_diag_record("push_topics_initial", expected_status=204, status=204),
+        _auth_http_diag_record("push_topics_optout", expected_status=200, status=500),
+        _auth_http_diag_record("push_topics_optout", expected_status=204, status=204),
     )
     for record in malformed:
         assert (

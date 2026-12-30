@@ -11,6 +11,7 @@ interface EventDetailBodyProps {
   event: Event
   language: "en" | "ru"
   isAdmin: boolean
+  managerOwner?: string | null
   onRefresh: () => Promise<void>
   onError: (msg: string) => void
   onSuccess: (msg: string) => void
@@ -20,6 +21,7 @@ export function EventDetailBody({
   event,
   language,
   isAdmin,
+  managerOwner,
   onRefresh,
   onError,
   onSuccess,
@@ -29,6 +31,7 @@ export function EventDetailBody({
       {/* About section */}
       <section aria-labelledby="event-about-heading" style={{ scrollMarginTop: "5rem" }}>
         <EventAboutEditor
+          key={managerOwner}
           event={event}
           language={language}
           canEdit={isAdmin}

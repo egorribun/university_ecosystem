@@ -3797,5 +3797,288 @@ describe("usePushPreferences", () => {
         acceptBrowserSessionGeneration()
       }
     })
+
+    it("detects server eviction when a second observer fetches topics after the first observer binds", async () => {
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const initialTopics = deferred<PushTopicsResponse>()
+      const postBindTopics = deferred<PushTopicsResponse>()
+      const evictedTopics = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls === 1) return initialTopics.promise
+        if (calls === 2) return postBindTopics.promise
+        return evictedTopics.promise
+      })
+      mockGetExistingPushSubscription.mockResolvedValue(null)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await act(async () => {
+        initialTopics.resolve(serverTopics(false))
+        await initialTopics.promise
+      })
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer2.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await observer1.result.current.enableNotifications()
+      })
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(calls).toBe(2))
+
+      let observer2Fetch!: Promise<unknown>
+      act(() => {
+        observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+      })
+      await waitFor(() => expect(calls).toBe(3))
+
+      await act(async () => {
+        evictedTopics.resolve({
+          ...serverTopics(false),
+          device_fingerprints: ["000000000000"],
+        })
+        await observer2Fetch
+      })
+
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+    })
+
+    it("does not let a prior user's bind sequence suppress eviction detection after switching accounts", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const initialTopics = deferred<PushTopicsResponse>()
+      const postBindTopics7 = deferred<PushTopicsResponse>()
+      const initialTopics8 = deferred<PushTopicsResponse>()
+      const evictedTopics8 = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls === 1) return initialTopics.promise
+        if (calls === 2) return postBindTopics7.promise
+        if (calls === 3) return initialTopics8.promise
+        return evictedTopics8.promise
+      })
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "8" ? createSubscription(THIS_BROWSER) : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await act(async () => {
+        initialTopics.resolve(serverTopics(false))
+        await initialTopics.promise
+      })
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer2.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await observer1.result.current.enableNotifications()
+      })
+      await waitFor(() => expect(calls).toBe(2))
+
+      client.setQueryData(["notifications", "push-topics", "8"], serverTopics(false))
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() =>
+        expect(
+          mockGetExistingPushSubscription.mock.calls.filter(([id]) => id === "8")
+        ).toHaveLength(2)
+      )
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(calls).toBe(3))
+
+      let observer2Fetch!: Promise<unknown>
+      act(() => {
+        observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+      })
+      await waitFor(() => expect(calls).toBe(4))
+
+      await act(async () => {
+        evictedTopics8.resolve({
+          ...serverTopics(false),
+          device_fingerprints: ["000000000000"],
+        })
+        await observer2Fetch
+      })
+
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+    })
+
+    it("does not let a prior user's completed bind sequence falsely trigger eviction on a new account subscription", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const preBindTopics8 = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls <= 2) return Promise.resolve(serverTopics(false))
+        return preBindTopics8.promise
+      })
+      mockGetExistingPushSubscription.mockResolvedValue(null)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      await waitFor(() => expect(calls).toBe(2))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(calls).toBe(3))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+
+      const digest = vi.spyOn(crypto.subtle, "digest")
+      try {
+        await act(async () => {
+          preBindTopics8.resolve({ ...serverTopics(false), device_fingerprints: [] })
+          await preBindTopics8.promise
+        })
+        await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+        expect(digest).not.toHaveBeenCalled()
+        expect(result.current.notificationsEnabled).toBe(true)
+      } finally {
+        digest.mockRestore()
+      }
+    })
+
+    it("does not let a prior session's bind sequence suppress eviction detection after rotating the browser session", async () => {
+      let unmountObserver1: (() => void) | undefined
+      let unmountObserver2: (() => void) | undefined
+      try {
+        setIdentity("7")
+        installNotification("granted")
+        const client = new QueryClient({
+          defaultOptions: {
+            queries: { retry: false, gcTime: 0 },
+            mutations: { retry: false },
+          },
+        })
+        const sharedWrapper = ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children)
+        const initialTopics = deferred<PushTopicsResponse>()
+        const postBindTopics = deferred<PushTopicsResponse>()
+        const evictedTopics = deferred<PushTopicsResponse>()
+        let calls = 0
+        mockFetchPushTopics.mockImplementation(() => {
+          calls += 1
+          if (calls === 1) return initialTopics.promise
+          if (calls === 2) return postBindTopics.promise
+          return evictedTopics.promise
+        })
+        let owned = false
+        mockGetExistingPushSubscription.mockImplementation(async () =>
+          owned ? createSubscription(THIS_BROWSER) : null
+        )
+        mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+        mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+        const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+        const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+        unmountObserver1 = observer1.unmount
+        unmountObserver2 = observer2.unmount
+        await waitFor(() => expect(calls).toBe(1))
+        await act(async () => {
+          initialTopics.resolve(serverTopics(false))
+          await initialTopics.promise
+        })
+        await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+        await waitFor(() => expect(observer2.result.current.topicsFetching).toBe(false))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+        await act(async () => {
+          await observer1.result.current.enableNotifications()
+        })
+        await waitFor(() => expect(calls).toBe(2))
+
+        owned = true
+        mockGetExistingPushSubscription.mockClear()
+        await act(async () => {
+          rotateBrowserSession()
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+        let observer2Fetch!: Promise<unknown>
+        act(() => {
+          observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+        })
+        await waitFor(() => expect(calls).toBe(3))
+
+        await act(async () => {
+          evictedTopics.resolve({
+            ...serverTopics(false),
+            device_fingerprints: ["000000000000"],
+          })
+          await observer2Fetch
+        })
+
+        await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+        await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+      } finally {
+        unmountObserver1?.()
+        unmountObserver2?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
   })
 })

@@ -595,4 +595,19 @@ describe("GroupInfoPanel", () => {
     )
     expect(container.querySelector(".bg-msg-online")).toBeNull()
   })
+
+  it("puts z-modal on the outer backdrop and not on the inner dialog", () => {
+    render(<GroupInfoPanel {...baseProps} chat={groupChat(OWNER)} currentUserId={OWNER} />, {
+      wrapper,
+    })
+
+    const dialog = screen.getByRole("dialog")
+    const backdrop = dialog.parentElement!
+
+    expect(backdrop).not.toBeNull()
+    expect(backdrop).toHaveAttribute("role", "presentation")
+    expect(backdrop).toHaveClass("z-modal")
+    expect(backdrop).not.toHaveClass("z-overlay")
+    expect(dialog).not.toHaveClass("z-modal")
+  })
 })

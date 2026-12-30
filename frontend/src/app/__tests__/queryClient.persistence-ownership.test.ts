@@ -20,7 +20,7 @@ import type { UserState } from "@/types/Auth"
 import { anonymousNewsListQueryKey, newsListQueryKey } from "@/api/hooks/news"
 import { adminAuditLogsQueryOptions } from "@/api/hooks/adminAudit"
 import { adminGroupsQueryOptions, adminUsersQueryOptions } from "@/api/hooks/adminUsers"
-import { etagCache } from "@/api/interceptors/etagCache"
+import { etagCache, responseCache } from "@/api/interceptors/etagCache"
 
 // Keep real IndexedDB transactions and structured cloning. Only the delivery of
 // an operation's result is held, so account transitions can occur while the
@@ -1532,6 +1532,30 @@ describe("offline data left at rest by an account", () => {
       } else {
         Reflect.deleteProperty(document, "visibilityState")
       }
+      etagCache.clear()
+    }
+  })
+
+  it("clears cached response bodies alongside etags on account switch", () => {
+    const key = "/api/v1/events?search=user-a-private&location=hall-3"
+    const cachedEntry = {
+      data: { items: [{ id: "private-event", title: "Account A private event" }] },
+      hmac: "00",
+      ts: Date.now(),
+    }
+    try {
+      publishAccount("A")
+      etagCache.set(key, 'W/"user-a-etag"')
+      responseCache.set(key, cachedEntry)
+      expect(responseCache.get(key)).toEqual(cachedEntry)
+      expect(etagCache.get(key)).toBe('W/"user-a-etag"')
+
+      publishAccount("B")
+
+      expect(responseCache.get(key)).toBeUndefined()
+      expect(etagCache.get(key)).toBeUndefined()
+    } finally {
+      responseCache.clear()
       etagCache.clear()
     }
   })

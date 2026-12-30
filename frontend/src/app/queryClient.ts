@@ -25,7 +25,7 @@ import {
   waitForConfirmedUserId,
 } from "@/stores/authIdentity"
 import { shouldRetryQuery } from "@/api/hooks/queryRetry"
-import { etagCache } from "@/api/interceptors/etagCache"
+import { etagCache, responseCache } from "@/api/interceptors/etagCache"
 import { SEND_MESSAGE_MUTATION_KEY } from "@/hooks/sendMessageMutationKey"
 import type { UserState } from "@/types/Auth"
 
@@ -289,7 +289,9 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
  * belongs to the incoming owner: the account's localStorage data (recent
  * searches, bookmarks, the offline news list
  * snapshots, event registration flags and QR tokens), the persisted query
- * snapshots, the lesson notes in idb-keyval and the offline RxDB store. The idb-keyval removals are queued behind pending snapshot
+ * snapshots, the lesson notes in idb-keyval and the offline RxDB store. It
+ * also clears etagCache and responseCache (cached validators and in-memory
+ * response bodies). The idb-keyval removals are queued behind pending snapshot
  * writes so none can outlive them.
  *
  * At a sign-in no account ends here: only what another one could have left goes,
@@ -304,6 +306,7 @@ function wipeOfflineAccountData(incomingOwner: string | null, signingIn: boolean
   const clearedSession = clearAccountSessionStorage(incomingOwner)
   const found = clearedLocal || clearedSession
   etagCache.clear()
+  responseCache.clear()
   if (typeof indexedDB === "undefined") return
   const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
   const wipe = persistenceQueue.then(async () => {

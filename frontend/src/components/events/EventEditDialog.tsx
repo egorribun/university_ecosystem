@@ -72,7 +72,7 @@ export function EventEditDialog({
   const titleId = useId()
   const descriptionId = useId()
   const uploadAbortRef = useRef<AbortController | null>(null)
-  const imageLoadingRef = useRef(imageLoading)
+  const prevImageLoadingRef = useRef(false)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const submittedCheckRef = useRef<Promise<File | null> | null>(null)
   const openSessionRef = useRef(0)
@@ -98,13 +98,16 @@ export function EventEditDialog({
   }, [])
 
   useEffect(() => {
-    imageLoadingRef.current = imageLoading
+    if (prevImageLoadingRef.current && !imageLoading) {
+      uploadAbortRef.current = null
+    }
+    prevImageLoadingRef.current = imageLoading
   }, [imageLoading])
 
   useEffect(() => {
     if (!open) {
       openSessionRef.current += 1
-      if (imageLoadingRef.current) cancelUpload()
+      cancelUpload()
       setPendingSaveAction(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
@@ -115,7 +118,7 @@ export function EventEditDialog({
   useEffect(
     () => () => {
       openSessionRef.current += 1
-      if (imageLoadingRef.current) cancelUpload()
+      cancelUpload()
     },
     [cancelUpload]
   )
@@ -211,10 +214,26 @@ export function EventEditDialog({
     if (!matched) return
     if (pendingSaveAction.kind === "save" && canSubmit) {
       onSave(startUpload())
-    } else if (pendingSaveAction.kind === "saveAnyway" && conflict) {
+    } else if (
+      pendingSaveAction.kind === "saveAnyway" &&
+      validation.valid &&
+      !saving &&
+      conflict?.state.status === "shown" &&
+      conflict.state.latest === pendingSaveAction.latest
+    ) {
       conflict.onSaveAnyway(pendingSaveAction.latest, startUpload())
     }
-  }, [open, pendingSaveAction, newImage, canSubmit, onSave, startUpload, conflict])
+  }, [
+    open,
+    pendingSaveAction,
+    newImage,
+    canSubmit,
+    onSave,
+    startUpload,
+    conflict,
+    validation.valid,
+    saving,
+  ])
 
   const awaitPendingCheck = (
     pendingCheck: Promise<File | null>,

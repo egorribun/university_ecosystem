@@ -90,7 +90,8 @@ let originalResizeObserver: typeof globalThis.ResizeObserver
 
 function renderSchedule(
   lessonsByGroup: Record<string, Lesson[]>,
-  groups: ScheduleGroup[] = [GROUP_1]
+  groups: ScheduleGroup[] = [GROUP_1],
+  initialCache?: (client: QueryClient) => void
 ) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: Infinity } },
@@ -100,6 +101,7 @@ function renderSchedule(
   for (const [groupId, lessons] of Object.entries(lessonsByGroup)) {
     client.setQueryData(pageScheduleQueryOptions(groupId, false, "en").queryKey, lessons)
   }
+  initialCache?.(client)
   const i18n = createSyncI18n(
     { en: { schedule: enSchedule, common: enCommon } },
     { language: "en", ns: ["schedule", "common"], defaultNS: "common" }
@@ -130,6 +132,14 @@ function selectGroup(groupName: string): void {
 function openAddDialog(): HTMLElement {
   fireEvent.click(screen.getByRole("button", { name: "Add lesson for Monday" }))
   return screen.getByRole("dialog", { name: enSchedule.dialog.addTitle })
+}
+
+function confirmDelete(lessonId: string): void {
+  const button = document.getElementById(`delete-lesson-${lessonId}`)
+  if (!button) throw new Error(`Delete button not found for ${lessonId}`)
+  fireEvent.click(button)
+  const dialog = screen.getByRole("alertdialog", { name: enSchedule.confirm.deleteTitle })
+  fireEvent.click(within(dialog).getByRole("button", { name: enSchedule.confirm.deleteConfirm }))
 }
 
 function editAndSubmitLesson(lessonName: RegExp, nextSubject: string): void {
@@ -377,5 +387,112 @@ describe("Schedule save after switch", () => {
       ).toBe(false)
     })
     expect(within(timetable()).getByText("Algorithms")).toBeInTheDocument()
+  })
+
+  it("invalidates original group on delete after switch during placeholder data", async () => {
+    const loadGroup1En = deferred<{ data: Lesson[] }>()
+    const deleteLesson = deferred<unknown>()
+    apiMock.delete.mockReturnValueOnce(deleteLesson.promise)
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/groups") return Promise.resolve({ data: [GROUP_1, GROUP_2] })
+      if (url === "/schedule/group-1") return loadGroup1En.promise
+      if (url === "/schedule/group-2") return Promise.resolve({ data: [group2Lesson] })
+      if (url === "/schedule/mine") return Promise.resolve({ data: [lesson1] })
+      return Promise.resolve({ data: [] })
+    })
+
+    const group1RuKey = pageScheduleQueryOptions(GROUP_1.id, false, "ru").queryKey
+    const group1EnKey = pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey
+    const group2EnKey = pageScheduleQueryOptions(GROUP_2.id, false, "en").queryKey
+    const ownLessonsKey = ownLessonsQueryOptions(TEACHER_ID, "en").queryKey
+    const { client } = renderSchedule(
+      { [GROUP_2.id]: [group2Lesson] },
+      [GROUP_1, GROUP_2],
+      (queryClient) => {
+        queryClient.setQueryData(group1RuKey, [lesson1])
+        queryClient.setQueryData(ownLessonsKey, [lesson1])
+      }
+    )
+
+    expect(within(timetable()).getByText("Linear Algebra")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(scheduleGetCalls(GROUP_1.id)).toHaveLength(1)
+    })
+    expect(client.getQueryData(group1EnKey)).toBeUndefined()
+
+    confirmDelete(lesson1.id)
+    await waitFor(() => {
+      expect(apiMock.delete).toHaveBeenCalledTimes(1)
+    })
+    expect(apiMock.delete).toHaveBeenCalledWith(`/schedule/${lesson1.id}`)
+
+    selectGroup(GROUP_2.name)
+    await waitFor(() => {
+      expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      deleteLesson.resolve({})
+    })
+
+    await expectStatusMessage(enSchedule.snackbar.deleted)
+    expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    expect(client.getQueryState(group2EnKey)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(group1RuKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(group1EnKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
+  })
+
+  it("invalidates original group on edit save after switch during placeholder data", async () => {
+    const loadGroup1En = deferred<{ data: Lesson[] }>()
+    const saveEdit = deferred<unknown>()
+    apiMock.patch.mockReturnValueOnce(saveEdit.promise)
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/groups") return Promise.resolve({ data: [GROUP_1, GROUP_2] })
+      if (url === "/schedule/group-1") return loadGroup1En.promise
+      if (url === "/schedule/group-2") return Promise.resolve({ data: [group2Lesson] })
+      if (url === "/schedule/mine") return Promise.resolve({ data: [lesson1] })
+      return Promise.resolve({ data: [] })
+    })
+
+    const group1RuKey = pageScheduleQueryOptions(GROUP_1.id, false, "ru").queryKey
+    const group1EnKey = pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey
+    const group2EnKey = pageScheduleQueryOptions(GROUP_2.id, false, "en").queryKey
+    const ownLessonsKey = ownLessonsQueryOptions(TEACHER_ID, "en").queryKey
+    const { client } = renderSchedule(
+      { [GROUP_2.id]: [group2Lesson] },
+      [GROUP_1, GROUP_2],
+      (queryClient) => {
+        queryClient.setQueryData(group1RuKey, [lesson1])
+        queryClient.setQueryData(ownLessonsKey, [lesson1])
+      }
+    )
+
+    expect(within(timetable()).getByText("Linear Algebra")).toBeInTheDocument()
+    await waitFor(() => {
+      expect(scheduleGetCalls(GROUP_1.id)).toHaveLength(1)
+    })
+    expect(client.getQueryData(group1EnKey)).toBeUndefined()
+
+    editAndSubmitLesson(/Linear Algebra/, "Linear Algebra II")
+    await waitFor(() => {
+      expect(apiMock.patch).toHaveBeenCalledTimes(1)
+    })
+
+    selectGroup(GROUP_2.name)
+    await waitFor(() => {
+      expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    })
+
+    await act(async () => {
+      saveEdit.resolve({})
+    })
+
+    await expectStatusMessage(enSchedule.snackbar.updated)
+    expect(within(timetable()).getByText("Databases")).toBeInTheDocument()
+    expect(client.getQueryState(group2EnKey)?.isInvalidated).toBe(false)
+    expect(client.getQueryState(group1RuKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(group1EnKey)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(ownLessonsKey)?.isInvalidated).toBe(true)
   })
 })

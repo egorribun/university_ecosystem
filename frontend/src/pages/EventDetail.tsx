@@ -120,6 +120,13 @@ function EventDetailContent({ id }: { id: string }) {
     setConfirmDeleteOpen(false)
   }
 
+  const ticketOwner = registration.isRegistered && !registrationClosed ? user?.id : undefined
+  const [prevTicketOwner, setPrevTicketOwner] = useState(ticketOwner)
+  if (prevTicketOwner !== ticketOwner) {
+    setPrevTicketOwner(ticketOwner)
+    setTicketOpen(false)
+  }
+
   const refreshEvent = useCallback(async () => {
     await Promise.all([
       queryClient.invalidateQueries({ queryKey: ["events", "detail", id] }),
@@ -272,6 +279,7 @@ function EventDetailContent({ id }: { id: string }) {
               event={event}
               language={language}
               isAdmin={canManage}
+              managerOwner={managerOwner}
               onRefresh={refreshEvent}
               onError={setSnackbar}
               onSuccess={setSnackbar}

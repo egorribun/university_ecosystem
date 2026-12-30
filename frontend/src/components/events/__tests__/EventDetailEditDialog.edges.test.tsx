@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -249,5 +249,81 @@ describe("EventDetailEditDialog edge cases", () => {
       {},
       { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
+  })
+
+  it("ignores a stale upload settlement after closing and reopening the dialog", async () => {
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:first-upload")
+      .mockReturnValueOnce("blob:reopened-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let resolveFirstUpload!: (url: string) => void
+    const secondUpload = new Promise<string>(() => undefined)
+    mocks.uploadEventImage
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFirstUpload = resolve
+          })
+      )
+      .mockImplementationOnce(() => secondUpload)
+    const user = userEvent.setup()
+    const { rerender, client, props } = renderDialog()
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!fileInput) throw new Error("Expected file input")
+    await user.upload(fileInput, new File([PNG_BYTES], "first.png", { type: "image/png" }))
+    await screen.findByAltText("events:alt.preview")
+
+    const form = document.querySelector("form")
+    if (!form) throw new Error("Expected edit form")
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+    await screen.findByRole("button", { name: "common:buttons.cancelUpload" })
+    expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} open={false} />
+      </QueryClientProvider>
+    )
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} open={true} />
+      </QueryClientProvider>
+    )
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.cancelUpload" })
+    ).not.toBeInTheDocument()
+
+    const reopenedFileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!reopenedFileInput) throw new Error("Expected file input")
+    await user.upload(
+      reopenedFileInput,
+      new File([PNG_BYTES], "reopened.png", { type: "image/png" })
+    )
+    expect(await screen.findByAltText("events:alt.preview")).toHaveAttribute(
+      "src",
+      "blob:reopened-upload"
+    )
+
+    await user.click(saveButton())
+    await screen.findByRole("button", { name: "common:buttons.cancelUpload" })
+    expect(mocks.uploadEventImage).toHaveBeenCalledTimes(2)
+    expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      resolveFirstUpload("https://cdn.example/stale.png")
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(screen.getByRole("button", { name: "common:buttons.cancelUpload" })).toBeInTheDocument()
+    expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument()
+    expect(props.onSuccess).not.toHaveBeenCalled()
   })
 })

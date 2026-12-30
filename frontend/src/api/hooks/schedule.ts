@@ -116,7 +116,10 @@ export const pageScheduleQueryOptions = (
       const data: unknown = await response.json()
       return Array.isArray(data) ? (data as Lesson[]) : []
     }
-    const res = await api.get(`/schedule/${groupId}`, { signal })
+    const res = await api.get(`/schedule/${groupId}`, {
+      signal,
+      headers: { "Accept-Language": language },
+    })
     return Array.isArray(res.data) ? (res.data as Lesson[]) : []
   },
   enabled: groupId != null,

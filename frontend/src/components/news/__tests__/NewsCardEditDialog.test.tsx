@@ -41,6 +41,7 @@ vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
 import { editConflictError } from "@/tests/helpers/editConflictError"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
@@ -1034,6 +1035,98 @@ describe("NewsCardEditDialog", () => {
       revokeObjectURL.mockRestore()
     }
   })
+
+  it.each(["resolve", "reject"] as const)(
+    "ignores a pending save %s after the session epoch changes",
+    async (outcome) => {
+      let resolvePatch!: (value: { data: Record<string, never> }) => void
+      let rejectPatch!: (reason?: unknown) => void
+      apiMocks.patch.mockImplementationOnce(
+        () =>
+          new Promise<{ data: Record<string, never> }>((resolve, reject) => {
+            resolvePatch = resolve
+            rejectPatch = reject
+          })
+      )
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      render(<NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />)
+
+      const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+      fireEvent.submit(form)
+      await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledOnce())
+
+      act(() => {
+        invalidateSessionEpoch()
+      })
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolvePatch({ data: {} })
+        } else {
+          rejectPatch(new Error("save failed"))
+        }
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      expect(apiMocks.logError).not.toHaveBeenCalled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    }
+  )
+
+  it.each(["resolve", "reject"] as const)(
+    "ignores a pending image upload %s after the session epoch changes",
+    async (outcome) => {
+      const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stale-epoch")
+      const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+      try {
+        let resolvePost!: (value: { data: { url: string } }) => void
+        let rejectPost!: (reason?: unknown) => void
+        apiMocks.post.mockImplementationOnce(
+          () =>
+            new Promise<{ data: { url: string } }>((resolve, reject) => {
+              resolvePost = resolve
+              rejectPost = reject
+            })
+        )
+        const onClose = vi.fn()
+        const onSuccess = vi.fn()
+        render(<NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />)
+
+        const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+        fireEvent.change(fileInput, {
+          target: { files: [new File([PNG_BYTES], "epoch.png", { type: "image/png" })] },
+        })
+        const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+        fireEvent.submit(form)
+        await waitFor(() => expect(apiMocks.post).toHaveBeenCalledOnce())
+
+        act(() => {
+          invalidateSessionEpoch()
+        })
+
+        await act(async () => {
+          if (outcome === "resolve") {
+            resolvePost({ data: { url: "https://example.test/epoch.png" } })
+          } else {
+            rejectPost(new Error("upload failed"))
+          }
+          for (let i = 0; i < 6; i += 1) await Promise.resolve()
+        })
+
+        expect(apiMocks.patch).not.toHaveBeenCalled()
+        expect(onSuccess).not.toHaveBeenCalled()
+        expect(onClose).not.toHaveBeenCalled()
+        expect(apiMocks.logError).not.toHaveBeenCalled()
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      } finally {
+        createObjectURL.mockRestore()
+        revokeObjectURL.mockRestore()
+      }
+    }
+  )
 })
 
 describe("NewsCardEditDialog - somebody else saved first", () => {

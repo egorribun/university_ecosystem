@@ -95,6 +95,7 @@ export const createScheduleQueryOptions = (
       try {
         const response = await api.get<DashboardLesson[]>(`/schedule/${groupId}`, {
           signal,
+          headers: { "Accept-Language": language },
           validateStatus: (status: number) => status === 304 || (status >= 200 && status < 300),
           etagCacheKey: etagKey,
         } as Parameters<typeof api.get>[1])

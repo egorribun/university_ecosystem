@@ -73,8 +73,7 @@ export function ForwardModal({
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const trapPausedRef = useRef(false)
-  // Focus trap + Escape. initialFocus: false (no search field to
-  // win the focus, and avoids auto-scrolling into a long chat list — finding).
+  // Focus trap + Escape. initialFocus: false avoids auto-scrolling into a long chat list.
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
@@ -116,7 +115,9 @@ export function ForwardModal({
   // never meets portalled markup.
   if (typeof document === "undefined") return null
 
-  const needsScrollTabStop = contacts.length === 0 && !(hasMoreChats && onLoadMoreChats)
+  const hasFocusableDestination = visibleContacts.length > 0 && !isForwarding
+  const hasFocusableLoadMore = Boolean(hasMoreChats && onLoadMoreChats && !isLoadingMoreChats)
+  const needsScrollTabStop = !hasFocusableDestination && !hasFocusableLoadMore
 
   return createPortal(
     <AnimatePresence>

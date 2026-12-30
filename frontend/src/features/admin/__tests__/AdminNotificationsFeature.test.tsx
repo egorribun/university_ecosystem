@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders } from "axios"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -409,5 +409,65 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox", { name: "Published news" })).not.toBeInTheDocument()
+  })
+
+  it("sends only one load request when the Load button is clicked twice synchronously", async () => {
+    const pendingLoad = deferred<Topics>()
+    vi.mocked(fetchAdminUserTopics).mockReturnValueOnce(pendingLoad.promise)
+
+    const { user } = renderFeature(createTestQueryClient(), ["notifications"])
+
+    const input = screen.getByRole("textbox", { name: enAdmin.notifications.topics.userIdLabel })
+    await user.click(input)
+    await user.paste(sampleTopics.user_id)
+
+    const loadButton = screen.getByRole("button", { name: enAdmin.notifications.topics.load })
+    act(() => {
+      fireEvent.click(loadButton)
+      fireEvent.click(loadButton)
+    })
+
+    expect(fetchAdminUserTopics).toHaveBeenCalledExactlyOnceWith(sampleTopics.user_id)
+
+    await act(async () => {
+      pendingLoad.resolve(sampleTopics)
+      await pendingLoad.promise
+    })
+
+    expect(await screen.findByRole("status")).toHaveTextContent(sampleTopics.email)
+    expect(screen.getByRole("button", { name: enAdmin.notifications.topics.load })).toBeEnabled()
+  })
+
+  it("sends only one save request when the Save button is clicked twice synchronously", async () => {
+    const pendingSave = deferred<Topics>()
+    vi.mocked(updateAdminUserTopics).mockReturnValueOnce(pendingSave.promise)
+
+    const { user } = renderFeature(createTestQueryClient(), ["notifications"])
+
+    const input = screen.getByRole("textbox", { name: enAdmin.notifications.topics.userIdLabel })
+    await user.click(input)
+    await user.paste(sampleTopics.user_id)
+    await user.click(screen.getByRole("button", { name: enAdmin.notifications.topics.load }))
+
+    const saveButton = await screen.findByRole("button", {
+      name: enAdmin.notifications.topics.save,
+    })
+    act(() => {
+      fireEvent.click(saveButton)
+      fireEvent.click(saveButton)
+    })
+
+    expect(updateAdminUserTopics).toHaveBeenCalledExactlyOnceWith(
+      sampleTopics.user_id,
+      sampleTopics.topics
+    )
+
+    await act(async () => {
+      pendingSave.resolve(sampleTopics)
+      await pendingSave.promise
+    })
+
+    expect(await screen.findByRole("status")).toHaveTextContent(enAdmin.notifications.topics.saved)
+    expect(screen.getByRole("button", { name: enAdmin.notifications.topics.save })).toBeEnabled()
   })
 })

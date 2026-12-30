@@ -363,6 +363,10 @@ export function MapLibreMapComponent({
   }, [requestedPlace])
 
   useEffect(() => {
+    if (activePopupId === null) popupTriggerRef.current = null
+  }, [activePopupId])
+
+  useEffect(() => {
     panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
   }, [selectedBuilding, buildings, panTo])
 
@@ -372,7 +376,8 @@ export function MapLibreMapComponent({
 
   /* ── Close open popup on Escape ── */
   useEffect(() => {
-    if (activePopupId === null || activePopupId.startsWith("bldg-")) return
+    if (activePopupId === null) return
+    const isBuildingPopup = activePopupId.startsWith("bldg-")
     const handle = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
       const target = e.target
@@ -386,11 +391,14 @@ export function MapLibreMapComponent({
       const fromPopup =
         (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup"))) ||
         (target instanceof Element && Boolean(target.closest(".maplibregl-popup")))
-      e.preventDefault()
       const trigger = popupTriggerRef.current
-      popupTriggerRef.current = null
-      setActivePopupId(null)
+      if (!isBuildingPopup) {
+        e.preventDefault()
+        popupTriggerRef.current = null
+        setActivePopupId(null)
+      }
       if (fromPopup && trigger?.id === activePopupId && trigger.element.isConnected) {
+        popupTriggerRef.current = null
         trigger.element.focus()
       }
     }

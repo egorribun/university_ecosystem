@@ -43,6 +43,53 @@ type NormalizedNotificationsResponse = {
 export const NOTIFICATIONS_QUERY_KEY = ["notifications", "list"] as const
 const NOTIFICATIONS_SYNC_CHANNEL = "ecosystem.notifications.sync"
 
+type SharedSyncChannel = {
+  channel: BroadcastChannel
+  refs: number
+  onMessage: () => void
+}
+
+const sharedSyncChannels = new WeakMap<QueryClient, SharedSyncChannel>()
+
+function acquireSyncChannel(queryClient: QueryClient): SharedSyncChannel | null {
+  const existing = sharedSyncChannels.get(queryClient)
+  if (existing) {
+    existing.refs += 1
+    return existing
+  }
+  if (typeof BroadcastChannel === "undefined") return null
+  let channel: BroadcastChannel
+  try {
+    channel = new BroadcastChannel(NOTIFICATIONS_SYNC_CHANNEL)
+  } catch (error: unknown) {
+    logWarning("Cross-tab notification sync is unavailable", error)
+    return null
+  }
+  const onMessage = () => {
+    void queryClient
+      .invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+      .catch((error: unknown) => {
+        logWarning("Failed to refresh notifications after a cross-tab sync", error)
+      })
+  }
+  channel.addEventListener("message", onMessage)
+  const entry: SharedSyncChannel = { channel, refs: 1, onMessage }
+  sharedSyncChannels.set(queryClient, entry)
+  return entry
+}
+
+function releaseSyncChannel(queryClient: QueryClient, entry: SharedSyncChannel): void {
+  entry.refs -= 1
+  if (entry.refs > 0) return
+  sharedSyncChannels.delete(queryClient)
+  entry.channel.removeEventListener("message", entry.onMessage)
+  try {
+    entry.channel.close()
+  } catch (error: unknown) {
+    logWarning("Failed to close notification sync channel", error)
+  }
+}
+
 // The server answers the schedule check from a per-user budget of 60 a minute. Every
 // bell on the page mounts the hook, so the check is shared per client for a minute: the
 // budget is spent once, not once per bell. The check is background work (see
@@ -220,7 +267,6 @@ export function useNotifications() {
   const mutationWatermarks = useRef(new Map<string, MutationWatermarks>())
   const markReadSucceededAtSequence = useRef(new Map<string, number>())
   const seenLiveNotificationIds = useRef(new Set<string>())
-  const syncChannelRef = useRef<BroadcastChannel | null>(null)
   const mutationFailures = Array.from(mutationFailuresByKey.values()).filter(
     (failure) => failure.ownerRevision === ownerRevision
   )
@@ -317,10 +363,14 @@ export function useNotifications() {
       void qc.invalidateQueries({ queryKey: ["notifications"] }).catch((error: unknown) => {
         logWarning("Failed to refresh notifications after a mutation", error)
       })
-      syncChannelRef.current?.postMessage({
-        type: "notifications-updated",
-        operation: variables.operation,
-      })
+      try {
+        sharedSyncChannels.get(qc)?.channel.postMessage({
+          type: "notifications-updated",
+          operation: variables.operation,
+        })
+      } catch (error: unknown) {
+        logWarning("Failed to broadcast notification update across tabs", error)
+      }
 
       if (variables.operation === "mark-read") {
         const currentSucceeded = markReadSucceededAtSequence.current.get(variables.failureKey) ?? 0
@@ -390,11 +440,11 @@ export function useNotifications() {
   const list = useInfiniteQuery({
     queryKey: NOTIFICATIONS_QUERY_KEY,
     enabled: !bootstrapPending || (ownerId !== null && !gate.blocked),
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam, signal }) => {
       gate.cancelIfBlocked()
       const data = pageParam
-        ? await fetchNotificationsList({ cursor: pageParam })
-        : await fetchNotificationsList()
+        ? await fetchNotificationsList({ cursor: pageParam }, signal)
+        : await fetchNotificationsList(undefined, signal)
       return normalize(data)
     },
     initialPageParam: undefined as string | undefined,
@@ -478,19 +528,10 @@ export function useNotifications() {
   }, [qc])
 
   useEffect(() => {
-    if (typeof BroadcastChannel === "undefined") return
-    const channel = new BroadcastChannel(NOTIFICATIONS_SYNC_CHANNEL)
-    syncChannelRef.current = channel
-    const handleSyncMessage = () => {
-      void qc.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY }).catch((error: unknown) => {
-        logWarning("Failed to refresh notifications after a cross-tab sync", error)
-      })
-    }
-    channel.addEventListener("message", handleSyncMessage)
+    const entry = acquireSyncChannel(qc)
+    if (!entry) return
     return () => {
-      channel.removeEventListener("message", handleSyncMessage)
-      channel.close()
-      syncChannelRef.current = null
+      releaseSyncChannel(qc, entry)
     }
   }, [qc])
 

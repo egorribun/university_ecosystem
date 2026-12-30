@@ -35,11 +35,18 @@ export const deleteStory = (id: string) =>
     throwOnError: true,
   })
 
+export function extractStoryCoverUrl(uploaded: unknown): string {
+  const raw = uploaded ? (uploaded as { url?: unknown }).url : undefined
+  const url = typeof raw === "string" ? raw.trim() : ""
+  if (!url) throw new StoryCoverUploadError()
+  return url
+}
+
 export async function uploadStoryCover(file: File) {
   const { data } = await uploadStoryCoverApiV1StoriesUploadCoverPost({
     body: { file },
     throwOnError: true,
   })
-  if (!data) throw new StoryCoverUploadError()
-  return data
+  const url = extractStoryCoverUrl(data)
+  return { ...(data as Record<string, unknown>), url }
 }

@@ -524,6 +524,87 @@ describe("StoriesAdmin edge cases", () => {
     expect(within(card).getByRole("button", { name: "Change photo" })).toBeInTheDocument()
   })
 
+  it.each([
+    { label: "an empty url", response: { url: "" } },
+    { label: "a whitespace-only url", response: { url: "   " } },
+    { label: "a missing url", response: {} },
+  ])(
+    "shows an inline error instead of clearing the cover when cover upload returns $label",
+    async ({ response }) => {
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:updated-cover")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+      const storyWithCover: StoryItem = {
+        ...baseStory,
+        cover_url: "https://cdn.example.test/existing.png",
+      }
+      mocks.getStories.mockResolvedValue({ data: [storyWithCover] })
+      mocks.uploadStoryCover.mockResolvedValueOnce(response)
+      const i18n = createI18nInstance("en")
+
+      render(
+        <Providers i18n={i18n}>
+          <StoriesAdmin />
+        </Providers>
+      )
+      await screen.findByRole("heading", { level: 3, name: storyWithCover.title })
+      const card = getStoryCard(storyWithCover.title)
+
+      fireEvent.change(within(card).getByLabelText("Choose"), {
+        target: {
+          files: [new File([COVER_BYTES["image/png"]], "new-cover.png", { type: "image/png" })],
+        },
+      })
+      await within(card).findByRole("img", { name: 'Story cover for "Campus Festival"' })
+
+      const updateCoverButton = within(card).getByRole("button", { name: "Update cover" })
+      fireEvent.click(updateCoverButton)
+
+      expect(await within(card).findByRole("alert")).toBeVisible()
+      expect(mocks.uploadStoryCover).toHaveBeenCalledOnce()
+      expect(mocks.updateStory).not.toHaveBeenCalled()
+      expect(updateCoverButton).toBeEnabled()
+    }
+  )
+
+  it.each([
+    { label: "an empty url", response: { url: "" } },
+    { label: "a whitespace-only url", response: { url: "   " } },
+    { label: "a missing url", response: {} },
+  ])(
+    "shows an inline error instead of creating a story when cover upload returns $label",
+    async ({ response }) => {
+      vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:create-cover")
+      vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+      mocks.uploadStoryCover.mockResolvedValueOnce(response)
+      const i18n = createI18nInstance("en")
+
+      render(
+        <Providers i18n={i18n}>
+          <StoriesAdmin />
+        </Providers>
+      )
+      await screen.findByText("No stories yet.")
+
+      fireEvent.change(screen.getByLabelText("Title (RU)"), { target: { value: "Заголовок" } })
+      fireEvent.change(screen.getByLabelText("Short text (RU)"), { target: { value: "Описание" } })
+      fireEvent.change(screen.getByLabelText("Upload photo"), {
+        target: {
+          files: [new File([COVER_BYTES["image/png"]], "cover.png", { type: "image/png" })],
+        },
+      })
+      await screen.findByRole("img", { name: "Story cover preview" })
+
+      const submitButton = screen.getByRole("button", { name: "Submit" })
+      fireEvent.click(submitButton)
+
+      expect(await screen.findByRole("alert")).toBeVisible()
+      expect(mocks.uploadStoryCover).toHaveBeenCalledOnce()
+      expect(mocks.createStory).not.toHaveBeenCalled()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(submitButton).toBeEnabled()
+    }
+  )
+
   it("syncs item publish and expiry fields when a refresh returns updated dates for the same story", async () => {
     mocks.getStories.mockResolvedValueOnce({ data: [baseStory] }).mockResolvedValueOnce({
       data: [
@@ -671,12 +752,20 @@ describe("StoriesAdmin edge cases", () => {
       firstDelete.reject(new Error("delete temporarily rejected"))
     })
 
-    expect(within(card).getByRole("alert")).toHaveTextContent("delete temporarily rejected")
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    })
+    const errorAlert = within(card).getByRole("alert")
+    expect(errorAlert).toBeVisible()
+    expect(errorAlert).toHaveTextContent("delete temporarily rejected")
     expect(cardDeleteButton).toBeEnabled()
     expect(cardDeleteButton).not.toHaveAttribute("aria-busy")
-    expect(confirmButton).toBeEnabled()
 
-    fireEvent.click(confirmButton)
+    fireEvent.click(cardDeleteButton)
+    const retryDialog = screen.getByRole("alertdialog", {
+      name: "Delete this story? This action cannot be undone.",
+    })
+    fireEvent.click(within(retryDialog).getByRole("button", { name: "Delete" }))
     expect(within(card).queryByRole("alert")).not.toBeInTheDocument()
     expect(cardDeleteButton).toBeDisabled()
 

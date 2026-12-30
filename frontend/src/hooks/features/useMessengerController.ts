@@ -425,7 +425,7 @@ export const useMessengerController = () => {
   const { user } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const accountId = user?.id ?? null
-  const [, , currentBrowserSession] = useSessionIdentity()
+  const [sessionEpoch, sessionGeneration, currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession === true
   // Names the person at the keyboard. The account id is a placeholder until
   // GET /users/me answers, so it cannot say whose unsent work this is.
@@ -608,7 +608,7 @@ export const useMessengerController = () => {
       chatPageAbortRef.current = null
       chatPageRequestRef.current = null
     }
-  }, [accountId, sessionIsCurrent])
+  }, [accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   useEffect(() => {
     // Snapshot the ref to a local variable so the cleanup closure references
@@ -634,7 +634,7 @@ export const useMessengerController = () => {
       olderHistoryAbortRef.current = null
       olderHistoryRequestRef.current = null
     }
-  }, [selectedChatId, accountId, sessionIsCurrent])
+  }, [selectedChatId, accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   // --- Queries ---
 
@@ -910,8 +910,10 @@ export const useMessengerController = () => {
       if (inList.chat_type !== "group" || !detail) return inList
       // A tie keeps the list: a change of the roster does not move updated_at, and the
       // age of a cached answer says nothing about the age of what it holds.
+      const detailUpdatedAt = messageEpochMicroseconds(detail.updated_at ?? "")
+      const inListUpdatedAt = messageEpochMicroseconds(inList.updated_at ?? "")
       const preferDetailMetadata =
-        Date.parse(detail.updated_at ?? "") > Date.parse(inList.updated_at ?? "")
+        detailUpdatedAt !== null && inListUpdatedAt !== null && detailUpdatedAt > inListUpdatedAt
       const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
       if (preferDetailMetadata) {
         return {
@@ -1573,7 +1575,7 @@ export const useMessengerController = () => {
   // The hub took the open chat's room away. When the server says the chat no
   // longer exists, the view closes it; otherwise the usual queries decide.
   useEffect(() => {
-    if (!selectedChatId) return undefined
+    if (!accountId || !selectedChatId) return undefined
     let current = true
     const unsubscribe = onRoomRevocation((revokedChatId) => {
       if (revokedChatId !== selectedChatId) return

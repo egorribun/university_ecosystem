@@ -182,7 +182,6 @@
     "addDescription": "Fill in the details to add a new lesson to the schedule."
   },
   "buttons": {
-    "close": "Close",
     "add": "Add lesson"
   },
   "confirm": {

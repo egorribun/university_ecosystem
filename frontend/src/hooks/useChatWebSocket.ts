@@ -335,10 +335,12 @@ export function applyReactionChangedFrame(
 
 export interface UseChatWebSocketOptions {
   enabled?: boolean
-  // The current user's id, used to drop self-echoes: the
+  // The current user's id, used to recognize self-echoes: the
   // NATS→ws-hub→room fan-out has no per-recipient exclusion, so the
-  // sender receives its own new_message/read frame back. Threaded from useAuth
-  // via MessengerContext.
+  // sender receives its own new_message/read frame back. Own new_message frames
+  // reconcile against pending sends; own read frames clear chat unread counts
+  // and refresh notifications without flipping peer receipts. Threaded from
+  // useAuth via MessengerContext.
   currentUserId?: string
   // Chat-level read receipt: (chatId, readerId, readAt).
   onRead?: (chatId: string, userId: string, readAt: string | null) => void
@@ -491,6 +493,25 @@ export function useChatWebSocket({
   const activeRoomRef = useRef<string | null>(null)
   const revocationCheckSeqRef = useRef(0)
   const pendingRevocationChecksRef = useRef(new Map<string, number>())
+  const notificationInvalidationRef = useConstant(() => {
+    let scheduled = false
+    let generation = 0
+    const schedule = () => {
+      if (scheduled) return
+      scheduled = true
+      const scheduledGeneration = generation
+      queueMicrotask(() => {
+        if (scheduledGeneration !== generation) return
+        scheduled = false
+        void queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+      })
+    }
+    const cancel = () => {
+      generation += 1
+      scheduled = false
+    }
+    return { schedule, cancel }
+  })
   const lastResumeJoinRef = useRef<{
     socket: WebSocket
     room: string
@@ -1365,7 +1386,7 @@ export function useChatWebSocket({
                 })
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "none" })
                 if (!selfAuthored) {
-                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+                  notificationInvalidationRef.schedule()
                 }
                 break
               }
@@ -1408,10 +1429,10 @@ export function useChatWebSocket({
               case "read": {
                 // Self-echo guard. The reader receives its own read
                 // frame back via the room fan-out (no per-recipient exclusion).
-                // Skip it: applyReadFrame would flip the OTHER party's messages
-                // to read in the reader's own cache (harmless but pointless
-                // churn). The SENDER (user_id !== me) DOES process it → their
-                // sent bubbles flip to "Seen · HH:MM" live.
+                // Handle it by clearing the chat's unread count (when covered by
+                // read_at) and refreshing notifications, without calling
+                // applyReadFrame or onRead for the reader's own cache. The
+                // sender (user_id !== me) processes it to update sent receipts.
                 if (validated.user_id === currentUserId) {
                   const readEpoch = validated.read_at
                     ? messageEpochMicroseconds(validated.read_at)
@@ -1432,7 +1453,7 @@ export function useChatWebSocket({
                     })
                     return changed ? { ...old, items } : old
                   })
-                  queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+                  notificationInvalidationRef.schedule()
                   break
                 }
                 // A group keeps one receipt per member instead of one chat-level read_at:
@@ -1559,7 +1580,7 @@ export function useChatWebSocket({
                 queryClient.invalidateQueries({ queryKey: ["chats"], refetchType: "active" })
                 // The server removed the message's bell entries with it, so an
                 // open bell must not keep showing the deleted text.
-                queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
+                notificationInvalidationRef.schedule()
                 break
               }
 
@@ -1729,6 +1750,7 @@ export function useChatWebSocket({
     finishOwnedTransport,
     hasReplayRejection,
     noteRefusal,
+    notificationInvalidationRef,
     replayRestRecoveryRef,
     queryClient,
     resyncAdmittedRoom,
@@ -1739,6 +1761,7 @@ export function useChatWebSocket({
 
   // Only refs, the constant cleanup and the provider's store are captured.
   const disconnect = useConstant(() => () => {
+    notificationInvalidationRef.cancel()
     cleanup()
     ticketRequestRef.current?.abort()
     ticketRequestRef.current = null
