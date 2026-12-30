@@ -91,13 +91,6 @@ def _validate_listing_prefix(prefix: str) -> str:
     return prefix
 
 
-def _validate_listing_start_after(start_after: str | None) -> str | None:
-    """Reject control characters in a listing start position."""
-    if start_after is not None and _has_control_chars(start_after):
-        raise ValueError("Listing start_after must not contain control characters")
-    return start_after
-
-
 @runtime_checkable
 class StorageBackend(Protocol):
     """Protocol implemented by storage backends."""
@@ -379,7 +372,6 @@ class StaticFSStorage(StorageBackend):
         directory = self._resolve_validated_path(
             self._normalize_relative_path(_validate_listing_prefix(prefix))
         )
-        _validate_listing_start_after(start_after)
 
         def scan() -> list[StoredObject]:
             if limit <= 0 or not directory.is_dir():
@@ -992,7 +984,6 @@ class S3Storage(StorageBackend):
     ) -> list[StoredObject]:
         """List up to ``limit`` objects directly under ``prefix``, page by page."""
         _validate_listing_prefix(prefix)
-        _validate_listing_start_after(start_after)
         found: list[StoredObject] = []
         token: str | None = None
         while len(found) < limit:

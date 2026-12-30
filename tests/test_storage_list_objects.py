@@ -220,15 +220,42 @@ async def test_filesystem_lists_sorted_names_after_start_after(tmp_path: Path) -
 
 
 @pytest.mark.asyncio
-async def test_s3_and_filesystem_reject_control_chars_in_start_after(
+async def test_s3_and_filesystem_continue_after_control_char_start_after(
     tmp_path: Path,
 ) -> None:
-    bad_cursor = "tmp/event_images/a\nb.jpg"
-    with pytest.raises(ValueError, match="start_after"):
-        await _storage(_FakeS3([])).list_objects(
-            "tmp/event_images/", limit=1, start_after=bad_cursor
-        )
-    with pytest.raises(ValueError, match="start_after"):
-        await StaticFSStorage(tmp_path).list_objects(
-            "tmp/event_images/", limit=1, start_after=bad_cursor
-        )
+    cursor = "tmp/event_images/a\nb.jpg"
+    client = _FakeS3(
+        [
+            {
+                "IsTruncated": False,
+                "Contents": [
+                    {"Key": "tmp/event_images/b.jpg", "LastModified": STAMP},
+                ],
+            }
+        ]
+    )
+
+    listed = await _storage(client).list_objects(
+        "tmp/event_images/", limit=10, start_after=cursor
+    )
+
+    assert listed == [StoredObject("tmp/event_images/b.jpg", STAMP)]
+    assert client.calls == [
+        {
+            "Bucket": "uploads",
+            "Prefix": "tmp/event_images/",
+            "MaxKeys": 10,
+            "StartAfter": cursor,
+        }
+    ]
+
+    directory = tmp_path / "tmp" / "event_images"
+    directory.mkdir(parents=True)
+    for name in ("0.jpg", "b.jpg"):
+        (directory / name).write_bytes(b"img")
+
+    fs_listed = await StaticFSStorage(tmp_path).list_objects(
+        "tmp/event_images/", limit=10, start_after=cursor
+    )
+
+    assert [item.key for item in fs_listed] == ["tmp/event_images/b.jpg"]
