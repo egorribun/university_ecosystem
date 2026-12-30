@@ -1051,21 +1051,19 @@ api.interceptors.response.use(
       const delay = background
         ? getBackgroundRetryDelay(error.response.headers)
         : getRetryDelay(error.response.headers)
-      // A 429 on something a user does pauses the whole client. A background
-      // request never starts that pause: it only waits for its own Retry-After.
-      if (!background) scheduleRateLimitWindow(delay)
+      // A 429 on something a user does pauses the whole client. Background
+      // requests and SSR requests never start or share that process-global pause.
+      if (!isSsrRuntime && !background) scheduleRateLimitWindow(delay)
 
       if (willRetryRateLimitedRequest) {
         config.__rateLimitRetryCount = retryCount + 1
         // Do not keep a stale tab in the shared retry wait, and check again
         // after the asynchronous window before Axios can attach current cookies.
         assertCurrentRequestSession(config)
-        // A background request is not held by its own pause, so it waits its
-        // Retry-After here; the shared window below then adds any pause that
-        // someone else's 429 started in the meantime.
-        if (background) await waitForRetryAfter(delay, config.signal)
-        // Propagate AbortSignal so navigation cancels the wait.
-        await waitForRateLimitWindow(config.signal)
+        // Background and SSR requests wait out only their own Retry-After.
+        if (background || isSsrRuntime) await waitForRetryAfter(delay, config.signal)
+        // Browser retries also observe any client-wide pause; SSR stays isolated per request.
+        if (!isSsrRuntime) await waitForRateLimitWindow(config.signal)
         assertCurrentRequestSession(config)
         return api.request(config)
       }
