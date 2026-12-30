@@ -3197,7 +3197,7 @@ def test_caddy_build_uses_matching_current_builder_and_runtime_images() -> None:
     go_mod = _read("services/caddy/go.mod")
     assert "golang.org/x/net => golang.org/x/net v0.64.0" in go_mod
     assert "golang.org/x/text => golang.org/x/text v0.42.0" in go_mod
-    assert "google.golang.org/grpc => google.golang.org/grpc v1.83.2" in go_mod
+    assert "google.golang.org/grpc => google.golang.org/grpc v1.85.0" in go_mod
     assert "go build" in dockerfile
     assert "-mod=readonly" in dockerfile
     assert re.search(r"&& apk add --no-cache --no-network \\\s+", runtime_stage)

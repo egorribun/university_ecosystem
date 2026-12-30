@@ -86,6 +86,10 @@ type BindSeqState = {
 
 const bindSeqByClient = new WeakMap<QueryClient, { scopeKey: string; state: BindSeqState }>()
 
+function getTopicsUpdateCount(queryClient: QueryClient, owner: string | null): number {
+  return queryClient.getQueryState(["notifications", "push-topics", owner])?.dataUpdateCount ?? 0
+}
+
 function getBindSeqState(queryClient: QueryClient, scopeKey: string): BindSeqState {
   const existing = bindSeqByClient.get(queryClient)
   if (existing?.scopeKey === scopeKey) {
@@ -309,9 +313,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       // The endpoint is bound now.
       droppedEndpointRef.current = undefined
       getBindSeqState(queryClient, bindScopeKey).bindSeq += 1
-      minTopicsUpdateCountRef.current =
-        (queryClient.getQueryState(["notifications", "push-topics", owner])?.dataUpdateCount ?? 0) +
-        1
+      minTopicsUpdateCountRef.current = getTopicsUpdateCount(queryClient, owner) + 1
       setPushSubscription(subscription)
       setPushConsent(true)
       invalidatePushQueries()
@@ -589,9 +591,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         const subscription = await getOwnedPushSubscription(confirmedUserId)
         if (!active) return
         if (subscription) {
-          minTopicsUpdateCountRef.current =
-            (queryClient.getQueryState(["notifications", "push-topics", confirmedUserId])
-              ?.dataUpdateCount ?? 0) + 1
+          minTopicsUpdateCountRef.current = getTopicsUpdateCount(queryClient, confirmedUserId) + 1
         }
         setPushSubscription(subscription)
         return subscription
@@ -617,16 +617,13 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const topicsQueryError = pushTopicsQuery.isError
 
   useEffect(() => {
-    const topicsUpdateCount =
-      queryClient.getQueryState(["notifications", "push-topics", confirmedUserId])
-        ?.dataUpdateCount ?? 0
     if (
       pushBusy ||
       topicsFetching ||
       !pushSubscription ||
       !registeredFingerprints ||
       topicsQueryError ||
-      topicsUpdateCount < minTopicsUpdateCountRef.current
+      getTopicsUpdateCount(queryClient, confirmedUserId) < minTopicsUpdateCountRef.current
     ) {
       return
     }

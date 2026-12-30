@@ -4558,6 +4558,25 @@ gets weaker: no threshold, tier 0 rule, required context or disposition changes.
 The newest layer of `tests/test_verify_secrets_baseline.py` restores the exact
 predecessor bytes of this record.
 
+### OpenTelemetry exporters of Caddy and one wrong OSV range
+
+Three medium advisories of 2026-12-29 (GHSA-49pp-h3pg-v763, GHSA-fjhj-hvgg-j937,
+GHSA-g3pw-h497-xqr9) affect the OTLP exporters that Caddy v2.11.7 selects. The
+lock in `services/caddy` raises them to the fixed v1.48.0 and v0.24.0 and the
+`google.golang.org/grpc` replacement to v1.85.0, which they require. Every raised
+version is older than the seven-day cooldown. The three service modules already
+used the fixed exporters.
+
+GitHub limits GHSA-fjhj-hvgg-j937 in the module
+`go.opentelemetry.io/otel/exporters/otlp/otlptrace` to versions below 1.3.0 and
+names no fixed release for it. OSV stores that range without its end and reports
+every later version. v1.48.0 of that module holds no retry code, so it is not
+affected. `scripts/quality/validate_osv_go_results.py` therefore accepts exactly
+this advisory, module and version in the four service manifests until 2027-01-29.
+This follows the owner's rule for temporary exceptions: at most 30 days, only for
+unaffected code, recorded and reported. The row leaves earlier once OSV stores the
+end of the range. This record is not scanner, hosted-check or release evidence.
+
 ### Two unused sign-up texts left the baseline
 
 Two texts of `frontend/src/i18n/locales/en/auth.json` that no page shows any more

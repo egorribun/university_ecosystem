@@ -322,7 +322,7 @@ def test_upgrade_keys_oldest_double_keeps_both_rows_and_builds_valid_unique_inde
         "WHERE table_schema = 'public' AND table_name = 'chats' "
         "AND column_name = 'dm_key'"
     )[0]
-    assert tuple(column) == ("character varying", 73, "YES", None)
+    assert tuple(column) == ("character varying", None, "YES", None)
 
     expected_keys = {
         pair_a_older: dm_key_for(a1, a2),
@@ -401,7 +401,7 @@ def test_downgrade_and_reupgrade_preserves_chats_and_restores_keys_and_index(
 
     # Confirm an interrupted run with the column and key already stored completes cleanly.
     before.downgrade(PREVIOUS)
-    before.execute("ALTER TABLE public.chats ADD COLUMN dm_key character varying(73)")
+    before.execute("ALTER TABLE public.chats ADD COLUMN dm_key character varying")
     before.execute(
         "UPDATE public.chats SET dm_key = :key WHERE id = :id",
         key=expected_key,
@@ -414,7 +414,7 @@ def test_downgrade_and_reupgrade_preserves_chats_and_restores_keys_and_index(
 
     # Confirm a non-winner holding the key leaves the older row unkeyed.
     before.downgrade(PREVIOUS)
-    before.execute("ALTER TABLE public.chats ADD COLUMN dm_key character varying(73)")
+    before.execute("ALTER TABLE public.chats ADD COLUMN dm_key character varying")
     before.execute(
         "UPDATE public.chats SET dm_key = :key WHERE id = :id",
         key=expected_key,

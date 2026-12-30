@@ -186,11 +186,8 @@ export function ExportDropdown({
         next?.focus()
       }
     }
-    const targets = (
-      menuElement && menuElement !== dropdown && !dropdown?.contains(menuElement)
-        ? [dropdown, menuElement]
-        : [dropdown ?? menuElement]
-    ).filter((target): target is HTMLDivElement => target !== null)
+    // The menu is rendered in a portal, outside the element of its button.
+    const targets = [dropdown, menuElement].filter((target) => target !== null)
     for (const target of targets) {
       target.addEventListener("keydown", handleKey)
     }

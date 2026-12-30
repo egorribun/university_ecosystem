@@ -457,9 +457,8 @@ def test_repository_migrations_have_a_valid_fail_closed_downgrade_plan() -> None
         "202612290002_enforce_unique_dm_chat_per_pair.py",
         "202612290003_restrict_schedule_weekday_mon_sat.py",
         "202612290004_drop_superfluous_schema_objects.py",
-        "202612290005_add_notification_deliveries_created_at_index.py",
     ]
-    assert plan.head_revision == "202612290005"
+    assert plan.head_revision == "202612290004"
     assert plan.safe_target == "202611020000"
     assert plan.boundary_revision == "202611020000"
     assert plan.boundary_parent == "base"
@@ -623,7 +622,7 @@ def test_baseline_adr_matches_current_plan_without_rewriting_historical_scope() 
     assert "There is no upgrade path from a pre-squash database." in normalized
     assert "a downgrade to base is refused." in normalized
     assert plan.safe_target == plan.boundary_revision == "202611020000"
-    assert plan.head_revision == "202612290005"
+    assert plan.head_revision == "202612290004"
     assert plan.boundary_parent == "base"
     assert plan.boundary_reason == BASELINE_BOUNDARY_REASON
     assert (
@@ -726,7 +725,6 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         "202612290002",
         "202612290003",
         "202612290004",
-        "202612290005",
     ]
     (
         baseline,
@@ -749,7 +747,6 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
         event_publication,
         dm_uniqueness,
         weekday_bound,
-        superfluous_drop,
         head,
     ) = metadata
     assert baseline.parents == ()
@@ -788,9 +785,7 @@ def test_baseline_is_the_only_rollback_barrier_in_the_current_graph() -> None:
     assert dm_uniqueness.irreversible_reason is None
     assert weekday_bound.parents == (dm_uniqueness.revision,)
     assert weekday_bound.irreversible_reason is None
-    assert superfluous_drop.parents == (weekday_bound.revision,)
-    assert superfluous_drop.irreversible_reason is None
-    assert head.parents == (superfluous_drop.revision,)
+    assert head.parents == (weekday_bound.revision,)
     assert head.irreversible_reason is None
     assert plan.head_revision == head.revision
     assert plan.safe_target == plan.boundary_revision == baseline.revision

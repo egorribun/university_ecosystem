@@ -594,6 +594,35 @@ describe("StoriesAdmin admin list", () => {
     )
   })
 
+  it("stops a refresh at the last story when others are gone since", async () => {
+    const firstPage = Array.from({ length: 100 }, (_, index) =>
+      makeStory({ id: `story-${index + 1}`, title: `Campus story ${index + 1}` })
+    )
+    const later = Array.from({ length: 3 }, (_, index) =>
+      makeStory({ id: `story-${index + 101}`, title: `Campus story ${index + 101}` })
+    )
+    mocks.getStories
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: later })
+      .mockResolvedValueOnce({ data: firstPage })
+      .mockResolvedValueOnce({ data: later.slice(2) })
+
+    renderStoriesAdmin()
+    fireEvent.click(await screen.findByRole("button", { name: enCommon.buttons.loadMore }))
+    const lastCard = await findStoryCard("Campus story 103")
+    fireEvent.click(
+      within(lastCard).getByRole("button", { name: enStories.list.actions.unpublish })
+    )
+
+    expect(
+      await screen.findByRole("heading", { level: 2, name: /^All stories\s*101$/ })
+    ).toBeInTheDocument()
+    expect(mocks.getStories).toHaveBeenCalledTimes(4)
+    expect(
+      screen.queryByRole("button", { name: enCommon.buttons.loadMore })
+    ).not.toBeInTheDocument()
+  })
+
   it("chunks refresh requests at the server maximum limit of 200 when more than 300 stories are loaded", async () => {
     const allStories = Array.from({ length: 350 }, (_, index) =>
       makeStory({

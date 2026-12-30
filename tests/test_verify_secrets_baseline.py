@@ -95550,8 +95550,8 @@ _YEAREND_PINS = {
             " cf 4f f9 4a 66 9e f7 0e 37 89 25 67 73 bc 13 49"
         ),
         bytes.fromhex(
-            "bf ee 11 13 02 db 57 01 6d 8d 31 41 d6 d3 dd 61"
-            " 9e 79 00 ba d8 5b c9 a5 9a c6 b7 4d 32 80 1d 2d"
+            "c6 a2 de 54 05 0e ed 66 bd a3 e6 fd 5c 29 b9 88"
+            " 36 2b db 02 ed 44 66 ee f9 8f 17 39 22 37 80 71"
         ),
     ),
     "frontend/package.json": (
@@ -95640,8 +95640,8 @@ _YEAREND_PINS = {
             " db 22 e0 69 6f c6 dc 23 63 f7 b5 04 90 69 66 44"
         ),
         bytes.fromhex(
-            "b8 54 72 c3 b5 4a a1 bd 3a 77 80 c7 3a 41 5e f9"
-            " 80 35 5e 8a 84 0c d4 16 8f 41 d9 4b 41 59 12 17"
+            "9a 83 5f fc 80 57 35 67 62 4a 8a 45 62 90 0d fe"
+            " c1 84 01 3c 51 16 2e 12 80 42 38 83 44 35 09 02"
         ),
     ),
     "infrastructure/postgres-roles/bootstrap-app-roles.sql": (
@@ -95710,8 +95710,8 @@ _YEAREND_PINS = {
             " 90 b8 c1 38 7f 4d 50 a5 56 89 f3 42 a4 b1 52 c1"
         ),
         bytes.fromhex(
-            "32 01 f6 11 ce 02 e0 72 2f be 30 f2 6e 48 ab 22"
-            " 9e e0 47 22 8e 27 69 ab 1a 0a 0b 59 ab 18 be 24"
+            "0d 5e 81 47 0f 34 96 d8 20 7c 47 c9 d6 ed 86 42"
+            " 3d 0a 09 d5 d5 5a 79 c7 64 a9 4b 09 e9 53 ed 44"
         ),
     ),
     "services/file-processor/internal/config/secret_files_test.go": (
@@ -95830,8 +95830,8 @@ _YEAREND_PINS = {
             " ef b3 97 ed ae 4b 9e ce 36 15 df 9f f5 9c 7f 29"
         ),
         bytes.fromhex(
-            "5d a0 78 ec c6 80 0d 83 60 4e d1 99 01 0e d9 49"
-            " cd 8f 7a c4 f8 cd 7f 3b 08 a6 9f de 10 61 52 f4"
+            "74 51 86 1a 08 af ab 2c 18 62 22 22 9a 44 01 b3"
+            " af 08 2a e4 aa 9d 63 00 c9 b9 6b 16 17 36 fd ab"
         ),
     ),
     "tests/test_full_backend_reusable_contract.py": (
@@ -96603,12 +96603,12 @@ _YEAREND_HUNKS = {
         " 12 4e 1e 83 71 6c c0 47 70 b0 aa 1d 91 a2 b6 73 29 96 e4 72 f1 17 09 16 f1 c0"
     ),
     "docs/adr/ADR-047-risk-based-quality-policy.md": bytes.fromhex(
-        "78 da 25 8e 31 0e 83 30 0c 00 bf 62 b1 b0 04 28 a2 54 a2 5b df 11 21 11 81 03 51 53"
-        " 3b 8a cd d0 df 37 6d c7 3b dd 70 d6 0e fd 30 9a c1 d8 6a 11 7d 47 6c 24 af 50 0b 46"
-        " 5f 43 7d 92 38 8f 4d a0 18 08 6b 38 54 93 dc bb ce 33 a9 b4 3b f3 1e d1 a5 20 ed ca"
-        " af a5 85 07 1c cc 4f d0 c3 69 65 aa d5 11 b1 42 20 51 17 63 b1 08 3e 44 c5 0c a2 9c"
-        " e4 27 a4 44 06 84 81 18 32 26 ce a5 17 48 99 b7 73 c5 ad ad e6 d9 d8 eb 78 bb 98 be"
-        " 0c fe 61 2a 30 7d 61 fe 00 55 2d 3e 57"
+        "78 da 1d ca 41 0e 83 20 10 40 d1 ab 4c dc b8 41 ab a5 9a d8 5d cf 41 4c 24 38 28 29"
+        " 65 08 33 2e 7a fb 5a 97 ff e5 1b a3 7b 3d 28 ad 4c b5 b0 7c 23 36 5c 1c d4 8c d1 d7"
+        " 50 1f 89 ad c7 26 a4 18 12 d6 b0 8b 64 7e de 6e 9e 92 70 bb 11 6d 11 6d 0e dc 3a fa"
+        " 2c 2d bc 60 27 7a 83 ec 56 2a 55 39 9b 12 09 84 c4 62 63 3c 15 c1 87 28 58 80 85 32"
+        " 5f c0 e7 a4 80 09 12 41 c1 4c e5 fc 19 72 a1 f5 70 b8 b6 d5 3c 2b f3 18 c6 4e e9 bb"
+        " 32 57 8c dd a4 fa e9 1f f3 0f 55 44 3e 59"
     ),
     "frontend/package.json": bytes.fromhex(
         "78 da a5 59 4d 6f db 38 10 fd 2b 46 0e 3d 85 6e 92 a2 dd 45 80 ec 61 81 1e 16 7b 59"
@@ -96788,36 +96788,36 @@ _YEAREND_HUNKS = {
         " 14 3c fc ec fb c3 6d 1f db bf 06 d3 e9 f4 7f 42 38 06 03"
     ),
     "infrastructure/Caddyfile": bytes.fromhex(
-        "78 da ed 57 61 6f da 30 10 fd 2b 16 34 1d e9 d2 50 02 a4 eb b4 8e 4d 6d b5 7d a8 5a"
-        " a9 ed 54 4d 01 1a 93 18 12 35 d8 69 ec 0c 50 d3 ff be 33 49 0d 59 91 46 b5 7d aa 22"
-        " 3e f0 74 9c df 7b e7 c3 27 db 71 3a c6 81 e1 d4 fa 82 4c 71 18 21 ec 4f 43 fa 85 cc"
-        " f1 34 8e 88 e9 b1 69 6d 30 30 9c 56 d7 68 d9 cb ac fc 93 90 09 99 c7 a8 d1 0b f5 a1"
-        " 33 ec 0d f6 1a bd 8f c3 ac 99 69 d6 38 eb f7 e7 5d 2f d3 ba 9e 0e c1 24 d3 0e 2d 09"
-        " 48 a6 d9 5d 09 38 44 da a5 88 80 48 47 82 7d 58 ef 4b 10 43 e4 40 02 0c 39 ad d2 2a"
-        " 05 66 00 0e 25 60 90 33 2e 69 f9 10 59 12 ee fc 69 09 50 2f d3 da e3 4c d3 cd bd 1d"
-        " e4 5c 9d 9d 7e 3d b9 39 3b 1d d4 8c 4d b5 35 9c de ee a0 64 51 89 dd 03 18 95 ca a0"
-        " 00 88 7e ec 0c 77 07 7b 68 e7 b1 f5 24 d8 3d a1 c7 cf 12 db 2a 84 40 73 24 01 18 b6"
-        " db 9b a5 f2 e4 75 a9 d0 bb 27 62 5b 2d c5 ac aa 51 3b 96 4b ac 31 7b cc 27 db f2 fe"
-        " 97 b6 ad 69 c7 98 f3 19 4b fc 6d f5 95 88 da 4c 65 44 45 5e 14 c8 05 16 5b 57 f8 00"
-        " 34 ad f5 d5 0f af f6 a6 9a a8 bc a9 0d 50 7d 09 00 7c 28 99 24 38 f1 82 d7 b9 04 90"
-        " 02 e8 96 44 95 d6 02 c0 51 a9 92 94 24 8b 6d 15 e0 00 d9 76 49 21 82 88 57 02 77 70"
-        " e0 c6 ab 83 b1 5e f1 14 80 bf b1 1b e3 34 8a ee 28 9e 6e dd 11 25 a7 fe 4f 6a 17 5f"
-        " 36 5f 9d 2d 95 fc e2 d0 46 cc c3 22 64 f4 5f f5 cb 94 7f 63 d3 60 9d d5 d5 1f 0f 8c"
-        " f6 13 40 18 50 96 9d 77 32 ef 7c b6 ec 4e a6 76 27 7b b6 29 81 4c 5c 27 68 fb d9 b1"
-        " 2e 83 60 a1 ae 0d 32 cd 19 5a bb 75 f8 b6 9c 61 db 06 a4 e7 be 94 27 39 e1 db 9d 6a"
-        " c2 57 13 be 9a f0 d5 84 af 26 fc db 9c f0 76 cb 68 2d 07 7c 1d dd 04 04 8d 30 0c 14"
-        " ea 23 1c c7 51 48 38 0a 05 47 6c 46 51 14 4e 43 41 12 84 39 f2 c9 98 50 4e 50 48 01"
-        " c6 22 30 f3 b7 80 dd 35 3a 05 d1 38 61 54 48 16 37 e5 e4 24 c0 e2 96 8c ae 99 9c 54"
-        " a6 e0 2e f2 18 e5 22 49 3d a0 16 20 79 7b 8d 7e 5c 9d 2f 37 a8 2e f9 dd e6 8c 37 3d"
-        " 58 d5 2b a6 db a7 80 cc 3f bb 68 94 0a 34 e3 fb 41 3a 42 df 18 e2 24 f9 15 7a 64 f9"
-        " 0d 3e 81 24 8d 27 09 f6 09 c2 a2 e0 8a 23 0c 1e 25 9d 8b 1a 6e b1 80 37 73 8e 26 bc"
-        " 6b a8 39 61 2e 0a 84 88 cd ef 98 fa 11 69 f4 6b f0 73 bf 66 20 d3 34 75 dd 04 a1 77"
-        " bc 60 a3 44 34 65 2a 72 37 e5 ba 68 8a 85 17 80 93 cb 8b f3 9f cb ba e0 b5 e4 09 14"
-        " 63 11 e4 1e 0c 74 71 79 53 90 a9 1a c1 d9 2c 08 bd 00 cd 58 1a f9 28 21 0f 69 98 90"
-        " b2 46 73 25 22 12 78 8d 85 74 82 78 84 79 a0 9b 05 dd 15 99 25 d0 9e 75 da 7e 6a b5"
-        " 8e ac a2 fa 11 19 33 60 8d 13 36 5f 2c 57 b3 55 8f e4 a0 47 ef 57 3b 5b 50 8e 18 f8"
-        " 86 19 b9 40 29 05 46 3a 21 7e de 68 ab 7b 58 dd 09 aa 3b 41 75 27 a8 ee 04 d5 9d e0"
-        " 2d de 09 06 bf 01 07 af ce c9"
+        "78 da ed 57 61 6f da 30 10 fd 2b 16 6d 3a d2 a5 a1 84 02 63 5a c7 a6 b6 da 3e 54 ad"
+        " d4 76 aa a6 00 8d 49 0c 89 9a d8 69 ec 0c 50 d3 ff be 33 49 0d 59 91 46 b5 7d aa 22"
+        " 3e f0 74 9c df 7b e7 c3 27 db b6 8f 8c 43 c3 ae 0d 04 89 70 10 22 ec 45 01 fd 42 e6"
+        " 38 8a 43 62 ba 2c aa 0d 87 86 dd 6c 1b cd ee 32 2b ff 24 64 4a e6 31 aa f7 03 7d 64"
+        " 8f fa c3 fd 7a ff e3 28 6b 64 9a 35 c9 06 83 79 db cd b4 b6 ab 43 30 c9 b4 ae 25 01"
+        " c9 b4 4e 5b 02 0e 91 56 29 22 20 72 24 c1 01 ac f7 24 88 21 72 28 01 86 9c 66 69 95"
+        " 02 33 00 5d 09 18 e4 4c 4a 5a 1e 44 96 84 bb 7f 5a 02 d4 cf b4 d6 24 d3 74 73 7f 17"
+        " d9 57 67 a7 5f 4f 6e ce 4e 87 35 63 53 6d 75 bb bf 37 2c 59 54 62 f7 00 c6 a5 32 28"
+        " 00 a2 1f db a3 bd e1 3e da 7d 6c 3e 09 76 4f e8 f1 b3 c4 b6 0a 01 d0 f4 24 00 c3 9d"
+        " d6 66 a9 3c 79 5d 2a 70 ef 89 d8 56 4b 31 ab 6a d4 8e e5 12 6b cc 2e f3 c8 b6 bc ff"
+        " a5 6d 6b da 31 e6 7c c6 12 6f 5b 7d 25 a2 36 53 19 51 91 17 05 72 81 c5 d6 15 3e 00"
+        " 4d 73 7d f5 c3 ab bd a9 26 2a 6f 6a 03 54 5f 7c 00 1f 4a 26 09 4e 5c ff 75 2e 01 a4"
+        " 00 da 25 51 a5 b5 00 d0 2b 55 92 92 64 b1 ad 02 1c a0 4e a7 a4 10 42 c4 2d 81 3b 38"
+        " 70 93 d5 c1 58 af 38 02 e0 6d ec c6 24 0d c3 3b 8a a3 ad 3b a2 e4 d4 ff 49 ed e2 cb"
+        " e6 ab b3 a5 92 5f 1c da 90 b9 58 04 8c fe ab 7e 99 f2 6f 6c 1a ac b3 da fa e3 a1 d1"
+        " 7a 02 08 03 ca ea e4 9d cc 3b 9f 2d bb 93 a9 dd c9 9e 6d 4a 20 13 d7 09 5a 5e 76 ac"
+        " cb 20 58 d8 d1 86 99 66 8f ac bd 1d f8 b6 ec 51 ab 03 48 cf 7d 29 4f 72 c2 b7 aa 09"
+        " 5f 4d f8 6a c2 57 13 be 9a f0 6f 74 c2 77 5a 46 73 39 e0 77 d0 8d 4f d0 18 c3 40 a1"
+        " 1e c2 71 1c 06 84 a3 40 70 c4 66 14 85 41 14 08 92 20 cc 91 47 26 84 72 82 02 0a 30"
+        " 16 be 99 bf 05 3a 5d e3 a8 20 9a 24 8c 0a c9 e2 a4 9c 9c f8 58 dc 92 f1 35 93 93 ca"
+        " 14 dc 41 2e a3 5c 24 a9 0b d4 02 24 6f af d1 8f ab f3 e5 06 ed 48 7e a7 31 e3 0d 17"
+        " 56 f5 8b e9 f6 c9 27 f3 cf 0e 1a a7 02 cd f8 81 9f 8e d1 37 86 38 49 7e 05 2e 59 7e"
+        " 83 4f 20 49 e3 69 82 3d 82 b0 28 b8 e2 10 83 47 49 e7 a0 ba 53 2c e0 8d 9c a3 01 ef"
+        " 1a 6a 4e 99 83 7c 21 62 f3 3b a6 5e 48 ea 83 1a fc 3c a8 19 c8 34 4d 5d 37 41 e8 1d"
+        " 2f d8 28 11 0d 99 8a 9c 4d b9 0e 8a b0 70 7d 70 72 79 71 fe 73 59 17 bc 96 5c 81 62"
+        " 2c fc dc 83 81 2e 2e 6f 0a 32 55 23 38 9b f9 81 eb a3 19 4b 43 0f 25 e4 21 0d 12 52"
+        " d6 68 ac 44 44 02 af b1 80 4e 11 0f 31 f7 75 b3 a0 bb 22 b3 04 da b3 4e 3b 48 ad 66"
+        " cf 2a aa 1f 93 09 03 d6 38 61 f3 c5 72 35 5b f5 48 0e 7a f4 7e b5 b3 05 e5 98 81 6f"
+        " 98 91 0b 94 52 60 a4 53 e2 e5 8d b6 da bd ea 4e 50 dd 09 aa 3b 41 75 27 a8 ee 04 6f"
+        " f1 4e 30 fc 0d 68 ba ce d3"
     ),
     "infrastructure/postgres-roles/bootstrap-app-roles.sql": bytes.fromhex(
         "78 da 75 8c b1 0e 82 40 10 05 7f 65 43 7d 68 62 62 e3 3f a8 8d 1d a1 58 e0 90 4d 8e"
@@ -96957,30 +96957,30 @@ _YEAREND_HUNKS = {
         " 97 99 57 92 5a 94 97 98 13 a3 a4 a3 14 1b 1b 0b 00 95 bf 18 ec"
     ),
     "services/caddy/Caddyfile": bytes.fromhex(
-        "78 da ed 57 61 6f a2 40 10 fd 2b 9b 2a 46 0c 6a 01 85 f6 12 63 2e d7 7e 6f 2e fd 86"
-        " d0 ac b0 08 11 c1 2e cb a1 e9 f6 bf df 2c 5c f7 e0 6a 72 34 77 9f 1a a2 09 2f e3 ec"
-        " 7b 6f 76 dc d9 e0 38 c6 8d a6 5b 9a 73 b5 61 f5 87 92 1d 39 1d d1 78 1d ab 9e e3 ad"
-        " dd c9 78 fd c5 e3 73 ae 18 21 df 6c 4e 4b 9f 2b 4b 5f 85 20 e5 8a 6d 08 40 b8 62 2d"
-        " 05 c8 21 62 b6 22 0c 22 0b 01 a6 b0 3e 10 e0 08 91 6b 01 30 e4 e8 ad 55 12 94 00 6c"
-        " 01 32 c8 09 5b 5a 01 44 2a c2 e1 9f 96 00 ad b9 62 86 5c 51 67 93 21 72 be df df 7d"
-        " fd f6 78 7f e7 5e 69 97 6a 1b 3b eb 91 db b2 28 c5 f6 00 b6 ad 32 52 00 44 5d 39 de"
-        " c8 9d a0 e1 8b fe ca b2 3d 49 57 6f 12 5d 15 62 a0 b9 15 00 0c 5b e6 65 a9 3a b9 29"
-        " 15 fb 7b c2 ba 6a 49 66 59 8d dc b1 5a a2 c1 ec 67 01 e9 ca fb 5f da d6 d0 3e e2 3c"
-        " 2f 33 1a 74 d5 97 22 72 33 a5 11 19 79 57 60 ce 30 eb 5c e1 33 d0 e8 cd d5 cf 1f f6"
-        " 26 9b 28 bd c9 0d 90 7d 89 00 dc b4 4c 12 4c fd e8 63 2e 01 14 00 96 2d 51 a9 75 06"
-        " 70 db aa a4 20 f4 dc 55 01 0e 90 65 b5 14 12 88 f8 2d f0 04 07 2e fc 7d 30 9a 15 1f"
-        " 00 04 17 bb 11 16 49 f2 94 e2 43 e7 8e 48 39 f9 7f 92 bb f8 be f9 f2 6c c9 e4 77 87"
-        " 36 c9 7c cc e2 2c fd 57 fd 36 e5 df d8 14 58 67 2c d5 97 6b cd 7c 05 08 03 ca b0 ea"
-        " 4e d6 9d e7 55 77 b8 dc 1d fe 66 53 00 91 d8 24 30 03 be 52 45 10 2c 0c 14 97 2b 8e"
-        " 67 8c 06 f0 34 1c cf b4 00 a9 b5 2f e9 c9 75 35 67 61 f7 13 be 9f f0 fd 84 ef 27 7c"
-        " 3f e1 3f e7 84 b7 2d 4d af 06 fc 00 3d 46 71 8e e0 8b 51 4a 18 9c bf fd 34 c1 67 42"
-        " d1 ae c0 34 40 5b 12 66 94 20 16 11 44 09 d8 ca 19 3c b1 1f 91 bc 8a 3d 9c 59 94 a5"
-        " 68 8b 61 20 a5 81 56 71 eb 96 ad 2d 24 39 41 5b 9a 95 39 a1 d3 10 fb 71 ba 43 47 cc"
-        " 22 a1 37 2f f3 b9 1f 61 a6 a1 32 8a 13 82 ca 7c 1a 15 5b 60 df c5 39 23 b4 e6 27 27"
-        " ec 33 91 5a ed e4 00 81 c8 31 8b 53 36 43 0f 94 00 e9 8f da 5a b5 5f 28 67 54 08 8c"
-        " e3 d4 4f 8a 40 40 f1 5b 96 92 29 8b 0f 90 58 4d 4d b5 96 fb c5 47 49 49 63 26 52 b3"
-        " 34 39 57 f9 c2 df ac 2a c4 b0 fb 37 9d fe 1e ec ef c1 fe 1e ec ef c1 4f 79 0f ba 3f"
-        " 01 5d 26 6e d3"
+        "78 da ed 55 ef 8f 9a 40 10 fd 57 36 a7 18 31 f8 0b 14 b5 89 31 4d ef be 5f 9a fb 86"
+        " 70 59 61 11 22 82 b7 2c 45 73 7b ff 7b 67 a1 b7 85 6a 52 2e ed a7 0b d1 84 97 71 78"
+        " ef cd 8c 3b 6b 59 fa 52 9b 2e 34 eb 6e cb ca 0f 25 7b 72 3e a1 fe 26 54 1d cb d9 d8"
+        " 83 fe e6 8b c3 c7 5c d1 7d be dd 9e e7 2e 57 e6 ae 0a 41 ca 95 85 2e 00 e1 8a 39 17"
+        " 20 85 88 51 8b 30 88 cc 04 18 c2 fb 9e 00 27 88 4c 04 c0 90 33 ad bd 25 41 0e 60 21"
+        " 40 02 39 7e 4d cb 83 48 41 d8 fd d3 12 a0 0d 57 0c 9f 2b ea 68 d0 45 d6 f7 87 fb af"
+        " df 9e 1e ee ed 3b ed 56 6d 7d 6b d3 b3 6b 16 a5 d8 01 c0 ae 56 46 0c 80 a8 6b cb e9"
+        " d9 03 d4 7d 9d be b1 e4 40 e2 f5 bb 44 53 85 10 68 56 02 80 61 d3 b8 2d 55 26 57 a5"
+        " 42 f7 40 58 53 2d c9 2c ab 91 1d 2b 25 2a cc 6e e2 91 a6 bc ff 65 6c 15 ed 13 4e d3"
+        " 3c a1 5e 53 7d 29 22 9b 29 8d c8 c8 55 81 29 c3 ac 71 85 2f 40 33 ad be fd f2 61 6f"
+        " 72 88 d2 9b 6c 80 9c 4b 00 60 59 33 49 30 75 83 8f b9 04 90 01 98 d7 44 a5 d6 05 c0"
+        " aa 56 49 46 e8 a5 a9 02 1c 20 d3 ac 29 44 10 71 6b e0 19 0e 9c ff fb 60 54 2b 3e 02"
+        " f0 6e 4e c3 cf a2 e8 39 c6 c7 c6 13 91 72 f2 ff 24 bb 78 3d 7c 79 b6 64 f2 d5 a1 8d"
+        " 12 17 b3 30 89 ff 55 bf 4e f9 37 36 05 de d3 e7 ea eb 44 33 de 00 c2 82 d2 cd 72 92"
+        " e5 e4 79 31 1d 2e bb c3 df 6d 0a 20 12 ab 04 86 c7 d7 aa 08 82 85 8e 62 73 c5 72 f4"
+        " 5e 07 9e ba e5 18 26 20 b5 f4 25 3d d9 b6 66 cd da 0d df 6e f8 76 c3 b7 1b be dd f0"
+        " 9f 74 c3 2f 60 c3 17 0b be 83 9e 82 30 45 f0 c5 28 26 0c ce df 61 18 e1 0b a1 68 9f"
+        " 61 ea a1 1d f1 13 4a 10 0b 08 a2 04 6c a5 0c 9e d8 0d 48 5a c4 1e 2f 2c 48 62 b4 c3"
+        " b0 90 62 4f 2b b8 a7 e6 4a 9b 49 72 82 76 34 c9 53 42 87 3e 76 c3 78 8f 4e 98 05 42"
+        " 6f 9c a7 63 37 c0 4c 43 79 10 46 04 e5 e9 30 c8 76 c0 be 0f 53 46 68 c9 4f ce d8 65"
+        " 22 b5 e8 64 07 81 c8 29 09 63 36 42 8f 94 00 e9 8f d2 5a d1 2f 94 32 2a 04 fa 61 ec"
+        " 46 99 27 a0 f8 2d 89 c9 90 85 47 48 2c b6 a6 5a ca fd e2 a3 24 a7 21 13 a9 49 1c 5d"
+        " 8a 7c e1 6f 54 14 a2 2f 27 ed 3d d8 de 83 ed 3d d8 de 83 ed 3d f8 19 ef 41 fb 27 81"
+        " d6 6e d4"
     ),
     "services/file-processor/internal/config/secret_files_test.go": bytes.fromhex(
         "78 da bd 90 41 0b 82 40 10 85 ff 4a ec 79 c5 36 cb d2 9b d9 1a 1b 92 e2 5a 11 2a 4b"
@@ -97209,13 +97209,14 @@ _YEAREND_HUNKS = {
         " fb 7f 1b d2 a6 c5 ef 43 3b 89 5b 21 fe 2e 11 38 89 a2 28 be 01 02 70 1a 59"
     ),
     "tests/test_docker_startup_contracts.py": bytes.fromhex(
-        "78 da 95 8d cd 0e 82 30 0c 80 5f 65 d9 b9 26 40 84 e0 7b 78 db 16 32 b1 e0 e2 c6 70"
-        " 2b f8 fa 0e e1 a4 26 86 f6 d2 bf ef ab 10 15 e4 20 94 02 71 2a 6b c8 40 70 b6 85 e4"
-        " 9d d5 fd 55 72 48 f9 31 3c dc 50 5b ba 8d c1 5f 70 39 58 f8 bc 2e 33 c8 ab e3 6a 2b"
-        " 8a a2 86 62 d3 e9 18 31 50 82 9f da 36 16 67 b4 92 b3 c1 13 33 03 9b b5 9d 30 0a c9"
-        " 47 1f a9 0f 18 25 57 db c3 5d d8 c3 7e 81 bf d4 a9 6b fd d0 99 7e ad 29 e8 f6 de b4"
-        " de 39 43 0d 19 87 91 b4 1b d3 8e 99 c8 ce 61 c2 3f c6 f7 d7 dd 4e a5 d4 0b 64 fb 7a"
-        " d2"
+        "78 da 95 90 cb 6e c3 20 10 45 7f 05 b1 26 4e 20 0f d9 8b f6 2b ba 03 cb a2 ce 64 82"
+        " 0a 1e 07 88 fb fb c5 89 37 7d 29 ca b0 99 61 b8 e7 8a ab f5 41 48 a1 db 56 e8 66 5f"
+        " 8b 8d d0 9c 2d 65 f8 c9 5b 3c 1a 2e ca f9 71 b9 3a 83 f5 f9 3c 46 7a 87 f9 c1 ac 97"
+        " f5 7e 23 e4 61 77 a7 29 a5 6a a1 16 9c 4d 09 62 2e e2 4f eb 3b 0f 13 78 c3 d9 40 99"
+        " b9 81 4d d6 5f 21 69 c3 47 4a 19 23 24 c3 db c5 f0 29 d9 c5 ff 12 fe 85 2e 53 4f c3"
+        " c9 e1 bd cf d1 f6 1f 5d 4f 21 b8 dc 65 17 20 65 1b c6 b2 63 2e b1 b7 78 85 07 c4 9b"
+        " eb d3 cc 39 a0 ad 6c 9a 39 fa ef 3f 45 22 f4 50 21 79 3b 60 45 11 d7 18 c7 9e bd bc"
+        " b2 7f 36 93 ac ea 6d a5 4a 30 25 14 a4 2e d0 b1 e0 db 2f 7b 7c 99 2e"
     ),
     "tests/test_full_backend_reusable_contract.py": bytes.fromhex(
         "78 da 8b 8e 36 32 32 31 d3 31 d0 89 56 52 80 82 18 a5 c4 a2 92 cc b4 c4 e4 92 f8 82"

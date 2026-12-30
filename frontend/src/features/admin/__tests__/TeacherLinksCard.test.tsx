@@ -298,6 +298,7 @@ describe("TeacherLinksCard", () => {
   })
 
   it("resets a selected account when a refetch no longer includes it", async () => {
+    unlinked = [...NAMES, { teacher: "G. Hopper", lessons: 1, groups: ["CS-202"] }]
     let accounts = ACCOUNTS
     vi.mocked(api.get).mockImplementation(async (url: string) => ({
       data: url === "/schedule/unlinked-teachers" ? unlinked : accounts,
@@ -309,7 +310,9 @@ describe("TeacherLinksCard", () => {
     await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
     const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
 
+    const otherSelect = screen.getByRole("combobox", { name: "Account for “G. Hopper”" })
     await user.selectOptions(select, "t-1")
+    await user.selectOptions(otherSelect, "t-2")
     expect(select).toHaveValue("t-1")
     expect(linkButton).toBeEnabled()
 
@@ -327,6 +330,7 @@ describe("TeacherLinksCard", () => {
     expect(select).toHaveValue("")
     expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
     expect(linkButton).toBeDisabled()
+    expect(otherSelect).toHaveValue("t-2")
 
     accounts = ACCOUNTS
     await act(async () => {

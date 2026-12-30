@@ -319,76 +319,56 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 	}
 }
 
-// TestIntegration_BroadcastOversizedMessageDropped verifies that broadcast
-// messages exceeding 60 KB are dropped by isOversized in broadcastMessage
-// before fan-out, preventing CloseMessageTooBig on recipient connections
-// (which use ReadLimit=64 KB).
-//
-// BroadcastDropsTotal is a package-level promauto counter shared with five
-// other increment sites (dispatchBroadcast worker pool full,
-// missingBroadcastRoom missing room, rejectUndeliverableSequencedChatFor,
-// and enqueueChatDeliveryFor unsequenced rejection or full broadcast channel).
-// To bind the assertion to the oversized branch we use broadcastBuf=16 (worker
-// pool can't fill on a single publish) and assert exactly delta == 1 on the
-// oversized publish + delta == 0 on the follow-up small message.
-func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
+// TestIntegration_OversizedMessageBecomesCheckpoint verifies that a chat message
+// above 60 KB arrives as a small checkpoint that tells the recipients to reload
+// the chat. The original would exceed the read limit of their connections. The
+// hub loop is not started, so the test reads what NATS delivery queued.
+func TestIntegration_OversizedMessageBecomesCheckpoint(t *testing.T) {
 	nc := startNATSContainer(t)
-
-	// broadcastBuf=16 ensures inner broadcastCh has headroom; without it
-	// dispatchBroadcast (worker pool full) could fire instead of isOversized.
 	h := newIntegrationHub(t, nc, 16, 0)
 
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	go h.Run(ctx)
 	h.SubscribeToNATS(ctx)
 	t.Cleanup(h.Stop)
 
-	before := testutil.ToFloat64(BroadcastDropsTotal)
+	dropsBefore := testutil.ToFloat64(BroadcastDropsTotal)
+	publish := func(room, text string) int {
+		t.Helper()
+		body, err := json.Marshal(map[string]any{
+			"type":     "chat.message",
+			"room":     room,
+			"audience": []string{"00000000-0000-4000-8000-000000000001"},
+			"payload":  map[string]string{"chat_id": room, "text": text},
+		})
+		require.NoError(t, err)
+		require.NoError(t, nc.Publish("chat."+room, body))
+		require.NoError(t, nc.Flush())
+		return len(body)
+	}
+	received := func() *Message {
+		t.Helper()
+		select {
+		case message := <-h.Broadcast:
+			return message
+		case <-time.After(3 * time.Second):
+			t.Fatal("the message did not reach the broadcast queue")
+			return nil
+		}
+	}
 
-	// Build payload that exceeds 60 KB after json.Marshal. The inner text is
-	// 70 KB of 'a'; total marshaled JSON is ~70.1 KB — well past the threshold.
-	bigText := strings.Repeat("a", 70*1024)
-	body, err := json.Marshal(map[string]any{
-		"type":     "chat.message",
-		"room":     "big-room",
-		"audience": []string{"00000000-0000-4000-8000-000000000001"},
-		"payload":  json.RawMessage(fmt.Sprintf(`{"chat_id":"big-room","text":%q}`, bigText)),
-	})
-	require.NoError(t, err)
-	require.Greater(t, len(body), 60*1024,
-		"test setup: marshaled payload must exceed 60 KB to trigger drop branch")
+	require.Greater(t, publish("big-room", strings.Repeat("a", 70*1024)), 60*1024)
+	big := received()
+	require.Equal(t, "big-room", big.Room)
+	require.JSONEq(t,
+		`{"type":"replay_checkpoint","chat_id":"big-room","refresh_required":true}`,
+		string(big.Payload))
 
-	require.NoError(t, nc.Publish("chat.big-room", body))
-	require.NoError(t, nc.Flush())
-
-	// Path: NATS deliver → handleChatDeliveryFor → h.Broadcast → Run select → broadcastCh
-	// → worker → broadcastMessage → json.Marshal → size check → drop. Four
-	// channel hops in-process; sub-millisecond on hot containers but tolerant
-	// of cold-start jitter on Windows Docker via Eventually.
-	require.Eventually(t, func() bool {
-		return testutil.ToFloat64(BroadcastDropsTotal) >= before+1
-	}, 3*time.Second, 25*time.Millisecond,
-		"BroadcastDropsTotal did not increment within 3s after oversized publish")
-
-	afterOversized := testutil.ToFloat64(BroadcastDropsTotal)
-
-	// Sanity: a small message must NOT trigger the drop branch.
-	sBody, err := json.Marshal(map[string]any{
-		"type":     "chat.message",
-		"room":     "small",
-		"audience": []string{"00000000-0000-4000-8000-000000000001"},
-		"payload":  json.RawMessage(`{"chat_id":"small","text":"ok"}`),
-	})
-	require.NoError(t, err)
-	require.NoError(t, nc.Publish("chat.small", sBody))
-	require.NoError(t, nc.Flush())
-
-	// Wait for the small message to flow through. There are no recipients, so
-	// no Broadcast assertion — only that the drop counter does NOT increment.
-	time.Sleep(200 * time.Millisecond)
-	require.Equal(t, afterOversized, testutil.ToFloat64(BroadcastDropsTotal),
-		"small message must not increment BroadcastDropsTotal")
+	publish("small", "ok")
+	small := received()
+	require.Equal(t, "small", small.Room)
+	require.JSONEq(t, `{"chat_id":"small","text":"ok"}`, string(small.Payload))
+	require.Equal(t, dropsBefore, testutil.ToFloat64(BroadcastDropsTotal))
 }
 
 // TestIntegration_HandleRegisterMaxClients verifies layer 1 — the

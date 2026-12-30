@@ -3,7 +3,8 @@
 Every reported result must be an exact, unexpired owner disposition from
 GHSA_EXCEPTIONS: same advisory alias, same manifest, same module name and same
 version. Any other result, including a stdlib result, fails. A scanner exit
-status other than 0 or 1, or a malformed SARIF document, also fails. This is a
+status other than 0 or 1, or a malformed SARIF document, also fails. One wrong
+range of the OSV database is the only other accepted row. This is a
 module-level inventory gate; reachability is decided by the govulncheck gates.
 """
 
@@ -20,6 +21,23 @@ from typing import Any
 from scripts.quality.verify_dependency_review_scope import GHSA_EXCEPTIONS
 
 MAX_SARIF_BYTES = 32 * 1024 * 1024
+
+# GitHub limits GHSA-fjhj-hvgg-j937 in otlptrace to versions below 1.3.0: the
+# retry code left that module then. It names no fixed release, so OSV reports
+# every later version. The exporters that hold the code stay refused below their
+# fixed releases. Delete this row once OSV stores the upper bound (ADR-047).
+_OTLPTRACE_FALSE_MATCH: dict[str, Any] = {
+    "ghsa": "GHSA-fjhj-hvgg-j937",
+    "name": "go.opentelemetry.io/otel/exporters/otlp/otlptrace",
+    "version": "1.48.0",
+    "expires": date(2027, 1, 29),
+}
+_OTLPTRACE_MANIFESTS = (
+    "services/caddy/go.mod",
+    "services/file-processor/go.mod",
+    "services/gateway/go.mod",
+    "services/ws-hub/go.mod",
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -141,7 +159,11 @@ def _today() -> date:
 
 def _exceptions_by_key() -> dict[tuple[str, str, str, str], dict[str, Any]]:
     keyed: dict[tuple[str, str, str, str], dict[str, Any]] = {}
-    for record in GHSA_EXCEPTIONS:
+    false_matches = (
+        {**_OTLPTRACE_FALSE_MATCH, "manifest": manifest}
+        for manifest in _OTLPTRACE_MANIFESTS
+    )
+    for record in (*GHSA_EXCEPTIONS, *false_matches):
         key = (
             str(record["ghsa"]),
             str(record["manifest"]),

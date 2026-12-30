@@ -101,6 +101,52 @@ def test_all_four_go_jose_findings_are_accepted_in_one_report() -> None:
         validate(_report(other_version), 1, TODAY)
 
 
+OTLPTRACE = (
+    "Package 'go.opentelemetry.io/otel/exporters/otlp/otlptrace@1.48.0' is "
+    "vulnerable to 'CVE-2026-162186' (also known as 'GHSA-fjhj-hvgg-j937')."
+)
+LAST_DAY = date(2027, 1, 28)
+
+
+def _service(message: str, service: str) -> dict[str, Any]:
+    return _result(message, f"file:///C:/repo/services/{service}/go.mod")
+
+
+def test_wrong_otlptrace_range_is_accepted_in_the_four_manifests_only() -> None:
+    services = ("caddy", "file-processor", "gateway", "ws-hub")
+
+    assert validate(
+        _report(*(_service(OTLPTRACE, service) for service in services)), 1, LAST_DAY
+    ) == [f"GHSA-fjhj-hvgg-j937 services/{service}/go.mod" for service in services]
+    with pytest.raises(OsvResultError, match="unexcepted finding"):
+        validate(_report(_service(OTLPTRACE, "pkg/logging")), 1, LAST_DAY)
+
+
+@pytest.mark.parametrize(
+    ("recorded", "other"),
+    [
+        ("otlptrace@1.48.0", "otlptrace@1.46.0"),
+        ("otlptrace@1.48.0", "otlptrace/otlptracegrpc@1.48.0"),
+        ("otlptrace@1.48.0", "otlplog/otlploggrpc@0.22.0"),
+        ("GHSA-fjhj-hvgg-j937", "GHSA-49pp-h3pg-v763"),
+    ],
+)
+def test_wrong_otlptrace_range_covers_no_other_finding(
+    recorded: str, other: str
+) -> None:
+    with pytest.raises(OsvResultError, match="unexcepted finding"):
+        validate(
+            _report(_service(OTLPTRACE.replace(recorded, other), "caddy")),
+            1,
+            LAST_DAY,
+        )
+
+
+def test_wrong_otlptrace_range_expires_after_thirty_days() -> None:
+    with pytest.raises(OsvResultError, match="expired"):
+        validate(_report(_service(OTLPTRACE, "gateway")), 1, date(2027, 1, 29))
+
+
 def test_finding_without_a_ghsa_alias_is_rejected() -> None:
     message = "Package 'golang.org/x/crypto@0.57.0' is vulnerable to 'GO-2026-5932'."
     with pytest.raises(OsvResultError, match="no GHSA alias"):
