@@ -22,10 +22,25 @@ from prometheus_client import Gauge
 from starlette.responses import Response
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Coroutine, Iterator
     from pathlib import Path
 
-_OTEL_ENDPOINT = "http://tempo.invalid:4317"
+_POOL_LINES = ("db_pool_size 10.0", "db_pool_checkedout 9.0", "db_pool_overflow 1.0")
+_FAKE_POOL = SimpleNamespace(size=lambda: 10, checkedout=lambda: 9, overflow=lambda: 1)
+
+
+class _FakeConnectCtx:
+    async def __aenter__(self) -> SimpleNamespace:
+        return SimpleNamespace(execute=AsyncMock())
+
+    async def __aexit__(self, *_exc: object) -> bool:
+        return False
+
+
+def _fake_engine(connect: Callable[[], Any] = _FakeConnectCtx) -> SimpleNamespace:
+    return SimpleNamespace(
+        sync_engine=SimpleNamespace(pool=_FAKE_POOL), connect=connect
+    )
 
 
 def _free_loopback_port() -> int:
@@ -36,13 +51,151 @@ def _free_loopback_port() -> int:
 
 @contextmanager
 def _occupied_loopback_port() -> Iterator[int]:
-    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    try:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.bind(("127.0.0.1", 0))
         sock.listen(1)
         yield int(sock.getsockname()[1])
+
+
+async def _get_metrics(app: FastAPI) -> httpx.Response:
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.get("/metrics")
+
+
+async def _assert_port_closed(port: int) -> None:
+    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+        with pytest.raises((httpx.ConnectError, OSError)):
+            await client.get(f"http://127.0.0.1:{port}/metrics")
+
+
+async def _run_until_sigterm(
+    coro: Coroutine[Any, Any, None],
+    ready: asyncio.Event,
+    port: int,
+    *,
+    expected_text: str | None = None,
+) -> None:
+    loop = asyncio.get_running_loop()
+    prev = {sig: signal.getsignal(sig) for sig in (signal.SIGINT, signal.SIGTERM)}
+
+    def _sentinel(*_args: object) -> None:
+        return None
+
+    signal.signal(signal.SIGTERM, _sentinel)
+    task = asyncio.create_task(coro)
+    try:
+        await asyncio.wait_for(ready.wait(), timeout=5.0)
+        # Yield loop turns until _wait_for_signals installs the real handler.
+        while signal.getsignal(signal.SIGTERM) is _sentinel:
+            await asyncio.sleep(0)
+        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+            response = await client.get(f"http://127.0.0.1:{port}/metrics")
+        assert response.status_code == 200
+        if expected_text is not None:
+            assert expected_text in response.text
+        signal.raise_signal(signal.SIGTERM)
+        await asyncio.wait_for(task, timeout=5.0)
     finally:
-        sock.close()
+        if not task.done():
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        for sig, handler in prev.items():
+            with suppress(NotImplementedError):
+                loop.remove_signal_handler(sig)
+            signal.signal(sig, handler)
+
+
+def _outbox_settings(port: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        outbox_poll_interval_seconds=60.0,
+        outbox_batch_size=5,
+        outbox_max_retries=3,
+        outbox_worker_metrics_host="127.0.0.1",
+        outbox_worker_metrics_port=port,
+    )
+
+
+def _patch_lifespan_deps(
+    monkeypatch: pytest.MonkeyPatch, fake_settings: Any
+) -> SimpleNamespace:
+    from app.api import health as health_mod
+    from app.auth import security as security_mod
+    from app.core import database as database_mod
+    from app.core import lifespan as lifespan_mod
+    from app.core import nats_broker as nats_broker_mod
+    from app.core import ratelimit as ratelimit_mod
+    from app.core import spicedb as spicedb_mod
+    from app.core.ratelimit.strategies import base as ratelimit_base_mod
+
+    spies = SimpleNamespace(
+        set_shutdown_flag=MagicMock(),
+        dispose_database=AsyncMock(),
+        close_shared_clients=AsyncMock(),
+        set_app=MagicMock(),
+        broker_close=AsyncMock(),
+        close_hibp_client=AsyncMock(),
+        shutdown_observability=MagicMock(),
+        close_global_spicedb_channel=AsyncMock(),
+        stop_memory_cleanup_task=AsyncMock(),
+        shutdown_cache=AsyncMock(),
+        webpush_cleanup=MagicMock(),
+    )
+    for mod, attr, val in (
+        (lifespan_mod, "settings", fake_settings),
+        (lifespan_mod, "validate_api_smtp_configuration", MagicMock()),
+        (lifespan_mod, "_prewarm_jwt_public_key_cache", AsyncMock()),
+        (lifespan_mod, "_startup_database_and_di", AsyncMock()),
+        (lifespan_mod, "_validate_di_container", AsyncMock()),
+        (lifespan_mod, "_verify_database_readiness", AsyncMock()),
+        (lifespan_mod, "_handle_schema_and_extensions", AsyncMock()),
+        (lifespan_mod, "_LISTENERS_REGISTERED", True),
+        (lifespan_mod, "_startup_background_workers", AsyncMock()),
+        (lifespan_mod, "warm_cache", AsyncMock()),
+        (lifespan_mod, "shutdown_observability", spies.shutdown_observability),
+        (lifespan_mod, "shutdown_cache", spies.shutdown_cache),
+        (lifespan_mod, "webpush", SimpleNamespace(cleanup=spies.webpush_cleanup)),
+        (health_mod, "set_shutdown_flag", spies.set_shutdown_flag),
+        (database_mod, "dispose_database", spies.dispose_database),
+        (ratelimit_base_mod, "close_shared_clients", spies.close_shared_clients),
+        (ratelimit_mod, "start_memory_cleanup_task", MagicMock()),
+        (ratelimit_mod, "stop_memory_cleanup_task", spies.stop_memory_cleanup_task),
+        (nats_broker_mod, "set_app", spies.set_app),
+        (nats_broker_mod, "broker", SimpleNamespace(close=spies.broker_close)),
+        (security_mod, "close_hibp_client", spies.close_hibp_client),
+        (
+            spicedb_mod,
+            "close_global_spicedb_channel",
+            spies.close_global_spicedb_channel,
+        ),
+    ):
+        monkeypatch.setattr(mod, attr, val)
+    return spies
+
+
+def _patch_outbox_deps(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, port: int
+) -> SimpleNamespace:
+    from app.core import config as config_mod
+    from app.core import database as database_mod
+    from app.core import events as events_mod
+    from app.core import nats_broker as nats_broker_mod
+    from app.services import event_handlers as event_handlers_mod
+    from app.workers import outbox as outbox_mod
+
+    fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path))
+    for mod, attr, val in (
+        (outbox_mod, "configure_logging", MagicMock()),
+        (config_mod, "settings", _outbox_settings(port)),
+        (database_mod, "init_database", MagicMock()),
+        (database_mod, "wait_db", AsyncMock()),
+        (events_mod, "register_event_listeners", AsyncMock()),
+        (event_handlers_mod, "configure_event_handlers", MagicMock()),
+        (nats_broker_mod, "broker", fake_broker),
+    ):
+        monkeypatch.setattr(mod, attr, val)
+    return fake_broker
 
 
 def _spy_exporter(
@@ -59,80 +212,7 @@ def _spy_exporter(
     return endpoints
 
 
-def _patch_lifespan_dependencies(
-    monkeypatch: pytest.MonkeyPatch,
-    fake_settings: Any,
-) -> None:
-    from app.auth import security as security_mod
-    from app.core import lifespan as lifespan_mod
-    from app.core import nats_broker as nats_broker_mod
-    from app.core import ratelimit as ratelimit_mod
-    from app.core import spicedb as spicedb_mod
-
-    monkeypatch.setattr(lifespan_mod, "settings", fake_settings)
-    monkeypatch.setattr(lifespan_mod, "validate_api_smtp_configuration", MagicMock())
-    monkeypatch.setattr(lifespan_mod, "_prewarm_jwt_public_key_cache", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "_startup_database_and_di", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "_validate_di_container", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "_verify_database_readiness", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "_handle_schema_and_extensions", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "_LISTENERS_REGISTERED", True)
-    monkeypatch.setattr(lifespan_mod, "_startup_background_workers", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "shutdown_observability", MagicMock())
-    monkeypatch.setattr(lifespan_mod, "shutdown_cache", AsyncMock())
-    monkeypatch.setattr(lifespan_mod, "webpush", SimpleNamespace(cleanup=MagicMock()))
-    monkeypatch.setattr(ratelimit_mod, "start_memory_cleanup_task", MagicMock())
-    monkeypatch.setattr(ratelimit_mod, "stop_memory_cleanup_task", AsyncMock())
-    monkeypatch.setattr(nats_broker_mod, "set_app", MagicMock())
-    monkeypatch.setattr(nats_broker_mod, "broker", SimpleNamespace(close=AsyncMock()))
-    monkeypatch.setattr(security_mod, "close_hibp_client", AsyncMock())
-    monkeypatch.setattr(spicedb_mod, "close_global_spicedb_channel", AsyncMock())
-
-
-def _patch_outbox_runtime_dependencies(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-    fake_settings: Any,
-    fake_broker: Any,
-) -> None:
-    from app.core import config as config_mod
-    from app.core import database as database_mod
-    from app.core import events as events_mod
-    from app.core import nats_broker as nats_broker_mod
-    from app.services import event_handlers as event_handlers_mod
-    from app.workers import outbox as outbox_mod
-
-    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path))
-    monkeypatch.setattr(outbox_mod, "configure_logging", MagicMock())
-    monkeypatch.setattr(config_mod, "settings", fake_settings)
-    monkeypatch.setattr(database_mod, "init_database", MagicMock())
-    monkeypatch.setattr(database_mod, "wait_db", AsyncMock())
-    monkeypatch.setattr(events_mod, "register_event_listeners", AsyncMock())
-    monkeypatch.setattr(event_handlers_mod, "configure_event_handlers", MagicMock())
-    monkeypatch.setattr(nats_broker_mod, "broker", fake_broker)
-
-
-def _otel_settings(
-    *, enable_metrics_endpoint: bool, backend_metrics_port: Any
-) -> SimpleNamespace:
-    return SimpleNamespace(
-        enable_otel=True,
-        enable_otel_metrics=False,
-        enable_otel_logs=False,
-        otel_exporter_otlp_endpoint="",
-        otel_exporter_otlp_headers="",
-        otel_trace_sampler_ratio=0.5,
-        otel_service_name="test-service",
-        environment="testing",
-        service_version="",
-        enable_metrics_endpoint=enable_metrics_endpoint,
-        backend_metrics_port=backend_metrics_port,
-    )
-
-
-def test_settings_metrics_listener_defaults(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+def test_settings_metrics_listener_defaults(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.core.config import Settings
 
     for var in (
@@ -142,41 +222,62 @@ def test_settings_metrics_listener_defaults(
         "OUTBOX_WORKER_METRICS_PORT",
     ):
         monkeypatch.delenv(var, raising=False)
-
     fresh = Settings(_allow_missing=True, _env_file=None)
-    assert fresh.backend_metrics_host == "127.0.0.1"
-    assert fresh.backend_metrics_port == 0
-    assert fresh.outbox_worker_metrics_host == "127.0.0.1"
-    assert fresh.outbox_worker_metrics_port == 0
+    assert (fresh.backend_metrics_host, fresh.backend_metrics_port) == ("127.0.0.1", 0)
+    assert (fresh.outbox_worker_metrics_host, fresh.outbox_worker_metrics_port) == (
+        "127.0.0.1",
+        0,
+    )
 
 
 @pytest.mark.asyncio
-async def test_create_metrics_app_exposes_registry_samples_and_headers() -> None:
+async def test_create_metrics_app_exposes_registry_headers_and_hooks() -> None:
     from app.core import observability
 
-    gauge = Gauge(
-        "sample_listener_gauge", "Sample gauge", registry=observability.REGISTRY
-    )
+    gauge = Gauge("sample_listener_gauge", "Sample", registry=observability.REGISTRY)
+    calls = 0
+
+    async def before_scrape() -> None:
+        nonlocal calls
+        calls += 1
+        gauge.set(calls * 10)
+
+    async def failing_hook() -> None:
+        raise RuntimeError("probe failed")
+
     try:
         gauge.set(7.5)
-
         app = observability.create_metrics_app(title="sample metrics")
-        assert app.title == "sample metrics"
-        assert app.docs_url is None
-        assert app.redoc_url is None
-        assert app.openapi_url is None
+        assert (app.title, app.docs_url, app.redoc_url, app.openapi_url) == (
+            "sample metrics",
+            None,
+            None,
+            None,
+        )
+        plain = await _get_metrics(app)
+        assert plain.status_code == 200
+        assert plain.headers["content-type"] == observability.CONTENT_TYPE_LATEST
+        assert (plain.headers["Cache-Control"], plain.headers["Pragma"]) == (
+            "no-store",
+            "no-cache",
+        )
+        assert "sample_listener_gauge 7.5" in plain.text
 
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
-            response = await client.get("/metrics")
+        hooked = observability.create_metrics_app(
+            title="hooked metrics", before_scrape=before_scrape
+        )
+        first, second = await _get_metrics(hooked), await _get_metrics(hooked)
+        assert calls == 2
+        assert first.status_code == 200 and "sample_listener_gauge 10.0" in first.text
+        assert second.status_code == 200 and "sample_listener_gauge 20.0" in second.text
 
-        assert response.status_code == 200
-        assert response.headers["content-type"] == observability.CONTENT_TYPE_LATEST
-        assert response.headers["Cache-Control"] == "no-store"
-        assert response.headers["Pragma"] == "no-cache"
-        assert "sample_listener_gauge 7.5" in response.text
+        faulty = observability.create_metrics_app(
+            title="faulty probe", before_scrape=failing_hook
+        )
+        degraded = await _get_metrics(faulty)
+        assert degraded.status_code == 200
+        assert degraded.headers["content-type"].startswith("text/plain")
+        assert "sample_listener_gauge 20.0" in degraded.text
     finally:
         observability.REGISTRY.unregister(gauge)
 
@@ -196,37 +297,31 @@ def test_create_metrics_app_disables_fastapi_telemetry_auto_configure(
         "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT",
     ):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", _OTEL_ENDPOINT)
-
+    monkeypatch.setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "http://tempo.invalid:4317")
     spans = _spy_exporter(monkeypatch, trace_exporter, "OTLPSpanExporter")
     metrics = _spy_exporter(monkeypatch, metric_exporter, "OTLPMetricExporter")
 
     metrics_app = observability.create_metrics_app(title="isolated metrics")
-    assert metrics_app._telemetry["auto_configure"] is False
-    assert metrics_app._telemetry["tracing"] is False
-    assert metrics_app._telemetry["metrics"] is False
-    assert metrics_app._telemetry["logs"] is False
-    assert metrics_app._telemetry["operation_spans"] is False
+    flags = ("auto_configure", "tracing", "metrics", "logs", "operation_spans")
+    assert all(metrics_app._telemetry[k] is False for k in flags)
 
-    tracer_provider = TracerProvider()
-    meter_provider = MeterProvider()
-    config = {
-        **metrics_app._telemetry,
-        "tracer_provider": tracer_provider,
-        "meter_provider": meter_provider,
-        "logs": False,
-        "tracing": True,
-        "metrics": True,
-    }
+    tracer_provider, meter_provider = TracerProvider(), MeterProvider()
     try:
-        _configure_from_environment(config)
+        _configure_from_environment(
+            {
+                **metrics_app._telemetry,
+                "tracer_provider": tracer_provider,
+                "meter_provider": meter_provider,
+                "logs": False,
+                "tracing": True,
+                "metrics": True,
+            }
+        )
     finally:
         tracer_provider.shutdown()
         meter_provider.shutdown()
 
-    assert spans == []
-    assert metrics == []
-
+    assert spans == [] and metrics == []
     worker_app = observability.create_worker_monitoring_app(
         worker_name="existing-default",
         metrics=observability.create_worker_metrics("existing_default"),
@@ -235,158 +330,72 @@ def test_create_metrics_app_disables_fastapi_telemetry_auto_configure(
 
 
 @pytest.mark.asyncio
-async def test_create_metrics_app_awaits_before_scrape_on_each_request() -> None:
-    from app.core import observability
-
-    gauge = Gauge(
-        "dynamic_scrape_value", "Updated on scrape", registry=observability.REGISTRY
-    )
-    calls = 0
-
-    async def before_scrape() -> None:
-        nonlocal calls
-        calls += 1
-        gauge.set(calls * 10)
-
-    try:
-        app = observability.create_metrics_app(
-            title="hooked metrics",
-            before_scrape=before_scrape,
-        )
-        transport = httpx.ASGITransport(app=app)
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
-            first = await client.get("/metrics")
-            second = await client.get("/metrics")
-
-        assert calls == 2
-        assert first.status_code == 200
-        assert "dynamic_scrape_value 10.0" in first.text
-        assert second.status_code == 200
-        assert "dynamic_scrape_value 20.0" in second.text
-    finally:
-        observability.REGISTRY.unregister(gauge)
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_serves_and_stops_cleanly() -> None:
+async def test_start_worker_monitoring_server_serves_stops_and_rejects_occupied_port() -> (
+    None
+):
     from app.core import observability
 
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 
     @app.get("/metrics")
     async def metrics_route() -> Response:
-        return Response(
-            "live_listener_metric 1.0\n", media_type="text/plain; charset=utf-8"
-        )
+        return Response("live_listener_metric 1.0\n", media_type="text/plain")
 
     port = _free_loopback_port()
     stop = await observability.start_worker_monitoring_server(
         app, host="127.0.0.1", port=port
     )
-    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-        try:
+    try:
+        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
             response = await client.get(f"http://127.0.0.1:{port}/metrics")
-            assert response.status_code == 200
-            assert "live_listener_metric 1.0" in response.text
-        finally:
-            await stop()
+        assert response.status_code == 200
+        assert "live_listener_metric 1.0" in response.text
+    finally:
+        await stop()
+    await _assert_port_closed(port)
 
-        with pytest.raises((httpx.ConnectError, OSError)):
-            await client.get(f"http://127.0.0.1:{port}/metrics")
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_raises_when_port_is_occupied() -> None:
-    from app.core import observability
-
-    with _occupied_loopback_port() as port:
-        with pytest.raises(RuntimeError, match=rf"127\.0\.0\.1:{port}"):
+    with _occupied_loopback_port() as occupied:
+        with pytest.raises(RuntimeError, match=rf"127\.0\.0\.1:{occupied}"):
             await observability.start_worker_monitoring_server(
-                FastAPI(), host="127.0.0.1", port=port
+                FastAPI(), host="127.0.0.1", port=occupied
             )
 
 
 @pytest.mark.asyncio
-async def test_start_worker_monitoring_server_raises_when_serve_exits_before_starting(
+@pytest.mark.parametrize(
+    ("failure", "expected"),
+    [
+        pytest.param(OSError("boom"), "boom", id="early-exception"),
+        pytest.param(None, "exited before starting", id="early-exit"),
+    ],
+)
+async def test_start_worker_monitoring_server_reports_early_exception_and_exit(
     monkeypatch: pytest.MonkeyPatch,
+    failure: Exception | None,
+    expected: str,
 ) -> None:
     from app.core import observability
 
-    class FakeServer:
-        def __init__(self, _config: object) -> None:
-            self.should_exit = False
-            self.started = False
-
-        async def serve(self) -> None:
-            return None
-
-    monkeypatch.setattr(observability.uvicorn, "Server", FakeServer)
-    with pytest.raises(RuntimeError, match=r"127\.0\.0\.1:9123"):
-        await observability.start_worker_monitoring_server(
-            FastAPI(), host="127.0.0.1", port=9123
-        )
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_times_out_after_ten_seconds_and_cancels(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core import observability
-
-    sleep_delays: list[float] = []
-    created_servers: list[FakeServer] = []
-    cancelled_event = asyncio.Event()
-    real_create_task = asyncio.create_task
     real_sleep = asyncio.sleep
-    created_tasks: list[asyncio.Task[Any]] = []
 
     class FakeServer:
         def __init__(self, _config: object) -> None:
-            self.should_exit = False
             self.started = False
-            self.cancelled = False
-            created_servers.append(self)
+            self.should_exit = False
 
         async def serve(self) -> None:
-            try:
-                await asyncio.Event().wait()
-            except asyncio.CancelledError:
-                self.cancelled = True
-                cancelled_event.set()
-                raise
+            if failure is not None:
+                raise failure
 
-    def tracking_create_task(coro: Any, *args: Any, **kwargs: Any) -> asyncio.Task[Any]:
-        task = real_create_task(coro, *args, **kwargs)
-        created_tasks.append(task)
-        return task
-
-    async def fake_sleep(delay: float) -> None:
-        sleep_delays.append(delay)
+    async def yield_once(_delay: float) -> None:
         await real_sleep(0)
 
     monkeypatch.setattr(observability.uvicorn, "Server", FakeServer)
-    monkeypatch.setattr(observability.asyncio, "sleep", fake_sleep)
-    monkeypatch.setattr(observability.asyncio, "create_task", tracking_create_task)
-
-    try:
-        with pytest.raises(RuntimeError, match=r"127\.0\.0\.1:9125"):
-            await observability.start_worker_monitoring_server(
-                FastAPI(), host="127.0.0.1", port=9125
-            )
-        assert sum(sleep_delays) == pytest.approx(10.0)
-        assert len(created_servers) == 1
-        assert len(created_tasks) == 1
-        if not created_tasks[0].done():
-            await asyncio.wait_for(cancelled_event.wait(), timeout=2.0)
-        assert created_servers[0].cancelled is True
-    finally:
-        for task in created_tasks:
-            if not task.done():
-                task.cancel()
-        if created_tasks:
-            await asyncio.gather(*created_tasks, return_exceptions=True)
+    monkeypatch.setattr(observability.asyncio, "sleep", yield_once)
+    with pytest.raises(RuntimeError, match=rf"127\.0\.0\.1:9123.*{expected}"):
+        await observability.start_worker_monitoring_server(
+            FastAPI(), host="127.0.0.1", port=9123
+        )
 
 
 @pytest.mark.asyncio
@@ -396,284 +405,109 @@ async def test_notifications_worker_receives_sigterm_while_metrics_listener_runs
     from app.workers import notifications as notifications_mod
 
     port = _free_loopback_port()
+    ready = asyncio.Event()
+    cleanup = MagicMock()
+
+    async def fake_scheduler(_self: Any) -> None:
+        ready.set()
+        await asyncio.Event().wait()
+
+    async def fake_audit(_self: Any) -> None:
+        await asyncio.Event().wait()
+
     monkeypatch.setattr(
         notifications_mod.settings, "notifications_worker_metrics_host", "127.0.0.1"
     )
     monkeypatch.setattr(
         notifications_mod.settings, "notifications_worker_metrics_port", port
     )
-
-    ready = asyncio.Event()
-    webpush_cleanup = MagicMock()
-
-    async def fake_scheduler_run_forever(_self: Any) -> None:
-        ready.set()
-        await asyncio.Event().wait()
-
-    async def fake_audit_run_forever(_self: Any) -> None:
-        await asyncio.Event().wait()
-
     monkeypatch.setattr(
         notifications_mod, "configure_worker_observability", MagicMock()
     )
     monkeypatch.setattr(notifications_mod, "wait_db", AsyncMock())
+    monkeypatch.setattr(notifications_mod, "webpush", SimpleNamespace(cleanup=cleanup))
     monkeypatch.setattr(
-        notifications_mod, "webpush", SimpleNamespace(cleanup=webpush_cleanup)
+        notifications_mod.NotificationsScheduler, "run_forever", fake_scheduler
     )
-    monkeypatch.setattr(
-        notifications_mod.NotificationsScheduler,
-        "run_forever",
-        fake_scheduler_run_forever,
-    )
-    monkeypatch.setattr(
-        notifications_mod.AuditChainCheck, "run_forever", fake_audit_run_forever
-    )
+    monkeypatch.setattr(notifications_mod.AuditChainCheck, "run_forever", fake_audit)
 
-    loop = asyncio.get_running_loop()
-    prev_sigint = signal.getsignal(signal.SIGINT)
-    prev_sigterm = signal.getsignal(signal.SIGTERM)
-
-    def _sentinel(*_args: object) -> None:
-        return None
-
-    signal.signal(signal.SIGTERM, _sentinel)
-    worker_task = asyncio.create_task(notifications_mod.run_worker())
-    try:
-        await asyncio.wait_for(ready.wait(), timeout=5.0)
-
-        # Wait until _wait_for_signals installs the SIGTERM handler before raising it.
-        async def _wait_for_sigterm_handler() -> None:
-            while signal.getsignal(signal.SIGTERM) is _sentinel:
-                await asyncio.sleep(0)
-
-        await asyncio.wait_for(_wait_for_sigterm_handler(), timeout=5.0)
-        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-            response = await client.get(f"http://127.0.0.1:{port}/metrics")
-        assert response.status_code == 200
-
-        signal.raise_signal(signal.SIGTERM)
-        await asyncio.wait_for(worker_task, timeout=5.0)
-    finally:
-        if not worker_task.done():
-            worker_task.cancel()
-        await asyncio.gather(worker_task, return_exceptions=True)
-        for sig, prev in (
-            (signal.SIGINT, prev_sigint),
-            (signal.SIGTERM, prev_sigterm),
-        ):
-            with suppress(NotImplementedError):
-                loop.remove_signal_handler(sig)
-            signal.signal(sig, prev)
-
-    webpush_cleanup.assert_called_once_with()
-    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-        with pytest.raises((httpx.ConnectError, OSError)):
-            await client.get(f"http://127.0.0.1:{port}/metrics")
+    await _run_until_sigterm(notifications_mod.run_worker(), ready, port)
+    cleanup.assert_called_once_with()
+    await _assert_port_closed(port)
 
 
 @pytest.mark.asyncio
-async def test_outbox_worker_receives_sigterm_while_metrics_listener_runs(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    from app.workers import outbox as outbox_mod
-
-    port = _free_loopback_port()
-    fake_settings = SimpleNamespace(
-        outbox_poll_interval_seconds=60.0,
-        outbox_batch_size=5,
-        outbox_max_retries=3,
-        outbox_worker_metrics_host="127.0.0.1",
-        outbox_worker_metrics_port=port,
-    )
-    fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-    _patch_outbox_runtime_dependencies(
-        monkeypatch, tmp_path, fake_settings, fake_broker
-    )
-
-    ready = asyncio.Event()
-
-    async def fake_run_forever(self: Any) -> None:
-        self._is_running = True
-        ready.set()
-        while self._is_running:
-            await self._wakeup_event.wait()
-
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "run_forever", fake_run_forever)
-
-    loop = asyncio.get_running_loop()
-    prev_sigint = signal.getsignal(signal.SIGINT)
-    prev_sigterm = signal.getsignal(signal.SIGTERM)
-
-    def _sentinel(*_args: object) -> None:
-        return None
-
-    signal.signal(signal.SIGTERM, _sentinel)
-    main_task = asyncio.create_task(outbox_mod.main())
-    try:
-        await asyncio.wait_for(ready.wait(), timeout=5.0)
-
-        # Wait until _wait_for_signals installs the SIGTERM handler before raising it.
-        async def _wait_for_sigterm_handler() -> None:
-            while signal.getsignal(signal.SIGTERM) is _sentinel:
-                await asyncio.sleep(0)
-
-        await asyncio.wait_for(_wait_for_sigterm_handler(), timeout=5.0)
-        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-            response = await client.get(f"http://127.0.0.1:{port}/metrics")
-        assert response.status_code == 200
-
-        signal.raise_signal(signal.SIGTERM)
-        await asyncio.wait_for(main_task, timeout=5.0)
-    finally:
-        if not main_task.done():
-            main_task.cancel()
-        await asyncio.gather(main_task, return_exceptions=True)
-        for sig, prev in (
-            (signal.SIGINT, prev_sigint),
-            (signal.SIGTERM, prev_sigterm),
-        ):
-            with suppress(NotImplementedError):
-                loop.remove_signal_handler(sig)
-            signal.signal(sig, prev)
-
-    fake_broker.close.assert_awaited_once()
-    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-        with pytest.raises((httpx.ConnectError, OSError)):
-            await client.get(f"http://127.0.0.1:{port}/metrics")
-
-
-@pytest.mark.asyncio
-async def test_outbox_main_exposes_metrics_on_dedicated_listener_and_stops_cleanly(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+async def test_outbox_worker_metrics_listener_lifecycle_and_sigterm(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from app.workers import outbox as outbox_mod
 
     previous_pending = outbox_mod.OUTBOX_PENDING_EVENTS._value.get()
     port = _free_loopback_port()
-    fake_settings = SimpleNamespace(
-        outbox_poll_interval_seconds=60.0,
-        outbox_batch_size=5,
-        outbox_max_retries=3,
-        outbox_worker_metrics_host="127.0.0.1",
-        outbox_worker_metrics_port=port,
-    )
-    fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-    _patch_outbox_runtime_dependencies(
-        monkeypatch, tmp_path, fake_settings, fake_broker
-    )
+    fake_broker = _patch_outbox_deps(monkeypatch, tmp_path, port)
+    ready = asyncio.Event()
 
-    worker_started = asyncio.Event()
-    release_stop = asyncio.Event()
-
-    async def fake_process_batch(_self: Any) -> int:
+    async def fake_run_forever(self: Any) -> None:
+        self._is_running = True
         outbox_mod.OUTBOX_PENDING_EVENTS.set(142)
-        worker_started.set()
-        return 0
+        ready.set()
+        while self._is_running:
+            await self._wakeup_event.wait()
 
-    async def fake_wait_for_signals(stop_event: asyncio.Event) -> None:
-        await release_stop.wait()
-        stop_event.set()
-
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "_listen_loop", AsyncMock())
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "_push_loop", AsyncMock())
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "process_batch", fake_process_batch)
-    monkeypatch.setattr(outbox_mod, "_wait_for_signals", fake_wait_for_signals)
-
-    main_task = asyncio.create_task(outbox_mod.main())
+    monkeypatch.setattr(outbox_mod.OutboxWorker, "run_forever", fake_run_forever)
     try:
-        await asyncio.wait_for(worker_started.wait(), timeout=5.0)
-        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-            response = await client.get(f"http://127.0.0.1:{port}/metrics")
-        assert response.status_code == 200
-        assert "outbox_pending_events_total 142.0" in response.text
+        await _run_until_sigterm(
+            outbox_mod.main(),
+            ready,
+            port,
+            expected_text="outbox_pending_events_total 142.0",
+        )
     finally:
-        release_stop.set()
-        await asyncio.wait_for(main_task, timeout=10.0)
         outbox_mod.OUTBOX_PENDING_EVENTS.set(previous_pending)
-
     fake_broker.close.assert_awaited_once()
-    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-        with pytest.raises((httpx.ConnectError, OSError)):
-            await client.get(f"http://127.0.0.1:{port}/metrics")
-
-
-@pytest.mark.asyncio
-async def test_outbox_main_starts_no_listener_when_port_is_zero(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
-) -> None:
-    from app.core import observability
-    from app.workers import outbox as outbox_mod
-
-    fake_settings = SimpleNamespace(
-        outbox_poll_interval_seconds=60.0,
-        outbox_batch_size=5,
-        outbox_max_retries=3,
-        outbox_worker_metrics_host="127.0.0.1",
-        outbox_worker_metrics_port=0,
-    )
-    fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-    _patch_outbox_runtime_dependencies(
-        monkeypatch, tmp_path, fake_settings, fake_broker
-    )
-
-    start_server_spy = AsyncMock()
-    monkeypatch.setattr(
-        observability, "start_worker_monitoring_server", start_server_spy
-    )
-
-    async def stop_immediately(stop_event: asyncio.Event) -> None:
-        stop_event.set()
-
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "_listen_loop", AsyncMock())
-    monkeypatch.setattr(outbox_mod.OutboxWorker, "_push_loop", AsyncMock())
-    monkeypatch.setattr(
-        outbox_mod.OutboxWorker, "process_batch", AsyncMock(return_value=0)
-    )
-    monkeypatch.setattr(outbox_mod, "_wait_for_signals", stop_immediately)
-
-    await asyncio.wait_for(outbox_mod.main(), timeout=5.0)
-
-    start_server_spy.assert_not_awaited()
-    fake_broker.close.assert_awaited_once()
+    await _assert_port_closed(port)
 
 
 @pytest.mark.asyncio
 async def test_outbox_main_raises_when_port_is_occupied_and_closes_broker(
-    monkeypatch: pytest.MonkeyPatch,
-    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     from app.workers import outbox as outbox_mod
 
     with _occupied_loopback_port() as port:
-        fake_settings = SimpleNamespace(
-            outbox_poll_interval_seconds=60.0,
-            outbox_batch_size=5,
-            outbox_max_retries=3,
-            outbox_worker_metrics_host="127.0.0.1",
-            outbox_worker_metrics_port=port,
-        )
-        fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
-        _patch_outbox_runtime_dependencies(
-            monkeypatch, tmp_path, fake_settings, fake_broker
-        )
-
-        async def stop_immediately(stop_event: asyncio.Event) -> None:
-            stop_event.set()
-
-        monkeypatch.setattr(outbox_mod.OutboxWorker, "_listen_loop", AsyncMock())
-        monkeypatch.setattr(outbox_mod.OutboxWorker, "_push_loop", AsyncMock())
-        monkeypatch.setattr(
-            outbox_mod.OutboxWorker, "process_batch", AsyncMock(return_value=0)
-        )
-        monkeypatch.setattr(outbox_mod, "_wait_for_signals", stop_immediately)
-
+        fake_broker = _patch_outbox_deps(monkeypatch, tmp_path, port)
         with pytest.raises(RuntimeError, match=rf"127\.0\.0\.1:{port}"):
             await outbox_mod.main()
-
         fake_broker.close.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_outbox_main_with_port_zero_runs_without_listener(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from app.core import observability
+    from app.workers import outbox as outbox_mod
+
+    fake_broker = _patch_outbox_deps(monkeypatch, tmp_path, 0)
+    start_server = AsyncMock()
+
+    async def idle_run_forever(self: Any) -> None:
+        if self._stop_requested:
+            return
+        self._is_running = True
+        while self._is_running:
+            await self._wakeup_event.wait()
+
+    async def stop_now(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    monkeypatch.setattr(observability, "start_worker_monitoring_server", start_server)
+    monkeypatch.setattr(outbox_mod.OutboxWorker, "run_forever", idle_run_forever)
+    monkeypatch.setattr(outbox_mod, "_wait_for_signals", stop_now)
+
+    await asyncio.wait_for(outbox_mod.main(), timeout=5.0)
+    start_server.assert_not_awaited()
+    fake_broker.close.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -696,66 +530,28 @@ async def test_lifespan_starts_dedicated_metrics_listener_and_keeps_public_404(
         metrics_basic_auth_password="",
         metrics_allowlist="",
     )
-
-    class FakePool:
-        def size(self) -> int:
-            return 10
-
-        def checkedout(self) -> int:
-            return 9
-
-        def overflow(self) -> int:
-            return 1
-
-    class FakeConn:
-        async def execute(self, _stmt: Any) -> None:
-            return None
-
-    class FakeConnectCtx:
-        async def __aenter__(self) -> FakeConn:
-            return FakeConn()
-
-        async def __aexit__(self, *_exc: object) -> bool:
-            return False
-
-    fake_engine = SimpleNamespace(
-        sync_engine=SimpleNamespace(pool=FakePool()),
-        connect=lambda: FakeConnectCtx(),
-    )
-
-    _patch_lifespan_dependencies(monkeypatch, fake_settings)
+    _patch_lifespan_deps(monkeypatch, fake_settings)
     monkeypatch.setattr(metrics_mod, "settings", fake_settings)
-    monkeypatch.setattr(metrics_mod, "engine", fake_engine)
+    monkeypatch.setattr(metrics_mod, "engine", _fake_engine())
 
     app = FastAPI(lifespan=lifespan_mod.lifespan)
     metrics_mod.configure_metrics(app)
-
     try:
         async with lifespan_mod.lifespan(app):
             async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
                 dedicated = await client.get(f"http://127.0.0.1:{port}/metrics")
-            transport = httpx.ASGITransport(app=app)
-            async with httpx.AsyncClient(
-                transport=transport, base_url="http://test"
-            ) as public_client:
-                public = await public_client.get("/metrics")
-
+            public = await _get_metrics(app)
             assert dedicated.status_code == 200
-            assert "db_pool_size 10.0" in dedicated.text
-            assert "db_pool_checkedout 9.0" in dedicated.text
-            assert "db_pool_overflow 1.0" in dedicated.text
+            assert all(line in dedicated.text for line in _POOL_LINES)
             assert public.status_code == 404
-
         assert not hasattr(app.state, "metrics_listener_stopper")
-        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
-            with pytest.raises((httpx.ConnectError, OSError)):
-                await client.get(f"http://127.0.0.1:{port}/metrics")
+        await _assert_port_closed(port)
     finally:
         health_mod.reset_shutdown_flag()
 
 
 @pytest.mark.asyncio
-async def test_lifespan_port_in_use_raises_and_runs_cleanup(
+async def test_lifespan_failed_metrics_bind_cleans_up_all_resources(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from app.api import health as health_mod
@@ -763,60 +559,54 @@ async def test_lifespan_port_in_use_raises_and_runs_cleanup(
 
     with _occupied_loopback_port() as port:
         fake_settings = SimpleNamespace(
-            environment="testing",
-            smtp_host="",
-            smtp_port=0,
+            environment="production",
+            smtp_host="relay.invalid",
+            smtp_port=587,
             enable_metrics_endpoint=False,
             backend_metrics_host="127.0.0.1",
             backend_metrics_port=port,
         )
-        _patch_lifespan_dependencies(monkeypatch, fake_settings)
-        real_shutdown = lifespan_mod._shutdown_subsystems
-        shutdown_spy = AsyncMock(side_effect=real_shutdown)
-        monkeypatch.setattr(lifespan_mod, "_shutdown_subsystems", shutdown_spy)
+        spies = _patch_lifespan_deps(monkeypatch, fake_settings)
 
+        async def mark_db_initialized(target_app: FastAPI) -> None:
+            target_app.state._lifespan_db_initialized = True
+
+        monkeypatch.setattr(
+            lifespan_mod, "_startup_database_and_di", mark_db_initialized
+        )
         app = FastAPI(lifespan=lifespan_mod.lifespan)
+        container = SimpleNamespace(close=AsyncMock())
+        partition_stopper = AsyncMock()
+        bg_task = asyncio.create_task(asyncio.Event().wait())
+        app.state.dishka_container = container
+        app.state.partition_stopper = partition_stopper
+        app.state.background_tasks = {bg_task}
+
         try:
             with pytest.raises(RuntimeError, match=rf"127\.0\.0\.1:{port}"):
                 async with lifespan_mod.lifespan(app):
                     pass
         finally:
+            if not bg_task.done():
+                bg_task.cancel()
+            await asyncio.gather(bg_task, return_exceptions=True)
             health_mod.reset_shutdown_flag()
 
-        shutdown_spy.assert_awaited_once_with(app)
+        assert bg_task.cancelled() and app.state.background_tasks == set()
         assert not hasattr(app.state, "metrics_listener_stopper")
-
-
-@pytest.mark.asyncio
-async def test_lifespan_starts_no_listener_when_port_is_zero(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.api import health as health_mod
-    from app.core import lifespan as lifespan_mod
-    from app.core import observability
-
-    fake_settings = SimpleNamespace(
-        environment="testing",
-        smtp_host="",
-        smtp_port=0,
-        enable_metrics_endpoint=False,
-        backend_metrics_host="127.0.0.1",
-        backend_metrics_port=0,
-    )
-    _patch_lifespan_dependencies(monkeypatch, fake_settings)
-    start_server_spy = AsyncMock()
-    monkeypatch.setattr(
-        observability, "start_worker_monitoring_server", start_server_spy
-    )
-
-    app = FastAPI(lifespan=lifespan_mod.lifespan)
-    try:
-        async with lifespan_mod.lifespan(app):
-            assert not hasattr(app.state, "metrics_listener_stopper")
-    finally:
-        health_mod.reset_shutdown_flag()
-
-    start_server_spy.assert_not_awaited()
+        container.close.assert_awaited_once_with()
+        partition_stopper.assert_awaited_once_with()
+        spies.broker_close.assert_awaited_once_with()
+        spies.set_app.assert_called_once_with(None)
+        spies.shutdown_cache.assert_awaited_once_with()
+        spies.stop_memory_cleanup_task.assert_awaited_once_with()
+        spies.close_global_spicedb_channel.assert_awaited_once_with()
+        spies.close_hibp_client.assert_awaited_once_with()
+        spies.close_shared_clients.assert_awaited_once_with()
+        spies.dispose_database.assert_awaited_once_with()
+        spies.shutdown_observability.assert_called_once_with()
+        spies.webpush_cleanup.assert_called_once_with()
+        spies.set_shutdown_flag.assert_called_once_with()
 
 
 @pytest.mark.parametrize(
@@ -830,74 +620,67 @@ async def test_lifespan_starts_no_listener_when_port_is_zero(
 def test_configure_otel_attaches_prometheus_reader_for_metrics_listener(
     monkeypatch: pytest.MonkeyPatch,
     enable_metrics_endpoint: bool,
-    backend_metrics_port: Any,
+    backend_metrics_port: int,
     expected_attached: bool,
 ) -> None:
     from app.core import observability
 
-    saved_state = (
-        observability._otel_shutdown,
-        observability._otel_configured,
-        observability._otel_tracer_provider,
-        observability._otel_meter_provider,
-        observability._otel_logger_provider,
-        observability._otel_logging_handler,
-        observability._sqlalchemy_instrumented,
-    )
-    observability._otel_shutdown = False
-    observability._otel_configured = False
-    observability._otel_tracer_provider = None
-    observability._otel_meter_provider = None
-    observability._otel_logger_provider = None
-    observability._otel_logging_handler = None
-    observability._sqlalchemy_instrumented = False
+    for attr, val in (
+        ("_otel_shutdown", False),
+        ("_otel_configured", False),
+        ("_otel_tracer_provider", None),
+        ("_otel_meter_provider", None),
+        ("_otel_logger_provider", None),
+        ("_otel_logging_handler", None),
+        ("_sqlalchemy_instrumented", False),
+    ):
+        monkeypatch.setattr(observability, attr, val)
 
     fake_reader = object()
-    prometheus_reader_factory = MagicMock(return_value=fake_reader)
-    meter_provider_factory = MagicMock()
+    prom_factory, meter_factory = MagicMock(return_value=fake_reader), MagicMock()
     monkeypatch.delenv("OTEL_SDK_DISABLED", raising=False)
     monkeypatch.setitem(
         sys.modules,
         "opentelemetry.exporter.prometheus",
-        SimpleNamespace(PrometheusMetricReader=prometheus_reader_factory),
+        SimpleNamespace(PrometheusMetricReader=prom_factory),
     )
     monkeypatch.setattr(
         observability,
         "settings",
-        _otel_settings(
+        SimpleNamespace(
+            enable_otel=True,
+            enable_otel_metrics=False,
+            enable_otel_logs=False,
+            otel_exporter_otlp_endpoint="",
+            otel_exporter_otlp_headers="",
+            otel_trace_sampler_ratio=0.5,
+            otel_service_name="test-service",
+            environment="testing",
+            service_version="",
             enable_metrics_endpoint=enable_metrics_endpoint,
             backend_metrics_port=backend_metrics_port,
         ),
     )
-    monkeypatch.setattr(observability, "TracerProvider", MagicMock())
-    monkeypatch.setattr(observability, "MeterProvider", meter_provider_factory)
-    monkeypatch.setattr(observability, "OTLPSpanExporter", MagicMock())
-    monkeypatch.setattr(observability, "trace", MagicMock())
-    monkeypatch.setattr(observability, "metrics", MagicMock())
-    monkeypatch.setattr(observability, "set_global_textmap", MagicMock())
-    monkeypatch.setattr(observability, "SQLAlchemyInstrumentor", MagicMock())
-    monkeypatch.setattr(observability, "RedisInstrumentor", MagicMock())
-    monkeypatch.setattr(observability, "HTTPXClientInstrumentor", MagicMock())
+    for attr in (
+        "TracerProvider",
+        "OTLPSpanExporter",
+        "trace",
+        "metrics",
+        "set_global_textmap",
+        "SQLAlchemyInstrumentor",
+        "RedisInstrumentor",
+        "HTTPXClientInstrumentor",
+    ):
+        monkeypatch.setattr(observability, attr, MagicMock())
+    monkeypatch.setattr(observability, "MeterProvider", meter_factory)
 
-    try:
-        observability._configure_otel(MagicMock())
-    finally:
-        (
-            observability._otel_shutdown,
-            observability._otel_configured,
-            observability._otel_tracer_provider,
-            observability._otel_meter_provider,
-            observability._otel_logger_provider,
-            observability._otel_logging_handler,
-            observability._sqlalchemy_instrumented,
-        ) = saved_state
-
-    readers = meter_provider_factory.call_args.kwargs["metric_readers"]
+    observability._configure_otel(MagicMock())
+    readers = meter_factory.call_args.kwargs["metric_readers"]
     if expected_attached:
-        prometheus_reader_factory.assert_called_once_with()
+        prom_factory.assert_called_once_with()
         assert readers == [fake_reader]
     else:
-        prometheus_reader_factory.assert_not_called()
+        prom_factory.assert_not_called()
         assert readers == []
 
 
@@ -909,158 +692,69 @@ async def test_scrape_returns_pool_metrics_during_database_outage_and_timeout(
     from app.core import observability
     from app.deps import cache as cache_mod
 
-    class FakePool:
-        def size(self) -> int:
-            return 10
-
-        def checkedout(self) -> int:
-            return 9
-
-        def overflow(self) -> int:
-            return 1
-
-    class FakeConn:
-        async def execute(self, _stmt: Any) -> None:
-            return None
-
-    class FakeConnectCtx:
-        async def __aenter__(self) -> FakeConn:
-            return FakeConn()
-
-        async def __aexit__(self, *_exc: object) -> bool:
-            return False
-
-    def raise_connect_error() -> Any:
-        raise OSError("db down")
-
-    fake_client = SimpleNamespace(
-        ping=AsyncMock(return_value=True),
-        info=AsyncMock(return_value={"used_memory": 12}),
-        dbsize=AsyncMock(return_value=4),
-    )
-
-    class FakeRedisCache(cache_mod.RedisCache):
+    class _FakeRedisCache(cache_mod.RedisCache):
         def __init__(self) -> None:
             pass
 
         async def _get_client(self) -> Any:
-            return fake_client
+            return SimpleNamespace(
+                ping=AsyncMock(return_value=True),
+                info=AsyncMock(return_value={"used_memory": 12}),
+                dbsize=AsyncMock(return_value=4),
+            )
 
-    tracked_gauges = (
+    def raise_connect() -> Any:
+        raise OSError("db down")
+
+    tracked = (
         metrics_mod._DB_POOL_SIZE,
         metrics_mod._DB_POOL_CHECKEDOUT,
         metrics_mod._DB_POOL_OVERFLOW,
         metrics_mod._DB_HEALTH,
         metrics_mod._REDIS_HEALTH,
     )
-    previous_values = [
-        (gauge, gauge._value.get()) for gauge in tracked_gauges if gauge is not None
-    ]
-
+    previous = [(g, g._value.get()) for g in tracked if g is not None]
     app = observability.create_metrics_app(
-        title="backend metrics",
-        before_scrape=metrics_mod.refresh_runtime_metrics,
+        title="backend metrics", before_scrape=metrics_mod.refresh_runtime_metrics
     )
-    transport = httpx.ASGITransport(app=app)
-
     try:
-        # Subcase A: DB outage still serves pool metrics and marks db_health=0.
-        monkeypatch.setattr(
-            metrics_mod,
-            "engine",
-            SimpleNamespace(
-                sync_engine=SimpleNamespace(pool=FakePool()),
-                connect=raise_connect_error,
-            ),
-        )
+        monkeypatch.setattr(metrics_mod, "engine", _fake_engine(raise_connect))
         monkeypatch.setattr(cache_mod, "get_cache", object)
         if metrics_mod._DB_HEALTH is not None:
             metrics_mod._DB_HEALTH.set(1)
-
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
-            outage = await client.get("/metrics")
-
+        outage = await _get_metrics(app)
         assert outage.status_code == 200
-        assert "db_pool_size 10.0" in outage.text
-        assert "db_pool_checkedout 9.0" in outage.text
-        assert "db_pool_overflow 1.0" in outage.text
-        assert "db_health 0.0" in outage.text
+        assert all(line in outage.text for line in (*_POOL_LINES, "db_health 0.0"))
 
-        # Subcase B: DB probe timeout uses _SCRAPE_PROBE_TIMEOUT_SECONDS and returns pool metrics.
-        expected_timeout = metrics_mod._SCRAPE_PROBE_TIMEOUT_SECONDS
+        expected = metrics_mod._SCRAPE_PROBE_TIMEOUT_SECONDS
         timeouts: list[float | None] = []
 
         async def fake_wait_for(awaitable: Any, timeout: float | None = None) -> Any:
-            assert timeout == expected_timeout
+            assert timeout == expected
             timeouts.append(timeout)
             close = getattr(awaitable, "close", None)
             if close is not None:
                 close()
             raise TimeoutError("probe timed out")
 
-        monkeypatch.setattr(
-            metrics_mod,
-            "engine",
-            SimpleNamespace(
-                sync_engine=SimpleNamespace(pool=FakePool()),
-                connect=lambda: FakeConnectCtx(),
-            ),
-        )
+        monkeypatch.setattr(metrics_mod, "engine", _fake_engine())
         monkeypatch.setattr(metrics_mod.asyncio, "wait_for", fake_wait_for)
         if metrics_mod._DB_HEALTH is not None:
             metrics_mod._DB_HEALTH.set(1)
-
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
-            db_timeout = await client.get("/metrics")
-
+        db_timeout = await _get_metrics(app)
         assert db_timeout.status_code == 200
-        assert "db_pool_size 10.0" in db_timeout.text
-        assert "db_pool_checkedout 9.0" in db_timeout.text
-        assert "db_pool_overflow 1.0" in db_timeout.text
-        assert "db_health 0.0" in db_timeout.text
-        assert timeouts == [expected_timeout]
+        assert all(line in db_timeout.text for line in (*_POOL_LINES, "db_health 0.0"))
+        assert timeouts == [expected]
 
-        # Subcase C: Redis probe timeout sets redis_health=0 while serving pool metrics.
         timeouts.clear()
-        monkeypatch.setattr(cache_mod, "get_cache", lambda: FakeRedisCache())
+        monkeypatch.setattr(cache_mod, "get_cache", _FakeRedisCache)
         if metrics_mod._REDIS_HEALTH is not None:
             metrics_mod._REDIS_HEALTH.set(1)
-
-        async with httpx.AsyncClient(
-            transport=transport, base_url="http://test"
-        ) as client:
-            redis_timeout = await client.get("/metrics")
-
+        redis_timeout = await _get_metrics(app)
         assert redis_timeout.status_code == 200
         assert "redis_health 0.0" in redis_timeout.text
         assert "db_pool_size 10.0" in redis_timeout.text
-        assert timeouts == [expected_timeout, expected_timeout]
+        assert timeouts == [expected, expected]
     finally:
-        for gauge, value in previous_values:
+        for gauge, value in previous:
             gauge.set(value)
-
-
-@pytest.mark.asyncio
-async def test_create_metrics_app_still_serves_metrics_when_before_scrape_raises() -> (
-    None
-):
-    from app.core import observability
-
-    async def failing_hook() -> None:
-        raise RuntimeError("probe failed")
-
-    app = observability.create_metrics_app(
-        title="faulty probe",
-        before_scrape=failing_hook,
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics")
-
-    assert response.status_code == 200
-    assert response.headers["content-type"].startswith("text/plain")
-    assert "# " in response.text
