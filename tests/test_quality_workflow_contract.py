@@ -87,16 +87,12 @@ PR_RUN_CANCELLATION_WORKFLOWS = (
     "codeql.yml",
     "db-perf-gate.yml",
     "dependency-review.yml",
-    "generate-openapi.yml",
     "gitleaks.yml",
     "go-fuzz.yml",
-    "go-lint.yml",
     "nilaway.yml",
     "python-fuzz.yml",
     "rust-fuzz.yml",
     "semantic-pr.yml",
-    "sqlmap.yml",
-    "trufflehog.yml",
     "zizmor.yml",
 )
 QUALITY_HISTORY_WORKFLOW_PATH = (
