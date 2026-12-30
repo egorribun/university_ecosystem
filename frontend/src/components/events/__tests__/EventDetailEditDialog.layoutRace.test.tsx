@@ -1,3 +1,4 @@
+import { useLayoutEffect } from "react"
 import { act, render } from "@testing-library/react"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -93,22 +94,32 @@ describe("EventDetailEditDialog upload settlement across closing commit", () => 
     vi.restoreAllMocks()
   })
 
-  it("ignores a stale upload resolution arriving with an unaborted signal after close", async () => {
-    let resolveUpload!: (url: string) => void
+  it("resets savingRef during layout commit and ignores a stale upload resolution with an unaborted signal", async () => {
+    let resolveFirstUpload!: (url: string) => void
     mocks.uploadEventImage.mockImplementationOnce(
       () =>
         new Promise<string>((resolve) => {
-          resolveUpload = resolve
+          resolveFirstUpload = resolve
         })
     )
+    mocks.patch.mockImplementationOnce(() => new Promise(() => undefined))
+
+    function LayoutSaveTrigger({ active, signal }: { active: boolean; signal: AbortSignal }) {
+      useLayoutEffect(() => {
+        if (active) mocks.lastEditProps?.onSave(signal)
+      }, [active, signal])
+      return null
+    }
+
     const { rerender, client, props } = renderHarness()
-    const controller = new AbortController()
+    const firstController = new AbortController()
+    const secondController = new AbortController()
 
     act(() => {
       mocks.lastEditProps?.setNewImage(new File(["png"], "cover.png", { type: "image/png" }))
     })
     act(() => {
-      mocks.lastEditProps?.onSave(controller.signal)
+      mocks.lastEditProps?.onSave(firstController.signal)
     })
     expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
 
@@ -119,14 +130,23 @@ describe("EventDetailEditDialog upload settlement across closing commit", () => 
         </QueryClientProvider>
       )
     })
-    expect(controller.signal.aborted).toBe(false)
+    act(() => {
+      rerender(
+        <QueryClientProvider client={client}>
+          <EventDetailEditDialog {...props} open />
+          <LayoutSaveTrigger active signal={secondController.signal} />
+        </QueryClientProvider>
+      )
+    })
+    expect(mocks.patch).toHaveBeenCalledTimes(1)
+    expect(firstController.signal.aborted).toBe(false)
 
     await act(async () => {
-      resolveUpload("https://cdn.example/stale.png")
+      resolveFirstUpload("https://cdn.example/stale.png")
       for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
 
-    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(mocks.patch).toHaveBeenCalledTimes(1)
     expect(props.onSuccess).not.toHaveBeenCalled()
   })
 
