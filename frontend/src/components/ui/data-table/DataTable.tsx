@@ -72,8 +72,9 @@ function DataTableInner<TData extends RowData>({
       table.setPageIndex(0)
       return
     }
-    if (!autoResetPageIndex && pageCount > 0 && pageIndex >= pageCount) {
-      table.setPageIndex(Math.max(0, pageCount - 1))
+    const maxPageIndex = Math.max(0, pageCount - 1)
+    if (!autoResetPageIndex && pageIndex > maxPageIndex) {
+      table.setPageIndex(maxPageIndex)
     }
   }, [autoResetPageIndex, pageCount, pageIndex, resetKey, sorting, table])
 

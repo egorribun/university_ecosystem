@@ -33,7 +33,7 @@ function renderWithOnDemandCommonI18n(ui: ReactElement) {
     { defaultNS: "navigation", requestedNamespaces: loadedNamespaces }
   )
   const view = render(<I18nextProvider i18n={i18n}>{ui}</I18nextProvider>)
-  return { ...view, loadedNamespaces }
+  return { ...view, i18n, loadedNamespaces }
 }
 
 const standaloneHeaderColumns: DataTableColumnDef<StudentRow>[] = [
@@ -141,5 +141,54 @@ describe("DataTable and DataTableColumnHeader behavior", () => {
     expect(sortedRows).toHaveLength(10)
     const firstSortedCells = within(sortedRows[0]!).getAllByRole("cell")
     expect(firstSortedCells.map((cell) => cell.textContent)).toEqual(["Student 05", "1"])
+  })
+
+  it("resets pagination to page 1 when data empties with autoResetPageIndex disabled", async () => {
+    const user = userEvent.setup()
+    const columns: DataTableColumnDef<StudentRow>[] = [
+      { accessorKey: "name", header: "Name" },
+      { accessorKey: "score", header: "Score" },
+    ]
+    const rows: StudentRow[] = Array.from({ length: 15 }, (_, index) => ({
+      id: `${index + 1}`,
+      name: `Student ${String(index + 1).padStart(2, "0")}`,
+      score: index + 1,
+      notes: `Note ${index + 1}`,
+    }))
+
+    const view = renderWithOnDemandCommonI18n(
+      <DataTable columns={columns} data={rows} autoResetPageIndex={false} />
+    )
+
+    expect(await screen.findByText("Page 1 of 2")).toBeInTheDocument()
+    const initialBody = screen.getByRole("table").querySelector("tbody")!
+    expect(within(initialBody).getAllByRole("row")[0]!).toHaveTextContent("Student 01")
+
+    await user.click(screen.getByRole("button", { name: "Go to next page" }))
+    expect(screen.getByText("Page 2 of 2")).toBeInTheDocument()
+    const pageTwoRows = within(initialBody).getAllByRole("row")
+    expect(pageTwoRows).toHaveLength(5)
+    expect(pageTwoRows[0]!).toHaveTextContent("Student 11")
+
+    view.rerender(
+      <I18nextProvider i18n={view.i18n}>
+        <DataTable columns={columns} data={[]} autoResetPageIndex={false} />
+      </I18nextProvider>
+    )
+    expect(await screen.findByText("No results.")).toBeInTheDocument()
+    expect(screen.queryByText(/Page \d+ of \d+/)).not.toBeInTheDocument()
+
+    view.rerender(
+      <I18nextProvider i18n={view.i18n}>
+        <DataTable columns={columns} data={rows} autoResetPageIndex={false} />
+      </I18nextProvider>
+    )
+    await waitFor(() => {
+      expect(screen.getByText("Page 1 of 2")).toBeInTheDocument()
+    })
+    const restoredBody = screen.getByRole("table").querySelector("tbody")!
+    const restoredRows = within(restoredBody).getAllByRole("row")
+    expect(restoredRows).toHaveLength(10)
+    expect(restoredRows[0]!).toHaveTextContent("Student 01")
   })
 })
