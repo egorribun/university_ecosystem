@@ -195,6 +195,29 @@ describe("StoryViewer", () => {
     await renderViewer({ activeStoryIndex: 99 })
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
     expect(screen.queryByLabelText("Close")).not.toBeInTheDocument()
+    expect(document.body.style.overflow).toBe("")
+    expect(focusTrapMocks.active.at(-1)).toBe(false)
+  })
+
+  it("releases body scroll lock when the active story index goes out of range", () => {
+    document.body.style.overflow = "scroll"
+    const { rerender } = renderViewerDirect({ activeStoryIndex: 0 })
+    expect(document.body.style.overflow).toBe("hidden")
+
+    rerender(<StoryViewer {...defaultProps} activeStoryIndex={99} />)
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(document.body.style.overflow).toBe("scroll")
+    expect(focusTrapMocks.active.at(-1)).toBe(false)
+
+    rerender(<StoryViewer {...defaultProps} activeStoryIndex={0} />)
+    expect(document.body.style.overflow).toBe("hidden")
+
+    rerender(<StoryViewer {...defaultProps} stories={[]} activeStoryIndex={0} />)
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(document.body.style.overflow).toBe("scroll")
+    expect(focusTrapMocks.active.at(-1)).toBe(false)
   })
 
   it("closes and reopens the mounted viewer with the current story and progress", () => {

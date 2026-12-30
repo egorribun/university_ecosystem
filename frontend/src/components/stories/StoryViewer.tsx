@@ -89,10 +89,16 @@ export const StoryViewer = ({
   const dialogInstructionsId = useId()
 
   const isClient = useIsClient()
+  const candidateStory = activeStoryIndex !== null ? stories[activeStoryIndex] : undefined
+  const activeStory =
+    activeStoryIndex !== null && candidateStory
+      ? { index: activeStoryIndex, story: candidateStory }
+      : null
+  const isOpen = activeStory !== null
 
   const { setOverlayState } = useAppShell()
   const dialogTrapRef = useFocusTrap<HTMLDivElement>({
-    active: activeStoryIndex !== null,
+    active: isOpen,
     initialFocus: () => closeButtonRef.current ?? undefined,
     // A dialog opened over the viewer (search, for example) pauses this trap;
     // playback and the story shortcuts wait until it closes.
@@ -102,7 +108,6 @@ export const StoryViewer = ({
 
   // The app shell owns body scroll locking so overlapping overlays (mobile
   // menu, map sidebar) release it only when the last one closes.
-  const isOpen = activeStoryIndex !== null
   useEffect(() => {
     if (!isOpen) return undefined
     setOverlayState(STORY_VIEWER_OVERLAY_ID, { scrollLocked: true })
@@ -149,17 +154,16 @@ export const StoryViewer = ({
     [swipeHandlers, onResume]
   )
 
-  if (!isClient || activeStoryIndex === null) return null
+  if (!isClient || !activeStory) return null
 
-  const viewerStory = stories[activeStoryIndex]
-  if (!viewerStory) return null
+  const { index: currentStoryIndex, story: viewerStory } = activeStory
 
-  const nextStory = stories[activeStoryIndex + 1] ?? null
+  const nextStory = stories[currentStoryIndex + 1] ?? null
   const nextStoryImage = nextStory?.cover_url_optimized ?? nextStory?.cover_url ?? null
   const viewerStoryLink = viewerStory.cta_url ? linkPropsFor(viewerStory.cta_url) : null
   const storyDialogLabel = t("stories.viewer.aria.dialog", {
     title: viewerStory.title,
-    index: activeStoryIndex + 1,
+    index: currentStoryIndex + 1,
     total: stories.length,
   })
 
@@ -282,7 +286,7 @@ export const StoryViewer = ({
 
           <StoryProgressSegments
             stories={stories}
-            activeIndex={activeStoryIndex}
+            activeIndex={currentStoryIndex}
             progress={progress}
             run={run}
             // Reduced motion keeps playback and shows its progress in steps.
