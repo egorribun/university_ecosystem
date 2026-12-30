@@ -460,8 +460,13 @@ def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabl
             for peer in rule.get("from") or []:
                 for selector_key in ("namespaceSelector", "podSelector"):
                     if selector_key in peer:
-                        assert peer[selector_key].get("matchLabels") != {}
+                        match_labels = peer[selector_key].get("matchLabels")
+                        assert isinstance(match_labels, dict) and match_labels
 
     gateway_policy = _policy(resources, "gateway")
     for rule in gateway_policy["spec"].get("ingress") or []:
         assert all(port.get("port") != 9102 for port in rule.get("ports") or [])
+
+    file_processor_policy = _policy(resources, "file-processor")
+    for rule in file_processor_policy["spec"].get("ingress") or []:
+        assert all(port.get("port") != 8080 for port in rule.get("ports") or [])

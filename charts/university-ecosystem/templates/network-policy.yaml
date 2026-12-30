@@ -735,6 +735,7 @@ spec:
       ports:
         - protocol: TCP
           port: 50051
+    {{- if $prometheusConfigured }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -749,6 +750,7 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- end }}
   egress:
     {{- if $fileProcessorUsesBackendJWKS }}
     # The default JWKS endpoint is the same release backend over its service port.
