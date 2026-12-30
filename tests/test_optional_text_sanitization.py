@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from app.schemas.events import EventUpdate
 from app.schemas.news import NewsCreate, NewsUpdate
+from app.schemas.stories import StoryCreate, StoryUpdate
 from app.utils.sanitization import sanitize_optional_text
 
 
@@ -67,3 +69,23 @@ def test_news_title_en_strips_control_chars() -> None:
 
     preserved = NewsUpdate(title_en="line1\nline2\ttabbed")
     assert preserved.title_en == "line1\nline2\ttabbed"
+
+
+@pytest.mark.parametrize(
+    ("model_cls", "base_fields"),
+    [
+        (StoryCreate, {"title": "Заголовок", "short_text": "Текст"}),
+        (StoryUpdate, {}),
+        (EventUpdate, {}),
+    ],
+    ids=["story-create", "story-update", "event-update"],
+)
+def test_optional_title_en_sanitizes_control_chars_and_blank_text(
+    model_cls: type[StoryCreate | StoryUpdate | EventUpdate],
+    base_fields: dict[str, object],
+) -> None:
+    cleaned = model_cls.model_validate({**base_fields, "title_en": "\x00Hello\x07"})
+    assert cleaned.title_en == "Hello"
+
+    blank = model_cls.model_validate({**base_fields, "title_en": "   "})
+    assert blank.title_en is None

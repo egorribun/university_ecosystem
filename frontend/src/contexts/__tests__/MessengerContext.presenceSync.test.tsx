@@ -795,4 +795,33 @@ describe("MessengerContext presence synchronization", () => {
       queryClient.clear()
     }
   })
+
+  it("unsubscribes from the query cache when unmounted", () => {
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 } },
+    })
+    const queryCache = queryClient.getQueryCache()
+    const originalSubscribe = queryCache.subscribe.bind(queryCache)
+    const unsubscribeSpy = vi.fn()
+    vi.spyOn(queryCache, "subscribe").mockImplementation((listener) => {
+      const unsubscribe = originalSubscribe(listener)
+      return () => {
+        unsubscribeSpy()
+        unsubscribe()
+      }
+    })
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <MessengerProvider>
+          <div />
+        </MessengerProvider>
+      </QueryClientProvider>
+    )
+
+    expect(unsubscribeSpy).not.toHaveBeenCalled()
+    view.unmount()
+    expect(unsubscribeSpy).toHaveBeenCalledOnce()
+    queryClient.clear()
+  })
 })

@@ -1785,9 +1785,9 @@ func (c *Client) writePing() bool {
 	return true
 }
 
-// writeQueuedMessage is the shared delivery boundary for live broadcasts,
-// replay, and user notifications. It waits for room admission only after
-// the write and session locks have been released.
+// writeQueuedMessage is the shared delivery boundary for live broadcasts and
+// replay. It waits for room admission only after the write and session locks
+// have been released.
 func (c *Client) writeQueuedMessage(msg []byte, ok bool) error {
 	var room string
 	var roomScoped bool

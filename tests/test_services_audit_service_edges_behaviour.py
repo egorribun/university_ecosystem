@@ -1371,6 +1371,15 @@ async def test_verify_chains_filters_to_requested_type_and_id(
     assert report.unmarked == 0
     assert report.behind == 0
 
+    invoice_report = await signer.verify_chains(
+        db_session, aggregate_type="invoice", aggregate_id="id-1"
+    )
+    assert invoice_report.is_valid is False
+    assert invoice_report.broken_chains == 1
+    assert len(invoice_report.chain_failures) == 1
+    assert invoice_report.chain_failures[0][0] == str(broken_invoice_id)
+    assert bool(invoice_report.chain_failures[0][1])
+
 
 async def test_verify_chains_does_not_mark_unflagged_zero_sequence_head_outdated(
     db_session: AsyncSession,

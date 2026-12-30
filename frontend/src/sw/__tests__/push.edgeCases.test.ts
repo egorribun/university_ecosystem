@@ -348,6 +348,32 @@ describe("Service Worker push handler edge cases", () => {
         expect(Object.hasOwn(shownOptions, "vibrate")).toBe(false)
       }
     )
+
+    it("does not treat a truthy string dnd_suppressed value as silent on 503 fallback", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: false,
+        status: 503,
+        json: async () => ({}),
+      })
+      vi.stubGlobal("fetch", fetchMock)
+
+      await dispatchPush({
+        title: "Normal alert",
+        body: "Should not be silenced",
+        url: "/",
+        data: {
+          recipientUserId: VALID_USER_ID,
+          dnd_suppressed: "false",
+        },
+      })
+
+      expect(fetchMock).toHaveBeenCalledOnce()
+      const shownOptions: unknown = mockRegistration.showNotification.mock.calls[0]?.[1]
+      if (typeof shownOptions !== "object" || shownOptions === null) {
+        throw new Error("Expected notification options object")
+      }
+      expect(Object.hasOwn(shownOptions, "silent")).toBe(false)
+    })
   })
 
   describe("notification click action resolution and offline reporting", () => {

@@ -55,7 +55,7 @@ func TestCacheInvalidationConsumersReplayOnlyRevocationsWithinWindow(t *testing.
 
 	h := setupTestHub()
 	h.Nats = nc
-	// Core chat and notification subscriptions keep the JetStream requests limited
+	// Core chat subscriptions keep the JetStream requests limited
 	// to the two cache-invalidation consumers under test.
 	h.enableJetStream = false
 	h.subscribeCacheInvalidations = nil

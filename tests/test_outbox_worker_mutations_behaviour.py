@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from datetime import UTC, datetime
+from pathlib import Path
 
 import asyncpg
 import pytest
@@ -108,3 +109,81 @@ async def test_listen_loop_retries_transient_postgres_and_shutdown_errors(
     await worker._listen_loop()
 
     assert attempts == 2
+
+
+@pytest.mark.asyncio
+async def test_main_waits_for_worker_drain_with_bounded_timeout(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import importlib
+
+    import app.workers.outbox as outbox
+
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(tmp_path))
+    database = importlib.import_module("app.core.database")
+    events = importlib.import_module("app.core.events")
+    nats_module = importlib.import_module("app.core.nats_broker")
+    handlers = importlib.import_module("app.services.event_handlers")
+
+    async def noop_async(*_args: object, **_kwargs: object) -> None:
+        return None
+
+    ready = asyncio.Event()
+
+    async def trigger_stop(stop_event: asyncio.Event) -> None:
+        await ready.wait()
+        stop_event.set()
+
+    order: list[str] = []
+    worker_tasks: list[asyncio.Task[None]] = []
+
+    async def idle_worker(self: OutboxWorker) -> None:
+        del self
+        task = asyncio.current_task()
+        if task is not None:
+            worker_tasks.append(task)
+        ready.set()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            order.append("cancel")
+            raise
+
+    original_stop = outbox.OutboxWorker.stop
+
+    async def track_stop(self: OutboxWorker) -> None:
+        assert len(worker_tasks) == 1
+        assert worker_tasks[0].cancelling() == 0
+        order.append("stop")
+        await original_stop(self)
+
+    observed_timeouts: list[float | None] = []
+
+    async def capture_wait(
+        aws: list[asyncio.Task[None]], *, timeout: float | None = None
+    ) -> tuple[set[object], set[object]]:
+        order.append("wait")
+        assert len(worker_tasks) == 1
+        assert list(aws) == worker_tasks
+        assert not worker_tasks[0].done()
+        assert not worker_tasks[0].cancelled()
+        assert worker_tasks[0].cancelling() == 0
+        observed_timeouts.append(timeout)
+        return set(), set()
+
+    monkeypatch.setattr(database, "init_database", lambda: None)
+    monkeypatch.setattr(database, "wait_db", noop_async)
+    monkeypatch.setattr(events, "register_event_listeners", noop_async)
+    monkeypatch.setattr(handlers, "configure_event_handlers", lambda: None)
+    monkeypatch.setattr(nats_module.broker, "connect", noop_async)
+    monkeypatch.setattr(nats_module.broker, "close", noop_async)
+    monkeypatch.setattr(outbox, "_wait_for_signals", trigger_stop)
+    monkeypatch.setattr(outbox.OutboxWorker, "run_forever", idle_worker)
+    monkeypatch.setattr(outbox.OutboxWorker, "stop", track_stop)
+    monkeypatch.setattr(outbox.asyncio, "wait", capture_wait)
+
+    await outbox.main()
+
+    assert observed_timeouts == [8.0]
+    assert order == ["stop", "wait", "cancel"]

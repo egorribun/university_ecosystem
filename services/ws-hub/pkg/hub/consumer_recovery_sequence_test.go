@@ -243,7 +243,7 @@ func assertPeerClosedWithTryAgainLater(t *testing.T, peerConn *websocket.Conn) {
 	assert.Equal(t, recoveryDisconnectReason, closeErr.Text)
 }
 
-func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) {
+func TestResubscribeChatResumesFromLastSeqPlusOne(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 
 	t.Run("startup seeds last stream sequence and keeps client open", func(t *testing.T) {
@@ -503,7 +503,7 @@ func TestResubscribeChatAndNotificationsResumesFromLastSeqPlusOne(t *testing.T) 
 	})
 }
 
-func TestResubscribeChatAndNotificationsFallsBackToDeliverNewAnd1013(t *testing.T) {
+func TestResubscribeChatFallsBackToDeliverNewAnd1013(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 
 	t.Run("purged gap falls back to deliver new, advances last seq, and closes clients with 1013", func(t *testing.T) {
@@ -638,7 +638,7 @@ func TestRecordChatStreamSeqFromMsgHandlesNilAndNonJS(t *testing.T) {
 	assert.Equal(t, uint64(7), h.lastChatSeq.Load())
 }
 
-func TestSubscribeJetStreamChatAndNotificationsSeedsLastSeqWithoutRegressing(t *testing.T) {
+func TestSubscribeJetStreamChatSeedsLastSeqWithoutRegressing(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	recorder := newChatStreamRecorder(created, nats.StreamState{
 		Msgs:     42,
@@ -1004,7 +1004,7 @@ func TestScheduleRecoveryDisconnectsSortsDelaysAndHandlesEdges(t *testing.T) {
 	})
 }
 
-func TestResubscribeChatAndNotificationsRecreatedStreamAllowsRejoinWithOldAndNewTokens(t *testing.T) {
+func TestResubscribeChatRecreatedStreamAllowsRejoinWithOldAndNewTokens(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	stubInstantRecoveryDelay(t)
 	h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
@@ -1070,7 +1070,7 @@ func TestResubscribeChatAndNotificationsRecreatedStreamAllowsRejoinWithOldAndNew
 	}
 }
 
-func TestResubscribeChatAndNotificationsSecondRecoveryAfterRecreationResumesWithoutDisconnect(t *testing.T) {
+func TestResubscribeChatSecondRecoveryAfterRecreationResumesWithoutDisconnect(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	stubInstantRecoveryDelay(t)
 	h, recorder, ctx := newWireChatRecoveryHub(t, created, nats.StreamState{
@@ -1107,7 +1107,7 @@ func TestResubscribeChatAndNotificationsSecondRecoveryAfterRecreationResumesWith
 	assert.True(t, stillConnected, "second recovery after recreation must keep clients connected")
 }
 
-func TestResubscribeChatAndNotificationsDoesNotSkipNakedSequenceFollowedByAckedSequence(t *testing.T) {
+func TestResubscribeChatDoesNotSkipNakedSequenceFollowedByAckedSequence(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	newSequencedMsg := func(seq uint64, msgID string) (*nats.Msg, *Message) {
 		msg := jetStreamChatMsg(seq, "chat.room-1", []byte(`{"type":"new_message","room":"room-1","payload":{}}`), msgID)
@@ -1328,7 +1328,7 @@ func TestScheduleRecoveryDisconnectsSkipsAlreadyScheduledClient(t *testing.T) {
 	assert.False(t, pendingConnected)
 }
 
-func TestResubscribeChatAndNotificationsPartialFailurePreservesPurgedGap(t *testing.T) {
+func TestResubscribeChatPartialFailurePreservesPurgedGap(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	stubInstantRecoveryDelay(t)
 	stubJetStreamCallbacks(t)
@@ -1392,7 +1392,7 @@ func TestResubscribeChatAndNotificationsPartialFailurePreservesPurgedGap(t *test
 	assert.False(t, h.pendingChatReconnect.Load())
 }
 
-func TestResubscribeChatAndNotificationsPreservesNewerPendingNakAndSeq(t *testing.T) {
+func TestResubscribeChatPreservesNewerPendingNakAndSeq(t *testing.T) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	msgData := []byte(`{"type":"new_message","room":"room-1",` +
 		`"payload":{"chat_id":"room-1"}}`)
@@ -1492,7 +1492,7 @@ func TestResubscribeChatAndNotificationsPreservesNewerPendingNakAndSeq(t *testin
 	})
 }
 
-func TestResubscribeChatAndNotificationsIgnoresStalePreviousConsumerDuringStreamRecreation(
+func TestResubscribeChatIgnoresStalePreviousConsumerDuringStreamRecreation(
 	t *testing.T,
 ) {
 	created := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
