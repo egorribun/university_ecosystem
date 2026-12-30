@@ -3484,34 +3484,6 @@
       }
     },
     {
-      "path": ".github/workflows/reusable-cache-deps.yml",
-      "name": "Cache Dependencies",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"go-version\":{\"default\":\"1.27.5\",\"description\":\"Go version\",\"required\":false,\"type\":\"string\"},\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version\",\"required\":false,\"type\":\"string\"}},\"outputs\":{\"node-cache-hit\":{\"description\":\"Whether Node.js cache was hit\",\"value\":\"${{ jobs.cache.outputs.node-cache-hit }}\"},\"python-cache-hit\":{\"description\":\"Whether Python cache was hit\",\"value\":\"${{ jobs.cache.outputs.python-cache-hit }}\"}}}"
-        }
-      ],
-      "jobs": {
-        "cache": {
-          "profile": "internal",
-          "check_name_template": "Warm Dependency Caches",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
       "path": ".github/workflows/reusable-e2e-tests.yml",
       "name": "E2E Tests",
       "owner": "@egorribun",
@@ -4143,62 +4115,6 @@
           "needs": [
             "policy-integrity"
           ],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/reusable-setup-node.yml",
-      "name": "Setup Node.js",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"install-deps\":{\"default\":true,\"description\":\"Run npm ci to install dependencies\",\"required\":false,\"type\":\"boolean\"},\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version to install\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\"frontend\",\"description\":\"Working directory for npm install\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "setup": {
-          "profile": "internal",
-          "check_name_template": "setup",
-          "expected_timeout_minutes": 15,
-          "expected_duration_seconds": 900,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/reusable-setup-python.yml",
-      "name": "Setup Python",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"install-dev-deps\":{\"default\":false,\"description\":\"Install development dependencies\",\"required\":false,\"type\":\"boolean\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version to install\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\".\",\"description\":\"Working directory for pip install\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "setup": {
-          "profile": "internal",
-          "check_name_template": "setup",
-          "expected_timeout_minutes": 15,
-          "expected_duration_seconds": 900,
-          "guard": "workflow trigger",
-          "needs": [],
           "artifacts": [],
           "retry_policy": {
             "mode": "none",
