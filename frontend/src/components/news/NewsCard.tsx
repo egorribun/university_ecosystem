@@ -95,6 +95,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   useEffect(
     () => () => {
       editSourceRequestRef.current?.abort()
+      editSourceRequestRef.current = null
     },
     [adminOwner, id, isAdmin, language, sessionKey]
   )

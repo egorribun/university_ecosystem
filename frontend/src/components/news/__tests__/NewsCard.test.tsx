@@ -533,4 +533,53 @@ describe("NewsCard behavioral contracts", () => {
     expect(screen.queryByRole("dialog", { name: "Edit article" })).not.toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
+
+  it("keeps loading true for an incoming admin delete when a previous aborted edit source request settles", async () => {
+    const user = userEvent.setup()
+    let rejectFetch!: (reason?: unknown) => void
+    let resolveDelete!: (value: { data: Record<string, never> }) => void
+    mocks.fetchNewsItem.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFetch = reject
+        })
+    )
+    mocks.deleteNews.mockImplementationOnce(
+      () =>
+        new Promise<{ data: Record<string, never> }>((resolve) => {
+          resolveDelete = resolve
+        })
+    )
+    mocks.user = { id: "admin-1", role: "admin" }
+    render(
+      <Suspense fallback={null}>
+        <NewsCard {...baseProps} />
+      </Suspense>
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Open edit" }))
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+    act(() => {
+      mocks.user = { id: "admin-2", role: "admin" }
+    })
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+
+    await user.click(screen.getByRole("button", { name: "Open delete" }))
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }))
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+    await act(async () => {
+      rejectFetch(new Error("aborted source fetch"))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+    await act(async () => {
+      resolveDelete({ data: {} })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+  })
 })

@@ -393,4 +393,72 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     expect(capturedSignal?.aborted).toBe(true)
     expect(screen.queryByText("Uploading")).not.toBeInTheDocument()
   })
+
+  it("keeps the uploading state for a reopened upload when a previous upload settles in the same epoch", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:https://example.test/first-upload")
+      .mockReturnValueOnce("blob:https://example.test/second-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const firstUpload = deferred<{ data: { url: string } }>()
+    const secondUpload = deferred<{ data: { url: string } }>()
+    apiMocks.post
+      .mockImplementationOnce(() => firstUpload.promise)
+      .mockImplementationOnce(() => secondUpload.promise)
+
+    const { rerender } = render(
+      <NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />
+    )
+
+    const firstInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(firstInput).not.toBeNull()
+    fireEvent.change(firstInput!, {
+      target: { files: [new File([PNG_BYTES], "first.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/first-upload"
+      )
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      rerender(
+        <NewsCardEditDialog id="news-1" open={false} onClose={onClose} initialData={INITIAL_DATA} />
+      )
+    })
+    await act(async () => {
+      rerender(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+    })
+
+    const secondInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(secondInput).not.toBeNull()
+    fireEvent.change(secondInput!, {
+      target: { files: [new File([PNG_BYTES], "second.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/second-upload"
+      )
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(2))
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      firstUpload.resolve({ data: { url: "https://example.test/stale.png" } })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      secondUpload.resolve({ data: { url: "https://example.test/fresh.png" } })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+  })
 })

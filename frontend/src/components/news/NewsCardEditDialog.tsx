@@ -283,7 +283,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             return
           } finally {
             if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-            if (ownsSession()) setImageLoading(false)
+            if (!isStale()) setImageLoading(false)
           }
           if (controller.signal.aborted || isStale()) return
           uploadedImageCache.set(image, imgUrl)
