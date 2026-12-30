@@ -720,19 +720,26 @@ Workflow проверяет эти права до мутаций и прину�
   (чтение и запись продолжаются; ожидание блокировки завершается ошибкой через
   10 секунд, `statement_timeout` — 15 минут с последующим сбросом в `DEFAULT`),
   затем в транзакции (10 секунд на блокировку, 60 секунд на выполнение) удаляет
-  выведенную из эксплуатации таблицу `user_stats` и неиспользуемые колонки
+  выведенную из эксплуатации таблицу `user_stats`, неиспользуемые колонки
   `stored_events.trace_context`, `messages.forwarded_from_chat_id`,
   `messages.forwarded_from_message_id`, `invite_codes.used_by_user_id` и
-  `notification_deliveries.delivered_at`. Для базы, уже стоящей на
-  `202612290003`, примените её до запуска обновлённого приложения; сначала
-  остановите прежние экземпляры, так как они ещё используют или записывают эти
-  колонки, и при необходимости сохраните резервную копию `user_stats`.
-  Downgrade воссоздаёт пустую таблицу, колонки, внешние ключи и обычные
-  индексы (без `ONLY` для `notification_deliveries`, чтобы индекс появился на
-  всех партициях), а затем заново строит двенадцать удалённых индексов
-  concurrently. Если это построение прервалось, перед повторным downgrade
-  удалите индекс, который PostgreSQL пометил как `INVALID`: `IF NOT EXISTS`
-  оставил бы его.
+  `notification_deliveries.delivered_at`, а также три избыточных индекса на
+  партиционированных таблицах уведомлений без `CONCURRENTLY`:
+  `ix_notification_deliveries_notification_id`,
+  `ix_notification_deliveries_notif_channel` и `ix_notifications_user_id`
+  (покрыты префиксными индексами `ix_notification_deliveries_dedup`,
+  `ix_notifications_user_id_read` и `ix_notifications_user_created`). Для базы,
+  уже стоящей на `202612290003`, примените её до запуска обновлённого
+  приложения; сначала остановите прежние экземпляры, так как они ещё используют
+  или записывают эти колонки, и при необходимости сохраните резервную копию
+  `user_stats`. Downgrade воссоздаёт пустую таблицу, колонки, внешние ключи и
+  обычные индексы (без `ONLY` для `notification_deliveries` и `notifications`,
+  чтобы все партиции получили `ix_notification_deliveries_delivered_at`,
+  `ix_notification_deliveries_notification_id`,
+  `ix_notification_deliveries_notif_channel` и `ix_notifications_user_id`), а
+  затем заново строит двенадцать удалённых индексов concurrently. Если это
+  построение прервалось, перед повторным downgrade удалите индекс, который
+  PostgreSQL пометил как `INVALID`: `IF NOT EXISTS` оставил бы его.
 - Ревизия `202612290005` добавляет индекс по
   `notification_deliveries.notification_created_at`. Каждая партиция получает
   свой индекс concurrently (чтение и запись продолжаются; ожидание блокировки

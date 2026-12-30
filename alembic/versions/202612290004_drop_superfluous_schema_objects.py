@@ -18,13 +18,21 @@ Upgrade phases:
   restored to ``DEFAULT`` in ``finally``): drops all twelve redundant indexes
   concurrently with ``IF EXISTS``.
 * Phase 2 (transaction, ``lock_timeout = 10s``, ``statement_timeout = 60s``):
-  drops ``public.user_stats`` and the five unused columns with ``IF EXISTS``.
+  drops ``public.user_stats``, the five unused columns with ``IF EXISTS``, and
+  the three redundant indexes on the partitioned ``notifications`` and
+  ``notification_deliveries`` tables without ``CONCURRENTLY``
+  (``ix_notification_deliveries_notification_id``,
+  ``ix_notification_deliveries_notif_channel``, and
+  ``ix_notifications_user_id``, covered by prefix indexes
+  ``ix_notification_deliveries_dedup``, ``ix_notifications_user_id_read``, and
+  ``ix_notifications_user_created``).
 
 Downgrade restores the empty table, columns, foreign keys (idempotently), and
 non-concurrent indexes inside a transaction, then recreates the twelve dropped
 indexes concurrently outside a transaction. On the partitioned
-``notification_deliveries`` table, ``CREATE INDEX IF NOT EXISTS`` omits
-``ONLY`` so PostgreSQL propagates the index across existing partitions.
+``notification_deliveries`` and ``notifications`` tables,
+``CREATE INDEX IF NOT EXISTS`` omits ``ONLY`` so PostgreSQL propagates restored
+indexes across existing partitions.
 """
 
 from __future__ import annotations
@@ -165,6 +173,9 @@ def upgrade() -> None:
     op.execute(
         "ALTER TABLE public.notification_deliveries DROP COLUMN IF EXISTS delivered_at"
     )
+    op.execute("DROP INDEX IF EXISTS public.ix_notification_deliveries_notification_id")
+    op.execute("DROP INDEX IF EXISTS public.ix_notification_deliveries_notif_channel")
+    op.execute("DROP INDEX IF EXISTS public.ix_notifications_user_id")
 
 
 def downgrade() -> None:
@@ -201,6 +212,18 @@ def downgrade() -> None:
     op.execute(
         "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_delivered_at "
         "ON public.notification_deliveries USING btree (delivered_at)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notification_id "
+        "ON public.notification_deliveries USING btree (notification_id)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notif_channel "
+        "ON public.notification_deliveries USING btree (notification_id, channel)"
+    )
+    op.execute(
+        "CREATE INDEX IF NOT EXISTS ix_notifications_user_id "
+        "ON public.notifications USING btree (user_id)"
     )
 
     with op.get_context().autocommit_block():

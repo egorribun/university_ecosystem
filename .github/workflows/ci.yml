@@ -1529,6 +1529,7 @@ jobs:
               squawk_args=(
                 --exclude ban-drop-column
                 --exclude ban-drop-table
+                --exclude require-concurrent-index-deletion
               )
             fi
             migration_mode="$(git ls-tree --format='%(objectmode)' HEAD -- "$migration")"

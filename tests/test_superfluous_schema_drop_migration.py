@@ -37,6 +37,20 @@ DROPPED_INDEXES: tuple[tuple[str, str, str], ...] = (
     ("ix_news_comments_news_created", "news_comments", "news_id, created_at"),
 )
 
+PARTITIONED_DROPPED_INDEXES: tuple[tuple[str, str, str], ...] = (
+    (
+        "ix_notification_deliveries_notification_id",
+        "notification_deliveries",
+        "notification_id",
+    ),
+    (
+        "ix_notification_deliveries_notif_channel",
+        "notification_deliveries",
+        "notification_id, channel",
+    ),
+    ("ix_notifications_user_id", "notifications", "user_id"),
+)
+
 USER_STATS_CLAUSES: tuple[str, ...] = (
     "user_id uuid NOT NULL",
     "attendance_percent double precision DEFAULT '0'::double precision NOT NULL",
@@ -105,6 +119,18 @@ RESTORED_INDEXES: dict[str, str] = {
         "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_delivered_at "
         "ON public.notification_deliveries USING btree (delivered_at)"
     ),
+    "ix_notification_deliveries_notification_id": (
+        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notification_id "
+        "ON public.notification_deliveries USING btree (notification_id)"
+    ),
+    "ix_notification_deliveries_notif_channel": (
+        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notif_channel "
+        "ON public.notification_deliveries USING btree (notification_id, channel)"
+    ),
+    "ix_notifications_user_id": (
+        "CREATE INDEX IF NOT EXISTS ix_notifications_user_id "
+        "ON public.notifications USING btree (user_id)"
+    ),
 }
 
 
@@ -157,6 +183,10 @@ def test_upgrade_drops_indexes_concurrently_then_table_and_columns() -> None:
         "ALTER TABLE public.messages DROP COLUMN IF EXISTS forwarded_from_message_id",
         "ALTER TABLE public.invite_codes DROP COLUMN IF EXISTS used_by_user_id",
         "ALTER TABLE public.notification_deliveries DROP COLUMN IF EXISTS delivered_at",
+        *(
+            f"DROP INDEX IF EXISTS public.{name}"
+            for name, _, _ in PARTITIONED_DROPPED_INDEXES
+        ),
     ]
     assert statements.count("COMMIT") == statements.count("BEGIN") == 1
 
@@ -237,10 +267,11 @@ def test_downgrade_restores_table_columns_fks_then_indexes_concurrently() -> Non
         name: _find_index(phase1, lambda stmt, target=ddl: stmt == target)
         for name, ddl in RESTORED_INDEXES.items()
     }
-    assert (
-        "ON ONLY"
-        not in phase1[index_indices["ix_notification_deliveries_delivered_at"]]
-    )
+    for name in (
+        "ix_notification_deliveries_delivered_at",
+        *(index_name for index_name, _, _ in PARTITIONED_DROPPED_INDEXES),
+    ):
+        assert "ON ONLY" not in phase1[index_indices[name]]
     assert not any(
         stmt.startswith("CREATE INDEX") and "ON ONLY" in stmt for stmt in phase1
     )
@@ -326,7 +357,9 @@ def test_migration_metadata_omits_user_stats_and_dropped_indexes(
     all_index_names = {
         index.name for table in metadata.tables.values() for index in table.indexes
     }
-    dropped_names = {name for name, _, _ in DROPPED_INDEXES}
+    dropped_names = {
+        name for name, _, _ in (*DROPPED_INDEXES, *PARTITIONED_DROPPED_INDEXES)
+    }
     assert dropped_names.isdisjoint(all_index_names)
 
     chat_participants_indexes = {
@@ -339,6 +372,23 @@ def test_migration_metadata_omits_user_stats_and_dropped_indexes(
     }
     assert "ix_news_comments_news_id" not in news_comments_indexes
     assert "ix_news_comments_news_created" not in news_comments_indexes
+
+    notification_deliveries_indexes = {
+        index.name for index in metadata.tables["notification_deliveries"].indexes
+    }
+    assert (
+        "ix_notification_deliveries_notification_id"
+        not in notification_deliveries_indexes
+    )
+    assert (
+        "ix_notification_deliveries_notif_channel"
+        not in notification_deliveries_indexes
+    )
+
+    notifications_indexes = {
+        index.name for index in metadata.tables["notifications"].indexes
+    }
+    assert "ix_notifications_user_id" not in notifications_indexes
 
 
 def test_models_drop_unused_columns_and_declare_comment_cursor_index() -> None:
@@ -366,11 +416,13 @@ def test_models_drop_unused_columns_and_declare_comment_cursor_index() -> None:
     [
         (models.EventAttendance.__table__, "fk_event_attendance_user_id"),
         (models.NewsLike.__table__, "fk_news_likes_user_id"),
+        (models.Notification.__table__, "fk_notifications_user_id"),
     ],
 )
 def test_models_preserve_user_foreign_keys_with_cascade(
     table: sa.Table, expected_fk_name: str
 ) -> None:
+    assert table.c.user_id.nullable is False
     foreign_keys = list(table.c.user_id.foreign_keys)
     assert len(foreign_keys) == 1
     foreign_key = foreign_keys[0]
@@ -378,3 +430,38 @@ def test_models_preserve_user_foreign_keys_with_cascade(
     assert foreign_key.constraint.name == expected_fk_name
     assert foreign_key.target_fullname == "users.id"
     assert foreign_key.ondelete == "CASCADE"
+
+
+def test_dropped_partitioned_indexes_are_covered_by_retained_prefix_indexes() -> None:
+    delivery_indexes = {
+        index.name: index for index in models.NotificationDelivery.__table__.indexes
+    }
+    assert "ix_notification_deliveries_dedup" in delivery_indexes
+    dedup_index = delivery_indexes["ix_notification_deliveries_dedup"]
+    assert dedup_index.unique is False
+    assert dedup_index.dialect_options["postgresql"].get("where") is None
+    assert [col.name for col in dedup_index.columns] == [
+        "notification_id",
+        "channel",
+        "subscription_id",
+    ]
+
+    notification_indexes = {
+        index.name: index for index in models.Notification.__table__.indexes
+    }
+    for index_name, expected_columns in (
+        ("ix_notifications_user_id_read", ["user_id", "read"]),
+        ("ix_notifications_user_created", ["user_id", "created_at"]),
+    ):
+        assert index_name in notification_indexes
+        retained_index = notification_indexes[index_name]
+        assert retained_index.unique is False
+        assert retained_index.dialect_options["postgresql"].get("where") is None
+        assert [col.name for col in retained_index.columns] == expected_columns
+
+
+def test_sqlite_database_fixture_omits_duplicate_notif_channel_index() -> None:
+    fixture_source = (
+        ROOT / "tests" / "fixtures" / "database" / "database.py"
+    ).read_text(encoding="utf-8")
+    assert "ix_notification_deliveries_notif_channel" not in fixture_source

@@ -511,6 +511,7 @@ def _assert_squawk_live_scope(step: str) -> None:
         "squawk_args=(",
         "--exclude ban-drop-column",
         "--exclude ban-drop-table",
+        "--exclude require-concurrent-index-deletion",
         ")",
         "fi",
     ]
@@ -530,7 +531,6 @@ def _assert_squawk_live_scope(step: str) -> None:
         "require-timeout-settings",
         "require-lock-timeout",
         "require-statement-timeout",
-        "require-concurrent-index-deletion",
     ):
         assert f"--exclude {rule}" not in step
     assert '"$squawk_binary_path" "${squawk_args[@]}" "$sql_file"' in step
