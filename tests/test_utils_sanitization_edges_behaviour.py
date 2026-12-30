@@ -240,3 +240,17 @@ def test_escape_text_angles_handles_html5_comment_closers(
 
 def test_sanitize_rich_text_unquoted_attribute_angle_does_not_open_comment() -> None:
     assert sanitize_rich_text("<div title=<!--x>List<B>hello") == "List<B>hello"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "<div title=<!--x\n\n>List<B>hello",
+        '<div title="a<!--x"\n\n>List<B>hello',
+        "<div title=a\n\n<!--x>List<B>hello",
+    ],
+)
+def test_sanitize_rich_text_comment_marker_in_attribute_does_not_hide_blank_line(
+    raw: str,
+) -> None:
+    assert "<b>" not in sanitize_rich_text(raw)
