@@ -1919,6 +1919,7 @@ async def test_resend_email_challenge_commits_rotated_contract() -> None:
         resend_available_at=datetime.now(UTC) + timedelta(seconds=60),
         delivery_hint="s***@e***.edu",
         revision=5,
+        attempt_count=0,
     )
     email_service = MagicMock()
     email_service.resend_opaque = AsyncMock(return_value=issued)

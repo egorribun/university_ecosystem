@@ -30,6 +30,7 @@ from app.api.validation import (
 from app.auth import constants, mfa
 from app.auth.handlers.logout import router as logout_router
 from app.auth.mfa.email_otp import (
+    OTP_MAX_FAILED_ATTEMPTS,
     MfaNotEmailChallenge,
     MfaOtpCooldown,
     MfaOtpRejected,
@@ -518,9 +519,9 @@ async def resend_email_mfa_challenge(
         method=constants.MFA_METHOD_EMAIL_OTP,
         challenge_token=issued.challenge_token,
         challenge_expires_at=issued.expires_at,
-        attempt_count=0,
-        attempt_limit=5,
-        remaining_attempts=5,
+        attempt_count=issued.attempt_count,
+        attempt_limit=OTP_MAX_FAILED_ATTEMPTS,
+        remaining_attempts=max(0, OTP_MAX_FAILED_ATTEMPTS - issued.attempt_count),
         resend_available_at=issued.resend_available_at,
         revision=issued.revision,
         delivery_hint=issued.delivery_hint,

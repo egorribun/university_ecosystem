@@ -42,7 +42,7 @@ class AuthFingerprintService:
 
         current_fp = extract_fingerprint(self.request)
         stored_fp = SessionFingerprint(
-            user_agent=str(session.user_agent or ""),
+            user_agent=str(session.user_agent or "")[:500],
             accept_language=str(session.accept_language or ""),
             ip_address=str(session.ip_address or ""),
             fingerprint_hash=str(session.fingerprint_hash),

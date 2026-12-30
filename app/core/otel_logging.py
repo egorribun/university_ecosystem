@@ -15,6 +15,7 @@ from app.core.logging import (
     REQUEST_FAILURE_DIAGNOSTIC_FIELDS,
     _ExceptionSnapshot,
     _format_safe_exc_info,
+    _handshake_diagnostic_event,
     _json_serializer,
     _outbox_deferred_diagnostic_event,
     _redact_nested,
@@ -123,6 +124,14 @@ class RedactingLoggingHandler(LoggingHandler):
             deferred = _outbox_deferred_diagnostic_event(event)
             if deferred is not None:
                 event = deferred
+                has_snapshot = False
+                safe_record.exc_text = None
+                for key in (*extras, *exception_attributes):
+                    safe_record.__dict__.pop(key, None)
+                exception_attributes = {}
+            handshake = _handshake_diagnostic_event(event)
+            if handshake is not None:
+                event = handshake
                 has_snapshot = False
                 safe_record.exc_text = None
                 for key in (*extras, *exception_attributes):

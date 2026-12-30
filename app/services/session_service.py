@@ -292,6 +292,7 @@ class SessionService:
             select(ActiveSession)
             .where(ActiveSession.user_id == user_id)
             .where(ActiveSession.revoked_at.is_(None))
+            .where(ActiveSession.expires_at > datetime.now(UTC))
             .order_by(ActiveSession.created_at.desc())
         )
         result = await self.db.execute(stmt)
@@ -341,6 +342,7 @@ class SessionService:
         where_parts = [
             ActiveSession.user_id == user_id,
             ActiveSession.revoked_at.is_(None),
+            ActiveSession.expires_at > datetime.now(UTC),
         ]
         if current_jti:
             where_parts.append(ActiveSession.jti != current_jti)

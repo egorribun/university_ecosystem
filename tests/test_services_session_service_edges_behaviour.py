@@ -253,3 +253,68 @@ async def test_revoke_other_sessions_none_jti_skips_lookup_and_revokes_all_targe
     assert target_old_row.revoked_at.replace(tzinfo=UTC) == prior_revoked_at
     assert target_old_row.signing_key == prior_signing_key
     assert other_row is not None and other_row.revoked_at is None
+
+
+@pytest.mark.asyncio
+async def test_get_active_sessions_for_user_omits_expired_unrevoked_session(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    user = await user_factory(is_active=True)
+    now = datetime.now(UTC)
+    expired = _make_session(
+        user.id, "expired", expires_at=now - timedelta(minutes=1), revoked_at=None
+    )
+    live = _make_session(
+        user.id, "live", expires_at=now + timedelta(hours=1), revoked_at=None
+    )
+    db_session.add_all([expired, live])
+    await db_session.commit()
+
+    live_id = live.id
+    sessions = await _make_service(db_session).get_active_sessions_for_user(user.id)
+
+    assert [session.id for session in sessions] == [live_id]
+
+
+@pytest.mark.asyncio
+async def test_revoke_other_sessions_skips_expired_unrevoked_session(
+    db_session: AsyncSession,
+    user_factory: Callable[..., Awaitable[User]],
+) -> None:
+    user = await user_factory(is_active=True)
+    now = datetime.now(UTC)
+    expired = _make_session(
+        user.id, "expired", expires_at=now - timedelta(minutes=1), revoked_at=None
+    )
+    live = _make_session(
+        user.id, "live", expires_at=now + timedelta(hours=1), revoked_at=None
+    )
+    db_session.add_all([expired, live])
+    await db_session.commit()
+
+    user_id = user.id
+    expired_id = expired.id
+    expired_signing_key = expired.signing_key
+    live_id = live.id
+    live_jti = live.jti
+
+    mock_backend = AsyncMock()
+    service = _make_service(db_session)
+    with patch(
+        "app.services.session_cleanup.get_session_backend",
+        new=AsyncMock(return_value=mock_backend),
+    ):
+        revoked = await service.revoke_other_sessions(user_id, current_jti=live_jti)
+
+    assert revoked == 0
+    mock_backend.revoke_session.assert_not_awaited()
+
+    async with async_session() as reader:
+        expired_row = await reader.get(ActiveSession, expired_id)
+        live_row = await reader.get(ActiveSession, live_id)
+    assert expired_row is not None
+    assert expired_row.revoked_at is None
+    assert expired_row.signing_key == expired_signing_key
+    assert live_row is not None
+    assert live_row.revoked_at is None

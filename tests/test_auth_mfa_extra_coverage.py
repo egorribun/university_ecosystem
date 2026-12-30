@@ -677,3 +677,51 @@ def test_an_empty_entry_does_not_end_the_trusted_device_keyring(monkeypatch):
         {"first": first, "second": second},
         "second",
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_recovery_codes_respects_raised_step_up_ttl(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.auth.mfa import recovery
+
+    user = await user_factory()
+    monkeypatch.setattr(settings, "mfa_step_up_ttl_seconds", 600)
+    monkeypatch.setattr(
+        recovery, "get_password_hash", AsyncMock(return_value="hashed-recovery-value")
+    )
+    verified_at = datetime.now(UTC) - timedelta(seconds=450)
+
+    codes = await recovery.generate_recovery_codes(
+        db_session,
+        user=user,
+        fresh_mfa_verified_at=verified_at,
+    )
+
+    assert len(codes) == 10
+    assert all(isinstance(code, str) and code for code in codes)
+
+
+@pytest.mark.asyncio
+async def test_generate_recovery_codes_respects_lowered_step_up_ttl(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.auth.mfa import recovery
+
+    user = await user_factory()
+    monkeypatch.setattr(settings, "mfa_step_up_ttl_seconds", 60)
+    monkeypatch.setattr(
+        recovery, "get_password_hash", AsyncMock(return_value="hashed-recovery-value")
+    )
+    verified_at = datetime.now(UTC) - timedelta(seconds=120)
+
+    with pytest.raises(PermissionError, match="fresh MFA verification required"):
+        await recovery.generate_recovery_codes(
+            db_session,
+            user=user,
+            fresh_mfa_verified_at=verified_at,
+        )

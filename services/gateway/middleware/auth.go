@@ -374,12 +374,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 		prometheus.MustRegister(l1Hits, l1Misses, l1Evictions, redisErrors, revocationListenerDisconnects)
 	})
 
-	// Create LRU cache with eviction callback for observability
-	onEvict := func(key string, _ cacheEntry) {
-		l1Evictions.Inc()
-	}
-
-	cache, err := lru.NewWithEvict[string, cacheEntry](config.MaxSize, onEvict)
+	cache, err := lru.New[string, cacheEntry](config.MaxSize)
 	if err != nil {
 		panic(fmt.Sprintf("gateway: invalid L1 cache configuration: %v", err))
 	}
@@ -789,7 +784,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 			return
 		}
 		for _, key := range keys {
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+			m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 			count++
 			if count >= maxWarmupKeys {
 				break
@@ -906,7 +901,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 			// positive revocation decision immediately; never cache a negative
 			// "not revoked" result that could outlive Redis connectivity.
 			key := fmt.Sprintf("revoked:jti:%s", msg.Payload)
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+			m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 		case <-healthTicker.C:
 			healthCtx, cancel := context.WithTimeout(ctx, revocationHealthCheckTimeout)
 			err := client.Ping(healthCtx).Err()
@@ -936,6 +931,14 @@ func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, be
 	}
 	threshold := -beta * delta.Seconds() * math.Log(randFactor)
 	return remaining.Seconds() < threshold
+}
+
+// addL1CacheEntry stores an entry and counts only true LRU capacity evictions;
+// intentional Remove and Purge calls must not inflate l1Evictions.
+func (m *JWTMiddleware) addL1CacheEntry(key string, entry cacheEntry) {
+	if m.l1cache.Add(key, entry) {
+		l1Evictions.Inc()
+	}
 }
 
 // checkL1Cache checks if a session exists in the L1 cache.
@@ -992,7 +995,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 	// Cache only positive revocation tombstones. Negative caching is unsafe:
 	// it can authenticate revoked tokens while Redis/PubSub is partitioned.
 	if exists > 0 {
-		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
+		m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
 	} else {
 		m.l1cache.Remove(key)
 	}

@@ -447,6 +447,12 @@ async def generate_recovery_codes_endpoint(
     _: None = Depends(require_fresh_mfa),
     user: User = Depends(get_current_user_from_dishka),
 ) -> RecoveryCodesGenerateOut:
+    if user.email_mfa_enabled_at is None and not await mfa.has_totp_enabled(db, user):
+        raise_http_error(
+            status.HTTP_400_BAD_REQUEST,
+            "errors.auth.mfa_totp_missing",
+            resolve_locale(request=request),
+        )
     session: ActiveSession | None = getattr(request.state, "active_session", None)
     try:
         codes = await mfa.generate_recovery_codes(

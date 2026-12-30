@@ -595,6 +595,14 @@ async def test_resend_cooldown_rotates_revision_and_invalidates_old_code(
     assert rotated.challenge_token != first.challenge_token
     assert rotated.otp != first.otp
     assert rotated.expires_at == NOW + timedelta(seconds=660)
+    challenge = await db_session.get(MfaChallenge, rotated.challenge_id)
+    assert challenge is not None
+    assert email_otp_module._aware(challenge.expires_at) == rotated.expires_at
+    assert challenge.resend_available_at is not None
+    assert (
+        email_otp_module._aware(challenge.resend_available_at)
+        == rotated.resend_available_at
+    )
 
     with pytest.raises(MfaOtpRejected):
         await otp_service.verify(
@@ -985,6 +993,7 @@ async def test_resend_rejects_lost_revision_cas_without_writing_delivery(
         ),
         state=ChallengeState.PENDING,
         attempt_count=0,
+        expires_at=NOW + timedelta(seconds=600),
         resend_available_at=NOW - timedelta(seconds=1),
     )
     otp_service._rate_limit = AsyncMock()  # type: ignore[method-assign]
@@ -1018,6 +1027,79 @@ async def test_resend_rejects_lost_revision_cas_without_writing_delivery(
     db.add_all.assert_not_called()
     db.flush.assert_not_awaited()
     assert challenge.revision == 4
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("elapsed_seconds", [600, 601])
+async def test_resend_rejects_expired_challenge_without_extending_it(
+    elapsed_seconds: int,
+    db_session: AsyncSession,
+    test_user: User,
+    otp_service: EmailOtpService,
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user, now=NOW)
+    with pytest.raises(MfaOtpRejected):
+        await otp_service.resend(
+            db_session,
+            challenge_token=issued.challenge_token,
+            user_id=test_user.id,
+            flow="login",
+            session_identifier=SESSION,
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            locale="en",
+            now=NOW + timedelta(seconds=elapsed_seconds),
+        )
+    db_session.expire_all()
+    challenge = await db_session.get(MfaChallenge, issued.challenge_id)
+    assert challenge is not None
+    assert challenge.revision == issued.revision
+    assert challenge.expires_at.replace(tzinfo=UTC) == issued.expires_at
+
+
+@pytest.mark.asyncio
+async def test_resend_rejects_challenge_expired_before_conditional_update(
+    db_session: AsyncSession,
+    test_user: User,
+    otp_service: EmailOtpService,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    issued = await _issue(otp_service, db_session, test_user, now=NOW)
+    rotated_at = NOW + timedelta(seconds=120)
+    original_load = otp_service._load_bound_challenge
+
+    async def load_then_expire(db: AsyncSession, **kwargs: Any) -> MfaChallenge:
+        loaded = await original_load(db, **kwargs)
+        await db.execute(
+            update(MfaChallenge)
+            .where(MfaChallenge.id == loaded.id)
+            .values(expires_at=rotated_at)
+            .execution_options(synchronize_session=False)
+        )
+        return loaded
+
+    monkeypatch.setattr(otp_service, "_load_bound_challenge", load_then_expire)
+
+    with pytest.raises(MfaOtpRejected):
+        await otp_service.resend(
+            db_session,
+            challenge_token=issued.challenge_token,
+            user_id=test_user.id,
+            flow="login",
+            session_identifier=SESSION,
+            client_fingerprint=FINGERPRINT,
+            client_ip=IP,
+            locale="en",
+            now=rotated_at,
+        )
+
+    db_session.expire_all()
+    challenge = await db_session.get(MfaChallenge, issued.challenge_id)
+    delivery = await _delivery_of(db_session, issued)
+    assert challenge is not None
+    assert challenge.revision == issued.revision
+    assert challenge.expires_at.replace(tzinfo=UTC) == rotated_at
+    assert delivery.status == "pending"
 
 
 @pytest.mark.asyncio

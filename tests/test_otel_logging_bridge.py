@@ -611,6 +611,8 @@ def test_observability_installs_redacting_handler_in_real_batch_export(
         enable_otel=True,
         enable_otel_logs=True,
         enable_otel_metrics=False,
+        enable_metrics_endpoint=False,
+        backend_metrics_port=0,
         otel_service_name="bridge-test",
         environment="testing",
         service_version="1.0.0",

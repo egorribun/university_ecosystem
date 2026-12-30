@@ -410,7 +410,15 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .returning(User.mfa_epoch)
         )
         epoch = result.scalar_one_or_none()
-        return int(epoch) if epoch is not None else None
+        if epoch is None:
+            return None
+        await self.db.execute(
+            delete(models.MfaTotpEnrollment)
+            .where(models.MfaTotpEnrollment.user_id == user_id)
+            .where(models.MfaTotpEnrollment.confirmed_at.is_(None))
+            .where(models.MfaTotpEnrollment.revoked_at.is_(None))
+        )
+        return int(epoch)
 
     async def update(
         self, id: uuid.UUID | str, obj_in: Any | dict[str, Any]

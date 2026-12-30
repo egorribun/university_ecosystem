@@ -502,3 +502,27 @@ async def test_compromised_session_is_refused_in_the_language_of_the_request(
     assert caught.value.detail != translate(
         "errors.auth.session_compromised", locale="en"
     )
+
+
+@pytest.mark.asyncio
+async def test_validate_fingerprint_keeps_session_when_long_user_agent_matches_prefix(
+    monkeypatch,
+) -> None:
+    agent = "x" * 510
+    service, user, session, db, redis, recorded = _changed_agent_context(
+        monkeypatch,
+        headers={"user-agent": agent, "accept-language": "ru"},
+    )
+    session.user_agent = agent
+    session.accept_language = "en-US"
+    session.fingerprint_hash = _compute_fingerprint_hash(
+        agent[:500], "en-US", "127.0.0.1"
+    )
+    monkeypatch.setenv("ENVIRONMENT", "production")
+
+    await service.validate_fingerprint(user, session, db, redis)
+
+    assert session.revoked_at is None
+    db.commit.assert_not_awaited()
+    redis.revoke_session.assert_not_awaited()
+    assert recorded == []
