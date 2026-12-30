@@ -148,6 +148,35 @@ describe("Feedback primitives behavioral contracts", () => {
       expect(thirdClose).not.toHaveBeenCalled()
     })
 
+    it("restarts the auto-hide timer when message and severity change while open", () => {
+      const onClose = vi.fn()
+      const { rerender } = render(
+        <Snackbar open message="First" severity="success" onClose={onClose} autoHideDuration={1000}>
+          First
+        </Snackbar>
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(800)
+      })
+
+      rerender(
+        <Snackbar open message="Second" severity="error" onClose={onClose} autoHideDuration={1000}>
+          Second
+        </Snackbar>
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(999)
+      })
+      expect(onClose).not.toHaveBeenCalled()
+
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(onClose).toHaveBeenCalledOnce()
+    })
+
     it("keeps a persistent snackbar open without autoHideDuration and announces default info severity politely", () => {
       const onClose = vi.fn()
       render(

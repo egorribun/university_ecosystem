@@ -211,7 +211,7 @@ export function Snackbar({
       const timer = setTimeout(onClose, autoHideDuration)
       return () => clearTimeout(timer)
     }
-  }, [open, autoHideDuration, onClose])
+  }, [open, autoHideDuration, onClose, message, severity])
 
   // Edge-anchored toasts clear the shell chrome instead of overlapping it, and
   // the toast portals to document.body so MainLayout's <main> stacking context
