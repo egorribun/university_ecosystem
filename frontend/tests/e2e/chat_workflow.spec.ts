@@ -339,7 +339,9 @@ test.describe("Messenger Chat Workflow", () => {
 
     // The sent message should appear (optimistic or from API response).
     await expect(chatLog.getByText("Привет от Ивана!")).toBeVisible({ timeout: 10_000 })
-    expect(sentPayloads).toEqual([{ content: "Привет от Ивана!", reply_to_id: null }])
+    await expect
+      .poll(() => sentPayloads)
+      .toEqual([{ content: "Привет от Ивана!", reply_to_id: null }])
 
     // 10. Simulate an inbound WebSocket frame (new message from Other User).
     await page.evaluate(

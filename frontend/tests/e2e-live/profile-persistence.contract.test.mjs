@@ -280,7 +280,7 @@ test("the live save proves an in-place update without a reload or profile refetc
   // Only the lists that show the name or picture of the person are read again.
   assert.match(
     profileForm,
-    /setUser\(response\.data\)\n\s*for \(const queryKey of PROFILE_DEPENDENT_QUERY_KEYS\) \{\n\s*void queryClient\.invalidateQueries\(\{ queryKey \}\)\n\s*\}\n\s*finishEditing\(\)/u
+    /setUser\(response\.data\)\n\s*for \(const queryKey of PROFILE_DEPENDENT_QUERY_KEYS\) \{\n\s*void queryClient\.invalidateQueries\(\{ queryKey \}\)\n\s*\}\n\s*if \(editSessionRef\.current === saveSession\) \{\n\s*finishEditing\(\)\n\s*\}/u
   )
   assert.equal(profileForm.split("invalidateQueries").length, 2)
   assert.doesNotMatch(profileForm, /refetchQueries|refetch\(|resetQueries/u)

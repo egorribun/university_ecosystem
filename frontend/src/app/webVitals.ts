@@ -9,7 +9,7 @@ export interface CustomMetric extends Omit<Metric, "name"> {
 }
 
 export type WebVitalMetric = Metric | CustomMetric
-export type WebVitalReporter = (metric: WebVitalMetric) => void
+type WebVitalReporter = (metric: WebVitalMetric) => void
 
 type ExtendedEnv = ImportMetaEnv & {
   VITE_ENABLE_WEB_VITALS?: string
