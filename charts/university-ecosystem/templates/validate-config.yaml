@@ -55,6 +55,24 @@
     {{- end -}}
   {{- end -}}
 {{- end -}}
+{{- /* Dedicated metrics listeners stay separate from public HTTP ports. */ -}}
+{{- $backendMetricsPort := (.Values.backend.metrics | default dict).port -}}
+{{- if not (kindIs "invalid" $backendMetricsPort) -}}
+  {{- $portNumber := int $backendMetricsPort -}}
+  {{- if or (not (has (kindOf $backendMetricsPort) (list "int" "int64" "float64"))) (ne (float64 $backendMetricsPort) (float64 $portNumber)) (lt $portNumber 1) (gt $portNumber 65535) -}}
+    {{- fail (printf "backend.metrics.port (%v) must be an integer between 1 and 65535" $backendMetricsPort) -}}
+  {{- end -}}
+  {{- if eq $portNumber (int .Values.backend.service.port) -}}
+    {{- fail "backend.metrics.port must differ from backend.service.port" -}}
+  {{- end -}}
+{{- end -}}
+{{- $outboxMetricsPort := (.Values.outboxWorker.metrics | default dict).port -}}
+{{- if and .Values.outboxWorker.enabled (not (kindIs "invalid" $outboxMetricsPort)) -}}
+  {{- $portNumber := int $outboxMetricsPort -}}
+  {{- if or (not (has (kindOf $outboxMetricsPort) (list "int" "int64" "float64"))) (ne (float64 $outboxMetricsPort) (float64 $portNumber)) (lt $portNumber 1) (gt $portNumber 65535) -}}
+    {{- fail (printf "outboxWorker.metrics.port (%v) must be an integer between 1 and 65535" $outboxMetricsPort) -}}
+  {{- end -}}
+{{- end -}}
 {{- /* A late-starting ws-hub replica must replay every revocation that a still-valid access token could carry. */ -}}
 {{- if .Values.wsHub.enabled -}}
   {{- if eq (int .Values.wsHub.metrics.port) (int .Values.wsHub.service.port) -}}

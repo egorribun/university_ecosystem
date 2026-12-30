@@ -175,9 +175,9 @@ backend:
   service:
     type: ClusterIP
     port: 8000
-  # Host header of the kubelet HTTP probes. Empty keeps the kubelet default, the pod
-  # IP, which the API rejects with 400 whenever ALLOWED_HOSTS is set and does not
-  # list it. Set it to one of the ALLOWED_HOSTS entries to validate Host headers.
+  metrics:
+    port: 9104
+  # Optional Host header for kubelet HTTP probes when ALLOWED_HOSTS is set.
   probeHostHeader: ""
   resources:
     requests:
@@ -452,6 +452,8 @@ outboxWorker:
     pullPolicy: Always
     digest: ""
     tag: ""
+  metrics:
+    port: 9105
   resources:
     requests:
       cpu: 100m
@@ -613,9 +615,7 @@ networkPolicy:
     exceptIPv6CIDRs:
       - fc00::/7
       - fe80::/10
-  # only these Prometheus pods may scrape the ws-hub metrics listener.
-  # Other pods in the monitoring namespace are denied. Override both selectors
-  # when the cluster's Prometheus pods use different labels.
+  # Prometheus pods permitted to scrape dedicated workload metrics listeners.
   prometheus:
     namespaceSelector:
       "kubernetes.io/metadata.name": monitoring
