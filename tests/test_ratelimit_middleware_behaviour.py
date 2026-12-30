@@ -603,7 +603,7 @@ async def test_exceeded_response_localizes_problem_sets_reset_and_logs_warning(
     problem = httpx.Response(status_code=status, content=body).json()
     assert problem["title"] == "Лимит запросов исчерпан"
     assert problem["detail"] == "Слишком много запросов"
-    assert problem["instance"] == "http://testserver/api/v1/items"
+    assert problem["instance"] == "/api/v1/items"
     assert logs == [
         {
             "event": "Rate limit exceeded: identifier=%s, path=%s, limit=%d",

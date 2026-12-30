@@ -96,5 +96,5 @@ class NulCharacterGuardMiddleware:
             title_key="titles.validation_error",
             detail_key="errors.common.invalid_characters",
             locale=resolve_locale(request=request),
-            instance=str(request.url),
+            instance=request.url.path,
         )

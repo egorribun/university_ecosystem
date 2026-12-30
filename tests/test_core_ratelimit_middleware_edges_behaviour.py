@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from collections.abc import Iterator
 
 import pytest
@@ -171,7 +172,7 @@ async def test_uncounted_requests_do_not_spend_bucket_slots_and_stop_when_exhaus
         assert headers["x-ratelimit-reset"] == "1700000060"
         problem = json.loads(body)
         assert problem["status"] == 429
-        assert problem["instance"] == "http://testserver/api/v1/items"
+        assert problem["instance"] == "/api/v1/items"
 
     expected_warning = {
         "event": "Rate limit exceeded: identifier=%s, path=%s, limit=%d",
@@ -209,3 +210,27 @@ async def test_post_with_headers_enabled_forwards_receive_to_downstream_app() ->
     assert headers["content-type"] == "application/octet-stream"
     assert headers["x-ratelimit-limit"] == "5"
     assert headers["x-ratelimit-remaining"] == "4"
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_problem_instance_omits_origin_and_query_string() -> None:
+    marker = uuid.uuid4().hex
+    request_path = "/api/v1/items"
+    middleware = RateLimitMiddleware(
+        _ok_app,
+        storage_backend="memory",
+        limit=1,
+        window_seconds=60,
+        headers_enabled=True,
+    )
+    scope = _http_scope(path=request_path, client_host="198.51.100.9")
+    scope["query_string"] = f"token={marker}".encode("ascii")
+
+    first_status, _h1, _b1 = await _call_middleware(middleware, scope)
+    assert first_status == 200
+
+    status, _headers, body = await _call_middleware(middleware, scope)
+    assert status == 429
+    problem = json.loads(body)
+    assert problem["instance"] == request_path
+    assert marker not in problem["instance"]
