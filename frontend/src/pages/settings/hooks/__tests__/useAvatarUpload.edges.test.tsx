@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
+import { I18nextProvider } from "react-i18next"
 import { createLazyI18n, createSyncI18n } from "@/tests/helpers/lazyI18n"
 import { createHookWrapper, deferred } from "@/tests/helpers/testHarness"
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, renderHook, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import enCommon from "@/i18n/locales/en/common.json"
@@ -204,5 +206,40 @@ describe("useAvatarUpload edge gaps", () => {
     expect(mocks.post).not.toHaveBeenCalled()
     expect(URL.createObjectURL).not.toHaveBeenCalled()
     expect(result.current.busy).toBe(false)
+  })
+
+  it("invalidates the new query client when the QueryClient instance changes", async () => {
+    const clientA = new QueryClient()
+    const clientB = new QueryClient()
+    const invalidateA = vi.spyOn(clientA, "invalidateQueries")
+    const invalidateB = vi.spyOn(clientB, "invalidateQueries")
+    const i18n = createSettingsI18n()
+    const setSnackbar = vi.fn()
+
+    function RemoveButton() {
+      const { remove } = useAvatarUpload(setSnackbar)
+      return (
+        <button type="button" onClick={() => void remove()}>
+          Remove avatar
+        </button>
+      )
+    }
+
+    const renderWith = (client: QueryClient) => (
+      <QueryClientProvider client={client}>
+        <I18nextProvider i18n={i18n}>
+          <RemoveButton />
+        </I18nextProvider>
+      </QueryClientProvider>
+    )
+
+    const { rerender, getByRole } = render(renderWith(clientA))
+    rerender(renderWith(clientB))
+
+    fireEvent.click(getByRole("button", { name: "Remove avatar" }))
+
+    await waitFor(() => expect(setSnackbar).toHaveBeenCalledOnce())
+    expect(invalidateA).not.toHaveBeenCalled()
+    expect(invalidateB).toHaveBeenCalled()
   })
 })

@@ -28,6 +28,13 @@ describe("getRawHtmlTag", () => {
   })
 
   it.each([
+    ['<a title="a /> b">', "a"],
+    ['<a title="/>">', "a"],
+  ])("returns selfClosing: false for non-terminal slash-angle in %j", (source, name) => {
+    expect(getRawHtmlTag(source)).toEqual({ name, closing: false, selfClosing: false })
+  })
+
+  it.each([
     ["<b/>", "b"],
     ["<h1/>", "h1"],
     ["< span/>", "span"],

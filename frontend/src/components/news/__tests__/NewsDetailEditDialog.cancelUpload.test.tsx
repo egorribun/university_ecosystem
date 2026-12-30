@@ -467,8 +467,12 @@ describe("NewsDetailEditDialog upload cancel", () => {
 
   it("hides Cancel upload, asks nothing while updateNews runs, then closes", async () => {
     const user = userEvent.setup()
+    const capture = createSignalCapture()
     const deferredSave = createDeferred<{ data: typeof sourceRecord }>()
-    mocks.uploadNewsImage.mockResolvedValueOnce("https://example.test/uploaded.png")
+    mocks.uploadNewsImage.mockImplementationOnce((_file: File, signal?: AbortSignal) => {
+      capture.record(signal)
+      return Promise.resolve("https://example.test/uploaded.png")
+    })
     mocks.updateNews.mockImplementationOnce(() => deferredSave.promise)
     const { i18n, onClose, onSuccess, onError } = renderDialog("en")
 
@@ -492,6 +496,7 @@ describe("NewsDetailEditDialog upload cancel", () => {
         deferredSave.resolve({ data: { ...sourceRecord } })
       })
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(capture.signal?.aborted).toBe(false)
       expect(onSuccess).toHaveBeenCalledWith(i18n.t("news:notifications.updated"))
       expect(onError).not.toHaveBeenCalled()
     } finally {
