@@ -953,10 +953,10 @@ async def test_worker_monitoring_server_validates_port_and_handles_bool_started(
         patch.object(observability.uvicorn, "Server", return_value=never_started),
         patch.object(observability.asyncio, "sleep", new=AsyncMock()),
     ):
-        stop = await observability.start_worker_monitoring_server(
-            FastAPI(), host="127.0.0.1", port=9002
-        )
-        await stop()
+        with pytest.raises(RuntimeError, match=r"127\.0\.0\.1:9002"):
+            await observability.start_worker_monitoring_server(
+                FastAPI(), host="127.0.0.1", port=9002
+            )
 
 
 def test_worker_observability_without_otel_or_name() -> None:

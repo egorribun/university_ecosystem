@@ -1,3 +1,4 @@
+{{- $backendMetricsPort := (.Values.backend.metrics | default dict).port -}}
 {{- $internalJWKSURL := printf "https://%s:%v/.well-known/jwks.json" (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
 {{- $fileProcessorUsesInternalMTLS := and .Values.fileProcessor.enabled (or (not .Values.fileProcessor.config.jwksURL) (eq .Values.fileProcessor.config.jwksURL $internalJWKSURL)) -}}
 {{- $connectionSecret := required "connections.existingSecret must be set" .Values.connections.existingSecret -}}
@@ -63,6 +64,11 @@ spec:
         {{ printf "%s-nats-client" .Release.Name }}: "true"
       annotations:
         university-ecosystem.io/source-sha: {{ .Values.global.imageTag | quote }}
+        {{- if not (kindIs "invalid" $backendMetricsPort) }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ int $backendMetricsPort | quote }}
+        prometheus.io/path: "/metrics"
+        {{- end }}
     spec:
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
@@ -96,8 +102,10 @@ spec:
             - app.main:app
             - --worker-class
             - app.server.spiffe_worker.BackendWorker
+            # One Gunicorn worker per pod keeps in-process metrics scoped to
+            # the whole pod while replicas and HPA scale horizontally.
             - --workers
-            - "2"
+            - "1"
             - --bind
             - {{ printf "0.0.0.0:%v" .Values.backend.service.port | quote }}
             - --graceful-timeout
@@ -119,6 +127,11 @@ spec:
             - name: http
               containerPort: {{ .Values.backend.service.port }}
               protocol: TCP
+            {{- if not (kindIs "invalid" $backendMetricsPort) }}
+            - name: metrics
+              containerPort: {{ int $backendMetricsPort }}
+              protocol: TCP
+            {{- end }}
           {{- if ne .Values.global.environment "development" }}
           lifecycle:
             preStop:
@@ -128,6 +141,9 @@ spec:
           env:
             {{- $deliveryNames := include "university-ecosystem.deliveryEnvNames" . | fromJsonArray }}
             {{- range $key, $value := .Values.backend.env }}
+            {{- if has (upper $key) (list "BACKEND_METRICS_HOST" "BACKEND_METRICS_PORT") }}
+              {{- fail (printf "backend.env must not override reserved variable %s" (upper $key)) }}
+            {{- end }}
             {{- if and (not (has (upper $key) $deliveryNames)) (not (has (upper $key) (list "HOME" "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "TRUSTED_PROXIES" "ACCESS_TOKEN_EXPIRE_MINUTES" "SECRET_KEY" "ALGORITHM" "JWT_AUDIENCE" "JWT_ISSUER" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "MFA_TRUSTED_DEVICE_HMAC_KEYS" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "APP_BASE_URL" "FRONTEND_ORIGIN" "FRONTEND_ORIGINS" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE" "INTERNAL_HTTP_MTLS_ENABLED" "INTERNAL_HTTP_MTLS_SERVER_SPIFFE_ID" "INTERNAL_HTTP_MTLS_ALLOWED_CLIENT_SPIFFE_IDS" "SPIFFE_ENDPOINT_SOCKET"))) }}
             - name: {{ $key }}
               value: {{ tpl (ternary $value (toJson $value) (kindIs "string" $value)) $ | quote }}
@@ -230,6 +246,12 @@ spec:
             # A dedicated Deployment owns transactional outbox processing.
             - name: EMBEDDED_OUTBOX_WORKER_ENABLED
               value: "false"
+            {{- if not (kindIs "invalid" $backendMetricsPort) }}
+            - name: BACKEND_METRICS_HOST
+              value: "0.0.0.0"
+            - name: BACKEND_METRICS_PORT
+              value: {{ int $backendMetricsPort | quote }}
+            {{- end }}
             {{- if .Values.internalHttpMTLS.enabled }}
             # ADR-052: worker-local SDK sources, never static certificate mounts.
             - name: INTERNAL_HTTP_MTLS_ENABLED

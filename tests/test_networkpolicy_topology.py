@@ -432,8 +432,12 @@ def test_backend_listener_args_preserve_image_process_and_configured_port(
     assert image_args.count("--bind") == 1
     bind_index = image_args.index("--bind") + 1
     assert image_args[bind_index] == "0.0.0.0:8000"
+    assert image_args.count("--workers") == 1
+    workers_index = image_args.index("--workers") + 1
+    assert image_args[workers_index] == "2"
     expected = [*image_args]
     expected[bind_index] = "0.0.0.0:8181"
+    expected[workers_index] = "1"
     for release in (FIRST, SECOND):
         backend = _resource(resources, "Deployment", f"{release}-backend")
         container = backend["spec"]["template"]["spec"]["containers"][0]

@@ -438,6 +438,26 @@ Render `deploymentContract.enabled=true` separately to obtain the machine-
 readable Secret names and required key sets; deployment validation checks that
 contract against the existing Secrets. Keep it false in the installed release.
 
+## Backend and outbox worker metrics
+
+- `backend.metrics.port` (default `9104`) opens a dedicated scrape-only container
+  port named `metrics` with `prometheus.io/*` annotations on the backend pods.
+  It has no Service port and is admitted by `backend-policy` only from pods
+  matching `networkPolicy.prometheus`; Prometheus is no longer allowed on the
+  public backend port. The backend Deployment runs `--workers "1"` per pod so
+  scraped metrics represent the whole pod (horizontal scaling uses replicas/HPA).
+  Set `backend.metrics.port` to `null` (or omit it) to disable the listener;
+  there is no separate boolean switch.
+- `outboxWorker.metrics.port` (default `9105`) opens a dedicated scrape-only
+  container port named `metrics` with `prometheus.io/*` annotations on the outbox
+  worker pods. It has no Service port and is admitted by `outbox-worker-policy`
+  only from pods matching `networkPolicy.prometheus`. Set
+  `outboxWorker.metrics.port` to `null` (or omit it) to disable the listener;
+  there is no separate boolean switch.
+- `networkPolicy.prometheus` must define non-empty `namespaceSelector` and
+  `podSelector` whenever either metrics listener is enabled (fail-closed chart
+  validation).
+
 ## Migration Secret and ServiceAccount annotations
 
 When the chart owns the application Secret (`applicationSecrets.existingSecret`

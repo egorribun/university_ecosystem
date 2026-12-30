@@ -1012,6 +1012,20 @@
         "service": {
           "$ref": "#/definitions/service"
         },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        },
         "probeHostHeader": {
           "type": "string"
         },
@@ -1546,6 +1560,20 @@
         },
         "image": {
           "$ref": "#/definitions/image"
+        },
+        "metrics": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "port": {
+              "type": [
+                "integer",
+                "null"
+              ],
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
         },
         "resources": {
           "$ref": "#/definitions/resources"

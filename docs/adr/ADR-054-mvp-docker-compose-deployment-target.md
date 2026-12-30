@@ -225,3 +225,12 @@ guards. [ADR-058](ADR-058-production-internal-tls.md) runs the gateway, ws-hub a
 file-processor in production mode on Compose, with TLS for gateway-to-file-processor
 gRPC, Temporal, OTLP and the S3 store, from a private CA the operator issues. The
 development, test and live stacks stay plaintext and non-production.
+
+## Addendum 2026-12-30: dedicated backend and outbox-worker metrics ports in Helm
+
+Decision (owner, 2026-12-30): in Kubernetes, the backend server and outbox
+worker expose dedicated scrape-only metrics ports (`9104` and `9105` by default)
+reachable only from pods matching `networkPolicy.prometheus`, with no Service
+port. The backend Deployment runs `--workers "1"` per pod so scraped metrics
+represent the whole pod (horizontal scaling uses replicas/HPA). Docker Compose
+retains its existing behavior unchanged.

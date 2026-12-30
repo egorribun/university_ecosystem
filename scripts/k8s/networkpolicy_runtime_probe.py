@@ -56,10 +56,12 @@ from networkpolicy_runtime_kube import (
     probe_connection,
 )
 from networkpolicy_runtime_rows import (
+    BACKEND_METRICS_PORT,
     BACKEND_PORT,
     LINK_LOCAL_ADDRESS,
     LINK_LOCAL_PORT,
     NATS_PORT,
+    OUTBOX_METRICS_PORT,
     PUBLIC_HTTPS_TARGET,
     REDIS_PORT,
     ROWS,
@@ -229,9 +231,51 @@ def assert_rendered_ports(
         for rule in backend_policy["spec"]["ingress"]
         for port in rule.get("ports", [])
     }
-    if BACKEND_PORT not in backend_ports:
+    if not {BACKEND_PORT, BACKEND_METRICS_PORT} <= backend_ports:
         raise SystemExit(
-            "rendered backend ingress does not admit the probe backend port"
+            f"rendered backend ingress ports {sorted(backend_ports)} differ from probe ports"
+        )
+    backend_deployment = find(app, "Deployment", f"{release}-backend")
+    backend_container = next(
+        (
+            c
+            for c in backend_deployment["spec"]["template"]["spec"]["containers"]
+            if c["name"] == "backend"
+        ),
+        {},
+    )
+    backend_container_ports = {
+        port["containerPort"] for port in backend_container.get("ports", [])
+    }
+    if BACKEND_METRICS_PORT not in backend_container_ports:
+        raise SystemExit(
+            f"rendered backend container ports {sorted(backend_container_ports)} differ from probe ports"
+        )
+    outbox_policy = find(app, "NetworkPolicy", f"{release}-outbox-worker-policy")
+    outbox_ports = {
+        port["port"]
+        for rule in outbox_policy["spec"]["ingress"]
+        for port in rule.get("ports", [])
+    }
+    if OUTBOX_METRICS_PORT not in outbox_ports:
+        raise SystemExit(
+            f"rendered outbox-worker ingress ports {sorted(outbox_ports)} differ from probe ports"
+        )
+    outbox_deployment = find(app, "Deployment", f"{release}-outbox-worker")
+    outbox_container = next(
+        (
+            c
+            for c in outbox_deployment["spec"]["template"]["spec"]["containers"]
+            if c["name"] == "outbox-worker"
+        ),
+        {},
+    )
+    outbox_container_ports = {
+        port["containerPort"] for port in outbox_container.get("ports", [])
+    }
+    if OUTBOX_METRICS_PORT not in outbox_container_ports:
+        raise SystemExit(
+            f"rendered outbox-worker container ports {sorted(outbox_container_ports)} differ from probe ports"
         )
     # The backup workload is rendered with backup.enabled=true; its policy must
     # select the CronJob pod template and admit TCP/443 only as public egress.
@@ -354,7 +398,7 @@ def standin_objects(
             release,
             f"{release}-backend",
             pod_template_labels(app, "Deployment", f"{release}-backend"),
-            tcp=str(BACKEND_PORT),
+            tcp=f"{BACKEND_PORT},{BACKEND_METRICS_PORT}",
         )
         add_pod(
             f"{short}-ws",
@@ -380,6 +424,7 @@ def standin_objects(
             "probe-a",
             f"probe-a-{component}-stand-in",
             pod_template_labels(app_a, "Deployment", f"probe-a-{component}"),
+            tcp=str(OUTBOX_METRICS_PORT) if component == "outbox-worker" else "",
         )
     # Backup CronJob pod template labels (backup.enabled=true in every release).
     add_pod(
@@ -497,6 +542,8 @@ def build_targets(pods: dict[str, Pod], kube_dns_ip: str) -> dict[str, tuple[str
         "a-backend-pod": (pods["a-backend"].ip, BACKEND_PORT),
         "b-backend-pod": (pods["b-backend"].ip, BACKEND_PORT),
         "a-backend-svc": (cluster_ip("probe-a", "a-backend-svc"), BACKEND_PORT),
+        "a-backend-metrics": (pods["a-backend"].ip, BACKEND_METRICS_PORT),
+        "a-outbox-metrics": (pods["a-outbox"].ip, OUTBOX_METRICS_PORT),
         "a-redis-pod": (pods["a-redis"].ip, REDIS_PORT),
         "b-redis-pod": (pods["b-redis"].ip, REDIS_PORT),
         "a-redis-svc": (redis_service["probe-a"], REDIS_PORT),

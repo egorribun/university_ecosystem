@@ -22,6 +22,8 @@ from app.core.database_error_privacy import (
 from app.core.logging import configure_logging, get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncpg
@@ -30,6 +32,7 @@ from prometheus_client import REGISTRY, Counter, Gauge, Histogram
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import aliased
 
+from app.core import observability
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.events import (
@@ -970,8 +973,24 @@ async def main() -> None:
     )
 
     stop_event = asyncio.Event()
+    monitor_stop: Callable[[], Awaitable[None]] | None = None
 
     try:
+        metrics_port = getattr(settings, "outbox_worker_metrics_port", 0)
+        if (
+            isinstance(metrics_port, int)
+            and not isinstance(metrics_port, bool)
+            and metrics_port > 0
+        ):
+            metrics_app = observability.create_metrics_app(
+                title="outbox worker metrics"
+            )
+            monitor_stop = await observability.start_worker_monitoring_server(
+                metrics_app,
+                host=settings.outbox_worker_metrics_host,
+                port=metrics_port,
+            )
+
         async with asyncio.TaskGroup() as tg:
             worker_task = tg.create_task(worker.run_forever())
             tg.create_task(_wait_for_signals(stop_event))
@@ -983,6 +1002,8 @@ async def main() -> None:
             await asyncio.wait([worker_task], timeout=_SHUTDOWN_DRAIN_SECONDS)
             worker_task.cancel()
     finally:
+        if monitor_stop is not None:
+            await monitor_stop()
         await nats_broker.close()
         pid_path.unlink(missing_ok=True)
         heartbeat_path.unlink(missing_ok=True)

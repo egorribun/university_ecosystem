@@ -1,5 +1,7 @@
 # NetworkPolicy — default-deny + per-component allow-lists.
 {{- $internalJWKSURL := printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
+{{- $backendMetricsPort := (.Values.backend.metrics | default dict).port -}}
+{{- $outboxMetricsPort := (.Values.outboxWorker.metrics | default dict).port -}}
 {{- $fileProcessorUsesBackendJWKS := and .Values.fileProcessor.enabled (or (not .Values.fileProcessor.config.jwksURL) (eq .Values.fileProcessor.config.jwksURL $internalJWKSURL)) -}}
 {{- $gatewayUsesExternalJWKS := and (not .Values.internalHttpMTLS.enabled) (has .Values.global.environment (list "staging" "production")) -}}
 #
@@ -21,6 +23,9 @@
 
 {{- if or (eq (len .Values.networkPolicy.dns.namespaceSelector) 0) (eq (len .Values.networkPolicy.dns.podSelector) 0) -}}
   {{- fail "networkPolicy.dns namespaceSelector and podSelector must both identify the cluster DNS pods" -}}
+{{- end -}}
+{{- if or (eq (len (.Values.networkPolicy.prometheus.namespaceSelector | default dict)) 0) (eq (len (.Values.networkPolicy.prometheus.podSelector | default dict)) 0) -}}
+  {{- fail "networkPolicy.prometheus namespaceSelector and podSelector must both identify the Prometheus pods" -}}
 {{- end -}}
 {{- range $cidr := list "10.0.0.0/8" "100.64.0.0/10" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16" -}}
   {{- if not (has $cidr $.Values.networkPolicy.httpsEgress.exceptIPv4CIDRs) -}}
@@ -593,7 +598,8 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.backend.service.port }}
-    # Prometheus scraping from configured Prometheus pods.
+    {{- if not (kindIs "invalid" $backendMetricsPort) }}
+    # Prometheus scraping of the dedicated backend metrics listener only.
     - from:
         - namespaceSelector:
             matchLabels:
@@ -607,7 +613,8 @@ spec:
               {{- end }}
       ports:
         - protocol: TCP
-          port: {{ .Values.backend.service.port }}
+          port: {{ int $backendMetricsPort }}
+    {{- end }}
   egress:
     # PostgreSQL.
     - to:
@@ -889,8 +896,8 @@ spec:
           port: 53
 
 ---
-# Standalone transactional outbox worker: no ingress; only its data plane and
-# observability dependencies are reachable.
+# Standalone transactional outbox worker: Prometheus metrics ingress only when
+# configured; only its data plane and observability dependencies are reachable.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -906,7 +913,25 @@ spec:
   policyTypes:
     - Ingress
     - Egress
+  {{- if and .Values.outboxWorker.enabled (not (kindIs "invalid" $outboxMetricsPort)) }}
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.namespaceSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+          podSelector:
+            matchLabels:
+              {{- range $k, $v := .Values.networkPolicy.prometheus.podSelector }}
+              {{ $k }}: {{ $v | quote }}
+              {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ int $outboxMetricsPort }}
+  {{- else }}
   ingress: []
+  {{- end }}
   egress:
     - to:
         - podSelector:
