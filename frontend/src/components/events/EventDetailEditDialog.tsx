@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { EventEditDialog } from "./EventEditDialog"
 import { useEditConflict } from "@/hooks/useEditConflict"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
 import { draftAsShown, eventFormDraft, type EventFormDraft } from "@/utils/eventDraft"
 import { uploadEventImage } from "@/api/events"
@@ -87,7 +88,7 @@ export function EventDetailEditDialog({
   const openingRef = useRef(0)
   const savingRef = useRef(false)
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     openingRef.current += 1
     savingRef.current = false
     setLoading(false)
@@ -135,6 +136,7 @@ export function EventDetailEditDialog({
     const ownsSession = captureSessionEpoch()
     savingRef.current = true
     setLoading(true)
+    let inUpload = false
     try {
       // Upload image if changed
       let imageUrl = values.image_url
@@ -145,6 +147,7 @@ export function EventDetailEditDialog({
         } else {
           setImageLoading(true)
           let uploadedUrl = ""
+          inUpload = true
           await awaitUpload(
             uploadEventImage(newImage, event.id, uploadSignal),
             uploadSignal,
@@ -152,6 +155,7 @@ export function EventDetailEditDialog({
               uploadedUrl = url
             }
           )
+          inUpload = false
           if (uploadSignal.aborted || !ownsSession() || openingRef.current !== opening) return
           imageUrl = uploadedUrl
           uploadedImageCache.set(newImage, uploadedUrl)
@@ -195,7 +199,7 @@ export function EventDetailEditDialog({
       onSuccess(t("events:card.messages.saveSuccess"))
       if (openingRef.current === opening) handleClose()
     } catch (err) {
-      if (!ownsSession()) return
+      if (!ownsSession() || (inUpload && openingRef.current !== opening)) return
       logError("[EventDetailEditDialog] Save failed:", err)
       // A form opened again meanwhile holds another version than the refused one.
       if (isEditConflict(err) && openingRef.current === opening) conflict.report(opened.version)
