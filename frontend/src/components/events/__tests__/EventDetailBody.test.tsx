@@ -40,22 +40,33 @@ vi.mock("@/components/events/EventAboutEditor", async () => {
   }
 })
 
-vi.mock("@/components/events/EventFileManager", () => ({
-  EventFileManager: ({ event, canEdit, onUpdate, onError, onSuccess }: ChildProps) => (
-    <div data-testid="event-file-manager">
-      <span>{`${event.id}:${String(canEdit)}`}</span>
-      <button type="button" onClick={() => void onUpdate()}>
-        files refresh
-      </button>
-      <button type="button" onClick={() => onError("files error")}>
-        files error
-      </button>
-      <button type="button" onClick={() => onSuccess("files success")}>
-        files success
-      </button>
-    </div>
-  ),
-}))
+vi.mock("@/components/events/EventFileManager", async () => {
+  const { useState } = await import("react")
+  return {
+    EventFileManager: ({ event, canEdit, onUpdate, onError, onSuccess }: ChildProps) => {
+      const [draft, setDraft] = useState("")
+      return (
+        <div data-testid="event-file-manager">
+          <span>{`${event.id}:${String(canEdit)}`}</span>
+          <input
+            aria-label="files draft"
+            value={draft}
+            onChange={(e) => setDraft(e.target.value)}
+          />
+          <button type="button" onClick={() => void onUpdate()}>
+            files refresh
+          </button>
+          <button type="button" onClick={() => onError("files error")}>
+            files error
+          </button>
+          <button type="button" onClick={() => onSuccess("files success")}>
+            files success
+          </button>
+        </div>
+      )
+    },
+  }
+})
 
 import { EventDetailBody } from "@/components/events/EventDetailBody"
 
@@ -147,5 +158,24 @@ describe("EventDetailBody", () => {
 
     rerender(<EventDetailBody {...props} managerOwner="admin-2" />)
     expect(screen.getByLabelText("about draft")).toHaveValue("")
+  })
+
+  it("remounts the file manager when the manager owner changes", () => {
+    const props = {
+      event,
+      language: "en" as const,
+      isAdmin: true,
+      onRefresh: () => Promise.resolve(),
+      onError: vi.fn(),
+      onSuccess: vi.fn(),
+    }
+
+    const { rerender } = render(<EventDetailBody {...props} managerOwner="admin-1" />)
+    const draft = screen.getByLabelText("files draft")
+    fireEvent.change(draft, { target: { value: "Admin 1 file draft" } })
+    expect(draft).toHaveValue("Admin 1 file draft")
+
+    rerender(<EventDetailBody {...props} managerOwner="admin-2" />)
+    expect(screen.getByLabelText("files draft")).toHaveValue("")
   })
 })

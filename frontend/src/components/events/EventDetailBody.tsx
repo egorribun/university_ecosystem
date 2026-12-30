@@ -47,6 +47,7 @@ export function EventDetailBody({
       {/* Files section */}
       <section aria-labelledby="event-files-heading" style={{ scrollMarginTop: "5rem" }}>
         <EventFileManager
+          key={managerOwner}
           event={event}
           canEdit={isAdmin}
           onUpdate={onRefresh}
