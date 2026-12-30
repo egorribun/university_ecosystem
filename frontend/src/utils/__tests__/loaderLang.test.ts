@@ -24,10 +24,16 @@ describe("resolveLoaderLang", () => {
     } catch {
       // private-browsing path; tests cover this explicitly
     }
+    document.cookie = "ue:language=; Max-Age=0; Path=/"
+    Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
   })
 
   afterEach(() => {
+    vi.unstubAllGlobals()
     globalThis.__ssrLangGetter__ = ORIGINAL_GETTER
+    document.cookie = "ue:language=; Max-Age=0; Path=/"
+    Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
+    vi.restoreAllMocks()
   })
 
   // ---------------------------------------------------------------------------
@@ -107,5 +113,60 @@ describe("resolveLoaderLang", () => {
     globalThis.__ssrLangGetter__ = () => "en"
     localStorage.setItem("ue:language", "ru") // would otherwise resolve to "ru"
     expect(resolveLoaderLang()).toBe("en")
+  })
+
+  it("returns 'en' from the ue:language cookie when localStorage is empty or unavailable", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    document.cookie = "ue:language=en; Path=/"
+    expect(resolveLoaderLang()).toBe("en")
+
+    const spy = vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+      throw new Error("Safari private browsing — quota exceeded")
+    })
+    try {
+      expect(resolveLoaderLang()).toBe("en")
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it("returns 'en' from __UE_SELECTED_LANG__ when cookie and localStorage are absent", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    window.__UE_SELECTED_LANG__ = "en"
+    expect(resolveLoaderLang()).toBe("en")
+  })
+
+  it("prefers the ue:language cookie over __UE_SELECTED_LANG__ and localStorage", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    document.cookie = "ue:language=ru; Path=/"
+    window.__UE_SELECTED_LANG__ = "en"
+    localStorage.setItem("ue:language", "en")
+    expect(resolveLoaderLang()).toBe("ru")
+  })
+
+  it("prefers __UE_SELECTED_LANG__ over localStorage when cookie is absent", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    window.__UE_SELECTED_LANG__ = "ru"
+    localStorage.setItem("ue:language", "en")
+    expect(resolveLoaderLang()).toBe("ru")
+  })
+
+  it("falls through to localStorage when cookie and __UE_SELECTED_LANG__ are unsupported", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    document.cookie = "ue:language=fr; Path=/"
+    Reflect.set(window, "__UE_SELECTED_LANG__", "fr")
+    localStorage.setItem("ue:language", "en")
+    expect(resolveLoaderLang()).toBe("en")
+  })
+
+  it("falls through cleanly when document is undefined", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    localStorage.setItem("ue:language", "en")
+    vi.stubGlobal("document", undefined)
+    try {
+      expect(resolveLoaderLang()).toBe("en")
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

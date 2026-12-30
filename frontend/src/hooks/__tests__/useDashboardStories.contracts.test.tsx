@@ -13,6 +13,7 @@ import { etagCache } from "@/api/interceptors/etagCache"
 import {
   createDashboardStoriesQueryKey,
   createDashboardStoriesQueryOptions,
+  prefetchDashboardStories,
   useDashboardStories,
 } from "@/hooks/useDashboardStories"
 import type { StoryItem } from "@/types/Story"
@@ -125,6 +126,21 @@ describe("useDashboardStories contracts", () => {
     const { result } = renderHook(() => useDashboardStories(), { wrapper })
 
     await waitFor(() => expect(result.current.data?.[0]?.id).toBe("en-loader"))
+    expect(mockGet).toHaveBeenCalledWith(
+      "/api/v1/stories",
+      expect.objectContaining({
+        params: { lang: "en" },
+        etagCacheKey: "dashboard:stories:en",
+      })
+    )
+  })
+
+  it("passes the explicit language argument through prefetchDashboardStories", async () => {
+    const client = new QueryClient()
+    mockGet.mockResolvedValueOnce({ status: 200, data: [makeStory("en-prefetch")] })
+
+    await prefetchDashboardStories(client, "en")
+
     expect(mockGet).toHaveBeenCalledWith(
       "/api/v1/stories",
       expect.objectContaining({
