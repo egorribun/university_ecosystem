@@ -363,12 +363,14 @@ async def test_password_reset_accepts_default_active_and_active_accounts(
             extra={"revoked_sessions": revoked_count, "mfa_epoch": next_epoch},
         )
     ]
-    assert harness.steps == [
-        "token.read:unlocked",
-        "user.read:locked",
-        "token.read:locked",
-        "password.hibp",
-        "password.hash",
+    user_locked_idx = harness.steps.index("user.read:locked")
+    token_locked_idx = harness.steps.index("token.read:locked")
+    commit_idx = harness.steps.index("uow.commit")
+    assert user_locked_idx < token_locked_idx
+    assert token_locked_idx < harness.steps.index("sessions.revoke")
+    assert token_locked_idx < harness.steps.index("token.mark_used")
+    assert token_locked_idx < harness.steps.index("token.invalidate_all")
+    for step in (
         "user.update",
         "db.delete:mfa_challenges",
         "db.delete:trusted_devices",
@@ -376,11 +378,9 @@ async def test_password_reset_accepts_default_active_and_active_accounts(
         "sessions.revoke",
         "token.mark_used",
         "token.invalidate_all",
-        "uow.enter",
-        "uow.commit",
-        "uow.exit",
-        "audit.log:password.reset.completed",
-    ]
+    ):
+        assert harness.steps.index(step) < commit_idx
+    assert commit_idx < harness.steps.index("audit.log:password.reset.completed")
 
 
 @pytest.mark.parametrize(

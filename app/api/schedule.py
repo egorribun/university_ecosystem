@@ -98,7 +98,7 @@ async def add_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.ScheduleOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -140,7 +140,7 @@ async def get_my_lessons(
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> list[schemas.MyScheduleOut]:
     """The lessons linked to the signed-in teacher; empty for anyone else."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     response.headers["Cache-Control"] = "private, no-store"
     return [
         schemas.MyScheduleOut.model_validate(
@@ -173,7 +173,7 @@ async def get_teacher_accounts(
 
     An administrator gets every active teacher, a teacher only themselves.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -223,7 +223,7 @@ async def add_teacher_link(
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.TeacherLinkOut:
     """Link every unlinked lesson that carries a teacher name to one account."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     actor_id, tenant_id = user.id, user.tenant_id
     try:
         linked = await link_teacher_name(
@@ -272,7 +272,7 @@ async def get_schedule(
     if_none_match: str | None = Header(default=None),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> list[schemas.ScheduleOut] | Response:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     _get_vary_helper()(response, *_SCHEDULE_VARY_HEADERS)
     response.headers["Content-Language"] = locale
     _set_schedule_cache_headers(response)
@@ -345,7 +345,7 @@ async def update_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.ScheduleOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -391,7 +391,7 @@ async def delete_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)

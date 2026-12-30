@@ -400,7 +400,7 @@ async def _collect_notifications(
     for keyword argument".
     """
 
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     response.headers["Content-Language"] = locale or ""
     _ensure_vary_header(response, "Accept-Language")
     response.headers["Cache-Control"] = "no-store, max-age=0"
@@ -502,7 +502,7 @@ async def mark_read_single(
     db: FromDishka[AsyncDatabaseSession],
     user: User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     notif = (
         await db.execute(select(Notification).where(Notification.id == notif_id))
     ).scalar_one_or_none()
@@ -549,7 +549,7 @@ async def delete_notification(
     db: FromDishka[AsyncDatabaseSession],
     user: User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     notif = (
         await db.execute(select(Notification).where(Notification.id == notif_id))
     ).scalar_one_or_none()
@@ -594,7 +594,7 @@ async def check_schedule_and_generate(
     lookahead_minutes: int = Query(15, ge=1, le=180),
     user: User = Depends(get_current_user_from_dishka),
 ) -> NotificationsListOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     if not user.group_id:
         return await _collect_notifications(
             request=request, response=response, db=db, user=user, limit=20, cursor=None

@@ -110,7 +110,7 @@ def _fresh_private_event_endpoint(
         body = encoded.encode("utf-8")
         digest = hashlib.sha256(body).hexdigest()
         request: Request = kwargs["request"]
-        locale = resolve_locale(request=request, user=kwargs.get("user"))
+        locale = resolve_locale(request=request)
         if_none_match = kwargs.get("if_none_match") or request.headers.get(
             "if-none-match"
         )
@@ -212,7 +212,7 @@ async def create_event(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.EventOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -282,7 +282,7 @@ async def all_events(
 
     Omitting order preserves legacy ASC dates and rank-first search results.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     try:
         payload = await events.get_events(
@@ -337,7 +337,7 @@ async def attend(
 
     Requires student role.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     if user.role in ("admin", "teacher"):
         raise_forbidden(locale, "errors.events.registration_forbidden")
     event = await db.get(models.Event, data.event_id)
@@ -363,7 +363,7 @@ async def unregister_event(
     events: FromDishka[EventService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         return await events.unregister_attendance(data, user_id=user.id)
     except ValueError:
@@ -394,7 +394,7 @@ async def my_events_page(
     upcoming_after: datetime | None = Query(None),
     if_none_match: str | None = Header(default=None),
 ) -> schemas.PaginatedEvents | Response | Any:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     if (date_range is None) != (date_anchor is None):
         raise HTTPException(
             status_code=422, detail="date_range requires a campus-local date_anchor"
@@ -494,7 +494,7 @@ async def my_events(
     user: models.User = Depends(get_current_user_from_dishka),
     if_none_match: str | None = Header(default=None),
 ) -> list[schemas.EventOut] | Response | Any:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         return await events.get_my_events(user_id=user.id, locale=locale)
     except MyEventsPaginationRequired as exc:
@@ -560,7 +560,7 @@ async def upload_event_file(
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> models.EventFile:
     _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     event = await db.get(models.Event, event_id)
     ensure_exists(event, "events", locale)
     assert event is not None  # noqa: S101
@@ -715,7 +715,7 @@ async def download_event_file(
     """Download an event file after checking the event's view permission."""
 
     _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         private_attachment_storage_key("event", event_id, filename)
     except ValueError:
@@ -767,7 +767,7 @@ async def upload_event_image(
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, str]:
     _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     # Deny unlinked anonymous file uploads to prevent Storage DoS
     event = await db.get(models.Event, event_id)
@@ -823,7 +823,7 @@ async def update_event(
     if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.EventOut:
     ev_id = _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     q = await db.get(models.Event, event_id)
     ensure_exists(q, "events", locale)
     assert q is not None  # noqa: S101
@@ -905,7 +905,7 @@ async def delete_event(
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
     _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     # Replaced require_owner_or_admin with
     # SpiceDB ReBAC check to stay consistent with update_event. Users whose
@@ -947,7 +947,7 @@ async def get_event(
     if_none_match: str | None = Header(default=None),
 ) -> schemas.EventOut | Response | Any:
     _validate_id_type(event_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     payload = await events.get_event_detail(event_id, user.id, locale=locale)
     if not payload:
@@ -985,7 +985,7 @@ async def get_my_event_ticket(
     user: models.User = Depends(get_current_user_from_dishka),
     if_none_match: str | None = Header(default=None),
 ) -> schemas.EventTicketOut | Response | Any:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     ticket = await events.get_attendance_ticket(event_id, user.id)
     if ticket is None:
         raise_not_found("events", locale, exact_key="errors.events.ticket_not_found")
@@ -1002,7 +1002,7 @@ async def delete_event_file(
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
     _validate_id_type(file_id, request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     ef = await db.get(models.EventFile, file_id)
     if not ef:
         raise_not_found("events", locale, exact_key="errors.events.file_not_found")

@@ -76,7 +76,6 @@ def translate(
     *,
     locale: str | None = None,
     request: Any = None,
-    user: Any = None,
     default: str | None = None,
     **kwargs: Any,
 ) -> str:
@@ -89,7 +88,7 @@ def translate(
 
     from .core import DEFAULT_LOCALE, resolve_locale
 
-    resolved = resolve_locale(locale=locale, request=request, user=user)
+    resolved = resolve_locale(locale=locale, request=request)
     entry = TRANSLATIONS.get(translation_key)
 
     text: str | None = None

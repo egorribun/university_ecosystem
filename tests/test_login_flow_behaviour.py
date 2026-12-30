@@ -244,7 +244,7 @@ async def test_perform_login_propagates_locales_defaults_and_persists_known_devi
 
 
 @pytest.mark.asyncio
-async def test_perform_login_prefers_user_locale_for_mfa_and_returns_challenge(
+async def test_perform_login_uses_request_locale_for_mfa_and_returns_challenge(
     db_session: AsyncSession,
 ) -> None:
     user = await _create_user(db_session, preferred_locale="ru")
@@ -274,7 +274,7 @@ async def test_perform_login_prefers_user_locale_for_mfa_and_returns_challenge(
 
     assert result == pending
     assert validator.calls[0]["locale"] == "en"
-    assert mfa_coord.challenge_calls[0]["locale"] == "ru"
+    assert mfa_coord.challenge_calls[0]["locale"] == "en"
     assert mfa_coord.challenge_calls[0]["trust_device"] is True
     assert session_manager.calls == []
 

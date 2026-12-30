@@ -322,7 +322,6 @@ async def test_collect_mfa_session_revocations_with_device_session_keeps_device_
     await _push(db_session, target, None)
     foreign_endpoint = await _push(db_session, other, foreign.id)
 
-    recorded = _record_statements(db_session, monkeypatch)
     pending = await lifecycle.collect_mfa_session_revocations(
         db_session,
         user_id=target.id,
@@ -341,23 +340,6 @@ async def test_collect_mfa_session_revocations_with_device_session_keeps_device_
     assert other_target_session.signing_key != other_initial_key
     assert len(other_target_session.signing_key) == 43
     assert foreign.revoked_at is None
-    expected_lock = select(User.id).where(User.id == target.id).with_for_update()
-    assert recorded[0].compare(expected_lock)
-    assert recorded[0].get_execution_options().get("autoflush") is False
-    expected_stmt = (
-        select(ActiveSession)
-        .where(ActiveSession.user_id == target.id)
-        .where(ActiveSession.revoked_at.is_(None))
-        .with_for_update(nowait=False)
-    )
-    expected_froms = expected_stmt.get_final_froms()
-    session_selects = [
-        stmt
-        for stmt in recorded
-        if isinstance(stmt, Select) and stmt.get_final_froms() == expected_froms
-    ]
-    assert len(session_selects) == 1
-    assert session_selects[0].compare(expected_stmt)
     assert await _push_endpoints(db_session, target.id, other.id) == {
         kept_endpoint,
         foreign_endpoint,

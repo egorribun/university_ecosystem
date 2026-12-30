@@ -59,8 +59,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         DateTime(timezone=True), nullable=True, index=True
     )
     # Language of this account's mails and pushes, "ru" or "en". NULL until a
-    # sign-in or a switch on the site names one. Not called ``language``:
-    # resolve_locale reads that attribute ahead of the request's own header.
+    # sign-in or a switch on the site names one.
     notification_language: Mapped[str | None] = mapped_column(String(), nullable=True)
 
     __table_args__ = (

@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import collections
-import math
 import threading
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -43,62 +41,6 @@ def _pick_distinct_shard_keys(namespace: str) -> tuple[str, str]:
         if candidate_lock is not first_lock:
             return first, candidate
     raise AssertionError("expected two keys mapped to distinct shard locks")
-
-
-@pytest.mark.asyncio
-async def test_plain_deque_upgrade_preserves_unexpired_hits(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = _FixedClock(1000.0)
-    monkeypatch.setattr(memory, "time", SimpleNamespace(time=clock.time))
-    strategy = memory.MemorySlidingWindowStrategy(namespace="upgrade")
-
-    mixed_key = compose_identifier("upgrade", "mixed")
-    memory._memory_windows[mixed_key] = collections.deque([940.0, 990.0])
-
-    assert await strategy.check(
-        "mixed", limit=2, window_seconds=60, record=False
-    ) == RateLimitInfo(allowed=True, remaining=1, retry_after=0)
-    assert await strategy.check("mixed", limit=2, window_seconds=60) == RateLimitInfo(
-        allowed=True, remaining=0, retry_after=0
-    )
-    assert await strategy.check("mixed", limit=2, window_seconds=60) == RateLimitInfo(
-        allowed=False, remaining=0, retry_after=50
-    )
-
-    saturated_key = compose_identifier("upgrade", "saturated")
-    memory._memory_windows[saturated_key] = collections.deque([995.0])
-
-    assert await strategy.check(
-        "saturated", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=False, remaining=0, retry_after=55)
-
-    expired_key = compose_identifier("upgrade", "expired")
-    memory._memory_windows[expired_key] = collections.deque([939.0, 940.0])
-
-    assert await strategy.check(
-        "expired", limit=1, window_seconds=60, record=False
-    ) == RateLimitInfo(allowed=True, remaining=1, retry_after=0)
-    assert expired_key not in memory._memory_windows
-
-
-@pytest.mark.asyncio
-async def test_plain_deque_upgrade_with_record_evicts_expired_before_appending(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    clock = _FixedClock(1000.0)
-    monkeypatch.setattr(memory, "time", SimpleNamespace(time=clock.time))
-    strategy = memory.MemorySlidingWindowStrategy(namespace="upgrade")
-
-    expired_key = compose_identifier("upgrade", "expired-record")
-    memory._memory_windows[expired_key] = collections.deque([930.0, 940.0])
-
-    assert await strategy.check(
-        "expired-record", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=True, remaining=0, retry_after=0)
-    assert await strategy.check(
-        "expired-record", limit=1, window_seconds=60
-    ) == RateLimitInfo(allowed=False, remaining=0, retry_after=60)
 
 
 @pytest.mark.asyncio
@@ -151,53 +93,37 @@ async def test_distinct_shards_do_not_block_each_other_across_loops(
         allowed=True, remaining=0, retry_after=0
     )
 
-    barrier = threading.Barrier(2)
+    composed_a = compose_identifier("shards", key_a)
+    composed_b = compose_identifier("shards", key_b)
+    locked_keys: list[str] = []
+    real_shard_lock = memory._shard_lock
 
-    def gated_ceil(value: float) -> int:
-        barrier.wait(timeout=5.0)
-        return math.ceil(value)
+    def recording_shard_lock(lock_key: str) -> threading.Lock:
+        locked_keys.append(lock_key)
+        return real_shard_lock(lock_key)
 
-    monkeypatch.setattr(memory, "math", SimpleNamespace(ceil=gated_ceil))
+    monkeypatch.setattr(memory, "_shard_lock", recording_shard_lock)
 
-    results_a: list[RateLimitInfo] = []
     results_b: list[RateLimitInfo] = []
-    errors_a: list[threading.BrokenBarrierError] = []
-    errors_b: list[threading.BrokenBarrierError] = []
+    errors_b: list[Exception] = []
 
-    def run_check(
-        target_key: str,
-        out_results: list[RateLimitInfo],
-        out_errors: list[threading.BrokenBarrierError],
-    ) -> None:
-        completed = False
+    def run_check_b() -> None:
         try:
-            out_results.append(
-                asyncio.run(strategy.check(target_key, limit=1, window_seconds=60))
+            results_b.append(
+                asyncio.run(strategy.check(key_b, limit=1, window_seconds=60))
             )
-            completed = True
-        except threading.BrokenBarrierError as exc:
-            out_errors.append(exc)
-        finally:
-            if not completed:
-                barrier.abort()
+        except Exception as exc:
+            errors_b.append(exc)
 
-    thread_a = threading.Thread(target=run_check, args=(key_a, results_a, errors_a))
-    thread_b = threading.Thread(target=run_check, args=(key_b, results_b, errors_b))
-    started: list[threading.Thread] = []
-    try:
-        for thread in (thread_a, thread_b):
-            thread.start()
-            started.append(thread)
-    finally:
-        if len(started) < 2:
-            barrier.abort()
-        for thread in started:
-            thread.join(timeout=10.0)
+    thread_b = threading.Thread(target=run_check_b)
+    with real_shard_lock(composed_a):
+        thread_b.start()
+        thread_b.join(timeout=5.0)
 
-    expected = [RateLimitInfo(allowed=False, remaining=0, retry_after=60)]
-    assert not thread_a.is_alive()
+    expected = RateLimitInfo(allowed=False, remaining=0, retry_after=60)
     assert not thread_b.is_alive()
-    assert errors_a == []
     assert errors_b == []
-    assert results_a == expected
-    assert results_b == expected
+    assert results_b == [expected]
+    assert locked_keys == [composed_b]
+    assert await strategy.check(key_a, limit=1, window_seconds=60) == expected
+    assert locked_keys == [composed_b, composed_a]

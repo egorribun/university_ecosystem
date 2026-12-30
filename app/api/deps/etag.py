@@ -121,7 +121,7 @@ def cached_endpoint(
             # 1. Resolve Locale
             # Attempt to extract user from kwargs if injected by Depends(get_current_user)
             user = kwargs.get("user")
-            locale = resolve_locale(request=request, user=user)
+            locale = resolve_locale(request=request)
 
             # Extract manually passed headers if the endpoint signature defined them
             if_none_match = kwargs.get("if_none_match") or request.headers.get(

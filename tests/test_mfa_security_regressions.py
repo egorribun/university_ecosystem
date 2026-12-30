@@ -1586,7 +1586,7 @@ async def test_email_factor_start_commits_and_returns_delivery_contract() -> Non
             user=user,  # type: ignore[arg-type]
         )
 
-    resolve_locale.assert_called_once_with(request=request, user=user)
+    resolve_locale.assert_called_once_with(request=request)
     extract_fingerprint.assert_called_once_with(request)
     assert email_service.issue.await_args.kwargs["session_identifier"] == str(
         session.id

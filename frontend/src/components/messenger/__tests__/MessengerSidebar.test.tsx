@@ -157,8 +157,8 @@ describe("MessengerSidebar", () => {
       { wrapper }
     )
 
-    // --msg-sidebar-active is the active row's background (blue-50 in the light
-    // theme); used as a foreground it left the new-chat icon at ~1.15:1.
+    // --primary-subtle-bg (bg-brand-subtle-bg) is the active row's background;
+    // used as a foreground it left the new-chat icon at ~1.15:1.
     // tokenContrast.test.ts proves the brand pair in both themes.
     const newChat = screen.getByRole("button", { name: "messenger:newChat" })
     expect(newChat).not.toBeDisabled()

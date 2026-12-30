@@ -72,22 +72,20 @@ def test_resolve_locale_prefers_explicit_locale_over_all_other_sources() -> None
         query="lang=en",
         headers=[(b"accept-language", b"en")],
     )
-    user = SimpleNamespace(preferred_locale="en")
 
-    assert resolve_locale("ru-RU", request=request, user=user, default="en") == "ru"
+    assert resolve_locale("ru-RU", request=request, default="en") == "ru"
 
 
 @pytest.mark.parametrize("param", ["lang", "locale", "language"])
-def test_resolve_locale_reads_supported_query_params_before_user_and_headers(
+def test_resolve_locale_reads_supported_query_params_before_headers(
     param: str,
 ) -> None:
     request = _request(
         query=f"{param}=ru-RU",
         headers=[(b"accept-language", b"en")],
     )
-    user = SimpleNamespace(preferred_locale="en")
 
-    assert resolve_locale(request=request, user=user, default="en") == "ru"
+    assert resolve_locale(request=request, default="en") == "ru"
 
 
 def test_resolve_locale_falls_through_invalid_query_param_and_missing_query_params() -> (
@@ -97,48 +95,10 @@ def test_resolve_locale_falls_through_invalid_query_param_and_missing_query_para
         query="lang=de",
         headers=[(b"accept-language", b"en")],
     )
-    user = SimpleNamespace(preferred_language="ru")
-    assert resolve_locale(request=request_with_unknown, user=user) == "ru"
+    assert resolve_locale(request=request_with_unknown) == "en"
 
     adapter = SimpleNamespace(headers=Headers({"Accept-Language": "ru"}))
     assert resolve_locale(request=adapter, default="en") == "ru"
-
-
-def test_resolve_locale_respects_user_attribute_precedence() -> None:
-    assert (
-        resolve_locale(
-            user=SimpleNamespace(
-                preferred_locale="ru",
-                preferred_language="en",
-                locale="en",
-                language="en",
-            )
-        )
-        == "ru"
-    )
-    assert (
-        resolve_locale(
-            user=SimpleNamespace(
-                preferred_locale="de",
-                preferred_language="ru",
-                locale="en",
-                language="en",
-            )
-        )
-        == "ru"
-    )
-    assert (
-        resolve_locale(
-            user=SimpleNamespace(
-                preferred_locale=None,
-                preferred_language=None,
-                locale="ru",
-                language="en",
-            )
-        )
-        == "ru"
-    )
-    assert resolve_locale(user=SimpleNamespace(language="ru")) == "ru"
 
 
 def test_resolve_locale_accept_language_parsing_boundaries() -> None:

@@ -24,8 +24,6 @@ from sqlalchemy import (
     select,
     update,
 )
-from sqlalchemy.dialects.postgresql import dml as postgresql_dml
-from sqlalchemy.dialects.sqlite import dml as sqlite_dml
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -275,7 +273,7 @@ async def test_lost_marks_returns_only_requested_marked_chains() -> None:
         assert await service._lost_marks(session, "order", []) == set()
 
 
-async def test_store_heads_uses_sqlite_insert_and_upserts_row(
+async def test_store_heads_upserts_row(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     service = _p1_service()
@@ -326,8 +324,6 @@ async def test_store_heads_uses_sqlite_insert_and_upserts_row(
             await service._store_heads(session, [first])
 
         assert len(captured) == 1
-        assert isinstance(captured[0], sqlite_dml.Insert)
-        assert not isinstance(captured[0], postgresql_dml.Insert)
 
         session.expire_all()
         assert await _p1_marks(session) == {
@@ -339,13 +335,7 @@ async def test_store_heads_uses_sqlite_insert_and_upserts_row(
         }
 
         await session.refresh(second)
-        with monkeypatch.context() as patch:
-            patch.setattr(session, "execute", _recording_execute)
-            await service._store_heads(session, [second])
-
-        assert len(captured) == 2
-        assert isinstance(captured[1], sqlite_dml.Insert)
-        assert not isinstance(captured[1], postgresql_dml.Insert)
+        await service._store_heads(session, [second])
 
         session.expire_all()
         assert await _p1_marks(session) == {

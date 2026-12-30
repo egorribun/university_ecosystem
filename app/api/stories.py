@@ -90,7 +90,7 @@ async def list_all_stories(
     offset: int = Query(0, ge=0, le=100_000),
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> list[schemas.StoryOut]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     response.headers["Cache-Control"] = "private, no-store"
     return await service.list_all_stories(locale, offset=offset, limit=limit)
 
@@ -109,7 +109,7 @@ async def create_story(
     service: FromDishka[StoryService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.StoryOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         record = await service.create_story(data, created_by=user.id)
     except InvalidStoryPeriod:
@@ -146,7 +146,7 @@ async def update_story(
     data: schemas.StoryUpdate | None = Body(default=None),
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.StoryOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     try:
         updated = await service.update_story(story_id, data or schemas.StoryUpdate())
@@ -185,7 +185,7 @@ async def delete_story(
     service: FromDishka[StoryService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     deleted = await service.delete_story(story_id)
     if not deleted:
@@ -209,7 +209,7 @@ async def upload_story_cover(
     request: Request,
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     data = await validate_image_upload(file, locale=locale)
     await scan_for_malware(
         data,

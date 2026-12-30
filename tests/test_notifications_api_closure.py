@@ -1092,8 +1092,8 @@ async def test_a_statement_text_does_not_make_a_failure_a_missing_column(
 
 @pytest.mark.parametrize(
     ("preference", "header", "locale"),
-    [(None, "en", "en"), ("en", "ru", "en"), ("ru", "en", "ru")],
-    ids=["header", "preference-over-header", "preference-russian"],
+    [(None, "en", "en"), ("en", "ru", "ru"), ("ru", "en", "en")],
+    ids=["header", "header-ru-over-user", "header-en-over-user"],
 )
 async def test_the_page_is_written_in_the_readers_language(
     stored, preference, header, locale

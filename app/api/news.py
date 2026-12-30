@@ -106,7 +106,7 @@ async def create_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.NewsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         record = await service.create_news(data, locale=locale, owner_user_id=user.id)
     except NewsImageOwnershipError:
@@ -146,7 +146,7 @@ async def news_list(
 
     Returns news ordered by creation date (newest first).
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     normalized_locale = _normalized_cache_locale(locale)
 
     try:
@@ -188,7 +188,7 @@ async def get_news(
 
     Returns 404 if not found.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     # Subqueries for counts
     likes_sub = (
@@ -256,7 +256,7 @@ async def update_news(
     user: models.User = Depends(get_current_admin_user_from_dishka),
     if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.NewsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     try:
         updated = await service.update_news(
@@ -294,7 +294,7 @@ async def delete_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     deleted = await service.delete_news(id)
     if not deleted:
@@ -317,7 +317,7 @@ async def like_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale)
@@ -344,7 +344,7 @@ async def comment_on_news(
     content: str = Body(..., embed=True),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> schemas.NewsCommentOut | dict[str, Any]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale)
@@ -404,7 +404,7 @@ async def get_news_interact(
     ] = None,
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
 ) -> schemas.NewsInteractionsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     cursor_key = None
     if cursor is not None:
         if offset:
@@ -462,7 +462,7 @@ async def update_comment(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> schemas.NewsCommentOut | dict[str, Any]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     if not data.content.strip():
         raise_validation_error("errors.validation.required", locale)
     try:
@@ -490,7 +490,7 @@ async def delete_comment(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         try:
             await service.delete_comment(comment_id, user.id, is_admin=False)
@@ -538,7 +538,7 @@ async def upload_news_image(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     data = await validate_image_upload(file, locale=locale)
     await scan_for_malware(
         data,

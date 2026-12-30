@@ -230,7 +230,7 @@ class UserProfileService:
         if payload.get("role") in UNASSIGNABLE_ROLES:
             raise_validation_error(
                 "errors.users.role_not_assignable",
-                resolve_locale(request=request, user=current_user),
+                resolve_locale(request=request),
             )
 
         # Fetch ORM user WITH child relations eager-loaded + row-locked
@@ -254,7 +254,7 @@ class UserProfileService:
         ):
             raise_validation_error(
                 "errors.users.admin_role_change_forbidden",
-                resolve_locale(request=request, user=current_user),
+                resolve_locale(request=request),
             )
         email_changed = "email" in payload and payload["email"] != db_user.email
 
@@ -313,7 +313,7 @@ class UserProfileService:
 
         async with self.uow:
             if reset_requested:
-                target_locale = resolve_locale(request=request, user=updated_user)
+                target_locale = resolve_locale(request=request)
                 # Both languages are stored: the request above is the
                 # administrator's and says nothing about what the owner reads.
                 titles = {

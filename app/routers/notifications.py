@@ -406,7 +406,7 @@ async def subscribe(
 ) -> PushSubscriptionOut:
     caller_id = user.id
     sign_in_id = current_sign_in_id(request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     client_host = resolve_client_ip(request) if request.client else None
     try:
         await enforce_rate_limit(
@@ -627,7 +627,7 @@ async def update_subscription_topics(
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> PushSubscriptionOut | Response:
     caller_id = user.id
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     client_host = resolve_client_ip(request) if request.client else None
     try:
         await enforce_rate_limit(
@@ -742,7 +742,7 @@ async def unsubscribe(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     endpoint = payload.endpoint.strip()
     if not endpoint:
         raise HTTPException(
@@ -859,7 +859,7 @@ async def send_test(
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
     payload: PushTestRequest | None = None,
 ) -> SendTestResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     vapid_ready = bool(settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY)
     allow_missing_credentials = str(settings.environment).lower() in {
@@ -1044,7 +1044,7 @@ async def admin_get_user_topics(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> AdminUserTopicsResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     target = (
         await db.execute(
             select(User)
@@ -1083,7 +1083,7 @@ async def admin_update_user_topics(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> AdminUserTopicsResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     target = (
         await db.execute(
             select(User)
@@ -1127,7 +1127,7 @@ async def announce_platform_release(
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> ReleaseAnnouncementResponse:
     """Announce a released platform version once to every active user."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         await enforce_rate_limit(
             strategy=get_default_strategy(),

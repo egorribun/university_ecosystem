@@ -346,7 +346,7 @@ async def upload_avatar(
     user: UserAuthDTO = Depends(deps.get_current_user_auth_dto),
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     data = await validate_image_upload(file, locale=locale)
     await scan_for_malware(
         data,
@@ -400,7 +400,7 @@ async def create_user(
             status_code=400, detail=password_rejected_detail(str(exc), exc)
         ) from exc
     except ValueError as exc:
-        locale = resolve_locale(request=request, user=user)
+        locale = resolve_locale(request=request)
         logger.debug("Admin create_user validation failed: %s", exc)
         raise_http_error(400, "errors.users.create_failed", locale)
     # Best-effort SpiceDB group sync after the create commit.

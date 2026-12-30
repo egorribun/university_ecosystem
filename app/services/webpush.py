@@ -40,7 +40,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.chat_notification_keys import CHAT_MESSAGE_NOTIFICATION_TYPE
 from app.core.config import settings
 from app.core.database import async_session
-from app.core.localization import resolve_locale, translate
+from app.core.localization import DEFAULT_LOCALE, translate
 from app.core.logging import get_logger
 from app.core.ssrf import (
     is_blocked_ip,
@@ -824,9 +824,7 @@ def _webpush_replacement_header(
 
 
 def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
-    user = getattr(sub, "user", None)
-    locale = resolve_locale(user=user)
-    normalized_payload, meta = _normalize_payload(data, locale=locale)
+    normalized_payload, meta = _normalize_payload(data, locale=DEFAULT_LOCALE)
     ttl = _resolve_ttl(meta)
     headers: dict[str, str | int | float] = {"TTL": str(ttl)}
     urgency = meta.get("urgency")

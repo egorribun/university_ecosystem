@@ -158,7 +158,11 @@ async def test_events_list_route_answers_400_for_a_repository_cursor_error(
     install_dishka_override(app, EventService=service)
     app.dependency_overrides[get_current_user] = lambda: user
 
-    response = await async_client.get("/events", params={"cursor": "1:abc"})
+    response = await async_client.get(
+        "/events",
+        params={"cursor": "1:abc"},
+        headers={"Accept-Language": locale},
+    )
 
     assert response.status_code == 400, response.text
     assert response.json()["detail"] == detail

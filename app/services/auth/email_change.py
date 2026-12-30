@@ -47,7 +47,7 @@ async def confirm_email_change_locked(
     request: Request,
 ) -> models.User:
     """Confirm a pending email change with User -> Token lock order and DB-first flush."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     token_hash = _hash_token(token)
     now = datetime.now(UTC)
 
