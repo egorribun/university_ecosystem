@@ -72,6 +72,7 @@ export function EventEditDialog({
   const titleId = useId()
   const descriptionId = useId()
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const imageLoadingRef = useRef(imageLoading)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const submittedCheckRef = useRef<Promise<File | null> | null>(null)
   const openSessionRef = useRef(0)
@@ -97,20 +98,28 @@ export function EventEditDialog({
   }, [])
 
   useEffect(() => {
+    imageLoadingRef.current = imageLoading
+  }, [imageLoading])
+
+  useEffect(() => {
     if (!open) {
       openSessionRef.current += 1
+      if (imageLoadingRef.current) cancelUpload()
+      else uploadAbortRef.current = null
       setPendingSaveAction(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
       submittedCheckRef.current = null
     }
-  }, [open])
+  }, [open, cancelUpload])
 
   useEffect(
     () => () => {
       openSessionRef.current += 1
+      if (imageLoadingRef.current) cancelUpload()
+      else uploadAbortRef.current = null
     },
-    []
+    [cancelUpload]
   )
 
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
