@@ -92,14 +92,14 @@ def login_service(
         session_manager=session_manager,
         db_session=mock_db,
     )
-    # Mock result chaining globally for this service's repo
-    ls.repo.db.execute.return_value = MagicMock()
-    ls.repo.db.add = MagicMock()
-    ls.repo.db.execute.return_value.scalars.return_value = MagicMock()
-    ls.repo.db.execute.return_value.scalars.return_value.first.return_value = None
-    ls.repo.db.execute.return_value.scalars.return_value.all.return_value = []
+    # Mock result chaining globally for the auth repository
+    mock_db.db.execute.return_value = MagicMock()
+    mock_db.db.add = MagicMock()
+    mock_db.db.execute.return_value.scalars.return_value = MagicMock()
+    mock_db.db.execute.return_value.scalars.return_value.first.return_value = None
+    mock_db.db.execute.return_value.scalars.return_value.all.return_value = []
     # Service now uses AuthRepository methods instead of raw queries
-    ls.repo.has_active_mfa.return_value = False
+    mock_db.has_active_mfa.return_value = False
     return ls
 
 

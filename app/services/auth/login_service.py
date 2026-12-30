@@ -39,9 +39,6 @@ class LoginService:
         self.session_manager = session_manager
         self.db = db_session
 
-        # Expose the repository for narrow compatibility with direct callers.
-        self.repo = self.mfa_coord.repo
-
     async def perform_login(
         self,
         email: str,
