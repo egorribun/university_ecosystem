@@ -7,7 +7,7 @@ import io
 import uuid
 from collections.abc import Buffer, Mapping
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 import requests
@@ -80,37 +80,16 @@ def _make_subscription(user_id: uuid.UUID | None) -> PushSubscription:
     )
 
 
-def test_deadline_response_forwards_positional_arguments(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    monkeypatch.setattr(webpush.time, "monotonic", lambda: 100.0)
-    sock = _FakeSocket(_HEAD_RESPONSE)
-    token = webpush._send_deadline.set(webpush._SendDeadline(110.0))
-    response: webpush._DeadlineResponse | None = None
-    try:
-        response = webpush._DeadlineResponse(cast("socket.socket", sock), 1, "HEAD")
-        assert response.debuglevel == 1
-        assert len(sock.streams) == 2
-        assert sock.streams[0].closed is True
-        assert sock.streams[1].closed is False
-        response.begin()
-        assert response.status == 200
-        assert response.length == 0
-        assert response.read() == b""
-    finally:
-        if response is not None:
-            response.close()
-        webpush._send_deadline.reset(token)
-
-    captured = capsys.readouterr()
-    assert "reply:" in captured.out
-    assert sock.timeouts
-    assert all(timeout == 10.0 for timeout in sock.timeouts)
-    assert sock.streams[1].closed is True
-
-
-def test_deadline_response_forwards_keyword_arguments(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+@pytest.mark.parametrize(
+    ("args", "kwargs"),
+    [((1, "HEAD"), {}), ((), {"debuglevel": 1, "method": "HEAD"})],
+    ids=["positional", "keyword"],
+)
+def test_deadline_response_forwards_its_arguments(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    args: tuple[Any, ...],
+    kwargs: dict[str, Any],
 ) -> None:
     monkeypatch.setattr(webpush.time, "monotonic", lambda: 100.0)
     sock = _FakeSocket(_HEAD_RESPONSE)
@@ -118,9 +97,7 @@ def test_deadline_response_forwards_keyword_arguments(
     response: webpush._DeadlineResponse | None = None
     try:
         response = webpush._DeadlineResponse(
-            cast("socket.socket", sock),
-            debuglevel=1,
-            method="HEAD",
+            cast("socket.socket", sock), *args, **kwargs
         )
         assert response.debuglevel == 1
         assert len(sock.streams) == 2

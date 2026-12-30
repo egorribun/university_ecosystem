@@ -85,82 +85,15 @@ async def _create_session(db_session: AsyncSession, user: User) -> ActiveSession
     return session
 
 
-async def test_locked_reread_hides_lock_when_challenge_moves_to_another_user(
+@pytest.mark.parametrize("moves_to", ["user", "session"])
+async def test_locked_reread_hides_lock_when_challenge_moves_elsewhere(
     db_session: AsyncSession,
     user_factory: _UserFactory,
     monkeypatch: pytest.MonkeyPatch,
+    moves_to: str,
 ) -> None:
     user = await user_factory()
     other_user = await user_factory()
-    session = await _create_session(db_session, user)
-    issued = await issue_challenge(
-        db_session,
-        user_id=user.id,
-        session_id=session.id,
-        challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
-        flow="login",
-        session_identifier=_LOGIN_SESSION_ID,
-        client_fingerprint=_CLIENT_FINGERPRINT,
-        method=MFA_METHOD_TOTP,
-    )
-    reassigned_digest = _token_digest_for_user(issued, other_user.id)
-    original_execute = db_session.execute
-    change_applied = False
-
-    async def reassign_before_lock(
-        statement: Executable, *args: object, **kwargs: object
-    ) -> object:
-        nonlocal change_applied
-        result = await original_execute(statement, *args, **kwargs)
-        descriptions = getattr(statement, "column_descriptions", ())
-        if (
-            not change_applied
-            and descriptions
-            and descriptions[0].get("entity") is User
-        ):
-            change_applied = True
-            await original_execute(
-                update(MfaChallenge)
-                .where(MfaChallenge.id == issued.id)
-                .values(
-                    user_id=other_user.id,
-                    token_digest=reassigned_digest,
-                    locked_at=datetime.now(UTC),
-                    state=ChallengeState.LOCKED,
-                )
-                .execution_options(synchronize_session=False)
-            )
-        return result
-
-    monkeypatch.setattr(db_session, "execute", reassign_before_lock)
-
-    with pytest.raises(HTTPException) as exc_info:
-        await consume_challenge(
-            db_session,
-            challenge_token=issued.challenge_token,
-            challenge_type=CHALLENGE_TYPE_TOTP_AUTH,
-            user_id=user.id,
-            session_id=session.id,
-            client_fingerprint=_CLIENT_FINGERPRINT,
-            login_session_identifier=_LOGIN_SESSION_ID,
-            locale="ru",
-        )
-
-    assert change_applied is True
-    assert exc_info.value.status_code == 400
-    assert exc_info.value.detail == _INVALID_RU
-    await db_session.refresh(issued.challenge)
-    assert issued.challenge.user_id == other_user.id
-    assert issued.challenge.state == ChallengeState.LOCKED
-    assert issued.challenge.consumed_at is None
-
-
-async def test_locked_reread_hides_lock_when_challenge_moves_to_another_session(
-    db_session: AsyncSession,
-    user_factory: _UserFactory,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    user = await user_factory()
     session = await _create_session(db_session, user)
     other_session = await _create_session(db_session, user)
     issued = await issue_challenge(
@@ -173,6 +106,14 @@ async def test_locked_reread_hides_lock_when_challenge_moves_to_another_session(
         client_fingerprint=_CLIENT_FINGERPRINT,
         method=MFA_METHOD_TOTP,
     )
+    new_owner: dict[str, object] = (
+        {
+            "user_id": other_user.id,
+            "token_digest": _token_digest_for_user(issued, other_user.id),
+        }
+        if moves_to == "user"
+        else {"session_id": other_session.id}
+    )
     original_execute = db_session.execute
     change_applied = False
 
@@ -192,9 +133,9 @@ async def test_locked_reread_hides_lock_when_challenge_moves_to_another_session(
                 update(MfaChallenge)
                 .where(MfaChallenge.id == issued.id)
                 .values(
-                    session_id=other_session.id,
                     locked_at=datetime.now(UTC),
                     state=ChallengeState.LOCKED,
+                    **new_owner,
                 )
                 .execution_options(synchronize_session=False)
             )
@@ -218,7 +159,10 @@ async def test_locked_reread_hides_lock_when_challenge_moves_to_another_session(
     assert exc_info.value.status_code == 400
     assert exc_info.value.detail == _INVALID_RU
     await db_session.refresh(issued.challenge)
-    assert issued.challenge.session_id == other_session.id
+    if moves_to == "user":
+        assert issued.challenge.user_id == other_user.id
+    else:
+        assert issued.challenge.session_id == other_session.id
     assert issued.challenge.state == ChallengeState.LOCKED
     assert issued.challenge.consumed_at is None
 
