@@ -23,14 +23,6 @@ class PasswordResetTokenCreate(BaseModel):
     used: bool = False
 
 
-class EmailChangeTokenCreate(BaseModel):
-    user_id: uuid.UUID  # Was `int`, model uses UUID7 PKs
-    new_email: EmailStr
-    token_hash: str
-    expires_at: datetime
-    used: bool = False
-
-
 class ForgotPasswordIn(BaseModel):
     email: EmailStr
 
@@ -109,14 +101,6 @@ class MfaFactorStatusOut(BaseModel):
 class RecoveryCodesGenerateOut(BaseModel):
     codes: list[str]
     created_at: datetime
-
-
-class RecoveryCodeVerifyIn(BaseModel):
-    code: str
-
-
-class UserMfaMethodsOut(BaseModel):
-    totp_enrollments: list[MfaTotpEnrollmentOut] = Field(default_factory=list)
 
 
 class PasswordChangeOut(BaseModel):
