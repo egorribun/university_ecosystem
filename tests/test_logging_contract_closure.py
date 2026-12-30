@@ -219,6 +219,36 @@ def test_add_service_context_uses_configured_and_default_environment(monkeypatch
     }
 
 
+@pytest.mark.parametrize(
+    ("settings_obj", "expected_service"),
+    [
+        (SimpleNamespace(environment="testing", app_process_role="api"), "backend"),
+        (SimpleNamespace(environment="testing", app_process_role=""), "backend"),
+        (SimpleNamespace(environment="testing"), "backend"),
+        (
+            SimpleNamespace(environment="testing", app_process_role="outbox-worker"),
+            "outbox-worker",
+        ),
+        (
+            SimpleNamespace(
+                environment="testing", app_process_role="notifications-worker"
+            ),
+            "notifications-worker",
+        ),
+    ],
+)
+def test_add_service_context_derives_service_from_app_process_role(
+    monkeypatch: pytest.MonkeyPatch,
+    settings_obj: SimpleNamespace,
+    expected_service: str,
+) -> None:
+    monkeypatch.setattr("app.core.config.settings", settings_obj)
+    assert logging_mod._add_service_context(None, None, {}) == {
+        "service": expected_service,
+        "environment": "testing",
+    }
+
+
 def test_add_otel_context_does_not_add_ids_for_non_recording_span():
     span = MagicMock()
     span.is_recording.return_value = False

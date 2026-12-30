@@ -563,7 +563,8 @@ def _add_service_context(
     """
     from app.core.config import settings  # deferred: avoid circular import
 
-    event_dict["service"] = "backend"
+    role = getattr(settings, "app_process_role", "api") or "api"
+    event_dict["service"] = "backend" if role == "api" else str(role)
     event_dict["environment"] = getattr(settings, "environment", "production")
     return event_dict
 
