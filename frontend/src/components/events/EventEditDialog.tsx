@@ -103,13 +103,6 @@ export function EventEditDialog({
     }
   }, [open])
 
-  useEffect(
-    () => () => {
-      openSessionRef.current += 1
-    },
-    []
-  )
-
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
     language === "en" ? `${field}_en` : field
   const localizedValue = (field: LocalizedField): string => {
