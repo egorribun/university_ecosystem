@@ -315,3 +315,64 @@ def test_check_lines_allows_empty_default_required_message_and_quoted_hash(
     monkeypatch.setattr(checker, "ROOT", tmp_path)
 
     assert checker._check_lines(operational_env) == []
+
+
+def test_check_lines_handles_escaped_double_quotes_and_single_quotes(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    strong_escaped_double = (
+        f'"{secrets.token_urlsafe(16)}\\"#{secrets.token_urlsafe(16)}"'
+    )
+    strong_single_with_hash = (
+        f"'{secrets.token_urlsafe(16)}#{secrets.token_urlsafe(16)}'"
+    )
+    allowed_env = tmp_path / ".env"
+    allowed_env.write_text(
+        f"{FIELD_NAME}={strong_escaped_double}\n"
+        f"{FIELD_NAME}={strong_single_with_hash}\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+    assert checker._check_lines(allowed_env) == []
+
+    weak_single_with_comment = tmp_path / "single.env"
+    weak_single_with_comment.write_text(
+        f"{FIELD_NAME}='abc' # padding text that pushes length over twenty four\n",
+        encoding="utf-8",
+    )
+    assert checker._check_lines(weak_single_with_comment) == [
+        f"{weak_single_with_comment}:{FIELD_NAME} uses a weak value"
+    ]
+
+    weak_escaped_with_comment = tmp_path / "escaped.env"
+    weak_escaped_with_comment.write_text(
+        f'{FIELD_NAME}="a\\"b" # padding text that pushes length over twenty four\n',
+        encoding="utf-8",
+    )
+    assert checker._check_lines(weak_escaped_with_comment) == [
+        f"{weak_escaped_with_comment}:{FIELD_NAME} uses a weak value"
+    ]
+
+
+@pytest.mark.parametrize(
+    "expression",
+    [
+        "$" + "{VAR:-short}" + "$" + "{OTHER:-long}",
+        "$" + "{VAR:-{short}",
+        "$" + "{123:-short}",
+    ],
+)
+def test_check_lines_leaves_malformed_or_compound_expansions_unwrapped(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    expression: str,
+) -> None:
+    operational_env = tmp_path / ".env"
+    operational_env.write_text(f"{FIELD_NAME}={expression}\n", encoding="utf-8")
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._extract_expansion_default(expression) is None
+    assert checker._check_lines(operational_env) == []
