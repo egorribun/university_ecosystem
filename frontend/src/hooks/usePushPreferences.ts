@@ -624,16 +624,18 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     const topicsUpdateCount =
       queryClient.getQueryState(["notifications", "push-topics", confirmedUserId])
         ?.dataUpdateCount ?? 0
-    const bindState = getBindSeqState(queryClient, bindScopeKey)
     if (
       pushBusy ||
       topicsFetching ||
       !pushSubscription ||
       !registeredFingerprints ||
       topicsQueryError ||
-      bindState.latestTopicsBindSeq < bindState.bindSeq ||
       topicsUpdateCount < minTopicsUpdateCountRef.current
     ) {
+      return
+    }
+    const bindState = getBindSeqState(queryClient, bindScopeKey)
+    if (bindState.latestTopicsBindSeq < bindState.bindSeq) {
       return
     }
     let active = true
