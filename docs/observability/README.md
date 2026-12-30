@@ -31,8 +31,8 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 - The notifications worker exports its scheduler and audit-chain metrics only. Notification
   delivery counters come from the backend process alone.
 - The outbox worker has no metrics listener: nothing scrapes its
-  `outbox_events_processed_total`, `outbox_event_processing_duration_seconds` and
-  `outbox_dlq_events_total`.
+  `outbox_events_processed_total`, `outbox_event_processing_duration_seconds`,
+  `outbox_pending_events_total` and `outbox_dlq_events_total`.
 - A counter with labels has no series before its first event, so its panel
   starts empty.
 
