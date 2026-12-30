@@ -373,18 +373,13 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel bool) (string, boo
 			end++
 		}
 		part := raw[index:end]
-		if schemeIdx := strings.Index(part, "://"); schemeIdx >= 0 && !strings.ContainsAny(part[:schemeIdx], "?#=") {
-			sanitized, valueChanged := redactQueryValue(part, depth)
-			if valueChanged {
-				changed = true
-			}
-			redacted.WriteString(sanitized)
-		} else if key, value, hasValue := strings.Cut(part, "="); hasValue {
+		key, value, hasValue := strings.Cut(part, "=")
+		if hasValue && !isEmbeddedURLSegment(part) {
 			redacted.WriteString(key)
 			redacted.WriteByte('=')
 			sensitive, _ := classifyQueryKey(key)
 			if sensitive {
-				if depth > 0 && !encodeTopLevel && value == redactedValue {
+				if depth > 0 && value == redactedValue {
 					redacted.WriteString(value)
 				} else {
 					changed = true
@@ -416,6 +411,56 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel bool) (string, boo
 	return redacted.String(), changed
 }
 
+func hasDirectSchemePrefix(value string) (int, bool) {
+	if schemeIdx := strings.Index(value, "://"); schemeIdx > 0 && !strings.ContainsAny(value[:schemeIdx], "?#=%") {
+		return schemeIdx, true
+	}
+	return -1, false
+}
+
+func hasPercentBeforeScheme(value string) bool {
+	schemeIdx := strings.Index(value, "://")
+	return schemeIdx > 0 && !strings.ContainsAny(value[:schemeIdx], "?#=") && strings.Contains(value[:schemeIdx], "%")
+}
+
+func hasRelativeURLDelimiter(value string) bool {
+	delimIdx := strings.IndexAny(value, "?#")
+	if delimIdx < 0 || (!strings.HasPrefix(value, "/") && strings.Contains(value[:delimIdx], "=")) {
+		return false
+	}
+	if schemeIdx := strings.Index(value[:delimIdx], "://"); schemeIdx >= 0 && strings.Contains(value[:schemeIdx], "%") {
+		return false
+	}
+	return true
+}
+
+func isEmbeddedURLSegment(value string) bool {
+	_, ok := hasDirectSchemePrefix(value)
+	return ok || hasRelativeURLDelimiter(value) || hasPercentBeforeScheme(value)
+}
+
+func redactSchemePrefix(value string, schemeIdx, depth int) (string, bool) {
+	start := schemeIdx
+	for start > 0 && isSchemeChar(value[start-1]) {
+		start--
+	}
+	if start > 0 && isWordChar(value[start-1]) {
+		prefix := redactPlainText(value[:start])
+		rest, changed := redactTextDepth(value[start:], depth+1)
+		return prefix + rest, changed || prefix != value[:start]
+	}
+	return redactTextDepth(value, depth+1)
+}
+
+func isSchemeChar(b byte) bool {
+	return ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') ||
+		('0' <= b && b <= '9') || b == '+' || b == '.' || b == '-'
+}
+
+func isWordChar(b byte) bool {
+	return ('a' <= b && b <= 'z') || ('A' <= b && b <= 'Z') || ('0' <= b && b <= '9') || b == '_'
+}
+
 func redactQueryValue(value string, depth int) (string, bool) {
 	if value == "" {
 		return "", false
@@ -425,11 +470,11 @@ func redactQueryValue(value string, depth int) (string, bool) {
 	}
 	var result string
 	var changed bool
-	if schemeIdx := strings.Index(value, "://"); schemeIdx >= 0 && !strings.ContainsAny(value[:schemeIdx], "?#=") {
-		result, changed = redactTextDepth(value, depth+1)
-	} else if delimIdx := strings.IndexAny(value, "?#"); delimIdx >= 0 && (strings.HasPrefix(value, "/") || !strings.Contains(value[:delimIdx], "=")) {
+	if schemeIdx, ok := hasDirectSchemePrefix(value); ok {
+		result, changed = redactSchemePrefix(value, schemeIdx, depth)
+	} else if hasRelativeURLDelimiter(value) {
 		result, changed = redactURLTokenDepth(value, depth+1)
-	} else if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) {
+	} else if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) && !hasPercentBeforeScheme(value) {
 		result, changed = redactRawQueryCore(value, depth+1, false)
 	} else if strings.Contains(value, "%") {
 		hidden := HideEncodedSearchText(value)

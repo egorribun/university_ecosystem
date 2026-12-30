@@ -1129,4 +1129,47 @@ func TestRedactQueryAndTextHideRelativeURLsWithSchemeAndNestedVariants(t *testin
 			t.Fatalf("RedactQuery(%q) = %q, want %q", benign, got, benign)
 		}
 	})
+
+	t.Run("percent_and_word_prefixed_schemes", func(t *testing.T) {
+		user := "idp" + "user" + "314"
+		pass := "cred" + "val" + "628"
+		code := "oauth" + "sec" + "942"
+		inner := "https://" + user + ":" + pass + "@h?code=" + code
+		rawCases := []string{
+			"next=foo%3D" + inner,
+			"next=a%26" + inner,
+			"next=1%3B" + inner,
+			"next=x_" + inner,
+			"a=1&foo%3D" + inner,
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, user, pass, code)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, user, pass, code)
+		}
+	})
+
+	t.Run("bare_relative_query_and_fragment_segments", func(t *testing.T) {
+		code := "oauth" + "9182"
+		tok := "tok" + "5544"
+		term := "student" + "query" + "4411"
+		frag := "frag" + "val" + "7733"
+		rawCases := []string{
+			"a=1&/cb?code=" + code,
+			"a=1&/cb?token=" + tok,
+			"a=1;/cb?code=" + code,
+			"a=1&/cb?q=" + term,
+			"a=1&/auth#code=" + frag,
+			"redirect=a%3D1%26%2Fcb%3Fcode%3D" + code,
+			"redirect=a%3D1%26%2Fauth%23code%3D" + frag,
+			"redirect=a%3D1%26%3Fcode%3D" + code,
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, code, tok, term, frag)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, code, tok, term, frag)
+		}
+	})
 }
