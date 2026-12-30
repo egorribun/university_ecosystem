@@ -7,6 +7,7 @@ They do not import application packages or start services.
 from __future__ import annotations
 
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -51,6 +52,31 @@ UNSUPPORTED_PERFORMANCE_CLAIMS = (
 
 def read(repository_path: Path) -> str:
     return repository_path.read_text(encoding="utf-8")
+
+
+def _read_agent_document(relative_path: str, *, start: Path = ROOT) -> str:
+    """Read an agent document from the checkout that owns the project plugin.
+
+    mutmut's isolated tree omits the plugin and sits inside the checkout that
+    holds it. Walk up from the test tree to the first directory containing
+    the requested plugin file; in a regular checkout that is ``ROOT`` itself.
+    """
+    assert relative_path.startswith(".agents/plugins/"), (
+        f"expected a .agents/plugins/ path, got {relative_path!r}"
+    )
+    assert ".." not in Path(relative_path).parts, (
+        f"parent traversal is not allowed in {relative_path!r}"
+    )
+    owner = next(
+        (
+            directory
+            for directory in (start, *start.parents)
+            if (directory / relative_path).is_file()
+        ),
+        None,
+    )
+    assert owner is not None, f"no {relative_path} file at or above {start}"
+    return (owner / relative_path).read_text(encoding="utf-8")
 
 
 def has_current_cache_metric_names(document: str, auth_source: str) -> bool:
@@ -360,7 +386,7 @@ class DocsSourceAlignmentTests(unittest.TestCase):
         skill_path = (
             ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
         )
-        k8s_skill = read(ROOT / skill_path)
+        k8s_skill = _read_agent_document(skill_path)
         backend_dockerfile = read(ROOT / "backend.Dockerfile")
         frontend_dockerfile = read(ROOT / "frontend.Dockerfile")
         go_dockerfiles = (
@@ -407,6 +433,34 @@ class DocsSourceAlignmentTests(unittest.TestCase):
                 for dockerfile in go_dockerfiles
             )
         )
+
+    def test_read_agent_document_resolves_plugin_owner_or_fails(self) -> None:
+        skill_path = (
+            ".agents/plugins/university-ecosystem/skills/k8s-helm-safe-deploy/SKILL.md"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            checkout = Path(tmp) / "checkout"
+            skill_file = checkout / skill_path
+            skill_file.parent.mkdir(parents=True)
+            skill_file.write_text("node:24.24.0-alpine3.24\n", encoding="utf-8")
+            nested_mutants_dir = checkout / "mutants" / "tests"
+            nested_mutants_dir.mkdir(parents=True)
+
+            self.assertEqual(
+                _read_agent_document(skill_path, start=nested_mutants_dir),
+                "node:24.24.0-alpine3.24\n",
+            )
+
+            isolated_dir = Path(tmp) / "isolated" / "tests"
+            isolated_dir.mkdir(parents=True)
+            with self.assertRaises(AssertionError):
+                _read_agent_document(skill_path, start=isolated_dir)
+            with self.assertRaisesRegex(AssertionError, r"\.agents/plugins/"):
+                _read_agent_document("README.md", start=nested_mutants_dir)
+            with self.assertRaisesRegex(AssertionError, "parent traversal"):
+                _read_agent_document(
+                    ".agents/plugins/../README.md", start=nested_mutants_dir
+                )
 
 
 if __name__ == "__main__":

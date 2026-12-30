@@ -63,7 +63,7 @@ class UserAnalyticsServiceProtocol(Protocol):
         period_days: int,
         period_key: str | None = None,
         cache: Any | None = None,
-        skip_cache: bool = False,
+        skip_cache: bool = ...,
     ) -> dict[str, Any]: ...  # pragma: no branch
 
     async def get_grade_stats(
@@ -73,7 +73,7 @@ class UserAnalyticsServiceProtocol(Protocol):
         period_days: int,
         period_key: str | None = None,
         cache: Any | None = None,
-        skip_cache: bool = False,
+        skip_cache: bool = ...,
     ) -> dict[str, Any]: ...  # pragma: no branch
 
     async def get_participation_stats(
@@ -83,5 +83,5 @@ class UserAnalyticsServiceProtocol(Protocol):
         period_days: int,
         period_key: str | None = None,
         cache: Any | None = None,
-        skip_cache: bool = False,
+        skip_cache: bool = ...,
     ) -> dict[str, Any]: ...  # pragma: no branch

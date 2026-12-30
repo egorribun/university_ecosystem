@@ -622,7 +622,7 @@ test("weather draws over the map imagery and under the markers and popups", asyn
     route.fulfill({
       status: 200,
       contentType: "application/json",
-      body: JSON.stringify({ current: { temperature_2m: 3, weather_code: 63 } }),
+      body: JSON.stringify({ current: { temperature_2m: 3, weather_code: 63, is_day: 1 } }),
     })
   )
   await openAnchoringMap(page, DESKTOP_MAP)

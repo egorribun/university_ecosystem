@@ -245,8 +245,21 @@ test("selecting text in the description editor keeps the draft on screen", async
 
   await expect(page).toHaveURL(/\/events\/evt-2$/)
   await expect(field).toHaveValue(draft)
-  // The page around the field still moves to the next event.
+  // Dragging across selectable heading text keeps the current event open.
   await dragAcross(page.getByRole("heading", { level: 1 }), 220, 20)
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).not.toBe("")
+  await expect(page).toHaveURL(/\/events\/evt-2$/)
+
+  // Swiping across empty surface outside the article moves to the next event.
+  await page.evaluate(() => window.getSelection()?.removeAllRanges())
+  const surface = page.locator(".events-theme")
+  const box = (await surface.boundingBox())!
+  const y = Math.max(box.y, 0) + 120
+  await page.mouse.move(box.x + box.width - 40, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width - 240, y, { steps: 4 })
+  await page.mouse.up()
+  expect(await page.evaluate(() => window.getSelection()?.toString() ?? "")).toBe("")
   await expect(page).toHaveURL(/\/events\/evt-3$/)
 })
 

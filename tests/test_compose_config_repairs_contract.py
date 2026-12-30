@@ -7,6 +7,7 @@ import json
 import sys
 import threading
 import time
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,80 @@ def test_ci_loadtest_ws_hub_declares_revocation_net() -> None:
     )
 
     assert {"internal", "public", "revocation_net", "cache_net"} <= networks
+
+
+def test_ci_loadtest_backend_depends_on_healthy_spicedb_for_healthz() -> None:
+    layers = (
+        "docker-compose.yml",
+        "docker-compose.infra.yml",
+        "docker-compose.go.yml",
+        "docker-compose.ci-loadtest.yml",
+    )
+    merged_depends_on: dict[str, dict[str, Any]] = {}
+    merged_networks: dict[str, set[str]] = {}
+    merged_env: dict[str, dict[str, Any]] = {}
+
+    for relative_path in layers:
+        services = _compose(relative_path).get("services", {})
+        for service_name, service in services.items():
+            if not isinstance(service, dict):
+                continue
+
+            depends_on = service.get("depends_on")
+            deps_map = merged_depends_on.setdefault(service_name, {})
+            if isinstance(depends_on, dict):
+                for dep_name, dep_spec in depends_on.items():
+                    if isinstance(dep_spec, dict) and isinstance(
+                        deps_map.get(dep_name), dict
+                    ):
+                        deps_map[dep_name] = {**deps_map[dep_name], **dep_spec}
+                    else:
+                        deps_map[dep_name] = dep_spec
+            elif isinstance(depends_on, list):
+                for dep_name in depends_on:
+                    deps_map.setdefault(dep_name, {})
+
+            networks = service.get("networks")
+            nets = merged_networks.setdefault(service_name, set())
+            if isinstance(networks, dict):
+                nets.update(networks.keys())
+            elif isinstance(networks, list):
+                nets.update(networks)
+
+            environment = service.get("environment")
+            env = merged_env.setdefault(service_name, {})
+            if isinstance(environment, dict):
+                env.update(environment)
+            elif isinstance(environment, list):
+                for item in environment:
+                    if isinstance(item, str) and "=" in item:
+                        key, value = item.split("=", 1)
+                        env[key] = value
+
+    roots = ("backend", "gateway", "ws-hub", "outbox-worker")
+    closure: set[str] = set()
+    queue: deque[str] = deque(roots)
+    while queue:
+        current = queue.popleft()
+        if current in closure:
+            continue
+        closure.add(current)
+        for dependency in merged_depends_on.get(current, {}):
+            if dependency not in closure:
+                queue.append(dependency)
+
+    assert {"spicedb", "spicedb-migrate"} <= closure
+
+    ci_loadtest = _compose("docker-compose.ci-loadtest.yml")
+    assert (
+        ci_loadtest["services"]["backend"]["depends_on"]["spicedb"]["condition"]
+        == "service_healthy"
+    )
+
+    assert "service_net" in merged_networks["backend"]
+    assert "service_net" in merged_networks["spicedb"]
+    assert merged_env["backend"].get("SPICEDB_INSECURE") == "true"
+    assert merged_env["spicedb"].get("SPICEDB_GRPC_NO_TLS") == "true"
 
 
 def test_prod_outbox_worker_shares_service_net_with_minio() -> None:
