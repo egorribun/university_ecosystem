@@ -618,6 +618,7 @@ export default function NotificationsBell() {
             confirmText={t("common:buttons.delete")}
             cancelText={t("common:buttons.cancel")}
             variant="danger"
+            fallbackReturnFocus={() => dropdownRef.current ?? buttonRef.current}
             onCancel={() => setConfirmingClear(false)}
             onConfirm={() => {
               setConfirmingClear(false)

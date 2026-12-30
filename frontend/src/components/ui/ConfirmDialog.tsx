@@ -21,6 +21,7 @@ export interface ConfirmDialogProps {
   onConfirm: () => void
   onCancel: () => void
   isLoading?: boolean
+  fallbackReturnFocus?: () => HTMLElement | null
 }
 
 export function ConfirmDialog({
@@ -33,6 +34,7 @@ export function ConfirmDialog({
   onConfirm,
   onCancel,
   isLoading = false,
+  fallbackReturnFocus,
 }: ConfirmDialogProps) {
   const titleId = useId()
   const messageId = useId()
@@ -41,6 +43,7 @@ export function ConfirmDialog({
   const dialogRef = useFocusTrap<HTMLDivElement>({
     active: open && isClient,
     allowOutsideClick: false,
+    fallbackReturnFocus,
     // Handle Escape without releasing containment until the owner closes the dialog.
     onEscape: () => {
       if (!isLoading) onCancel()
