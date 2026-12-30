@@ -1,10 +1,11 @@
-import { useState, useRef, useMemo, useCallback } from "react"
+import { useState, useRef, useMemo, useCallback, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Pencil as EditIcon, Save as SaveIcon, X as CloseIcon } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { cn } from "@/utils/cn"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import type { Event } from "@/types/Event"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
@@ -64,6 +65,17 @@ export function EventAboutEditor({
     return { text: aboutText(data, language), version: data.version }
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+  const [prevCanEdit, setPrevCanEdit] = useState(canEdit)
+  const wasCanEditRef = useRef(canEdit)
+  if (prevCanEdit !== canEdit) {
+    setPrevCanEdit(canEdit)
+    if (!canEdit) setEditing(false)
+  }
+  useEffect(() => {
+    if (wasCanEditRef.current && !canEdit) clearConflict()
+    wasCanEditRef.current = canEdit
+  }, [canEdit, clearConflict])
 
   // What this editor saved while the page still shows the version from before.
   const savedSinceRefresh = () => {
@@ -91,6 +103,7 @@ export function EventAboutEditor({
   }
 
   const save = async (text: string, version: string | null | undefined) => {
+    const isSessionCurrent = captureSessionEpoch()
     const telemetryContext = captureActiveTelemetryContext()
     setSaving(true)
     try {
@@ -102,6 +115,7 @@ export function EventAboutEditor({
           { headers: ifMatch(version) }
         )
       )
+      if (!isSessionCurrent()) return
       if (typeof response?.data?.version === "string" && response.data.version.length > 0) {
         savedRef.current = {
           eventId: event.id,
@@ -113,6 +127,7 @@ export function EventAboutEditor({
       setEditing(false)
       onSuccess(t("events:detail.messages.aboutUpdated"))
       await telemetryContext.run(onUpdate)
+      if (!isSessionCurrent()) return
       setTimeout(() => {
         const heading = sectionRef.current
         if (heading === null || heading.ownerDocument.activeElement !== heading.ownerDocument.body)
@@ -120,11 +135,12 @@ export function EventAboutEditor({
         heading.focus()
       }, 0)
     } catch (err) {
+      if (!isSessionCurrent()) return
       logError("[EventAboutEditor] Save failed:", err)
       if (isEditConflict(err)) conflict.report(version)
       else onError(t("events:detail.messages.aboutUpdateFailed"))
     } finally {
-      setSaving(false)
+      if (isSessionCurrent()) setSaving(false)
     }
   }
 
@@ -174,7 +190,7 @@ export function EventAboutEditor({
         )}
       </div>
 
-      {editing ? (
+      {canEdit && editing ? (
         <div className="space-y-3">
           {conflict.state.status !== "none" ? (
             <EditConflictNotice

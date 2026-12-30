@@ -272,6 +272,7 @@ function EventDetailContent({ id }: { id: string }) {
               event={event}
               language={language}
               isAdmin={canManage}
+              managerOwner={managerOwner}
               onRefresh={refreshEvent}
               onError={setSnackbar}
               onSuccess={setSnackbar}
