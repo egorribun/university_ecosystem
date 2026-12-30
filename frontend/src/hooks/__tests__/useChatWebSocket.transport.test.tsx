@@ -2118,6 +2118,7 @@ describe("remaining selected WebSocket decisions", () => {
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]).toBe(
       originalMessage
     )
+    await flush()
     expect(invalidateQueries).toHaveBeenCalledOnce()
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
 
