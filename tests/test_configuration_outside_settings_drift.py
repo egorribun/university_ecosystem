@@ -290,7 +290,7 @@ def test_frontend_ssr_scan_detects_a_new_direct_read() -> None:
 # SecretFile items, so a new Go knob without a CONFIGURATION.md row fails here.
 _GO_SERVICE_ROOTS = ("gateway", "ws-hub", "file-processor")
 _GO_ENV_CALL = re.compile(
-    r"(?:os\.Getenv|os\.LookupEnv|getEnv\w*|readSecretEnv|readSecret\w*|secretEnvOrDefault)"
+    r"(?:os\.Getenv|os\.LookupEnv|[gG]et[eE]nv\w*|readSecretEnv|readSecret\w*|secretEnvOrDefault)"
     r'\(\s*"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"'
 )
 _GO_ENV_FIELD = re.compile(r'\benv:\s*"([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)"')
@@ -333,9 +333,13 @@ def test_every_go_service_environment_read_has_a_documented_default() -> None:
 def test_go_environment_scan_finds_known_service_reads() -> None:
     reads = _go_service_reads()
 
-    assert {"GATEWAY_PORT", "WS_HUB_PORT", "FP_JWT_SECRET", "NATS_STREAM_CHAT"} <= set(
-        reads
-    )
+    assert {
+        "GATEWAY_PORT",
+        "WS_HUB_PORT",
+        "FP_JWT_SECRET",
+        "NATS_STREAM_CHAT",
+        "SSR_PROXY_LISTEN_ADDR",
+    } <= set(reads)
     assert len(reads) >= 60
 
 
@@ -343,6 +347,7 @@ def test_go_scan_detects_an_undocumented_read_in_a_snippet() -> None:
     snippet = (
         "package config\n"
         'port := getEnvInt("NEW_GATEWAY_KNOB", 1)\n'
+        'listen := getenv("SSR_KNOB")\n'
         'raw := os.Getenv("ANOTHER_KNOB")\n'
         'v, ok := os.LookupEnv("LOOKED_UP_KNOB")\n'
         'secret, _, err := readSecretEnv("READ_SECRET_KNOB")\n'
@@ -355,6 +360,7 @@ def test_go_scan_detects_an_undocumented_read_in_a_snippet() -> None:
 
     assert _go_env_reads(snippet) == {
         "NEW_GATEWAY_KNOB",
+        "SSR_KNOB",
         "ANOTHER_KNOB",
         "LOOKED_UP_KNOB",
         "READ_SECRET_KNOB",

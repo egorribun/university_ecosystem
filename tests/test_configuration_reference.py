@@ -92,6 +92,16 @@ def test_file_scanner_environment_example_matches_supported_settings() -> None:
     assert "event_file_scanner_allow_on_unavailable" not in Settings.model_fields
 
 
+def _table_defaults(document: str) -> dict[str, list[str]]:
+    defaults: defaultdict[str, list[str]] = defaultdict(list)
+    for line in document.splitlines():
+        match = re.match(r"^\|\s*`([A-Z][A-Z0-9_]+)`\s*\|", line)
+        if match:
+            default_cell = line.rstrip().removesuffix("|").rsplit("|", 1)[-1].strip()
+            defaults[match.group(1)].append(default_cell)
+    return dict(defaults)
+
+
 def test_env_example_omits_unconsumed_spicedb_settings() -> None:
     assignments = _env_assignments()
 
@@ -100,3 +110,118 @@ def test_env_example_omits_unconsumed_spicedb_settings() -> None:
         "SPICEDB_PORT",
         "SPICEDB_PG_SSLMODE",
     }.intersection(assignments)
+
+
+def test_configuration_reference_omits_dead_gin_mode() -> None:
+    document = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8")
+
+    assert "`GIN_MODE`" not in document
+
+
+def test_required_variables_have_single_non_placeholder_rows() -> None:
+    document = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8")
+    all_defaults = _table_defaults(document)
+    required_section = re.split(
+        r"\n(?:---|## )",
+        document.split("## 🔴 Required Variables\n", 1)[1],
+        maxsplit=1,
+    )[0]
+    required_defaults = _table_defaults(required_section)
+
+    assert required_defaults.get("ENVIRONMENT") == ["Required (no default)"]
+    assert "`development`" not in all_defaults.get("ENVIRONMENT", [])
+
+    for variable in (
+        "ENVIRONMENT",
+        "DATABASE_URL",
+        "SECRET_KEY",
+        "AUDIT_LOG_SECRET",
+        "INTERNAL_HMAC_SECRET",
+        "TOKEN_HMAC_SECRET",
+    ):
+        defaults = all_defaults.get(variable, [])
+        assert len(defaults) == 1, f"{variable} rows: {defaults}"
+        assert defaults[0] not in ("", "-"), f"{variable} has placeholder default"
+
+    assert "### `app/core/config/integrations.py`" not in document
+
+
+def test_configuration_reference_documents_fp_prefix_only_binding() -> None:
+    document = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8")
+    go_section = document.split(
+        "### Go services (gateway, ws-hub, file-processor)\n", 1
+    )[1]
+    intro = " ".join(go_section.split("\n| Variable |", 1)[0].split())
+
+    assert "bindConfigEnvironment" in intro
+    assert "falls back to the" not in intro.lower()
+    assert "bound unprefixed name" not in intro.lower()
+    assert re.search(r"only\s+`?FP_`?-prefixed", intro, flags=re.IGNORECASE)
+    assert re.search(r"\bunprefixed\b", intro, flags=re.IGNORECASE)
+    assert re.search(
+        r"\b(?:ignored?|does not read|never reads|not read)\b",
+        intro,
+        flags=re.IGNORECASE,
+    )
+
+
+def test_configuration_reference_documents_otel_insecure_and_ssr_proxy_vars() -> None:
+    document = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8")
+    all_defaults = _table_defaults(document)
+    expected_vars = (
+        "OTEL_EXPORTER_OTLP_INSECURE",
+        "SSR_MTLS_ENABLED",
+        "SSR_BACKEND_ORIGIN",
+        "SSR_PROXY_LISTEN_ADDR",
+        "SSR_SPIFFE_TRUST_DOMAIN",
+        "SSR_SPIFFE_ID",
+        "SSR_BACKEND_SPIFFE_ID",
+    )
+
+    for variable in expected_vars:
+        defaults = all_defaults.get(variable, [])
+        assert defaults, f"missing row for {variable}"
+        assert all(value not in ("", "-") for value in defaults), (
+            f"{variable} has placeholder default: {defaults}"
+        )
+
+    assert any(
+        "`127.0.0.1:18000`" in value for value in all_defaults["SSR_PROXY_LISTEN_ADDR"]
+    )
+
+
+def test_env_example_omits_legacy_minio_keys_and_fixes_database_url_sync_comment() -> (
+    None
+):
+    assignments = _env_assignments()
+    assert "MINIO_ACCESS_KEY" not in assignments
+    assert "MINIO_SECRET_KEY" not in assignments
+
+    lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+    target_indices = [
+        index
+        for index, line in enumerate(lines)
+        if line.startswith("# DATABASE_URL_SYNC=")
+    ]
+    assert len(target_indices) == 1
+    comment_lines: list[str] = []
+    for line in reversed(lines[: target_indices[0]]):
+        if not line.lstrip().startswith("#"):
+            break
+        comment_lines.append(line)
+    comment_block = " ".join(reversed(comment_lines))
+
+    assert "For migrations (uses psycopg sync driver, role ue_migrator):" not in (
+        comment_block
+    )
+    assert re.search(r"\bMIGRATION_DATABASE_URL\b", comment_block)
+    assert re.search(r"\bDATABASE_URL\b", comment_block)
+    lowered = comment_block.lower()
+    assert (
+        "tests/chaos/test_resilience.py" in comment_block
+        or "not for migrations" in lowered
+        or "not used for migrations" in lowered
+        or "not used by migrations" in lowered
+        or "not used by alembic" in lowered
+        or "does not use database_url_sync" in lowered
+    )

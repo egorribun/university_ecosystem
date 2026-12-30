@@ -367,13 +367,19 @@ requests are refused. To drain that node, delete the budget
 drain, and wait until the store is ready again. The revocation-store step of the
 next release creates the budget again.
 
-In development, the gateway's `JWKS_ENDPOINT` uses the in-cluster backend HTTP
-service so the local chart remains self-contained. In staging and production,
-the chart derives it from the required HTTPS `global.jwtIssuer` and appends
-`/.well-known/jwks.json`. The API ingress routes that path directly to the
-backend, and the gateway NetworkPolicy permits only TCP/443 for this release
-JWKS fetch. This keeps the signing-key transport encrypted without pretending
-that the backend's plain ClusterIP port is a TLS endpoint.
+In development (`internalHttpMTLS.enabled=false`), the gateway's `JWKS_ENDPOINT`
+uses the in-cluster backend HTTP service so the local chart remains
+self-contained. When `internalHttpMTLS.enabled=true` (mandatory in `production`,
+optional in `staging`), `JWKS_ENDPOINT` uses
+`https://<backend>:<port>/.well-known/jwks.json` over SPIFFE mTLS,
+`/.well-known` routes through the gateway, and external TCP/443 JWKS egress is
+not used. In `staging` with `internalHttpMTLS.enabled=false`, the chart derives
+`JWKS_ENDPOINT` from the required HTTPS `global.jwtIssuer` plus
+`/.well-known/jwks.json`, the API ingress routes that path directly to the
+backend, and the gateway NetworkPolicy permits only TCP/443 to
+`networkPolicy.gatewayJWKS.egressCIDRs` for this release JWKS fetch. This keeps
+the signing-key transport encrypted without pretending that the backend's plain
+ClusterIP port is a TLS endpoint.
 
 The file processor's `FP_JWKS_URL` defaults to the in-cluster backend
 `/.well-known/jwks.json` endpoint. It accepts only bounded `RS256` JWKS
@@ -397,10 +403,11 @@ existing Secret so the token never enters Helm release state.
 Internal backend HTTP uses SPIFFE/SPIRE mTLS behind
 `internalHttpMTLS.enabled`. The flag is off by default. `global.environment=production`
 refuses to render unless it is `true`; staging stays opt-in. When enabled, the
-values file must supply `internalHttpMTLS.trustDomain` and the four canonical
-workload SPIFFE IDs in that trust domain. The gateway, ws-hub and file-processor
-then call the backend over `https://` with their SVIDs, and the backend admits only
-the exact client IDs. The public `/static` and `/.well-known` routes move from the
+values file must supply `internalHttpMTLS.trustDomain` and the five canonical
+workload SPIFFE IDs (backend, gateway, frontend, ws-hub, and file-processor when
+all are enabled) in that trust domain. The gateway, ws-hub, file-processor, and
+the frontend `ssr-proxy` sidecar then call the backend over `https://` with their
+SVIDs, and the backend admits only the exact client IDs. The public `/static` and `/.well-known` routes move from the
 backend Service to the gateway, which relays them over mTLS. Any other public route
 that still targets the backend makes the render fail. The gateway exempts anonymous
 GET/HEAD reads under `/static/` from its per-IP limiter, as the backend does.
