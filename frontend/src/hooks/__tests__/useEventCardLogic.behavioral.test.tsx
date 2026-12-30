@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { fallbackLng, namespaces, resources, supportedLngs } from "@/i18n/config"
 import { defaultNS } from "@/i18n/metadata"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
 
 const mocks = vi.hoisted(() => ({
@@ -15,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   patch: vi.fn(),
   delete: vi.fn(),
   get: vi.fn(),
+  user: null as User | null,
 }))
 
 const adminUser: User = {
@@ -24,8 +26,22 @@ const adminUser: User = {
   role: "admin",
 }
 
+const secondAdminUser: User = {
+  id: "admin-2",
+  email: "admin2@campus.example",
+  is_active: true,
+  role: "admin",
+}
+
+const studentUser: User = {
+  id: "student-1",
+  email: "student@campus.example",
+  is_active: true,
+  role: "student",
+}
+
 vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: adminUser }),
+  useAuth: () => ({ user: mocks.user }),
 }))
 
 vi.mock("@/hooks/useEventRegistration", () => ({
@@ -114,6 +130,7 @@ function PreMountInvokeProbe({ props, action }: { props: LogicProps; action: "de
 
 describe("useEventCardLogic behavioral contracts", () => {
   beforeEach(() => {
+    mocks.user = adminUser
     mocks.post.mockReset().mockResolvedValue({ data: { url: "/media/uploaded.png" } })
     mocks.patch.mockReset().mockResolvedValue({ data: {} })
     mocks.delete.mockReset().mockResolvedValue({ data: {} })
@@ -539,6 +556,292 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(screen.getByLabelText("image-loading")).toHaveTextContent("false")
     expect(screen.getByLabelText("loading")).toHaveTextContent("false")
   })
+
+  it("closes open dialogs and aborts an in-flight upload when switching from one admin to another", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+    const file = new File(["img"], "cover.png", { type: "image/png" })
+
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setConfirmDeleteOpen(true)
+      result.current.setNewImage(file)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    expect(result.current.editOpen).toBe(true)
+    expect(result.current.confirmDeleteOpen).toBe(true)
+    expect(mocks.post).toHaveBeenCalledOnce()
+    const uploadConfig = mocks.post.mock.calls[0]?.[2] as { signal?: AbortSignal } | undefined
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(result.current.editOpen).toBe(false)
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    expect(uploadConfig?.signal?.aborted).toBe(true)
+
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/cover.png" } })
+      await savePromise
+    })
+
+    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(result.current.snackbar).toBe("")
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("clears the unuploaded preview image and resets edit state when switching from admin to student", () => {
+    const props: LogicProps = {
+      ...baseProps,
+      created_by: adminUser.id,
+      image_url: "https://example.test/original.png",
+    }
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setNewImage(new File(["img"], "draft.png", { type: "image/png" }))
+    })
+
+    expect(result.current.editOpen).toBe(true)
+    expect(result.current.previewUrl).toBe("blob:mock-url")
+    expect(result.current.cardImageUrl).toBe("blob:mock-url")
+
+    mocks.user = studentUser
+    rerender({ ...props })
+
+    expect(result.current.cardImageUrl).toBe("https://example.test/original.png")
+    expect(result.current.previewUrl).toBeNull()
+    expect(result.current.newImage).toBeNull()
+    expect(result.current.editOpen).toBe(false)
+  })
+
+  it("ignores a save response that resolves after the session epoch changes", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    invalidateSessionEpoch()
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.editOpen).toBe(true)
+    expect(result.current.snackbar).toBe("")
+  })
+
+  it("ignores a save failure that arrives after the session epoch changes", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    invalidateSessionEpoch()
+    await act(async () => {
+      patch.reject(new Error("offline"))
+      await savePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.editOpen).toBe(true)
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+    expect(result.current.snackbar).toBe("")
+  })
+
+  it("stops saving after an upload finishes if the session epoch changed", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setNewImage(new File(["img"], "cover.png", { type: "image/png" }))
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    expect(mocks.post).toHaveBeenCalledOnce()
+    invalidateSessionEpoch()
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/cover.png" } })
+      await savePromise
+    })
+
+    expect(mocks.patch).not.toHaveBeenCalled()
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.snackbar).toBe("")
+  })
+
+  it("ignores a delete response that resolves after the session epoch changes", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setConfirmDeleteOpen(true)
+    })
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = result.current.handleDelete()
+    })
+
+    invalidateSessionEpoch()
+    await act(async () => {
+      pending.resolve({ data: {} })
+      await deletePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.confirmDeleteOpen).toBe(true)
+    expect(result.current.snackbar).toBe("")
+  })
+
+  it("ignores a delete failure that arrives after the session epoch changes", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setConfirmDeleteOpen(true)
+    })
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = result.current.handleDelete()
+    })
+
+    invalidateSessionEpoch()
+    await act(async () => {
+      pending.reject(new Error("offline"))
+      await deletePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.confirmDeleteOpen).toBe(true)
+    expect(result.current.snackbar).toBe("")
+  })
+
+  it("reports a save failure when the patch fails after the edit dialog was closed", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+
+    const { result } = renderHook(() => useEventCardLogic(baseProps), { wrapper: CampusWrapper })
+
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    act(() => {
+      result.current.setEditOpen(false)
+    })
+
+    await act(async () => {
+      patch.reject(new Error("network down"))
+      await savePromise
+    })
+
+    expect(result.current.editOpen).toBe(false)
+    expect(result.current.snackbar).toBe("Couldn't save changes")
+  })
+
+  it("closes the delete confirmation dialog and reports an error when deletion fails", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const onChange = vi.fn()
+
+    const { result } = renderHook(() => useEventCardLogic({ ...baseProps, onChange }), {
+      wrapper: CampusWrapper,
+    })
+
+    act(() => {
+      result.current.setConfirmDeleteOpen(true)
+    })
+    expect(result.current.confirmDeleteOpen).toBe(true)
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = result.current.handleDelete()
+    })
+
+    await act(async () => {
+      pending.reject(new Error("server error"))
+      await deletePromise
+    })
+
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    expect(result.current.snackbar).toBe("Couldn't delete the event")
+    expect(result.current.loading).toBe(false)
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })
 
 describe("useEventCardLogic - somebody else saved first", () => {
@@ -551,6 +854,7 @@ describe("useEventCardLogic - somebody else saved first", () => {
   }
 
   beforeEach(() => {
+    mocks.user = adminUser
     mocks.patch.mockReset().mockResolvedValue({ data: {} })
     mocks.patch.mockRejectedValueOnce(editConflictError())
     mocks.get.mockReset().mockResolvedValue({ data: theirs })
@@ -657,7 +961,7 @@ describe("useEventCardLogic - somebody else saved first", () => {
     expect(result.current.editConflict.state).toEqual({ status: "replaced" })
   })
 
-  it("says nothing when the editor was closed before the refusal arrived", async () => {
+  it("reports a failure instead of opening a conflict when the editor was closed before the refusal arrived", async () => {
     const patch = deferred<{ data: object }>()
     mocks.patch.mockReset().mockReturnValueOnce(patch.promise)
     const { result } = renderHook(() => useEventCardLogic(props), { wrapper: CampusWrapper })
@@ -674,6 +978,6 @@ describe("useEventCardLogic - somebody else saved first", () => {
     })
 
     expect(result.current.editConflict.state).toEqual({ status: "none" })
-    expect(result.current.snackbar).toBe("")
+    expect(result.current.snackbar).toBe("Couldn't save changes")
   })
 })

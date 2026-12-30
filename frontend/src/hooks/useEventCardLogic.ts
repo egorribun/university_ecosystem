@@ -4,8 +4,10 @@ import { formatRelativeTime } from "@/utils/date"
 
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
+import { canManageEvent } from "@/features/events/permissions"
 import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useEditConflict } from "@/hooks/useEditConflict"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
 import { draftAsShown, eventFormDraft, type EventFormDraft } from "@/utils/eventDraft"
@@ -46,9 +48,12 @@ export function useEventCardLogic({
   speaker = "",
   image_url = "",
   version,
+  created_by,
   onChange,
 }: UseEventCardLogicProps) {
   const { user } = useAuth()
+  const canManage = canManageEvent(user, created_by)
+  const managerOwner = user ? user.id : null
   const campusTimezone = useCampusTimezone()
   const { t, i18n } = useTranslation(["events", "common"])
 
@@ -60,6 +65,8 @@ export function useEventCardLogic({
   const editSessionRef = useRef(0)
   const mountedRef = useRef(false)
   const activeSaveSessionRef = useRef<number | null>(null)
+  const uploadAbortRef = useRef<AbortController | null>(null)
+  const prevOwnerRef = useRef({ canManage, managerOwner })
 
   useEffect(() => {
     mountedRef.current = true
@@ -81,6 +88,15 @@ export function useEventCardLogic({
   // current props. Opening the dialog clears it (see setEditOpenFresh). `opened`
   // keeps what the first edit started from: a save sends only what differs.
   const [edit, setEdit] = useState<{ draft: EventFormDraft; opened: EventFormDraft } | null>(null)
+  const [ownerScope, setOwnerScope] = useState({ canManage, managerOwner })
+  if (ownerScope.canManage !== canManage || ownerScope.managerOwner !== managerOwner) {
+    setOwnerScope({ canManage, managerOwner })
+    setEditOpen(false)
+    setConfirmDeleteOpen(false)
+    setNewImage(null)
+    setPreviewUrl(null)
+    setEdit(null)
+  }
   const propsDraft = useMemo(
     () =>
       eventFormDraft({
@@ -131,6 +147,16 @@ export function useEventCardLogic({
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
 
+  useEffect(() => {
+    const prev = prevOwnerRef.current
+    if (prev.canManage === canManage && prev.managerOwner === managerOwner) return
+    prevOwnerRef.current = { canManage, managerOwner }
+    editSessionRef.current += 1
+    uploadAbortRef.current?.abort()
+    uploadAbortRef.current = null
+    clearConflict()
+  }, [canManage, managerOwner, clearConflict])
+
   const setEditOpenFresh = useCallback(
     (open: boolean) => {
       editSessionRef.current += 1
@@ -178,7 +204,10 @@ export function useEventCardLogic({
     return !isNaN(end.getTime()) && end.getTime() <= clock
   }, [ends_at, clock])
 
-  const cardImageUrl = useMemo(() => previewUrl || image_url || undefined, [image_url, previewUrl])
+  const cardImageUrl = useMemo(
+    () => (canManage && previewUrl) || image_url || undefined,
+    [canManage, image_url, previewUrl]
+  )
 
   // -- Side Effects --
   useEffect(() => {
@@ -198,6 +227,7 @@ export function useEventCardLogic({
   ) => {
     const session = editSessionRef.current
     if (!mountedRef.current || activeSaveSessionRef.current !== null) return
+    const ownsSession = captureSessionEpoch()
     const isCurrentEdit = () => mountedRef.current && editSessionRef.current === session
     const dateRange = resolveCampusEventDateRange(
       values.starts_at ?? "",
@@ -227,21 +257,20 @@ export function useEventCardLogic({
           const data = new FormData()
           data.append("file", image)
           data.append("event_id", id)
+          const uploadController = new AbortController()
+          uploadAbortRef.current = uploadController
+          const signal = uploadSignal
+            ? AbortSignal.any([uploadSignal, uploadController.signal])
+            : uploadController.signal
           const uploadPromise = telemetryContext.run(() =>
-            uploadSignal
-              ? api.post<{ url: string }>(`/events/upload_image`, data, { signal: uploadSignal })
-              : api.post<{ url: string }>(`/events/upload_image`, data)
+            api.post<{ url: string }>(`/events/upload_image`, data, { signal })
           )
           let uploadedUrl = ""
-          if (uploadSignal) {
-            await awaitUpload(uploadPromise, uploadSignal, (uploadRes) => {
-              uploadedUrl = uploadRes.data.url
-            })
-            if (uploadSignal.aborted) return
-          } else {
-            const uploadRes = await uploadPromise
+          await awaitUpload(uploadPromise, signal, (uploadRes) => {
             uploadedUrl = uploadRes.data.url
-          }
+          })
+          if (uploadAbortRef.current === uploadController) uploadAbortRef.current = null
+          if (signal.aborted || !ownsSession()) return
           imgUrl = uploadedUrl
           uploadedImageCache.set(image, uploadedUrl)
           setImageLoading(false)
@@ -262,6 +291,7 @@ export function useEventCardLogic({
       await telemetryContext.run(() =>
         api.patch(`/events/${id}`, payload, { headers: ifMatch(opened.version) })
       )
+      if (!ownsSession()) return
       // Refresh mounted consumers even when this particular editor was closed.
       if (mountedRef.current) telemetryContext.run(() => onChange?.())
       if (isCurrentEdit()) {
@@ -271,14 +301,16 @@ export function useEventCardLogic({
         setSnackbar(t("events:card.messages.saveSuccess"))
       }
     } catch (error) {
-      if (!isCurrentEdit()) return
-      if (isEditConflict(error)) conflict.report(opened.version)
+      if (!ownsSession() || !mountedRef.current) return
+      if (isCurrentEdit() && isEditConflict(error)) conflict.report(opened.version)
       else setSnackbar(t("events:card.messages.saveFailure"))
     } finally {
       // Only this save could claim the slot: every other save returns while it is held.
       activeSaveSessionRef.current = null
-      setImageLoading(false)
-      setLoading(false)
+      if (ownsSession()) {
+        setImageLoading(false)
+        setLoading(false)
+      }
     }
   }
 
@@ -301,18 +333,22 @@ export function useEventCardLogic({
 
   const handleDelete = async () => {
     if (!mountedRef.current) return
+    const ownsSession = captureSessionEpoch()
     const telemetryContext = captureActiveTelemetryContext()
     setLoading(true)
     try {
       await telemetryContext.run(() => api.delete(`/events/${id}`))
-      if (!mountedRef.current) return
-      setConfirmDeleteOpen(false)
+      if (!mountedRef.current || !ownsSession()) return
       telemetryContext.run(() => onChange?.())
       setSnackbar(t("events:card.messages.deleteSuccess"))
     } catch {
+      if (!ownsSession()) return
       setSnackbar(t("events:card.messages.deleteFailure"))
     } finally {
-      setLoading(false)
+      if (ownsSession()) {
+        setConfirmDeleteOpen(false)
+        setLoading(false)
+      }
     }
   }
 

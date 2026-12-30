@@ -287,7 +287,9 @@ describe("useEventCardLogic (branches)", () => {
       expect(result.current.editData.title).toBe("Second draft")
       expect(result.current.newImage).toBe(secondImage)
       expect(result.current.loading).toBe(false)
-      expect(result.current.snackbar).toBe("")
+      expect(result.current.snackbar).toBe(
+        outcome === "success" ? "" : "events:card.messages.saveFailure"
+      )
       expect(onChange).toHaveBeenCalledTimes(outcome === "success" ? 1 : 0)
 
       await act(async () => {
@@ -499,7 +501,9 @@ describe("useEventCardLogic (branches)", () => {
       await result.current.handleEdit()
     })
 
-    expect(mockPost).toHaveBeenCalledWith("/events/upload_image", expect.any(FormData))
+    expect(mockPost).toHaveBeenCalledWith("/events/upload_image", expect.any(FormData), {
+      signal: expect.any(AbortSignal),
+    })
     const uploadBody = mockPost.mock.calls[0]?.[1] as FormData
     expect(uploadBody.get("file")).toBe(file)
     expect(uploadBody.get("event_id")).toBe(eventProps.id)
