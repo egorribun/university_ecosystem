@@ -105,7 +105,7 @@ and are outside the MVP blocking release gate.
 - **PyO3 Engine**: Schedule conflict checks, HMAC/event-chain verification, and periodic partition helpers (`get_partition_info`, `is_partition_expired`).
 - **Building & Testing**:
   - `cargo test --manifest-path native/rust_ext/Cargo.toml --no-default-features --lib`
-  - `maturin develop` to compile local Python extension.
+  - `uv run maturin develop --manifest-path native/rust_ext/Cargo.toml` to compile local Python extension.
 
 ---
 

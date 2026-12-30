@@ -12,7 +12,10 @@ sources that emit localized user text:
 The product scan excludes tests, generated clients, `node_modules`, vendors,
 build output, and coverage, reporting `scope.included`, `scope.excluded`,
 `scope.excludedDirectories`, and `scope.excludedFilePatterns` (`.git` and
-`.next` are omitted during traversal and unlisted). Test and generated source
+`.next` are omitted during traversal and unlisted; `coverage`, `dist`, and
+`node_modules` are also omitted during traversal so their files do not
+populate `scope.excluded`, while their directory names remain listed in
+`scope.excludedDirectories`). Test and generated source
 still need their own tests and never become an implicit product-string allowlist.
 
 ## Contracts

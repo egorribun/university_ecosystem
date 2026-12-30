@@ -16,7 +16,7 @@
 [![Frontend coverage policy target](https://img.shields.io/badge/Frontend_Coverage_Policy_Target-100%25-brightgreen.svg?logo=vitest&logoColor=white)](quality/quality-contract.json)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB.svg?logo=react&logoColor=black)](https://react.dev/)
 [![Vite 8 / Rolldown](https://img.shields.io/badge/Vite-8_%2F_Rolldown-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Security: Pre-commit](https://img.shields.io/badge/Security-Ruff_%7C_Semgrep_%7C_Trivy-orange.svg)](SECURITY.md)
 
@@ -40,7 +40,7 @@
 - 🔒 **Управление правами на основе отношений (ReBAC)** – Гранулярный доступ на базе **SpiceDB** (Zanzibar architecture).
 - 🖼️ **Медиа-процессинг и воркфлоу** – Асинхронная обработка файлов и оптимизация изображений через **Go file-processor** и **Temporal.io** (оба запускаются по запросу, `-Temporal`) и S3-совместимое хранилище **SeaweedFS**; бэкенд может требовать проверку загрузок через настроенный сервис `clamd`.
 - ⚡ **Кэш отзыва сессий Gateway** – Локальный L1-кэш хранит только положительные tombstone-записи отзыва и с помощью вероятностного раннего обновления XFetch распределяет повторные проверки Redis. Это снижает риск одновременных обновлений, но не гарантирует отсутствие cache stampede.
-- 🗺️ **Поиск и навигация** – Полнотекстовый поиск по новостям, событиям и чатам и навигация по кампусу.
+- 🗺️ **Поиск и навигация** – Полнотекстовый поиск по новостям и событиям, поиск чатов по названию и участникам, а также интерактивная карта кампуса.
 - 📊 **Комплексный мониторинг (Observability)** – Сквозная трассировка (**OTEL + Tempo**), метрики (**Prometheus**) и централизованные логи (**Grafana Loki + Alloy**).
 
 ## ⚡ Производительность и Бенчмарки
@@ -104,7 +104,7 @@ graph TD
     end
 
     subgraph "Данные, Управление и Воркфлоу"
-        Postgres[("🐘 PostgreSQL 17 + pgvector")]
+        Postgres[("🐘 PostgreSQL 17")]
         Valkey[("⚡ Valkey 9.1.2 кэш (volatile-lru)")]
         Revocations[("🛡️ Revocation Valkey (AOF / noeviction)")]
         MinIO[("📦 SeaweedFS (S3 Storage)")]
@@ -128,7 +128,7 @@ graph TD
     Backend --> Valkey
     Backend --> Revocations
     Backend --> SpiceDB
-    Backend --> Temporal
+    FileProc --> Temporal
 
     WSHub --> Valkey
     WSHub --> Revocations
@@ -202,10 +202,10 @@ sequenceDiagram
 | :--- | :--- | :--- | :---: |
 | **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Плоский минималистичный UI (Flat Minimal, ADR-057), доступность (WCAG 2.2 AA), PWA | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Backend API** | FastAPI, Python 3.14, Dishka DI, SQLAlchemy 2.0 | Основная бизнес-логика, REST API | Цель политики: 100%; нужны свежие SHA-доказательства |
-| **Микросервисы** | Go 1.26, NATS, gRPC, Temporal Go SDK | WebSocket-обмен сообщениями и обработка медиа | Цель политики: 100%; нужны свежие SHA-доказательства |
+| **Микросервисы** | Go 1.27, NATS, gRPC, Temporal Go SDK | WebSocket-обмен сообщениями и обработка медиа | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Производительность**| Rust, PyO3, Maturin | Проверка конфликтов расписания и HMAC | Цель политики: 100%; нужны свежие SHA-доказательства |
 | **Авторизация и безопасность** | Argon2id, SpiceDB, TOTP/email OTP, recovery-коды, Kyverno, CSRF nonces | Zero-Trust ReBAC, step-up MFA и политики | Реализовано; нужны свежие SHA-доказательства |
-| **Данные и кэш** | PostgreSQL 17, pgvector, кэш Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Реляционные данные и изолированный отзыв сессий; Gateway L1 хранит только положительные tombstone-записи отзыва | Реализовано; нужны свежие SHA-доказательства |
+| **Данные и кэш** | PostgreSQL 17, кэш Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Реляционные данные и изолированный отзыв сессий; Gateway L1 хранит только положительные tombstone-записи отзыва | Реализовано; нужны свежие SHA-доказательства |
 | **Observability** | OTEL, Tempo, Prometheus, Loki + Alloy | Распределённая трассировка, метрики и сбор логов | Реализовано; нужны свежие SHA-доказательства |
 
 ## 🚀 Быстрый старт
