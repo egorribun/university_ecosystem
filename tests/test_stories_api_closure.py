@@ -10,6 +10,8 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
+import anyio
+import anyio.lowlevel
 import pytest
 from fastapi import FastAPI, HTTPException, UploadFile
 from starlette.datastructures import Headers
@@ -121,6 +123,64 @@ async def test_upload_story_cover_returns_499_when_client_disconnects() -> None:
     assert exc.value.status_code == 499
     assert exc.value.detail == "Client disconnected"
     save.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cancel_scope_active", [False, True])
+async def test_upload_story_cover_deletes_file_on_disconnect_after_save(
+    cancel_scope_active: bool,
+) -> None:
+    png_bytes = valid_png_bytes()
+    upload = UploadFile(
+        filename="cover.png",
+        file=io.BytesIO(png_bytes),
+        size=len(png_bytes),
+        headers=Headers({"content-type": "image/png"}),
+    )
+    deleted_urls: list[str] = []
+    disconnect_calls = 0
+
+    async def _delete_file(url: str) -> None:
+        await anyio.lowlevel.checkpoint()
+        deleted_urls.append(url)
+
+    backend = SimpleNamespace(delete_file=AsyncMock(side_effect=_delete_file))
+
+    with pytest.raises(HTTPException) as exc:
+        with anyio.CancelScope() as cancel_scope:
+
+            async def _is_disconnected() -> bool:
+                nonlocal disconnect_calls
+                disconnect_calls += 1
+                if disconnect_calls == 1:
+                    return False
+                if cancel_scope_active:
+                    cancel_scope.cancel()
+                return True
+
+            with (
+                patch.object(stories, "resolve_locale", return_value="en"),
+                patch.object(stories, "scan_for_malware", new=AsyncMock()),
+                patch.object(
+                    stories,
+                    "save_upload",
+                    new=AsyncMock(return_value="/covers/cover.png"),
+                ) as save,
+                patch.object(file_utils, "_get_storage_backend", return_value=backend),
+            ):
+                await stories.upload_story_cover(
+                    file=upload,
+                    request=MagicMock(is_disconnected=_is_disconnected),
+                    user=SimpleNamespace(id=uuid4(), role="admin"),
+                )
+
+    assert not cancel_scope.cancelled_caught
+    assert exc.value.status_code == 499
+    assert exc.value.detail == "Client disconnected"
+    assert disconnect_calls == 2
+    save.assert_awaited_once_with(upload, "story_covers", "stories", locale="en")
+    backend.delete_file.assert_awaited_once_with("/covers/cover.png")
+    assert deleted_urls == ["/covers/cover.png"]
 
 
 _STORIES_BOUNDARY = "stories-upload-boundary"

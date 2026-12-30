@@ -1,6 +1,8 @@
+import asyncio
 import uuid
 from typing import Annotated, Any
 
+import anyio
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -34,6 +36,7 @@ from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import (
     resolve_locale,
 )
+from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
 from app.deps.cache import get_cache
 from app.schemas import schemas
@@ -43,7 +46,13 @@ from app.services.story_service import (
     StoryCoverNotUploaded,
     StoryService,
 )
-from app.utils.files import make_quarantine_handler, validate_image_upload
+from app.utils.files import (
+    delete_static_file,
+    make_quarantine_handler,
+    validate_image_upload,
+)
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/stories", tags=["stories"])
 
@@ -228,6 +237,17 @@ async def upload_story_cover(
             detail="Client disconnected",
         )
     url = await save_upload(file, "story_covers", "stories", locale=locale)
+    if await request.is_disconnected():
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await delete_static_file(str(url))
+            except (OSError, TimeoutError, RuntimeError):
+                logger.warning("story_cover_disconnect_cleanup_failed")
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     return {"url": url}
 
 
