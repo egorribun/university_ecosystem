@@ -360,7 +360,7 @@ func TestSubscribeToNATS_ResetsReplayDisabledIncarnationAndChatSeq(t *testing.T)
 	assert.Equal(t, uint64(12), h.effectiveLastChatSeq())
 }
 
-func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions(t *testing.T) {
+func TestSubscribeJetStreamChat_RecordsLastSeqAndConsumerOptions(t *testing.T) {
 	server := newMockNatsServer(t)
 	var mu sync.Mutex
 	createdConfigs := make(map[string]map[string]any)

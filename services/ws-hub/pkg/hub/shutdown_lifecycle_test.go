@@ -1434,7 +1434,7 @@ func (s *replyMockNatsServer) handlePub(c net.Conn, reader *bufio.Reader, fields
 	return true
 }
 
-func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *testing.T) {
+func TestHubStop_DrainedChatMessagesAreNotBroadcastOrAcked(t *testing.T) {
 	oldAck := jetStreamAckFunc
 	t.Cleanup(func() { jetStreamAckFunc = oldAck })
 	var acks atomic.Int64
@@ -1542,7 +1542,7 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
 
-	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
+	t.Run("enqueueChatDeliveryFor after Stop is not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
 		h.enableJetStream = true

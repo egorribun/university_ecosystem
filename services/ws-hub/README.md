@@ -86,7 +86,7 @@ does not affect chat.
 Inbound client frames over 60 KB remain rejected with `message_too_large`.
 Outbound sequenced chat messages over 60 KB are replaced with
 `{"type":"replay_checkpoint","chat_id":...,"refresh_required":true}` in both
-live delivery (`enqueueChatDelivery`) and replay (`deliverValidOfflineMessage`)
+live delivery (`enqueueChatDeliveryFor`) and replay (`deliverValidOfflineMessage`)
 without disconnecting clients. Marshal failures still terminate delivery and
 resynchronize the room. On the frontend, the existing 60 s per-room REST resync
 cooldown applies: the first oversized checkpoint fetches immediately (and

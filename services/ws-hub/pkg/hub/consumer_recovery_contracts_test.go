@@ -409,7 +409,7 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 	})
 }
 
-func TestResubscribeChatAndNotificationsNormalizesStreamCreatedToUTC(t *testing.T) {
+func TestResubscribeChatNormalizesStreamCreatedToUTC(t *testing.T) {
 	utcCreated := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	sameInstantPlusTwo := utcCreated.In(time.FixedZone("plus2", 2*3600))
 	h, recorder, ctx := newWireChatRecoveryHub(t, utcCreated, nats.StreamState{
