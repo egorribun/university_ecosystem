@@ -494,33 +494,28 @@ function NewsDetailArticle({ id }: { id: string }) {
       </Dialog>
 
       {/* ═══ EDIT DIALOG ═══ */}
-      {isAdmin && (
-        <NewsDetailEditDialog
-          key={adminOwner}
-          open={editOpen}
-          onClose={() => setEditOpen(false)}
-          newsId={id}
-          language={language}
-          initialData={editInitialData}
-          onSuccess={(msg) => showSnackbar(msg, "success")}
-          onError={(msg) => showSnackbar(msg, "error")}
-        />
-      )}
+      <NewsDetailEditDialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        newsId={id}
+        language={language}
+        initialData={editInitialData}
+        onSuccess={(msg) => showSnackbar(msg, "success")}
+        onError={(msg) => showSnackbar(msg, "error")}
+      />
 
       {/* ═══ CONFIRM DELETE ═══ */}
-      {isAdmin && (
-        <ConfirmDialog
-          open={confirmDeleteOpen}
-          title={t("news:dialogs.delete.title")}
-          message={t("news:dialogs.delete.description")}
-          confirmText={t("common:buttons.delete")}
-          cancelText={t("common:buttons.cancel")}
-          variant="danger"
-          onConfirm={() => void handleDelete()}
-          onCancel={() => setConfirmDeleteOpen(false)}
-          isLoading={deleting}
-        />
-      )}
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        title={t("news:dialogs.delete.title")}
+        message={t("news:dialogs.delete.description")}
+        confirmText={t("common:buttons.delete")}
+        cancelText={t("common:buttons.cancel")}
+        variant="danger"
+        onConfirm={() => void handleDelete()}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        isLoading={deleting}
+      />
 
       {/* ═══ SNACKBAR ═══ */}
       {/* Mounted before any message, so its live region is in place when one shows. */}
