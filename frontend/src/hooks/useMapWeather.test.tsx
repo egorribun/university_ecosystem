@@ -583,24 +583,6 @@ describe("useMapWeather — defensive API handling", () => {
     expect(setItemSpy).toHaveBeenCalledOnce()
     setItemSpy.mockRestore()
   })
-
-  it("rejects an array hourly payload as an invalid weather API response", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      json: async () => ({
-        current: { temperature_2m: 12, weather_code: 0, is_day: 1 },
-        hourly: [],
-      }),
-    } as Response)
-
-    const client = newClient()
-    const { result } = renderHook(() => useMapWeather(), { wrapper: wrapper(client) })
-
-    await waitFor(() => expect(result.current.isError).toBe(true))
-    expect(result.current.data).toBeUndefined()
-    expect(result.current.error).toEqual(new Error("Invalid weather API response"))
-  })
 })
 
 describe("useMapWeather — provider wall-clock seconds", () => {

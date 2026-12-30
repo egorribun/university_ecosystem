@@ -1051,7 +1051,7 @@ describe("EventDetailEditDialog async lifecycle guards", () => {
     mocks.uploadEventImage.mockReset().mockResolvedValue("")
   })
 
-  it("ignores a stale 412 conflict after the dialog closes and reopens", async () => {
+  it("reports a late refusal as a failed save, not as a conflict of the form opened again", async () => {
     const patch = createDeferred<{ data: Event }>()
     mocks.patch.mockReturnValueOnce(patch.promise)
     const onError = vi.fn()
@@ -1092,8 +1092,7 @@ describe("EventDetailEditDialog async lifecycle guards", () => {
     )
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
-    expect(onError).not.toHaveBeenCalled()
-    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledExactlyOnceWith("events:card.messages.saveFailure")
     expect(save()).toBeEnabled()
   })
 

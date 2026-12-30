@@ -133,7 +133,6 @@ export function EventDetailEditDialog({
     if (savingRef.current) return
     const opening = openingRef.current
     const ownsSession = captureSessionEpoch()
-    const isCurrent = () => openingRef.current === opening && ownsSession()
     savingRef.current = true
     setLoading(true)
     try {
@@ -153,7 +152,7 @@ export function EventDetailEditDialog({
               uploadedUrl = url
             }
           )
-          if (uploadSignal.aborted || !isCurrent()) return
+          if (uploadSignal.aborted || !ownsSession()) return
           imageUrl = uploadedUrl
           uploadedImageCache.set(newImage, uploadedUrl)
           setImageLoading(false)
@@ -196,9 +195,10 @@ export function EventDetailEditDialog({
       onSuccess(t("events:card.messages.saveSuccess"))
       if (openingRef.current === opening) handleClose()
     } catch (err) {
-      if (!isCurrent()) return
+      if (!ownsSession()) return
       logError("[EventDetailEditDialog] Save failed:", err)
-      if (isEditConflict(err)) conflict.report(opened.version)
+      // A form opened again meanwhile holds another version than the refused one.
+      if (isEditConflict(err) && openingRef.current === opening) conflict.report(opened.version)
       else onError(t("events:card.messages.saveFailure"))
     } finally {
       if (openingRef.current === opening) {
