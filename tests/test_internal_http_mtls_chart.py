@@ -679,3 +679,35 @@ def test_gateway_pod_annotations_are_optional_and_rendered() -> None:
     before = plain["spec"]["template"]["metadata"]["annotations"]
     after = annotated["spec"]["template"]["metadata"]["annotations"]
     assert after == {**before, pool: '["a-pool"]'}
+
+
+def test_flag_on_does_not_require_external_gateway_jwks_cidrs_in_production() -> None:
+    resources = _render_staging(
+        *_enabled_args(
+            "--set-string",
+            "global.environment=production",
+            "--set-string",
+            "ingress.issuer.kind=ClusterIssuer",
+            "--set-string",
+            "ingress.issuer.name=letsencrypt-prod",
+        ),
+        gateway_jwks_cidr=None,
+    )
+    gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
+    assert not any(
+        port.get("port") in (443, "443")
+        for rule in gateway_policy.get("egress", [])
+        for port in rule.get("ports", [])
+    )
+
+
+def test_flag_on_omits_gateway_external_jwks_egress_even_when_cidrs_are_supplied() -> (
+    None
+):
+    resources = _render_staging(*_enabled_args())
+    gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
+    assert not any(
+        port.get("port") in (443, "443")
+        for rule in gateway_policy.get("egress", [])
+        for port in rule.get("ports", [])
+    )
