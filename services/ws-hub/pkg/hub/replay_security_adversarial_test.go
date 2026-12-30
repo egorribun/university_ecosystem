@@ -45,9 +45,8 @@ func TestServerOwnedReplayMetadataCannotBeInjected(t *testing.T) {
 		message := Message{
 			Type: "message",
 			MessageReplayMetadata: &MessageReplayMetadata{
-				Seq:         99,
-				ResumeToken: "attacker-token",
-				Stream:      "CHAT_EVENTS",
+				Seq:    99,
+				Stream: "CHAT_EVENTS",
 			},
 		}
 		stripClientReplayMetadata(&message)

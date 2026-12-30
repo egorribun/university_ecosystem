@@ -65,14 +65,13 @@ func TestMessageReplayMetadataJSON(t *testing.T) {
 
 	t.Run("replay fields retain the flat wire contract", func(t *testing.T) {
 		var message Message
-		require.NoError(t, json.Unmarshal([]byte(`{"type":"chat","payload":{},"seq":42,"resume_token":"token"}`), &message))
+		require.NoError(t, json.Unmarshal([]byte(`{"type":"chat","payload":{},"seq":42}`), &message))
 		require.NotNil(t, message.MessageReplayMetadata)
 		assert.Equal(t, uint64(42), message.Seq)
-		assert.Equal(t, "token", message.ResumeToken)
 
 		encoded, err := json.Marshal(message)
 		require.NoError(t, err)
-		assert.JSONEq(t, `{"type":"chat","payload":{},"seq":42,"resume_token":"token"}`, string(encoded))
+		assert.JSONEq(t, `{"type":"chat","payload":{},"seq":42}`, string(encoded))
 	})
 }
 
