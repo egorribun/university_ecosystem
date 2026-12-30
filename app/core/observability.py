@@ -770,12 +770,58 @@ def get_periodic_task_metrics(
     return metrics
 
 
+def _create_metrics_asgi_app(
+    *,
+    title: str,
+    registry: Any,
+    before_scrape: Callable[[], Awaitable[None]] | None = None,
+    disable_telemetry: bool = True,
+) -> FastAPI:
+    """Build a lightweight ASGI app serving Prometheus metrics."""
+
+    kwargs: dict[str, Any] = {
+        "title": title,
+        "docs_url": None,
+        "redoc_url": None,
+        "openapi_url": None,
+    }
+    if disable_telemetry:
+        kwargs["telemetry"] = {
+            "auto_configure": False,
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        }
+    app = FastAPI(**kwargs)
+
+    @app.get("/metrics")
+    async def metrics_endpoint() -> Response:
+        if before_scrape is not None:
+            await before_scrape()
+        content = generate_latest(registry)
+        return Response(
+            content,
+            media_type=CONTENT_TYPE_LATEST,
+            headers={
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        )
+
+    return app
+
+
 def create_worker_monitoring_app(
     *, worker_name: str, metrics: WorkerMetrics
 ) -> FastAPI:
     """Build a lightweight ASGI app exposing worker metrics and health."""
 
-    app = FastAPI(title=f"{worker_name} worker monitor", docs_url=None, redoc_url=None)
+    app = _create_metrics_asgi_app(
+        title=f"{worker_name} worker monitor",
+        registry=metrics.registry,
+        disable_telemetry=False,
+    )
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
@@ -788,55 +834,21 @@ def create_worker_monitoring_app(
         }
         return JSONResponse(payload)
 
-    @app.get("/metrics")
-    async def metrics_endpoint() -> Response:
-        content = generate_latest(metrics.registry)
-        return Response(content, media_type=CONTENT_TYPE_LATEST)
-
     return app
 
 
 def create_metrics_app(
     *,
     title: str,
-    registry: Any = None,
     before_scrape: Callable[[], Awaitable[None]] | None = None,
 ) -> FastAPI:
     """Build an isolated ASGI app serving Prometheus metrics only."""
 
-    resolved_registry = registry if registry is not None else REGISTRY
-    if resolved_registry is None:
-        raise RuntimeError("prometheus-client is required for the metrics listener")
-
-    app = FastAPI(
+    return _create_metrics_asgi_app(
         title=title,
-        docs_url=None,
-        redoc_url=None,
-        openapi_url=None,
-        telemetry={
-            "auto_configure": False,
-            "tracing": False,
-            "metrics": False,
-            "logs": False,
-            "operation_spans": False,
-        },
+        registry=REGISTRY,
+        before_scrape=before_scrape,
     )
-
-    @app.get("/metrics")
-    async def metrics_endpoint() -> Response:
-        if before_scrape is not None:
-            await before_scrape()
-        content = generate_latest(resolved_registry)
-        return Response(
-            content,
-            media_type=CONTENT_TYPE_LATEST,
-            headers={
-                "Cache-Control": "no-store",
-                "Pragma": "no-cache",
-            },
-        )
-
-    return app
 
 
 def _raise_monitoring_startup_error(

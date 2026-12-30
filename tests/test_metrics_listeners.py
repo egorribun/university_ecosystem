@@ -18,7 +18,7 @@ from fastapi.telemetry._runtime import _configure_from_environment
 from opentelemetry.exporter.otlp.proto.http import metric_exporter, trace_exporter
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.trace import TracerProvider
-from prometheus_client import CollectorRegistry, Gauge
+from prometheus_client import Gauge
 from starlette.responses import Response
 
 if TYPE_CHECKING:
@@ -154,25 +154,31 @@ def test_settings_metrics_listener_defaults(
 async def test_create_metrics_app_exposes_registry_samples_and_headers() -> None:
     from app.core import observability
 
-    registry = CollectorRegistry()
-    gauge = Gauge("sample_listener_gauge", "Sample gauge", registry=registry)
-    gauge.set(7.5)
+    gauge = Gauge(
+        "sample_listener_gauge", "Sample gauge", registry=observability.REGISTRY
+    )
+    try:
+        gauge.set(7.5)
 
-    app = observability.create_metrics_app(title="sample metrics", registry=registry)
-    assert app.title == "sample metrics"
-    assert app.docs_url is None
-    assert app.redoc_url is None
-    assert app.openapi_url is None
+        app = observability.create_metrics_app(title="sample metrics")
+        assert app.title == "sample metrics"
+        assert app.docs_url is None
+        assert app.redoc_url is None
+        assert app.openapi_url is None
 
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        response = await client.get("/metrics")
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            response = await client.get("/metrics")
 
-    assert response.status_code == 200
-    assert response.headers["content-type"] == observability.CONTENT_TYPE_LATEST
-    assert response.headers["Cache-Control"] == "no-store"
-    assert response.headers["Pragma"] == "no-cache"
-    assert "sample_listener_gauge 7.5" in response.text
+        assert response.status_code == 200
+        assert response.headers["content-type"] == observability.CONTENT_TYPE_LATEST
+        assert response.headers["Cache-Control"] == "no-store"
+        assert response.headers["Pragma"] == "no-cache"
+        assert "sample_listener_gauge 7.5" in response.text
+    finally:
+        observability.REGISTRY.unregister(gauge)
 
 
 def test_create_metrics_app_disables_fastapi_telemetry_auto_configure(
@@ -195,9 +201,7 @@ def test_create_metrics_app_disables_fastapi_telemetry_auto_configure(
     spans = _spy_exporter(monkeypatch, trace_exporter, "OTLPSpanExporter")
     metrics = _spy_exporter(monkeypatch, metric_exporter, "OTLPMetricExporter")
 
-    metrics_app = observability.create_metrics_app(
-        title="isolated metrics", registry=CollectorRegistry()
-    )
+    metrics_app = observability.create_metrics_app(title="isolated metrics")
     assert metrics_app._telemetry["auto_configure"] is False
     assert metrics_app._telemetry["tracing"] is False
     assert metrics_app._telemetry["metrics"] is False
@@ -234,8 +238,9 @@ def test_create_metrics_app_disables_fastapi_telemetry_auto_configure(
 async def test_create_metrics_app_awaits_before_scrape_on_each_request() -> None:
     from app.core import observability
 
-    registry = CollectorRegistry()
-    gauge = Gauge("dynamic_scrape_value", "Updated on scrape", registry=registry)
+    gauge = Gauge(
+        "dynamic_scrape_value", "Updated on scrape", registry=observability.REGISTRY
+    )
     calls = 0
 
     async def before_scrape() -> None:
@@ -243,31 +248,25 @@ async def test_create_metrics_app_awaits_before_scrape_on_each_request() -> None
         calls += 1
         gauge.set(calls * 10)
 
-    app = observability.create_metrics_app(
-        title="hooked metrics",
-        registry=registry,
-        before_scrape=before_scrape,
-    )
-    transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
-        first = await client.get("/metrics")
-        second = await client.get("/metrics")
+    try:
+        app = observability.create_metrics_app(
+            title="hooked metrics",
+            before_scrape=before_scrape,
+        )
+        transport = httpx.ASGITransport(app=app)
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            first = await client.get("/metrics")
+            second = await client.get("/metrics")
 
-    assert calls == 2
-    assert first.status_code == 200
-    assert "dynamic_scrape_value 10.0" in first.text
-    assert second.status_code == 200
-    assert "dynamic_scrape_value 20.0" in second.text
-
-
-def test_create_metrics_app_requires_prometheus_registry(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from app.core import observability
-
-    monkeypatch.setattr(observability, "REGISTRY", None)
-    with pytest.raises(RuntimeError, match="prometheus-client"):
-        observability.create_metrics_app(title="missing registry", registry=None)
+        assert calls == 2
+        assert first.status_code == 200
+        assert "dynamic_scrape_value 10.0" in first.text
+        assert second.status_code == 200
+        assert "dynamic_scrape_value 20.0" in second.text
+    finally:
+        observability.REGISTRY.unregister(gauge)
 
 
 @pytest.mark.asyncio
