@@ -216,6 +216,7 @@ async def test_filesystem_lists_sorted_names_after_start_after(tmp_path: Path) -
         ["tmp/event_images/e.jpg"],
         [],
     ]
+    assert await storage.list_objects("tmp/event_images/", limit=0) == []
 
 
 @pytest.mark.asyncio

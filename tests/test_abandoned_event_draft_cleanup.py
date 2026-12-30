@@ -48,6 +48,8 @@ class _Backend:
     ) -> list[StoredObject]:
         _validate_listing_prefix(prefix)
         self.listed.append((prefix, limit))
+        if limit <= 0:
+            return []
         return [
             obj
             for obj in self.objects

@@ -221,10 +221,9 @@ async def find_unreferenced_event_images(
     if limit <= 0:
         return []
     page_size = min(limit, _MAX_OBJECTS_PER_RUN)
-    unmentioned: list[StoredObject] = []
-    expired_chunk: list[StoredObject] = []
+    candidates: list[StoredObject] = []
     start_after: str | None = None
-    while len(unmentioned) < limit:
+    while True:
         page = await storage.list_objects(
             EVENT_IMAGE_PREFIX,
             limit=page_size,
@@ -232,22 +231,13 @@ async def find_unreferenced_event_images(
         )
         if not page:
             break
-        expired_chunk.extend(_expired_uploads(page, cutoff))
-        if len(expired_chunk) >= page_size:
-            unmentioned.extend(
-                (await _without_references(db, expired_chunk))[
-                    : limit - len(unmentioned)
-                ]
-            )
-            expired_chunk.clear()
+        candidates.extend(_expired_uploads(page, cutoff))
         if len(page) < page_size:
             break
         start_after = page[-1].key
-    if expired_chunk:
-        unmentioned.extend(
-            (await _without_references(db, expired_chunk))[: limit - len(unmentioned)]
-        )
-    return unmentioned
+    if not candidates:
+        return []
+    return (await _without_references(db, candidates))[:limit]
 
 
 async def _any_table_contains(db: AsyncSession, needle: str) -> bool:

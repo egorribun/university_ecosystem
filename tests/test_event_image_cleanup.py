@@ -963,7 +963,8 @@ async def test_orphan_cleanup_respects_per_run_cap(
     )
 
     assert deleted == 3
-    assert len(backend.listed) == 1
+    assert len(backend.deleted) == 3
+    assert len(backend.listed) == 2
 
 
 @pytest.mark.asyncio
@@ -982,3 +983,43 @@ async def test_orphan_cleanup_stops_at_empty_page_after_exact_page_multiple(
 
     assert deleted == 0
     assert len(backend.listed) == 2
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_scans_references_once_after_all_pages(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    keys = sorted(_key() for _ in range(3))
+    db_session.add(_event(f"/api/v1/img/{keys[0]}"))
+    db_session.add(News(title="Live ref", content=f"/static/{keys[1]}"))
+    await db_session.commit()
+
+    search_calls: list[int] = []
+    real_search = event_image_cleanup._without_references
+
+    async def counting(db: AsyncSession, candidates: list[StoredObject]):
+        search_calls.append(len(candidates))
+        return await real_search(db, candidates)
+
+    monkeypatch.setattr(event_image_cleanup, "_without_references", counting)
+    list_in_tx: list[bool] = []
+
+    class _TxRecordingBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            list_in_tx.append(db_session.in_transaction())
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    backend = _TxRecordingBackend([StoredObject(key, OLD) for key in keys])
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [keys[2]]
+    assert search_calls == [3, 1]
+    assert list_in_tx == [False, False]
