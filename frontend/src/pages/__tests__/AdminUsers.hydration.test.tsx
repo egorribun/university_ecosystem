@@ -80,13 +80,13 @@ describe("AdminUsers hydration", () => {
   afterEach(() => {
     cleanup()
     setQueryCacheIdentity(null)
-    acceptBrowserSessionGeneration()
     document.getElementById("root")?.remove()
     for (const client of clients.splice(0)) {
       client.clear()
     }
     localStorage.clear()
     sessionStorage.clear()
+    acceptBrowserSessionGeneration()
     useAuthStore.setState({
       user: null,
       loading: true,

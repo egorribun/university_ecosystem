@@ -4145,6 +4145,17 @@ describe("usePushPreferences", () => {
         await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
         await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
 
+        // Return to the original empty-storage scope so stale map entries would suppress eviction.
+        mockGetExistingPushSubscription.mockClear()
+        await act(async () => {
+          localStorage.removeItem("ecosystem.session.generation.v1")
+          acceptBrowserSessionGeneration()
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
         let observer2Fetch!: Promise<unknown>
         act(() => {
           observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
