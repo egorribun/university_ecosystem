@@ -8,10 +8,15 @@ import socket
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
-from contextlib import asynccontextmanager, suppress
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    nullcontext,
+    suppress,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import uvicorn
 from fastapi import FastAPI
@@ -373,7 +378,16 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 reader = PeriodicExportingMetricReader(metric_exporter)
                 meter_readers.append(reader)
 
-            if getattr(settings, "enable_metrics_endpoint", False) is True:
+            backend_metrics_port = getattr(settings, "backend_metrics_port", 0)
+            dedicated_metrics_enabled = (
+                isinstance(backend_metrics_port, int)
+                and not isinstance(backend_metrics_port, bool)
+                and backend_metrics_port > 0
+            )
+            if (
+                getattr(settings, "enable_metrics_endpoint", False) is True
+                or dedicated_metrics_enabled
+            ):
                 try:
                     from opentelemetry.exporter.prometheus import PrometheusMetricReader
                 except ImportError:
@@ -791,6 +805,66 @@ def create_worker_monitoring_app(
     return app
 
 
+def create_metrics_app(
+    *,
+    title: str,
+    registry: Any = None,
+    before_scrape: Callable[[], Awaitable[None]] | None = None,
+) -> FastAPI:
+    """Build an isolated ASGI app serving Prometheus metrics only."""
+
+    resolved_registry = registry if registry is not None else REGISTRY
+    if resolved_registry is None:
+        raise RuntimeError("prometheus-client is required for the metrics listener")
+
+    app = FastAPI(
+        title=title,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
+        telemetry={
+            "auto_configure": False,
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        },
+    )
+
+    @app.get("/metrics")
+    async def metrics_endpoint() -> Response:
+        if before_scrape is not None:
+            await before_scrape()
+        content = generate_latest(resolved_registry)
+        return Response(
+            content,
+            media_type=CONTENT_TYPE_LATEST,
+            headers={
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        )
+
+    return app
+
+
+def _raise_monitoring_startup_error(
+    task: asyncio.Task[BaseException | None], *, host: str, port: int
+) -> NoReturn:
+    exc: BaseException | None = task.exception()
+    if exc is None:
+        exc = task.result()
+    if exc is not None:
+        raise RuntimeError(
+            f"Metrics server failed to start on {host}:{port}: {exc}"
+        ) from exc
+    raise RuntimeError(f"Metrics server on {host}:{port} exited before starting")
+
+
+def _no_signal_capture() -> AbstractContextManager[None]:
+    return nullcontext()
+
+
 async def start_worker_monitoring_server(
     app: FastAPI, *, host: str, port: int
 ) -> Callable[[], Awaitable[None]]:
@@ -809,19 +883,46 @@ async def start_worker_monitoring_server(
         lifespan="on",
     )
     server = uvicorn.Server(config)
-    task = asyncio.create_task(server.serve())
+    if hasattr(server, "capture_signals"):
+        vars(server)["capture_signals"] = _no_signal_capture
+
+    async def _run_server() -> BaseException | None:
+        try:
+            await server.serve()
+        except SystemExit as exc:
+            return exc
+        return None
+
+    task: asyncio.Task[BaseException | None] = asyncio.create_task(_run_server())
 
     # Wait for server to start - handle both old (Event) and new (bool) Uvicorn versions
     started = getattr(server, "started", None)
     if started is not None and hasattr(started, "wait"):
         # Old Uvicorn: started is an asyncio.Event
-        await started.wait()
+        wait_task: asyncio.Task[Any] = asyncio.create_task(started.wait())
+        wait_set: set[asyncio.Task[Any]] = {wait_task, task}
+        _, _ = await asyncio.wait(wait_set, return_when=asyncio.FIRST_COMPLETED)
+        if not started.is_set():
+            wait_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await wait_task
+            _raise_monitoring_startup_error(task, host=host, port=port)
+        await wait_task
     else:
         # New Uvicorn (0.30+): started is a bool, poll until ready
         for _ in range(100):  # 10 second timeout
             if getattr(server, "started", False):
                 break
+            if task.done():
+                _raise_monitoring_startup_error(task, host=host, port=port)
             await asyncio.sleep(0.1)
+        else:
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
+            raise RuntimeError(
+                f"Metrics server on {host}:{port} timed out after 10s while starting"
+            )
 
     async def _stop() -> None:
         if not server.should_exit:

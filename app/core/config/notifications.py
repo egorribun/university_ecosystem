@@ -97,6 +97,8 @@ class NotificationSettings(BaseAppSettings):
     outbox_batch_size: int = 20
     outbox_max_retries: int = 5
     embedded_outbox_worker_enabled: bool = True
+    outbox_worker_metrics_host: str = "127.0.0.1"
+    outbox_worker_metrics_port: int = Field(default=0, ge=0, le=65535)
 
     # Docker Secrets / K8s Secrets support.
     @field_validator("vapid_private_key", mode="before")

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextvars
 import logging
 import socket
@@ -218,7 +219,6 @@ async def test_start_worker_monitoring_server_validates_port_and_config(
         )
 
     config_calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
-    sleep_delays: list[float] = []
 
     class FakeConfig:
         def __init__(self, *args: object, **kwargs: object) -> None:
@@ -227,16 +227,13 @@ async def test_start_worker_monitoring_server_validates_port_and_config(
     class FakeServer:
         def __init__(self, config: object) -> None:
             self.should_exit = False
+            self.started = True
 
         async def serve(self) -> None:
             return None
 
-    async def fake_sleep(delay: float) -> None:
-        sleep_delays.append(delay)
-
     monkeypatch.setattr(observability.uvicorn, "Config", FakeConfig)
     monkeypatch.setattr(observability.uvicorn, "Server", FakeServer)
-    monkeypatch.setattr(observability.asyncio, "sleep", fake_sleep)
 
     stop = await observability.start_worker_monitoring_server(
         app, host="127.0.0.1", port=1
@@ -256,7 +253,29 @@ async def test_start_worker_monitoring_server_validates_port_and_config(
             },
         )
     ]
-    # A server that never reports itself started is waited for ten seconds.
+
+    sleep_delays: list[float] = []
+
+    class NeverStartingServer:
+        def __init__(self, config: object) -> None:
+            self.should_exit = False
+            self.started = False
+
+        async def serve(self) -> None:
+            await asyncio.Event().wait()
+
+    async def fake_sleep(delay: float) -> None:
+        sleep_delays.append(delay)
+
+    monkeypatch.setattr(observability.uvicorn, "Server", NeverStartingServer)
+    monkeypatch.setattr(observability.asyncio, "sleep", fake_sleep)
+
+    with pytest.raises(RuntimeError, match=r"127\.0\.0\.1:1"):
+        await observability.start_worker_monitoring_server(
+            app, host="127.0.0.1", port=1
+        )
+
+    # A server that never reports itself started times out after ten seconds.
     assert sum(sleep_delays) == pytest.approx(10.0)
 
 

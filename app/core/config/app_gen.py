@@ -74,6 +74,8 @@ class AppGeneralSettings(BaseAppSettings):
     metrics_basic_auth_username: str = ""
     metrics_basic_auth_password: str = ""
     metrics_allowlist: str | list[str] = ""
+    backend_metrics_host: str = "127.0.0.1"
+    backend_metrics_port: int = Field(default=0, ge=0, le=65535)
     # Moved from os.environ.get in api/ws/ticket.py to a proper
     # settings field so it is validated at startup, visible in .env docs, and
     # mockable in tests via Settings overrides.
