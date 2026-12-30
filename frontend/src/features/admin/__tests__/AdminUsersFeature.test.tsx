@@ -1011,6 +1011,33 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(invalidateSpy).not.toHaveBeenCalled()
   })
 
+  it("does not open step-up MFA when a group change fails with HTTP 428 after session epoch invalidation", async () => {
+    const requireMfa = vi.fn().mockResolvedValue(null)
+    const pendingPatch = deferred<AxiosResponse<unknown>>()
+    apiPatchMock.mockReturnValueOnce(pendingPatch.promise)
+
+    renderFeature({
+      authValue: makeAuthValue(currentAdmin, false, { requireMfa }),
+    })
+    const table = await screen.findByRole("table")
+    const groupSelect = within(getDesktopRow(table, "Alice Student")).getByRole("combobox", {
+      name: "Group for Alice Student",
+    })
+    await within(groupSelect).findByRole("option", { name: "Beta" })
+
+    fireEvent.change(groupSelect, { target: { value: "g2" } })
+    expect(apiPatchMock).toHaveBeenCalledExactlyOnceWith("/users/u-student", { group_id: "g2" })
+
+    await act(async () => {
+      invalidateSessionEpoch()
+      pendingPatch.reject(makeAxiosStatusError(428, "Step-up required"))
+      await pendingPatch.promise.catch(() => undefined)
+    })
+
+    expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
+    expect(requireMfa).not.toHaveBeenCalled()
+  })
+
   it("does not invalidate queries when a user deletion resolves after session epoch invalidation", async () => {
     const pendingDelete = deferred<AxiosResponse<unknown>>()
     apiDeleteMock.mockReturnValueOnce(pendingDelete.promise)
