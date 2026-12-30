@@ -136,6 +136,12 @@ describe("resolveLoaderLang", () => {
     expect(resolveLoaderLang()).toBe("en")
   })
 
+  it("returns 'ru' from __UE_SELECTED_LANG__ when cookie and localStorage are absent", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    window.__UE_SELECTED_LANG__ = "ru"
+    expect(resolveLoaderLang()).toBe("ru")
+  })
+
   it("prefers the ue:language cookie over __UE_SELECTED_LANG__ and localStorage", () => {
     globalThis.__ssrLangGetter__ = undefined
     document.cookie = "ue:language=ru; Path=/"
@@ -144,10 +150,14 @@ describe("resolveLoaderLang", () => {
     expect(resolveLoaderLang()).toBe("ru")
   })
 
-  it("prefers __UE_SELECTED_LANG__ over localStorage when cookie is absent", () => {
+  it("prefers live localStorage over boot-time __UE_SELECTED_LANG__ when cookie is absent", () => {
     globalThis.__ssrLangGetter__ = undefined
     window.__UE_SELECTED_LANG__ = "ru"
     localStorage.setItem("ue:language", "en")
+    expect(resolveLoaderLang()).toBe("en")
+
+    window.__UE_SELECTED_LANG__ = "en"
+    localStorage.setItem("ue:language", "ru")
     expect(resolveLoaderLang()).toBe("ru")
   })
 
@@ -167,6 +177,45 @@ describe("resolveLoaderLang", () => {
       expect(resolveLoaderLang()).toBe("en")
     } finally {
       vi.unstubAllGlobals()
+    }
+  })
+
+  it("falls back cleanly when document.cookie throws a SecurityError", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    const ownCookieDescriptor = Object.getOwnPropertyDescriptor(document, "cookie")
+    Object.defineProperty(document, "cookie", {
+      configurable: true,
+      get() {
+        throw new DOMException("Blocked", "SecurityError")
+      },
+    })
+    try {
+      localStorage.setItem("ue:language", "en")
+      expect(resolveLoaderLang()).toBe("en")
+
+      localStorage.removeItem("ue:language")
+      expect(resolveLoaderLang()).toBe("ru")
+    } finally {
+      if (ownCookieDescriptor) {
+        Object.defineProperty(document, "cookie", ownCookieDescriptor)
+      } else {
+        Reflect.deleteProperty(document, "cookie")
+      }
+    }
+  })
+
+  it("ignores cookie names with prefix or suffix collisions", () => {
+    globalThis.__ssrLangGetter__ = undefined
+    try {
+      document.cookie = "foo_ue:language=en; Path=/"
+      expect(resolveLoaderLang()).toBe("ru")
+
+      document.cookie = "foo_ue:language=; Max-Age=0; Path=/"
+      document.cookie = "ue:language=en_us; Path=/"
+      expect(resolveLoaderLang()).toBe("ru")
+    } finally {
+      document.cookie = "foo_ue:language=; Max-Age=0; Path=/"
+      document.cookie = "ue:language=; Max-Age=0; Path=/"
     }
   })
 })
