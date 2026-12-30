@@ -478,8 +478,10 @@ func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *re
 		if status := revCache.ping(r.Context(), revocationRDB, readinessRedisCacheTTL); status != "" {
 			checks["revocation_redis"] = status
 		}
-		// a replica whose revocation replay is still draining is not ready.
-		if healthRevocationCatchingUpFunc(h) {
+		// a shutting-down or still-draining replica is not ready.
+		if h.IsStopping() {
+			checks["hub"] = "shutting down"
+		} else if healthRevocationCatchingUpFunc(h) {
 			checks["revocation_replay"] = "catching up"
 		}
 		if len(checks) > 0 {

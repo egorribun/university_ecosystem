@@ -45,6 +45,8 @@ type Message struct {
 	Room    string          `json:"room,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 	From    string          `json:"from,omitempty"`
+	// Kept off the wire so the pinned benchmark overlay continues to compile.
+	To string `json:"-"`
 	// audience metadata is parsed only at the trusted NATS ingress. It is
 	// intentionally private so client input cannot set it and JSON output cannot
 	// expose the recipient list.
@@ -499,6 +501,8 @@ func natsCallbackLogIdentity(callback string) (string, string) {
 		return "cache.invalidate", "cache.invalidate"
 	case "control":
 		return "control", "ws_hub.control"
+	case "presence":
+		return "presence", presenceSubject
 	default:
 		return "unknown", ""
 	}
@@ -1516,6 +1520,7 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 
 	h.chatReplayAvailable.Store(false)
 	h.chatReplayPermanentlyDisabled.Store(false)
+	h.pendingChatReconnect.Store(false)
 	h.setChatStreamIncarnation("")
 	h.resetChatStreamSeq(0)
 	if err := h.ensureJetStreamContext(); err != nil {
@@ -3090,15 +3095,10 @@ func (h *Hub) targetsForJTILocked(jti string) []*Client {
 }
 
 func disconnectClients(targets []*Client, closeCode int, reason string) {
-	for _, client := range targets {
-		client.reserveControlFrameClose(closeCode, reason)
-	}
-	var fenceWG sync.WaitGroup
-	fenceWG.Add(len(targets))
 	closeCh := make(chan *Client, len(targets))
 	var closeWG sync.WaitGroup
-	workerCount := min(len(targets), maxParallelClientCloses)
-	for worker := 0; worker < workerCount; worker++ {
+	closeWorkers := min(len(targets), maxParallelClientCloses)
+	for range closeWorkers {
 		closeWG.Add(1)
 		startTrackedGoroutine(func() {
 			for client := range closeCh {
@@ -3106,17 +3106,40 @@ func disconnectClients(targets []*Client, closeCode int, reason string) {
 			}
 		}, closeWG.Done)
 	}
+	var contended []*Client
 	for _, client := range targets {
-		startTrackedGoroutine(func() {
-			client.sessionGate.Lock()
+		client.reserveControlFrameClose(closeCode, reason)
+		client.cancelConnection()
+		client.cancelAllRoomReplays()
+		if client.sessionGate.TryLock() {
 			client.sessionRevoked.Store(true)
 			client.sessionGate.Unlock()
-			client.cancelConnection()
-			client.cancelAllRoomReplays()
 			closeCh <- client
-		}, fenceWG.Done)
+		} else {
+			contended = append(contended, client)
+		}
 	}
-	fenceWG.Wait()
+	if len(contended) > 0 {
+		fenceCh := make(chan *Client, len(contended))
+		for _, client := range contended {
+			fenceCh <- client
+		}
+		close(fenceCh)
+		var fenceWG sync.WaitGroup
+		fenceWorkers := min(len(contended), maxParallelClientCloses)
+		for range fenceWorkers {
+			fenceWG.Add(1)
+			startTrackedGoroutine(func() {
+				for client := range fenceCh {
+					client.sessionGate.Lock()
+					client.sessionRevoked.Store(true)
+					client.sessionGate.Unlock()
+					closeCh <- client
+				}
+			}, fenceWG.Done)
+		}
+		fenceWG.Wait()
+	}
 	close(closeCh)
 	closeWG.Wait()
 }
@@ -3244,6 +3267,11 @@ func (h *Hub) StartLimiterCleanup(ctx context.Context) {
 // WebSocket admission fail closed before asynchronous Stop work begins.
 func (h *Hub) MarkStopping() {
 	h.stopped.Store(true)
+}
+
+// IsStopping reports whether the hub has begun shutting down.
+func (h *Hub) IsStopping() bool {
+	return h != nil && h.stopped.Load()
 }
 
 // Stop drains all NATS subscriptions (flushing in-flight messages).

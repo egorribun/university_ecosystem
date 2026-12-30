@@ -55,4 +55,23 @@ func TestUpgradeAdmissionLogsOmitRequestMetadata(t *testing.T) {
 			require.NotContains(t, logs.String(), blockedOrigin)
 		})
 	}
+
+	t.Run("shutting-down", func(t *testing.T) {
+		var logs bytes.Buffer
+		h := &Hub{Logger: slog.New(slog.NewJSONHandler(&logs, nil))}
+		h.MarkStopping()
+
+		req := httptest.NewRequest(http.MethodGet, "/?ticket=fixture", nil)
+		req.RemoteAddr = clientIP + ":6400"
+		req.Header.Set("Origin", "https://allowed.example")
+		response := httptest.NewRecorder()
+		h.HandleWebSocket(response, req, &config.Config{})
+
+		require.Equal(t, http.StatusServiceUnavailable, response.Code)
+		var warning map[string]any
+		require.NoError(t, json.Unmarshal(logs.Bytes(), &warning))
+		require.Equal(t, "WARN", warning["level"])
+		require.Equal(t, "WebSocket connection refused: hub is shutting down", warning["msg"])
+		require.NotContains(t, logs.String(), "room revocation replay is still draining")
+	})
 }
