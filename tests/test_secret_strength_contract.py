@@ -382,6 +382,7 @@ def test_check_lines_leaves_malformed_or_compound_expansions_unwrapped(
     "default_value",
     [
         "#",
+        " # abc",
         "short#123",
         "short # padding text that pushes length over twenty four",
     ],
@@ -409,7 +410,7 @@ def test_check_lines_allows_strong_unquoted_secret_with_embedded_hash(
     operational_env = tmp_path / ".env"
     strong_unquoted = f"{secrets.token_urlsafe(16)}#xyz"
     operational_env.write_text(
-        f"{FIELD_NAME}={strong_unquoted}\n{FIELD_NAME}=# comment\n",
+        f"{FIELD_NAME}={strong_unquoted}\n{FIELD_NAME}= # comment\n",
         encoding="utf-8",
     )
 
@@ -423,3 +424,46 @@ def test_check_lines_allows_strong_unquoted_secret_with_embedded_hash(
     assert checker._check_lines(trailing_comment) == [
         f"{trailing_comment}:{FIELD_NAME} uses a weak value"
     ]
+
+
+@pytest.mark.parametrize(
+    ("key_name", "raw_value"),
+    [
+        ("SECRET_" + "KEY", "#abc"),
+        ("SECRET_" + "KEY", "#change" + "me"),
+        (FIELD_NAME, "# comment"),
+    ],
+)
+def test_check_lines_rejects_unspaced_leading_hash_in_env_values(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    key_name: str,
+    raw_value: str,
+) -> None:
+    operational_env = tmp_path / ".env"
+    operational_env.write_text(f"{key_name}={raw_value}\n", encoding="utf-8")
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == [
+        f"{operational_env}:{key_name} uses a weak value"
+    ]
+
+
+def test_check_lines_allows_whitespace_separated_leading_comment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    operational_env = tmp_path / ".env"
+    operational_env.write_text(f"{FIELD_NAME}= # comment\n", encoding="utf-8")
+
+    compose = tmp_path / "docker-compose.yml"
+    compose.write_text(
+        f"services:\n  sample:\n    environment:\n      {FIELD_NAME}: # comment\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == []
+    assert checker._check_lines(compose) == []
