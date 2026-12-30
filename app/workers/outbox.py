@@ -976,19 +976,14 @@ async def main() -> None:
     monitor_stop: Callable[[], Awaitable[None]] | None = None
 
     try:
-        metrics_port = getattr(settings, "outbox_worker_metrics_port", 0)
-        if (
-            isinstance(metrics_port, int)
-            and not isinstance(metrics_port, bool)
-            and metrics_port > 0
-        ):
+        if settings.outbox_worker_metrics_port:
             metrics_app = observability.create_metrics_app(
                 title="outbox worker metrics"
             )
             monitor_stop = await observability.start_worker_monitoring_server(
                 metrics_app,
                 host=settings.outbox_worker_metrics_host,
-                port=metrics_port,
+                port=settings.outbox_worker_metrics_port,
             )
 
         async with asyncio.TaskGroup() as tg:

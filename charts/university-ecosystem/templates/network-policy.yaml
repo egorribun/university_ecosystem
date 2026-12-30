@@ -24,7 +24,9 @@
 {{- if or (eq (len .Values.networkPolicy.dns.namespaceSelector) 0) (eq (len .Values.networkPolicy.dns.podSelector) 0) -}}
   {{- fail "networkPolicy.dns namespaceSelector and podSelector must both identify the cluster DNS pods" -}}
 {{- end -}}
-{{- if or (eq (len (.Values.networkPolicy.prometheus.namespaceSelector | default dict)) 0) (eq (len (.Values.networkPolicy.prometheus.podSelector | default dict)) 0) -}}
+{{- $prometheusConfigured := and (gt (len (.Values.networkPolicy.prometheus.namespaceSelector | default dict)) 0) (gt (len (.Values.networkPolicy.prometheus.podSelector | default dict)) 0) -}}
+{{- $prometheusUsed := or (not (kindIs "invalid" $backendMetricsPort)) (and .Values.outboxWorker.enabled (not (kindIs "invalid" $outboxMetricsPort))) (and .Values.wsHub.enabled (not (kindIs "invalid" (.Values.wsHub.metrics | default dict).port))) .Values.fileProcessor.enabled .Values.notificationsWorker.enabled (and .Values.nats.enabled .Values.nats.networkPolicy.enabled .Values.nats.config.monitor.enabled) .Values.temporal.server.enabled -}}
+{{- if and $prometheusUsed (not $prometheusConfigured) -}}
   {{- fail "networkPolicy.prometheus namespaceSelector and podSelector must both identify the Prometheus pods" -}}
 {{- end -}}
 {{- range $cidr := list "10.0.0.0/8" "100.64.0.0/10" "172.16.0.0/12" "192.168.0.0/16" "169.254.0.0/16" -}}
@@ -163,6 +165,7 @@ spec:
         - protocol: TCP
           port: 8080
     {{- end }}
+    {{- if $prometheusConfigured }}
     # Internal health-check / Prometheus scraping from configured Prometheus pods.
     - from:
         - namespaceSelector:
@@ -178,6 +181,7 @@ spec:
       ports:
         - protocol: TCP
           port: 9102
+    {{- end }}
   egress:
     # Backend API proxy target.
     - to:
@@ -731,6 +735,7 @@ spec:
       ports:
         - protocol: TCP
           port: 50051
+    {{- if $prometheusConfigured }}
     - from:
         - namespaceSelector:
             matchLabels:
@@ -745,6 +750,7 @@ spec:
       ports:
         - protocol: TCP
           port: 8080
+    {{- end }}
   egress:
     {{- if $fileProcessorUsesBackendJWKS }}
     # The default JWKS endpoint is the same release backend over its service port.

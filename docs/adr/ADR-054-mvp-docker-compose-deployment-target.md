@@ -232,5 +232,10 @@ Decision (owner, 2026-12-30): in Kubernetes, the backend server and outbox
 worker expose dedicated scrape-only metrics ports (`9104` and `9105` by default)
 reachable only from pods matching `networkPolicy.prometheus`, with no Service
 port. The backend Deployment runs `--workers "1"` per pod so scraped metrics
-represent the whole pod (horizontal scaling uses replicas/HPA). Docker Compose
-retains its existing behavior unchanged.
+represent the whole pod (horizontal scaling uses replicas/HPA). To keep capacity
+unchanged relative to two workers per pod, backend replicas are doubled (`4`
+default, `4..16` for HPA/KEDA/hibernation, staging `4..12`) and per-pod
+resources are adjusted (`125m`/`384Mi` requests, `1000m`/`768Mi` limits), so
+total server processes, total memory and CPU requests, and maximum per-process
+database connections stay unchanged. Docker Compose retains its existing
+behavior unchanged.

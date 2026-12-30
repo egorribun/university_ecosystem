@@ -456,13 +456,8 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
 
 
 async def _startup_metrics_listener(app: FastAPI) -> None:
-    """Start the dedicated loopback Prometheus metrics listener when enabled."""
-    metrics_port = getattr(settings, "backend_metrics_port", 0)
-    if (
-        not isinstance(metrics_port, int)
-        or isinstance(metrics_port, bool)
-        or metrics_port <= 0
-    ):
+    """Start the dedicated Prometheus metrics listener when configured."""
+    if not settings.backend_metrics_port:
         return
 
     metrics_app = observability.create_metrics_app(
@@ -472,8 +467,8 @@ async def _startup_metrics_listener(app: FastAPI) -> None:
     app.state.metrics_listener_stopper = (
         await observability.start_worker_monitoring_server(
             metrics_app,
-            host=getattr(settings, "backend_metrics_host", "127.0.0.1"),
-            port=metrics_port,
+            host=settings.backend_metrics_host,
+            port=settings.backend_metrics_port,
         )
     )
 

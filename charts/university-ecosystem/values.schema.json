@@ -1987,14 +1987,12 @@
           "properties": {
             "namespaceSelector": {
               "type": "object",
-              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }
             },
             "podSelector": {
               "type": "object",
-              "minProperties": 1,
               "additionalProperties": {
                 "type": "string"
               }

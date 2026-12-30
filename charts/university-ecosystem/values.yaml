@@ -166,7 +166,7 @@ migrations:
 
 # Backend Service (Python/FastAPI)
 backend:
-  replicaCount: 2
+  replicaCount: 4
   image:
     repository: university-backend
     pullPolicy: Always
@@ -181,15 +181,15 @@ backend:
   probeHostHeader: ""
   resources:
     requests:
-      cpu: 250m
-      memory: 768Mi
+      cpu: 125m
+      memory: 384Mi
     limits:
-      cpu: 1500m
-      memory: 1536Mi
+      cpu: 1000m
+      memory: 768Mi
   autoscaling:
     enabled: false
-    minReplicas: 2
-    maxReplicas: 8
+    minReplicas: 4
+    maxReplicas: 16
     targetCPUUtilizationPercentage: 70
     targetMemoryUtilizationPercentage: 80
   # Non-secret extra environment variables. Connection variables are sourced
@@ -927,8 +927,8 @@ keda:
 
   backend:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 8
+    minReplicas: 4
+    maxReplicas: 16
     cooldownPeriod: 300
     pollingInterval: 30
     natsJetstream:
@@ -973,8 +973,8 @@ hibernation:
       maxReplicasDay: 5
     backend:
       enabled: true
-      minReplicasDay: 2
-      maxReplicasDay: 8
+      minReplicasDay: 4
+      maxReplicasDay: 16
     gateway:
       enabled: true
       minReplicasDay: 2

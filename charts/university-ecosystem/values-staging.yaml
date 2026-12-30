@@ -63,8 +63,8 @@ backend:
     pullPolicy: Always
   autoscaling:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 6
+    minReplicas: 4
+    maxReplicas: 12
     targetCPUUtilizationPercentage: 70
     targetMemoryUtilizationPercentage: 80
   config:

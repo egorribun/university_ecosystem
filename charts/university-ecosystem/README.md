@@ -446,6 +446,14 @@ contract against the existing Secrets. Keep it false in the installed release.
   matching `networkPolicy.prometheus`; Prometheus is no longer allowed on the
   public backend port. The backend Deployment runs `--workers "1"` per pod so
   scraped metrics represent the whole pod (horizontal scaling uses replicas/HPA).
+  To keep capacity unchanged relative to two workers per pod, the chart doubles
+  backend replicas (`4` default, `4..16` for HPA/KEDA/hibernation, staging
+  `4..12`) and halves per-pod CPU and memory requests (`125m`/`384Mi`, limits
+  `1000m`/`768Mi`): total server processes (`4`, scaling up to `16` or staging
+  `12`), total requests (`500m`/`1536Mi`), and maximum per-process database
+  connections (`maxReplicas * 1 * (pool + overflow)`) stay the same, and the
+  `backend` PodDisruptionBudget (`maxUnavailable: 1`) keeps at least 3 of 4 pods
+  available during voluntary disruptions.
   Set `backend.metrics.port` to `null` (or omit it) to disable the listener;
   there is no separate boolean switch.
 - `outboxWorker.metrics.port` (default `9105`) opens a dedicated scrape-only
@@ -455,8 +463,10 @@ contract against the existing Secrets. Keep it false in the installed release.
   `outboxWorker.metrics.port` to `null` (or omit it) to disable the listener;
   there is no separate boolean switch.
 - `networkPolicy.prometheus` must define non-empty `namespaceSelector` and
-  `podSelector` whenever either metrics listener is enabled (fail-closed chart
-  validation).
+  `podSelector` whenever any component using them is enabled, including
+  `backend.metrics.port`, `outboxWorker.metrics.port`, `wsHub.metrics.port`,
+  `fileProcessor`, `notificationsWorker`, `nats` with `config.monitor.enabled`,
+  or `temporal.server` (fail-closed chart validation).
 
 ## Migration Secret and ServiceAccount annotations
 
