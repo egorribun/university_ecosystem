@@ -48,8 +48,8 @@ export function AppearanceSection() {
     <div className="flex w-full flex-col gap-5 sm:gap-6">
       <SectionCard component="section">
         <div className="flex flex-col gap-2 mb-4">
-          <SectionTitle variant="subtitle1">{t("settings:appearance.title")}</SectionTitle>
-          <SectionSubtitle variant="body2">{t("settings:appearance.subtitle")}</SectionSubtitle>
+          <SectionTitle>{t("settings:appearance.title")}</SectionTitle>
+          <SectionSubtitle>{t("settings:appearance.subtitle")}</SectionSubtitle>
         </div>
 
         <ul className="flex flex-col gap-3 list-none m-0 p-0">

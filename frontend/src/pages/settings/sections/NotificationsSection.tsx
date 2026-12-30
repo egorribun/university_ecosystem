@@ -94,8 +94,8 @@ export function NotificationsSection({
   return (
     <SectionCard component="section">
       <div className="flex flex-col gap-2 mb-4">
-        <SectionTitle variant="subtitle1">{t("settings:notifications.title")}</SectionTitle>
-        <SectionSubtitle variant="body2">{t("settings:notifications.subtitle")}</SectionSubtitle>
+        <SectionTitle>{t("settings:notifications.title")}</SectionTitle>
+        <SectionSubtitle>{t("settings:notifications.subtitle")}</SectionSubtitle>
       </div>
 
       <AccordionSection

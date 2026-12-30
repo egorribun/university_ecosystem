@@ -46,8 +46,8 @@ export function EmailSection({
   return (
     <SectionCard component="section">
       <div className="flex flex-col gap-2 mb-4">
-        <SectionTitle variant="subtitle1">{t("settings:security.account.title")}</SectionTitle>
-        <SectionSubtitle variant="body2">{t("settings:security.account.subtitle")}</SectionSubtitle>
+        <SectionTitle>{t("settings:security.account.title")}</SectionTitle>
+        <SectionSubtitle>{t("settings:security.account.subtitle")}</SectionSubtitle>
       </div>
 
       <div className="flex flex-col gap-3">

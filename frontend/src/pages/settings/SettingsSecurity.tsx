@@ -172,8 +172,8 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
       {/* MFA Section */}
       <SectionCard component="section">
         <div className="flex flex-col gap-2 mb-4">
-          <SectionTitle variant="subtitle1">{t("settings:security.title")}</SectionTitle>
-          <SectionSubtitle variant="body2">{t("settings:security.subtitle")}</SectionSubtitle>
+          <SectionTitle>{t("settings:security.title")}</SectionTitle>
+          <SectionSubtitle>{t("settings:security.subtitle")}</SectionSubtitle>
         </div>
 
         <div className="flex flex-col gap-3">
