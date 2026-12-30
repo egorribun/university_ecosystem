@@ -131,10 +131,10 @@ describe("EmailConfirm edge cases", () => {
       "Your account now uses updated@example.test."
     )
     expect(mocks.post).toHaveBeenCalledTimes(2)
-    expect(screen.getByRole("link", { name: enSettings.emailConfirm.toSecurity })).toHaveAttribute(
-      "href",
-      "/settings?tab=security"
-    )
+    expect(
+      screen.queryByRole("link", { name: enSettings.emailConfirm.toSecurity })
+    ).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: enAuth.actions.signIn })).toBeInTheDocument()
     expect(failedNamespaces).toEqual([])
   })
 
