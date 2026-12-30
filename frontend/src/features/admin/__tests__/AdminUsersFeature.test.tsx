@@ -1035,6 +1035,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
     })
 
     expect(screen.queryByRole("dialog", { name: "Confirm it's you" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(requireMfa).not.toHaveBeenCalled()
   })
 
