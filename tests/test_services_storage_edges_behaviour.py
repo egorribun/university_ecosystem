@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from botocore.exceptions import ClientError
@@ -105,33 +107,54 @@ def _write_dated(path: Path, data: bytes, when: datetime) -> None:
 
 
 class _FakeDirEntry:
-    """Directory entry standing in for non-regular entries during scanning."""
+    """Directory entry stub that enforces bool follow_symlinks semantics."""
 
-    def __init__(self, name: str) -> None:
+    def __init__(
+        self,
+        name: str,
+        *,
+        file_when_following: bool = False,
+        file_without_following: bool = False,
+        direct_mtime: datetime = _UTC_STAMP,
+        direct_size: int = 0,
+        target_mtime: datetime = _UTC_STAMP + timedelta(days=1),
+        target_size: int = 999,
+    ) -> None:
         self.name = name
+        self._file_when_following = file_when_following
+        self._file_without_following = file_without_following
+        self._direct_mtime = direct_mtime
+        self._direct_size = direct_size
+        self._target_mtime = target_mtime
+        self._target_size = target_size
         self.is_file_flags: list[bool] = []
+        self.stat_flags: list[bool] = []
 
     def is_file(self, *, follow_symlinks: bool = True) -> bool:
+        if not isinstance(follow_symlinks, bool):
+            raise TypeError("follow_symlinks must be a bool")
         self.is_file_flags.append(follow_symlinks)
-        return False
+        return (
+            self._file_when_following
+            if follow_symlinks
+            else self._file_without_following
+        )
 
-    def stat(self, *, follow_symlinks: bool = True) -> None:
-        del follow_symlinks
-        raise AssertionError("stat must not be called for skipped entry")
-
-
-def _prepend_entries(
-    monkeypatch: pytest.MonkeyPatch,
-    leading: list[_FakeDirEntry],
-) -> None:
-    real_scandir = os.scandir
-
-    @contextmanager
-    def scandir(path: os.PathLike[str]) -> Iterator[list[object]]:
-        with real_scandir(path) as real_entries:
-            yield [*leading, *real_entries]
-
-    monkeypatch.setattr(storage.os, "scandir", scandir)
+    def stat(self, *, follow_symlinks: bool = True) -> SimpleNamespace:
+        if not isinstance(follow_symlinks, bool):
+            raise TypeError("follow_symlinks must be a bool")
+        if not self._file_without_following:
+            raise AssertionError("stat must not be called for skipped entry")
+        self.stat_flags.append(follow_symlinks)
+        if follow_symlinks:
+            return SimpleNamespace(
+                st_mtime=self._target_mtime.timestamp(),
+                st_size=self._target_size,
+            )
+        return SimpleNamespace(
+            st_mtime=self._direct_mtime.timestamp(),
+            st_size=self._direct_size,
+        )
 
 
 def test_canonical_file_url_rejects_symlink_component_in_path(
@@ -215,31 +238,146 @@ async def test_s3_list_objects_clamps_max_keys(limit: int) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("truncated", "next_token"), [(True, ""), (False, "unused-token")]
-)
-async def test_s3_list_objects_stops_when_not_truncated_or_token_missing(
-    truncated: bool,
-    next_token: str,
-) -> None:
-    store = _FakeS3Store(
-        pages=[
+    ("page", "limit", "expected"),
+    [
+        (
             {
-                "IsTruncated": truncated,
-                "NextContinuationToken": next_token,
+                "IsTruncated": False,
+                "NextContinuationToken": "unused-token",
+                "Contents": [
+                    {"Key": "docs/a.bin", "LastModified": _UTC_STAMP, "Size": 1},
+                    {"Key": "docs/b.bin", "LastModified": _UTC_STAMP, "Size": 2},
+                ],
+            },
+            4,
+            [("docs/a.bin", _UTC_STAMP, 1), ("docs/b.bin", _UTC_STAMP, 2)],
+        ),
+        (
+            {
+                "IsTruncated": True,
+                "NextContinuationToken": "",
                 "Contents": [
                     {"Key": "docs/only.txt", "LastModified": _UTC_STAMP, "Size": 7}
                 ],
-            }
+            },
+            4,
+            [("docs/only.txt", _UTC_STAMP, 7)],
+        ),
+        (
+            {
+                "IsTruncated": True,
+                "Contents": [
+                    {"Key": "docs/only.bin", "LastModified": _UTC_STAMP, "Size": 1}
+                ],
+            },
+            3,
+            [("docs/only.bin", _UTC_STAMP, 1)],
+        ),
+        (
+            {
+                "IsTruncated": True,
+                "NextContinuationToken": "never-used",
+                "Contents": [
+                    {"Key": "docs/one.bin", "LastModified": _UTC_STAMP, "Size": 1},
+                    {"Key": "docs/two.bin", "LastModified": _UTC_STAMP, "Size": 2},
+                ],
+            },
+            2,
+            [("docs/one.bin", _UTC_STAMP, 1), ("docs/two.bin", _UTC_STAMP, 2)],
+        ),
+        ({}, 2, []),
+    ],
+    ids=[
+        "not-truncated-with-stray-token",
+        "truncated-with-empty-token",
+        "truncated-without-token",
+        "limit-reached-on-page-one",
+        "missing-contents",
+    ],
+)
+async def test_s3_list_objects_stops_at_page_and_limit_boundaries(
+    page: dict[str, object],
+    limit: int,
+    expected: list[tuple[str, datetime, int]],
+) -> None:
+    store = _FakeS3Store(pages=[page])
+    backend = _s3_storage(store)
+
+    listed = await backend.list_objects("docs/", limit=limit)
+
+    assert [(item.key, item.last_modified, item.size) for item in listed] == expected
+    assert store.list_calls == [
+        {"Bucket": "media", "Prefix": "docs/", "MaxKeys": limit}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_s3_list_objects_paginates_filters_direct_children_and_normalizes_utc(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    naive_time = datetime(2030, 1, 2, 10, 0)
+    offset_zone = timezone(timedelta(hours=3))
+    offset_time = datetime(2030, 1, 2, 13, 0, tzinfo=offset_zone)
+    store = _FakeS3Store(
+        pages=[
+            {
+                "IsTruncated": True,
+                "NextContinuationToken": "page-2-tok",
+                "Contents": [
+                    {"Key": "docs/", "LastModified": _UTC_STAMP, "Size": 0},
+                    {
+                        "Key": "docs/sub/nested.jpg",
+                        "LastModified": _UTC_STAMP,
+                        "Size": 5,
+                    },
+                    {"Key": "docs/naive.bin", "LastModified": naive_time, "Size": 11},
+                    {"Key": "docs/aware.bin", "LastModified": offset_time, "Size": 22},
+                ],
+            },
+            {
+                "IsTruncated": False,
+                "Contents": [
+                    {"Key": "docs/third.bin", "LastModified": _UTC_STAMP, "Size": 33},
+                    {"Key": "docs/fourth.bin", "LastModified": _UTC_STAMP, "Size": 44},
+                ],
+            },
         ]
     )
     backend = _s3_storage(store)
+    timeouts: list[float | None] = []
+    real_timeout = storage.asyncio.timeout
 
-    listed = await backend.list_objects("docs/", limit=4)
+    def _record_timeout(delay: float | None) -> asyncio.Timeout:
+        timeouts.append(delay)
+        return real_timeout(delay)
 
-    assert [(item.key, item.last_modified, item.size) for item in listed] == [
-        ("docs/only.txt", _UTC_STAMP, 7)
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.asyncio, "timeout", _record_timeout)
+        listed = await backend.list_objects("docs/", limit=3)
+
+    assert store.list_calls == [
+        {"Bucket": "media", "Prefix": "docs/", "MaxKeys": 3},
+        {
+            "Bucket": "media",
+            "Prefix": "docs/",
+            "MaxKeys": 3,
+            "ContinuationToken": "page-2-tok",
+        },
     ]
-    assert store.list_calls == [{"Bucket": "media", "Prefix": "docs/", "MaxKeys": 4}]
+    assert timeouts == [storage._S3_READ_TIMEOUT, storage._S3_READ_TIMEOUT]
+    assert all(delay is not None for delay in timeouts)
+    assert isinstance(listed, list)
+    assert len(listed) == 3
+    assert [(item.key, item.size) for item in listed] == [
+        ("docs/naive.bin", 11),
+        ("docs/aware.bin", 22),
+        ("docs/third.bin", 33),
+    ]
+    assert listed[0].last_modified == datetime(2030, 1, 2, 10, 0, tzinfo=UTC)
+    assert listed[0].last_modified.tzinfo == UTC
+    assert listed[1].last_modified == offset_time
+    assert listed[1].last_modified.utcoffset() == timedelta(hours=3)
+    assert listed[2].last_modified == _UTC_STAMP
 
 
 @pytest.mark.asyncio
@@ -311,22 +449,70 @@ async def test_list_objects_skips_directories_and_links_and_keeps_scanning(
     kept_stamp = datetime(2030, 5, 6, 7, 8, 9, tzinfo=UTC)
     _write_dated(tmp_path / "docs/kept.txt", b"inside", kept_stamp)
     _write_dated(tmp_path / "docs/sub/ignored.txt", b"nested", kept_stamp)
+    backend = _static_storage(tmp_path)
 
-    dir_entry = _FakeDirEntry("virtual-dir")
-    link_entry = _FakeDirEntry("linked.txt")
-    _prepend_entries(monkeypatch, [dir_entry, link_entry])
+    real_listed = await backend.list_objects("docs/", limit=5)
 
-    listed = await _static_storage(tmp_path).list_objects("docs/", limit=5)
+    assert len(real_listed) == 1
+    real_item = real_listed[0]
+    assert real_item == StoredObject("docs/kept.txt", kept_stamp, 6)
+    assert real_item.last_modified.tzinfo is UTC
+    assert real_item.size == 6
 
-    assert len(listed) == 1
-    item = listed[0]
-    assert item == StoredObject("docs/kept.txt", kept_stamp, 6)
-    assert item.last_modified.tzinfo is UTC
-    assert item.size == 6
-    assert len(dir_entry.is_file_flags) == 1
-    assert dir_entry.is_file_flags[0] is False
-    assert len(link_entry.is_file_flags) == 1
-    assert link_entry.is_file_flags[0] is False
+    subdir = _FakeDirEntry(
+        "subdir",
+        file_when_following=False,
+        file_without_following=False,
+    )
+    link = _FakeDirEntry(
+        "link.bin",
+        file_when_following=True,
+        file_without_following=False,
+    )
+    after = _FakeDirEntry(
+        "after.bin",
+        file_when_following=True,
+        file_without_following=True,
+        direct_mtime=_UTC_STAMP,
+        direct_size=7,
+        target_size=999,
+    )
+    entries = [subdir, link, after]
+
+    @contextmanager
+    def fake_scandir(_path: os.PathLike[str]) -> Iterator[list[_FakeDirEntry]]:
+        yield entries
+
+    with monkeypatch.context() as patch:
+        patch.setattr(storage.os, "scandir", fake_scandir)
+        listed = await backend.list_objects("docs/", limit=5)
+
+    assert listed == [StoredObject("docs/after.bin", _UTC_STAMP, 7)]
+    assert listed[0].last_modified == _UTC_STAMP
+    assert listed[0].size == 7
+    assert subdir.is_file_flags == [False]
+    assert link.is_file_flags == [False]
+    assert subdir.stat_flags == []
+    assert link.stat_flags == []
+    assert after.is_file_flags == [False]
+    assert after.stat_flags == [False]
+
+
+@pytest.mark.asyncio
+async def test_list_objects_stops_at_exact_limit(tmp_path: Path) -> None:
+    directory = tmp_path / "docs"
+    directory.mkdir()
+    for name in ("one.bin", "two.bin", "three.bin"):
+        (directory / name).write_bytes(name.encode("utf-8"))
+
+    backend = _static_storage(tmp_path)
+    single = await backend.list_objects("docs/", limit=1)
+    empty = await backend.list_objects("docs/", limit=0)
+
+    assert isinstance(single, list)
+    assert len(single) == 1
+    assert single[0].key in {"docs/one.bin", "docs/two.bin", "docs/three.bin"}
+    assert empty == []
 
 
 @pytest.mark.asyncio
