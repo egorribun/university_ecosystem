@@ -168,4 +168,49 @@ describe("useFocusTrap when the dialog's opener cannot take the focus back", () 
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
     await waitFor(() => expect(screen.getByRole("main")).toHaveFocus())
   })
+
+  it.each(["disabled", "detached", "body"] as const)(
+    "falls back to the page content when fallbackReturnFocus returns a %s element",
+    async (kind) => {
+      const user = userEvent.setup()
+      const detached = document.createElement("button")
+      function InvalidFallbackPage() {
+        const [open, setOpen] = useState(false)
+        const [used, setUsed] = useState(false)
+        const disabledFallbackRef = useRef<HTMLButtonElement>(null)
+        const getFallback = () => {
+          if (kind === "disabled") return disabledFallbackRef.current
+          if (kind === "detached") return detached
+          return document.body
+        }
+        return (
+          <main id="main-content" tabIndex={-1}>
+            <button ref={disabledFallbackRef} type="button" disabled>
+              Disabled fallback
+            </button>
+            <button
+              type="button"
+              disabled={used}
+              onClick={() => {
+                setOpen(true)
+                setUsed(true)
+              }}
+            >
+              Open
+            </button>
+            {open ? (
+              <TrappedDialog onClose={() => setOpen(false)} fallbackReturnFocus={getFallback} />
+            ) : null}
+          </main>
+        )
+      }
+      render(<InvalidFallbackPage />)
+      await user.click(screen.getByRole("button", { name: "Open" }))
+      const close = screen.getByRole("button", { name: "Close" })
+      await waitFor(() => expect(close).toHaveFocus())
+      await user.click(close)
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole("main")).toHaveFocus())
+    }
+  )
 })

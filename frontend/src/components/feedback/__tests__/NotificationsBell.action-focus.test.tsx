@@ -501,4 +501,57 @@ describe("NotificationsBell action focus and error alert", () => {
     expect(document.activeElement).not.toBe(mainContent)
     expect(document.activeElement).not.toBe(document.body)
   })
+
+  it("returns focus to the bell trigger instead of the closing panel when Clear All resolves quickly", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const notification = {
+      id: "quick-clear-1",
+      title: "Notice",
+      body: "Body",
+      created_at: "2026-05-01T12:00:00Z",
+      read: false,
+    }
+    const renderBell = () => (
+      <>
+        <main id="main-content" tabIndex={-1} />
+        <NotificationsBell />
+      </>
+    )
+    const clearAll = vi.fn().mockImplementation(() => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          data: [notification],
+          unreadCount: 1,
+          clearAll,
+          isClearing: true,
+        })
+      )
+      rerenderView(renderBell())
+      return Promise.resolve(undefined)
+    })
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [notification],
+        unreadCount: 1,
+        clearAll,
+      })
+    )
+
+    const { rerender } = render(renderBell())
+    rerenderView = rerender
+    const bellTrigger = screen.getByRole("button", { name: "Open notifications: 1 unread" })
+    await user.click(bellTrigger)
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+
+    await user.click(screen.getByRole("button", { name: "Clear" }))
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "Delete all notifications?",
+    })
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete" }))
+
+    expect(clearAll).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(document.activeElement).toBe(bellTrigger))
+    expect(document.activeElement).not.toBe(panel)
+  })
 })

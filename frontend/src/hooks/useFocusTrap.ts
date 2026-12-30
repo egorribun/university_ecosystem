@@ -78,7 +78,15 @@ export default function useFocusTrap<T extends HTMLElement>({
     const returnTarget = (opener: HTMLElement | SVGElement) => {
       const doc = opener.ownerDocument
       if (opener !== doc.body && opener.isConnected && !opener.matches(":disabled")) return opener
-      const fallback = fallbackReturnFocusRef.current?.() ?? doc.getElementById("main-content")
+      const customFallback = fallbackReturnFocusRef.current?.()
+      const validCustomFallback =
+        customFallback &&
+        customFallback !== doc.body &&
+        customFallback.isConnected &&
+        !customFallback.matches(":disabled")
+          ? customFallback
+          : null
+      const fallback = validCustomFallback ?? doc.getElementById("main-content")
       fallback?.focus({ preventScroll: true })
       return false
     }
