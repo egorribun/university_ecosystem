@@ -61,11 +61,15 @@ const OpenMeteoResponseSchema = v.object({
     uv_index: v.nullish(FiniteNumberSchema),
   }),
   hourly: v.nullish(
-    v.object({
-      time: v.nullish(v.unknown()),
-      temperature_2m: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
-      weather_code: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
-    })
+    v.pipe(
+      v.unknown(),
+      v.check((value) => !Array.isArray(value)),
+      v.object({
+        time: v.nullish(v.unknown()),
+        temperature_2m: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
+        weather_code: v.nullish(v.array(v.nullish(FiniteNumberSchema))),
+      })
+    )
   ),
 })
 const MapWeatherDataSchema = v.object({
