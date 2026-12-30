@@ -145,7 +145,7 @@ async def test_handle_message_sent_commits_notifications_before_broadcast(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         )
         monkeypatch.setattr(
-            notification_service.ws_manager, "broadcast_to_chat", _broadcast_spy
+            connection_manager.manager, "broadcast_to_chat", _broadcast_spy
         )
 
         event = MessageSent(
@@ -191,9 +191,7 @@ async def test_handle_message_sent_does_not_broadcast_when_commit_rolls_back(
         monkeypatch.setattr(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         )
-        monkeypatch.setattr(
-            notification_service.ws_manager, "broadcast_to_chat", broadcast
-        )
+        monkeypatch.setattr(connection_manager.manager, "broadcast_to_chat", broadcast)
 
         event = MessageSent(
             message_id=seeded.message_id,
@@ -222,7 +220,7 @@ async def test_handle_message_sent_keeps_committed_rows_and_logs_when_broadcast_
         monkeypatch.setattr(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         )
-        monkeypatch.setattr(notification_service, "ws_manager", manager)
+        monkeypatch.setattr(connection_manager, "manager", manager)
         monkeypatch.setattr(broker, "publish_core", publish)
 
         event = MessageSent(
@@ -257,7 +255,7 @@ async def test_handle_message_sent_retry_after_broadcast_failure_does_not_duplic
         monkeypatch.setattr(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         )
-        monkeypatch.setattr(notification_service, "ws_manager", manager)
+        monkeypatch.setattr(connection_manager, "manager", manager)
         monkeypatch.setattr(broker, "publish_core", publish)
         monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: True)
 
@@ -302,7 +300,7 @@ async def test_handle_message_sent_repeated_delivery_does_not_duplicate_notifica
         monkeypatch.setattr(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         )
-        monkeypatch.setattr(notification_service, "ws_manager", manager)
+        monkeypatch.setattr(connection_manager, "manager", manager)
         monkeypatch.setattr(broker, "publish_core", publish)
         monkeypatch.setattr(notification_delivery, "_is_push_configured", lambda: True)
 

@@ -73,18 +73,21 @@ async def test_chat_notification_names_a_nameless_sender_per_language(
             notification_service, "build_presence_map", AsyncMock(return_value={})
         ),
         patch.object(notification_service, "serialize_message", return_value={}),
-        patch.object(notification_service, "ws_manager") as ws,
         patch.object(notification_service, "lock_notification_dedupe", AsyncMock()),
         patch.object(
             notification_service, "_already_notified", AsyncMock(return_value=set())
         ),
         patch.object(notification_service, "create_notifications_for_users", create),
     ):
-        ws.broadcast_to_chat = AsyncMock()
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message, [sender, recipient], sender, chat_type=chat_type
         )
 
+    assert frame == {
+        "type": "new_message",
+        "chat_id": str(message.chat_id),
+        "message": {},
+    }
     sent = create.await_args.kwargs
     assert sent["title_translations"][locale] == title
     assert sent["body_translations"][locale] == body

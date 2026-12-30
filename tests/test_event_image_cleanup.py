@@ -942,10 +942,40 @@ async def test_find_unreferenced_zero_limit_returns_empty_without_listing() -> N
     db = MagicMock()
     backend = _Backend([StoredObject(_key(), OLD)])
 
-    result = await find_unreferenced_event_images(db, backend, cutoff=NOW, limit=0)
+    result_zero = await find_unreferenced_event_images(db, backend, cutoff=NOW, limit=0)
+    result_negative = await find_unreferenced_event_images(
+        db, backend, cutoff=NOW, limit=-1
+    )
 
-    assert result == []
+    assert result_zero == []
+    assert result_negative == []
     assert backend.listed == []
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_ends_loop_after_one_full_page_and_empty_next_page(
+    db_session,
+) -> None:
+    keys = sorted((_key(), _key()))
+    calls: list[tuple[str, int, str | None]] = []
+
+    class _RecordingListBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            calls.append((prefix, limit, start_after))
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    backend = _RecordingListBackend([StoredObject(key, OLD) for key in keys])
+
+    unused = await find_unreferenced_event_images(
+        db_session, backend, cutoff=NOW, limit=2
+    )
+
+    assert [item.key for item in unused] == keys
+    assert calls == [(EVENT_IMAGE_PREFIX, 2, None), (EVENT_IMAGE_PREFIX, 2, keys[1])]
 
 
 @pytest.mark.asyncio

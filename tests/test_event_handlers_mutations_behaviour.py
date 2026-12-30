@@ -107,7 +107,6 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
     )
     service = MagicMock()
     service.prepare_new_message_notifications = AsyncMock(side_effect=_prepare)
-    service.broadcast_new_message = AsyncMock(side_effect=_broadcast)
     event = MessageSent(
         message_id=message_id,
         chat_id=chat_id,
@@ -122,6 +121,10 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
             "app.services.chat.notification_service.ChatNotificationService",
             return_value=service,
         ),
+        patch(
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
+            new=AsyncMock(side_effect=_broadcast),
+        ) as broadcast,
     ):
         await event_handlers.handle_message_sent(event)
 
@@ -134,7 +137,7 @@ async def test_handle_message_sent_forwards_event_id_to_notifier() -> None:
         chat_name=None,
     )
     db.commit.assert_awaited_once_with()
-    service.broadcast_new_message.assert_awaited_once_with(
+    broadcast.assert_awaited_once_with(
         chat_id,
         frame,
         propagate_nats_failure=True,

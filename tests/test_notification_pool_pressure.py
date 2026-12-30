@@ -55,7 +55,6 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
     publish = AsyncMock()
     monkeypatch.setattr(broker, "publish_core", publish)
     manager = connection_manager.ConnectionManager(session_factory=sessions)
-    monkeypatch.setattr(notification_service, "ws_manager", manager)
 
     try:
         async with engine.begin() as connection:
@@ -72,19 +71,33 @@ async def test_notification_at_pool_capacity_uses_its_borrowed_session(
                 ],
             )
 
-        async def notify() -> None:
+        async def notify() -> dict[str, object]:
             async with sessions() as session:
                 await session.execute(text("SELECT 1"))
                 await barrier.wait()
                 service = notification_service.ChatNotificationService(session)
                 # Only sender in the notification list avoids unrelated push writes.
-                await service.notify_new_message(message, [sender], sender)
+                frame = await service.prepare_new_message_notifications(
+                    message, [sender], sender
+                )
+                await manager.broadcast_to_chat(chat_id, frame, db_session=session)
+                return frame
 
         outcomes = await asyncio.wait_for(
             asyncio.gather(*(notify() for _ in range(4)), return_exceptions=True),
             timeout=3,
         )
-        assert outcomes == [None] * 4
+        assert (
+            outcomes
+            == [
+                {
+                    "type": "new_message",
+                    "chat_id": str(chat_id),
+                    "message": {"content": "hi"},
+                }
+            ]
+            * 4
+        )
         assert [call.args[1]["audience"] for call in publish.await_args_list] == [
             sorted([str(actor_id), str(recipient_id)])
         ] * 4

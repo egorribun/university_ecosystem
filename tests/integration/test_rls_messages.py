@@ -440,14 +440,17 @@ async def test_message_sent_outbox_dispatch_reads_forced_rls_row_on_postgres(
     )
     notification_service = SimpleNamespace(
         prepare_new_message_notifications=AsyncMock(return_value={}),
-        broadcast_new_message=AsyncMock(),
     )
+    broadcast = AsyncMock()
     monkeypatch.setattr(
         "app.repositories.chat_repository.ChatRepository", lambda _: repo
     )
     monkeypatch.setattr(
         "app.services.chat.notification_service.ChatNotificationService",
         lambda _: notification_service,
+    )
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat", broadcast
     )
 
     bus = EventBus()
@@ -474,7 +477,12 @@ async def test_message_sent_outbox_dispatch_reads_forced_rls_row_on_postgres(
     args = notification_service.prepare_new_message_notifications.await_args.kwargs
     assert args["message"].id == uuid.UUID(message_id)
     assert args["message"].chat_id == uuid.UUID(chat_id)
-    notification_service.broadcast_new_message.assert_awaited_once()
+    broadcast.assert_awaited_once_with(
+        uuid.UUID(chat_id),
+        {},
+        propagate_nats_failure=True,
+        event_id=str(stored_event_id),
+    )
 
 
 @pytest.mark.asyncio

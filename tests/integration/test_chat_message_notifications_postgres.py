@@ -108,13 +108,13 @@ async def _announce(
             chat_notifications, "build_presence_map", new=AsyncMock(return_value={})
         ),
         patch.object(chat_notifications, "serialize_message", return_value={}),
-        patch.object(
-            chat_notifications.ws_manager, "broadcast_to_chat", new=AsyncMock()
-        ),
     ):
-        await chat_notifications.ChatNotificationService(db_session).notify_new_message(
+        frame = await chat_notifications.ChatNotificationService(
+            db_session
+        ).prepare_new_message_notifications(
             message, members, sender_dto, replied=replied
         )
+    assert frame == {"type": "new_message", "chat_id": str(chat_id), "message": {}}
     await db_session.commit()
 
 

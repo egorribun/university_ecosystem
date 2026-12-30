@@ -194,7 +194,6 @@ async def test_backend_emitters_capture_real_ws_frames(
     timestamp = datetime(2030, 1, 2, tzinfo=UTC)
     publishes = SimpleNamespace(broadcast_to_chat=AsyncMock())
     monkeypatch.setattr(command_module, "ws_manager", publishes)
-    monkeypatch.setattr(notification_module, "ws_manager", publishes)
     monkeypatch.setattr(connection_module, "manager", publishes)
 
     def emitted() -> dict[str, object]:
@@ -293,8 +292,9 @@ async def test_backend_emitters_capture_real_ws_frames(
         notification_module, "build_presence_map", AsyncMock(return_value={})
     )
     notifications = notification_module.ChatNotificationService(object())
-    await notifications.notify_new_message(message, [user], user)
-    new_message = emitted()
+    new_message = jsonable_encoder(
+        await notifications.prepare_new_message_notifications(message, [user], user)
+    )
     assert new_message["chat_id"] == str(chat_id)
     assert new_message["message"]["id"] == str(message.id)
     assert new_message["message"]["sender_id"] == str(user.id)

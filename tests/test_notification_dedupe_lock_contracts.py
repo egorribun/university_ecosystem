@@ -110,7 +110,6 @@ async def test_chat_messages_lock_their_generic_message_key() -> None:
             notification_service, "build_presence_map", AsyncMock(return_value={})
         ),
         patch.object(notification_service, "serialize_message", return_value={}),
-        patch.object(notification_service, "ws_manager") as ws,
         patch.object(notification_service, "lock_notification_dedupe", lock),
         patch.object(
             notification_service,
@@ -119,8 +118,9 @@ async def test_chat_messages_lock_their_generic_message_key() -> None:
         ),
         pytest.raises(_StopAfterLock),
     ):
-        ws.broadcast_to_chat = AsyncMock()
-        await service.notify_new_message(message, [sender, recipient], sender)
+        await service.prepare_new_message_notifications(
+            message, [sender, recipient], sender
+        )
 
     lock.assert_awaited_once_with(session, f"chat-message:{message.id}")
 
