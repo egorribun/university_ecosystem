@@ -37,6 +37,14 @@ const ADMIN_USER: User = {
   role: "admin",
 }
 
+const SECOND_ADMIN_USER: User = {
+  id: "019961d3-bb00-7000-8000-000000000004",
+  email: "admin2@example.test",
+  is_active: true,
+  full_name: "Second Admin",
+  role: "admin",
+}
+
 const STUDENT_USER: User = {
   id: "019961d3-bb00-7000-8000-000000000002",
   email: "student@example.test",
@@ -68,7 +76,9 @@ vi.mock("framer-motion", async () =>
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => fixture.navigate,
   useParams: () => fixture.params,
-  useRouter: () => ({ history: { canGoBack: () => false, back: vi.fn() } }),
+  useRouter: () => ({
+    history: { canGoBack: () => false, back: vi.fn(), block: vi.fn(() => vi.fn()) },
+  }),
   Link: ({ children, params }: { children?: ReactNode; to?: string; params?: { id?: string } }) => (
     <a href={params?.id ? `/news/${params.id}` : "/news"}>{children}</a>
   ),
@@ -1034,6 +1044,89 @@ describe("NewsDetail edge cases", () => {
         (paragraph) => !commentsSection.contains(paragraph)
       )
       expect(bodyParagraphs).toEqual([])
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("closes the edit dialog and discards its draft when switching from admin to student", async () => {
+    const client = createTestClient()
+    seedArticle(client, makeArticle())
+    seedInteractions(client, ARTICLE_ID)
+    const user = userEvent.setup()
+    const view = renderNewsDetail(client)
+    try {
+      await user.click(screen.getByRole("button", { name: "Edit news" }))
+      const dialog = screen.getByRole("dialog", { name: "Edit news" })
+      const titleInput = within(dialog).getByLabelText(/^Title\s*\*?$/u)
+      await user.clear(titleInput)
+      await user.type(titleInput, "Admin private draft")
+      expect(titleInput).toHaveValue("Admin private draft")
+
+      fixture.user = STUDENT_USER
+      act(() => {
+        useAuthStore.setState({ user: STUDENT_USER, loading: false })
+      })
+      view.rerenderWith()
+
+      expect(screen.queryByRole("dialog", { name: "Edit news" })).not.toBeInTheDocument()
+      expect(screen.queryByDisplayValue("Admin private draft")).not.toBeInTheDocument()
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("closes the edit dialog and discards its draft when switching from one admin to another", async () => {
+    const client = createTestClient()
+    seedArticle(client, makeArticle())
+    seedInteractions(client, ARTICLE_ID)
+    const user = userEvent.setup()
+    const view = renderNewsDetail(client)
+    try {
+      await user.click(screen.getByRole("button", { name: "Edit news" }))
+      const dialog = screen.getByRole("dialog", { name: "Edit news" })
+      const titleInput = within(dialog).getByLabelText(/^Title\s*\*?$/u)
+      await user.clear(titleInput)
+      await user.type(titleInput, "Admin private draft")
+      expect(titleInput).toHaveValue("Admin private draft")
+
+      fixture.user = SECOND_ADMIN_USER
+      act(() => {
+        useAuthStore.setState({ user: SECOND_ADMIN_USER, loading: false })
+      })
+      view.rerenderWith()
+
+      expect(screen.queryByRole("dialog", { name: "Edit news" })).not.toBeInTheDocument()
+      expect(screen.queryByDisplayValue("Admin private draft")).not.toBeInTheDocument()
+
+      await user.click(screen.getByRole("button", { name: "Edit news" }))
+      const reopenedDialog = screen.getByRole("dialog", { name: "Edit news" })
+      expect(within(reopenedDialog).getByLabelText(/^Title\s*\*?$/u)).toHaveValue("News item 1")
+    } finally {
+      view.unmount()
+      client.clear()
+    }
+  })
+
+  it("closes the delete confirmation dialog when switching from admin to student", async () => {
+    const client = createTestClient()
+    seedArticle(client, makeArticle())
+    seedInteractions(client, ARTICLE_ID)
+    const user = userEvent.setup()
+    const view = renderNewsDetail(client)
+    try {
+      await user.click(screen.getByRole("button", { name: "Delete news" }))
+      expect(screen.getByRole("alertdialog", { name: "Delete news?" })).toBeInTheDocument()
+
+      fixture.user = STUDENT_USER
+      act(() => {
+        useAuthStore.setState({ user: STUDENT_USER, loading: false })
+      })
+      view.rerenderWith()
+
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
     } finally {
       view.unmount()
       client.clear()

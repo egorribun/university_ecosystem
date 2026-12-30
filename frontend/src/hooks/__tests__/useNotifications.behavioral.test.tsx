@@ -1360,6 +1360,106 @@ describe("useNotifications — cross-tab sync, stale failure pruning, and markRe
     )
   })
 
+  it.each([false, true])(
+    "prunes a mark-read failure once a fresh list marks that item read (hasMore: %s)",
+    async (hasMore) => {
+      const readId = "11111111-2222-3333-4444-555555555555"
+      const unreadId = "22222222-3333-4444-5555-666666666666"
+      const pageMeta = hasMore
+        ? { has_more: true, next_cursor: "cursor-2" }
+        : { has_more: false, next_cursor: null }
+      api.fetchNotificationsList
+        .mockResolvedValueOnce(
+          makeListResult(
+            [makeEntry(readId, { read: false }), makeEntry(unreadId, { read: false })],
+            pageMeta
+          )
+        )
+        .mockResolvedValue(
+          makeListResult(
+            [makeEntry(readId, { read: true }), makeEntry(unreadId, { read: false })],
+            pageMeta
+          )
+        )
+      api.markNotificationRead
+        .mockRejectedValueOnce(new Error("read failed"))
+        .mockRejectedValueOnce(new Error("still unread"))
+
+      const client = createQueryClient()
+      const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+      await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+      await act(async () => {
+        await result.current.markRead(readId).catch(() => undefined)
+        await result.current.markRead(unreadId).catch(() => undefined)
+      })
+      await waitFor(() =>
+        expect(
+          result.current.mutationFailures.map((failure) =>
+            failure.operation === "mark-read" ? failure.notificationId : failure.operation
+          )
+        ).toEqual([readId, unreadId])
+      )
+
+      await act(async () => {
+        await result.current.refetch()
+      })
+
+      await waitFor(() =>
+        expect(result.current.data.find((item) => item.id === readId)?.read).toBe(true)
+      )
+      await waitFor(() =>
+        expect(
+          result.current.mutationFailures.map((failure) =>
+            failure.operation === "mark-read" ? failure.notificationId : failure.operation
+          )
+        ).toEqual([unreadId])
+      )
+    }
+  )
+
+  it("retains a mark-read failure missing from the loaded page while hasMore is true", async () => {
+    const unloadedId = "11111111-2222-3333-4444-555555555555"
+    const keptId = "22222222-3333-4444-5555-666666666666"
+    const pageMeta = { has_more: true, next_cursor: "cursor-2" }
+    api.fetchNotificationsList
+      .mockResolvedValueOnce(
+        makeListResult(
+          [makeEntry(unloadedId, { read: false }), makeEntry(keptId, { read: false })],
+          pageMeta
+        )
+      )
+      .mockResolvedValue(makeListResult([makeEntry(keptId, { read: false })], pageMeta))
+    api.markNotificationRead.mockRejectedValueOnce(new Error("failed on page 1"))
+
+    const client = createQueryClient()
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    await act(async () => {
+      await result.current.markRead(unloadedId).catch(() => undefined)
+    })
+    await waitFor(() =>
+      expect(
+        result.current.mutationFailures.map((failure) =>
+          failure.operation === "mark-read" ? failure.notificationId : failure.operation
+        )
+      ).toEqual([unloadedId])
+    )
+
+    await act(async () => {
+      await result.current.refetch()
+    })
+
+    await waitFor(() => expect(result.current.data.map((item) => item.id)).toEqual([keptId]))
+    await waitFor(() => expect(result.current.isRefetching).toBe(false))
+    expect(
+      result.current.mutationFailures.map((failure) =>
+        failure.operation === "mark-read" ? failure.notificationId : failure.operation
+      )
+    ).toEqual([unloadedId])
+  })
+
   it("suppresses a racing markRead failure after an earlier overlapping markRead for the same id succeeded, while still reporting later failures", async () => {
     const firstRead = deferred<void>()
     const secondRead = deferred<void>()

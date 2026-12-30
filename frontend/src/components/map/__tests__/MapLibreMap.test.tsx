@@ -150,7 +150,24 @@ vi.mock("@/components/map/POIMarker", () => ({
         ? createElement(
             "div",
             { className: "maplibregl-popup" },
-            createElement("button", { type: "button", "data-testid": "poi-popup-close" }, "close")
+            createElement(
+              "button",
+              {
+                type: "button",
+                "data-testid": "poi-popup-close",
+                onClick: () => {
+                  const activeElement = document.activeElement
+                  if (
+                    activeElement instanceof HTMLElement &&
+                    activeElement.closest(".maplibregl-popup") !== null
+                  ) {
+                    activeElement.blur()
+                  }
+                  invoke(props.onPopupClose)
+                },
+              },
+              "close"
+            )
           )
         : null
     )
@@ -174,7 +191,31 @@ vi.mock("@/components/map/EventMarker", () => ({
         "button",
         { type: "button", "data-testid": "event-close", onClick: () => invoke(props.onPopupClose) },
         "event close"
-      )
+      ),
+      props.isPopupOpen
+        ? createElement(
+            "div",
+            { className: "maplibregl-popup" },
+            createElement(
+              "button",
+              {
+                type: "button",
+                "data-testid": "event-popup-close",
+                onClick: () => {
+                  const activeElement = document.activeElement
+                  if (
+                    activeElement instanceof HTMLElement &&
+                    activeElement.closest(".maplibregl-popup") !== null
+                  ) {
+                    activeElement.blur()
+                  }
+                  invoke(props.onPopupClose)
+                },
+              },
+              "close"
+            )
+          )
+        : null
     )
   },
 }))
@@ -1254,6 +1295,124 @@ describe("MapLibreMap", () => {
     expect(escapeEvent.defaultPrevented).toBe(true)
     expect(latestPoi(secondPoi.id)?.isPopupOpen).toBe(false)
     expect(firstPoiButton).not.toHaveFocus()
+  })
+
+  it("restores focus to the POI trigger when closing the popup via its close button", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    const poiOpenButton = screen.getAllByTestId("poi-open")[0]!
+    poiOpenButton.focus()
+    fireEvent.click(poiOpenButton)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+    fireEvent.click(popupCloseButton)
+
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+    expect(poiOpenButton).toHaveFocus()
+  })
+
+  it("restores focus to the event trigger when closing the popup via its close button", () => {
+    render(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={makeRef(makeMap())}
+        mapEvents={[{ id: "event-1", buildingId: "ГУК", geoCoords: [55.71405, 37.81165] } as never]}
+      />
+    )
+
+    const eventOpenButton = screen.getByTestId("event-open")
+    eventOpenButton.focus()
+    fireEvent.click(eventOpenButton)
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("event-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+    fireEvent.click(popupCloseButton)
+
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
+    expect(eventOpenButton).toHaveFocus()
+  })
+
+  it("does not pull focus back to the POI marker when clicking the map background", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    const poiOpenButton = screen.getAllByTestId("poi-open")[0]!
+    poiOpenButton.focus()
+    fireEvent.click(poiOpenButton)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+    popupCloseButton.blur()
+    expect(document.activeElement).toBe(document.body)
+
+    fireEvent.click(screen.getByTestId("map-click"))
+
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+    expect(poiOpenButton).not.toHaveFocus()
+    expect(document.activeElement).toBe(document.body)
+  })
+
+  it("does not refocus a previous marker when closing a popup opened via requestedPlace", () => {
+    const firstPoi = CAMPUS_POIS[0]!
+    const secondPoi = CAMPUS_POIS[1]!
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} requestedPlace={null} />
+    )
+
+    const firstPoiButton = screen.getAllByTestId("poi-open")[0]!
+    firstPoiButton.focus()
+    fireEvent.click(firstPoiButton)
+    expect(latestPoi(firstPoi.id)?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        requestedPlace={{ kind: "poi", id: secondPoi.id, coords: secondPoi.coords }}
+      />
+    )
+    expect(latestPoi(secondPoi.id)?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+    fireEvent.click(popupCloseButton)
+
+    expect(latestPoi(secondPoi.id)?.isPopupOpen).toBe(false)
+    expect(firstPoiButton).not.toHaveFocus()
+  })
+
+  it("keeps focus on an unrelated element outside the popup when the popup closes", () => {
+    render(
+      <div>
+        <MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />
+        <button type="button" data-testid="unrelated-control">
+          unrelated
+        </button>
+      </div>
+    )
+
+    const poiOpenButton = screen.getAllByTestId("poi-open")[0]!
+    poiOpenButton.focus()
+    fireEvent.click(poiOpenButton)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    const unrelatedControl = screen.getByTestId("unrelated-control")
+    unrelatedControl.focus()
+    expect(unrelatedControl).toHaveFocus()
+
+    fireEvent.click(screen.getByTestId("poi-popup-close"))
+
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+    expect(unrelatedControl).toHaveFocus()
+    expect(poiOpenButton).not.toHaveFocus()
   })
 
   it("closes an open event popup on Escape dispatched on document", () => {

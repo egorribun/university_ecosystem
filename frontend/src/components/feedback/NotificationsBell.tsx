@@ -402,7 +402,8 @@ export default function NotificationsBell() {
                         <button
                           type="button"
                           aria-label={retryLabel}
-                          onClick={() => {
+                          onClick={(e) => {
+                            focusNotificationItemOrPanel(e.currentTarget, dropdownRef.current)
                             void retryMutationFailure(failure)
                               .then(() => {
                                 if (failure.operation === "clear") {
@@ -435,7 +436,10 @@ export default function NotificationsBell() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => refetch()}
+                          onClick={(e) => {
+                            focusNotificationItemOrPanel(e.currentTarget, dropdownRef.current)
+                            void refetch()
+                          }}
                           className="min-h-11 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {t("system:errorBoundary.retry")}

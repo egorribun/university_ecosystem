@@ -4,7 +4,7 @@
  * Handles PATCH /events/{id} and image upload.
  */
 
-import { useState, useCallback, useMemo, useEffect } from "react"
+import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { EventEditDialog } from "./EventEditDialog"
@@ -20,6 +20,7 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
 import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 interface EventDetailEditDialogProps {
   open: boolean
@@ -54,10 +55,12 @@ export function EventDetailEditDialog({
   // this dialog mounted, so an inline About edit or a refetch while it is
   // closed must not leave a stale draft that a later save would write back.
   // Adjusted during render (not in an effect) so the first open frame is fresh.
-  const [wasOpen, setWasOpen] = useState(open)
-  if (open !== wasOpen) {
-    setWasOpen(open)
-    // Also on closing: a closed dialog shows nothing, so only the opening matters.
+  const openFor = open ? event.id : null
+  const [wasOpenFor, setWasOpenFor] = useState<string | null>(openFor)
+  if (openFor !== wasOpenFor) {
+    setWasOpenFor(openFor)
+    // Also on closing or switching events: a closed dialog shows nothing, and
+    // another event must never inherit the previous draft.
     setDraft(initialDraft)
     setOpenedDraft(initialDraft)
   }
@@ -85,13 +88,25 @@ export function EventDetailEditDialog({
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
+  const openingRef = useRef(0)
+  const savingRef = useRef(false)
 
   useEffect(() => {
-    if (!open) {
-      clearConflict()
-      setNewImage(null)
-    }
-  }, [open, clearConflict])
+    openingRef.current += 1
+    savingRef.current = false
+    setLoading(false)
+    setImageLoading(false)
+    clearConflict()
+    setNewImage(null)
+  }, [open, event.id, clearConflict])
+
+  useEffect(
+    () => () => {
+      openingRef.current += 1
+      savingRef.current = false
+    },
+    []
+  )
 
   // Reset state when dialog closes
   const handleClose = useCallback(() => {
@@ -119,6 +134,11 @@ export function EventDetailEditDialog({
     )
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
 
+    if (savingRef.current) return
+    const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
+    const isCurrent = () => openingRef.current === opening && ownsSession()
+    savingRef.current = true
     setLoading(true)
     try {
       // Upload image if changed
@@ -137,7 +157,7 @@ export function EventDetailEditDialog({
               uploadedUrl = url
             }
           )
-          if (uploadSignal.aborted) return
+          if (uploadSignal.aborted || !isCurrent()) return
           imageUrl = uploadedUrl
           uploadedImageCache.set(newImage, uploadedUrl)
           setImageLoading(false)
@@ -160,6 +180,7 @@ export function EventDetailEditDialog({
         headers: ifMatch(opened.version),
         params: { lang: language },
       })
+      if (!ownsSession()) return
       // The page takes the server's answer at once: the next edit starts from it
       // and sends its version. The answer says nothing about the own registration.
       queryClient.setQueryData<Event>(
@@ -177,14 +198,18 @@ export function EventDetailEditDialog({
       void invalidateDashboardEvents(queryClient)
 
       onSuccess(t("events:card.messages.saveSuccess"))
-      handleClose()
+      if (openingRef.current === opening) handleClose()
     } catch (err) {
+      if (!isCurrent()) return
       logError("[EventDetailEditDialog] Save failed:", err)
       if (isEditConflict(err)) conflict.report(opened.version)
       else onError(t("events:card.messages.saveFailure"))
     } finally {
-      setLoading(false)
-      setImageLoading(false)
+      if (openingRef.current === opening) {
+        savingRef.current = false
+        setLoading(false)
+        setImageLoading(false)
+      }
     }
   }
 
@@ -207,6 +232,7 @@ export function EventDetailEditDialog({
 
   return (
     <EventEditDialog
+      key={event.id}
       open={open}
       onClose={handleClose}
       draft={draft}

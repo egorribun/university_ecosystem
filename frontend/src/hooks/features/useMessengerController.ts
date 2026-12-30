@@ -623,14 +623,18 @@ export const useMessengerController = () => {
     }
   }, [])
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     olderHistoryAbortRef.current?.abort()
     olderHistoryAbortRef.current = null
     olderHistoryRequestRef.current = null
     setIsLoadingOlderMessages(false)
     setOlderMessagesError(false)
-    return () => olderHistoryAbortRef.current?.abort()
-  }, [selectedChatId])
+    return () => {
+      olderHistoryAbortRef.current?.abort()
+      olderHistoryAbortRef.current = null
+      olderHistoryRequestRef.current = null
+    }
+  }, [selectedChatId, accountId, sessionIsCurrent])
 
   // --- Queries ---
 
@@ -855,9 +859,12 @@ export const useMessengerController = () => {
     const inFlight = olderHistoryRequestRef.current
     if (inFlight) return inFlight
     const cursor = messagesData?.next_cursor
-    if (!selectedChatId || !messagesData?.has_more || !cursor) return Promise.resolve()
+    if (!accountId || !sessionIsCurrent || !selectedChatId || !messagesData?.has_more || !cursor) {
+      return Promise.resolve()
+    }
 
     const requestedChatId = selectedChatId
+    const ownsSession = captureSessionEpoch()
     const abortController = new AbortController()
     olderHistoryAbortRef.current = abortController
     setIsLoadingOlderMessages(true)
@@ -866,24 +873,31 @@ export const useMessengerController = () => {
     const request = chatApi
       .getMessages(requestedChatId, cursor, 50, abortController.signal)
       .then((olderPage) => {
-        if (abortController.signal.aborted) return
+        if (abortController.signal.aborted || !ownsSession()) return
         queryClient.setQueryData<MessagesListResponse>(["messages", requestedChatId], (current) =>
           mergeOlderMessagePage(current, olderPage)
         )
       })
       .catch(() => {
-        if (!abortController.signal.aborted) setOlderMessagesError(true)
+        if (!abortController.signal.aborted && ownsSession()) setOlderMessagesError(true)
       })
       .finally(() => {
         if (olderHistoryRequestRef.current === request) {
           olderHistoryRequestRef.current = null
           olderHistoryAbortRef.current = null
-          if (!abortController.signal.aborted) setIsLoadingOlderMessages(false)
+          if (!abortController.signal.aborted && ownsSession()) setIsLoadingOlderMessages(false)
         }
       })
     olderHistoryRequestRef.current = request
     return request
-  }, [messagesData?.has_more, messagesData?.next_cursor, queryClient, selectedChatId])
+  }, [
+    accountId,
+    messagesData?.has_more,
+    messagesData?.next_cursor,
+    queryClient,
+    selectedChatId,
+    sessionIsCurrent,
+  ])
 
   // --- Computed ---
 
@@ -1314,6 +1328,13 @@ export const useMessengerController = () => {
       ),
     onMutate: (variables) => {
       const { chatId } = variables
+      if (chatId === selectedChatIdRef.current) {
+        olderHistoryAbortRef.current?.abort()
+        olderHistoryAbortRef.current = null
+        olderHistoryRequestRef.current = null
+        setIsLoadingOlderMessages(false)
+        setOlderMessagesError(false)
+      }
       void queryClient.cancelQueries({ queryKey: ["messages", chatId] })
       void queryClient.cancelQueries({ queryKey: ["chats"] })
       variables[OPERATION_RECEIPT] = beginMessengerOperation(queryClient, accountId, chatId, {

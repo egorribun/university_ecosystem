@@ -231,8 +231,10 @@ const pushTopicsSchema = v.object({
   device_fingerprints: v.optional(v.array(v.string())),
 })
 
-export async function fetchPushTopics(): Promise<PushTopicsResponse> {
-  const { data } = await getPushTopicsApiV1PushTopicsGet({ throwOnError: true })
+export async function fetchPushTopics(signal?: AbortSignal): Promise<PushTopicsResponse> {
+  const { data } = await getPushTopicsApiV1PushTopicsGet(
+    signal ? { signal, throwOnError: true } : { throwOnError: true }
+  )
   const parsed = ensureValidResponse(pushTopicsSchema, data, "GET /api/v1/push/topics")
   return {
     allowed: parsed.allowed,

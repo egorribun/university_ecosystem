@@ -200,9 +200,59 @@ describe("sign-in edge cases", () => {
         revokeError
       )
     )
+    expect(stored()).toEqual(['"owner-a"', null, null])
     expect(mocks.logWarning.mock.calls).toEqual([
       ["Push code could not be loaded after sign-in", expect.any(Error)],
       ["Push sync after authentication failed", revokeError],
     ])
+  })
+
+  it("keeps the owner marker and warns when foreign-push revoke returns false after load failure", async () => {
+    remember("owner-a")
+    const { subscription } = installBrowser()
+    subscription.unsubscribe.mockResolvedValue(false)
+    const { syncPushAfterSignIn } = await load(unavailable)
+
+    syncPushAfterSignIn("7")
+    await vi.waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalledOnce())
+    await flushMicrotasks()
+
+    expect(stored()).toEqual(['"owner-a"', null, null])
+    expect(mocks.post).not.toHaveBeenCalled()
+    expect(mocks.logWarning.mock.calls).toEqual([
+      ["Push code could not be loaded after sign-in", expect.any(Error)],
+      ["Failed to revoke push subscription in browser"],
+    ])
+  })
+
+  it("keeps the owner marker before late sync when fallback revoke returns false", async () => {
+    remember("owner-a")
+    const { subscription } = installBrowser()
+    subscription.unsubscribe.mockResolvedValue(false)
+    const pendingCode = deferred<object>()
+    const observedOwners: (string | null)[] = []
+    mocks.syncPushForConfirmedIdentity.mockImplementation(async () => {
+      observedOwners.push(localStorage.getItem("push:last_owner"))
+      return null
+    })
+    const { syncPushAfterSignIn } = await load(() => pendingCode.promise)
+    vi.useFakeTimers()
+
+    syncPushAfterSignIn("7")
+    await vi.advanceTimersByTimeAsync(3_000)
+    await vi.waitFor(() => expect(subscription.unsubscribe).toHaveBeenCalledOnce())
+    await flushMicrotasks()
+
+    expect(stored()).toEqual(['"owner-a"', null, null])
+    expect(mocks.syncPushForConfirmedIdentity).not.toHaveBeenCalled()
+
+    pendingCode.resolve(pushCode())
+    await vi.waitFor(() =>
+      expect(mocks.syncPushForConfirmedIdentity).toHaveBeenCalledWith({ expectedUserId: "7" })
+    )
+
+    expect(observedOwners).toEqual(['"owner-a"'])
+    expect(mocks.logWarning.mock.calls).toEqual([["Failed to revoke push subscription in browser"]])
+    expect(vi.getTimerCount()).toBe(0)
   })
 })

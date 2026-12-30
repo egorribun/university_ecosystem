@@ -49,6 +49,9 @@ const TRANSLATION_NAMESPACES = ["events", "common"] as const
 
 type LocalizedField = "title" | "description" | "event_type" | "location"
 
+type PendingSaveAction =
+  { kind: "save"; file: File } | { kind: "saveAnyway"; file: File; latest: EventFormDraft }
+
 export function EventEditDialog({
   open,
   onClose,
@@ -69,10 +72,11 @@ export function EventEditDialog({
   const titleId = useId()
   const descriptionId = useId()
   const uploadAbortRef = useRef<AbortController | null>(null)
+  const imageLoadingRef = useRef(imageLoading)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const submittedCheckRef = useRef<Promise<File | null> | null>(null)
   const openSessionRef = useRef(0)
-  const [pendingSaveFile, setPendingSaveFile] = useState<File | null>(null)
+  const [pendingSaveAction, setPendingSaveAction] = useState<PendingSaveAction | null>(null)
   const [checkingImage, setCheckingImage] = useState(false)
   const language = i18n.language.startsWith("en") ? "en" : "ru"
 
@@ -94,20 +98,28 @@ export function EventEditDialog({
   }, [])
 
   useEffect(() => {
+    imageLoadingRef.current = imageLoading
+  }, [imageLoading])
+
+  useEffect(() => {
     if (!open) {
       openSessionRef.current += 1
-      setPendingSaveFile(null)
+      if (imageLoadingRef.current) cancelUpload()
+      else uploadAbortRef.current = null
+      setPendingSaveAction(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
       submittedCheckRef.current = null
     }
-  }, [open])
+  }, [open, cancelUpload])
 
   useEffect(
     () => () => {
       openSessionRef.current += 1
+      if (imageLoadingRef.current) cancelUpload()
+      else uploadAbortRef.current = null
     },
-    []
+    [cancelUpload]
   )
 
   const localizedKey = (field: LocalizedField): keyof EventEditDraft =>
@@ -193,22 +205,40 @@ export function EventEditDialog({
   }, [])
 
   useEffect(() => {
-    if (!open || pendingSaveFile === null) return
-    const matched = newImage === pendingSaveFile
-    setPendingSaveFile(null)
+    if (!open || pendingSaveAction === null) return
+    const matched = newImage === pendingSaveAction.file
+    setPendingSaveAction(null)
     setCheckingImage(false)
     submittedCheckRef.current = null
-    if (matched && canSubmit) onSave(startUpload())
-  }, [open, pendingSaveFile, newImage, canSubmit, onSave, startUpload])
-
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault()
-    if (!canSave || submittedCheckRef.current !== null) return
-    const pendingCheck = pendingImageCheckRef.current
-    if (pendingCheck === null) {
+    if (!matched) return
+    if (pendingSaveAction.kind === "save" && canSubmit) {
       onSave(startUpload())
-      return
+    } else if (
+      pendingSaveAction.kind === "saveAnyway" &&
+      validation.valid &&
+      !saving &&
+      !asking &&
+      conflict?.state.status === "shown"
+    ) {
+      conflict.onSaveAnyway(pendingSaveAction.latest, startUpload())
     }
+  }, [
+    open,
+    pendingSaveAction,
+    newImage,
+    canSubmit,
+    onSave,
+    startUpload,
+    validation.valid,
+    saving,
+    asking,
+    conflict,
+  ])
+
+  const awaitPendingCheck = (
+    pendingCheck: Promise<File | null>,
+    buildAction: (file: File) => PendingSaveAction
+  ) => {
     submittedCheckRef.current = pendingCheck
     setCheckingImage(true)
     const session = openSessionRef.current
@@ -219,8 +249,38 @@ export function EventEditDialog({
         setCheckingImage(false)
         return
       }
-      setPendingSaveFile(checkedFile)
+      setPendingSaveAction(buildAction(checkedFile))
     })
+  }
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    if (!canSave || submittedCheckRef.current !== null) return
+    const pendingCheck = pendingImageCheckRef.current
+    if (pendingCheck === null) {
+      onSave(startUpload())
+      return
+    }
+    awaitPendingCheck(pendingCheck, (file) => ({ kind: "save", file }))
+  }
+
+  const handleSaveAnyway = (latest: EventFormDraft) => {
+    if (
+      !validation.valid ||
+      saving ||
+      checkingImage ||
+      asking ||
+      submittedCheckRef.current !== null ||
+      !conflict
+    ) {
+      return
+    }
+    const pendingCheck = pendingImageCheckRef.current
+    if (pendingCheck === null) {
+      conflict.onSaveAnyway(latest, startUpload())
+      return
+    }
+    awaitPendingCheck(pendingCheck, (file) => ({ kind: "saveAnyway", file, latest }))
   }
 
   return (
@@ -270,7 +330,7 @@ export function EventEditDialog({
                     saveDisabled={!validation.valid}
                     onShow={conflict.onShow}
                     onUseLatest={conflict.onUseLatest}
-                    onSaveAnyway={(latest) => conflict.onSaveAnyway(latest, startUpload())}
+                    onSaveAnyway={handleSaveAnyway}
                   />
                 ) : null
               }

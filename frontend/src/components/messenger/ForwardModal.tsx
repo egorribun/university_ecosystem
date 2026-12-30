@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { createPortal } from "react-dom"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -72,24 +72,34 @@ export function ForwardModal({
   // handled globally by AppProviders MotionConfig reducedMotion="user".
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
+  const trapPausedRef = useRef(false)
   // Focus trap + Escape. initialFocus: false (no search field to
   // win the focus, and avoids auto-scrolling into a long chat list — finding).
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     escapeDeactivates: false,
     returnFocus: true,
   })
 
   useEffect(() => {
-    if (!open) setSearch("")
+    if (!open) {
+      trapPausedRef.current = false
+      setSearch("")
+    }
   }, [open])
 
   useEffect(() => {
     if (!open) return
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key === "Escape" && !event.defaultPrevented && !trapPausedRef.current) {
         event.preventDefault()
         onClose()
       }

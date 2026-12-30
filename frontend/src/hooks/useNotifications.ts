@@ -593,14 +593,16 @@ export function useNotifications() {
   const hasMoreLoaded = list.data?.hasMore ?? false
   const isListSettled = list.isSuccess && !list.isFetching
   useEffect(() => {
-    if (!isListSettled || hasMoreLoaded) return
-    const loadedIds = new Set(loadedItems.map((item) => item.id))
+    if (!isListSettled) return
+    const loadedById = new Map(loadedItems.map((item) => [item.id, item]))
     setMutationFailuresByKey((current) => {
       const retained = new Map(
-        [...current].filter(
-          ([, failure]) =>
-            failure.operation !== "mark-read" || loadedIds.has(failure.notificationId)
-        )
+        [...current].filter(([, failure]) => {
+          if (failure.operation !== "mark-read") return true
+          const item = loadedById.get(failure.notificationId)
+          if (item !== undefined) return !item.read
+          return hasMoreLoaded
+        })
       )
       return retained.size === current.size ? current : retained
     })

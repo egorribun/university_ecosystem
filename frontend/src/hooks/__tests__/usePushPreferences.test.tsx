@@ -49,13 +49,15 @@ vi.mock("framer-motion", async (importOriginal) => {
 
 // ---- Module mocks (NEVER hit MSW for /api/ paths) ----
 const mockDeleteSubscription = vi.fn(async (..._a: unknown[]) => undefined)
-const mockFetchPushTopics = vi.fn(async (): Promise<PushTopicsResponse> => serverTopics(false))
+const mockFetchPushTopics = vi.fn(async (..._a: unknown[]): Promise<PushTopicsResponse> =>
+  serverTopics(false)
+)
 const mockUpdatePushTopics = vi.fn(async (..._a: unknown[]) => undefined)
 const mockSaveSubscription = vi.fn(async (..._a: unknown[]) => ({ topics: [] }))
 const mockGetVapidPublicKey = vi.fn(async () => "AQID")
 vi.mock("@/api/notifications", () => ({
   deleteSubscription: (...args: unknown[]) => mockDeleteSubscription(...args),
-  fetchPushTopics: () => mockFetchPushTopics(),
+  fetchPushTopics: (...args: unknown[]) => mockFetchPushTopics(...args),
   updatePushTopics: (...args: unknown[]) => mockUpdatePushTopics(...args),
   saveSubscription: (...args: unknown[]) => mockSaveSubscription(...args),
   getVapidPublicKey: () => mockGetVapidPublicKey(),
@@ -1492,6 +1494,90 @@ describe("usePushPreferences", () => {
     }
   })
 
+  it("handleTopicToggle: rolls back both topics when two quick toggles both fail", async () => {
+    mockFetchPushTopics.mockImplementation(async () => serverTopics(true, [...ALL_TOPICS]))
+    mockUpdatePushTopics
+      .mockRejectedValueOnce(new Error("first patch failed"))
+      .mockRejectedValueOnce(new Error("second patch failed"))
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(mockFetchPushTopics).toHaveBeenCalledTimes(1)
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    act(() => {
+      firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      secondToggle = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+    })
+    await act(async () => {
+      await Promise.all([firstToggle, secondToggle])
+    })
+    await waitFor(() => expect(result.current.pushBusy).toBe(false))
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+    expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
+
+    mockUpdatePushTopics.mockResolvedValueOnce(undefined)
+    await act(async () => {
+      await result.current.handleTopicToggle("system.release")(unusedEvent, false)
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([
+      "news.published",
+      "schedule.changed",
+      "events.published",
+      "chat.message.created",
+    ])
+  })
+
+  it("handleTopicToggle: keeps a succeeded toggle and rolls back only the failed one in two quick toggles", async () => {
+    const afterFirstWrite = ALL_TOPICS.filter((topic) => topic !== "news.published")
+    mockFetchPushTopics
+      .mockResolvedValueOnce(serverTopics(true, [...ALL_TOPICS]))
+      .mockResolvedValue(serverTopics(true, afterFirstWrite))
+    let resolveFirst: (() => void) | undefined
+    let rejectSecond: ((reason: unknown) => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((_resolve, reject) => {
+      rejectSecond = reject
+    })
+    mockUpdatePushTopics.mockReturnValueOnce(firstWrite).mockReturnValueOnce(secondWrite)
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    act(() => {
+      firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      secondToggle = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+    })
+    await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      resolveFirst?.()
+      await firstToggle
+    })
+    await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      rejectSecond?.(new Error("second patch failed"))
+      await secondToggle
+    })
+    await waitFor(() => expect(result.current.pushBusy).toBe(false))
+    expect(result.current.topicState).toEqual(topicStateOf(afterFirstWrite))
+
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(result.current.topicState).toEqual(topicStateOf(afterFirstWrite))
+  })
+
   const enableWith = async (
     result: { current: ReturnType<typeof usePushPreferences> },
     endpoint = "https://x"
@@ -1647,6 +1733,76 @@ describe("usePushPreferences", () => {
     })
     expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([])
     expect(result.current.topicState).toEqual(topicStateOf([]))
+  })
+
+  it("aborts and ignores a cancelled topics fetch that resolves after a newer fetch", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["notifications", "push-topics", "7"], serverTopics(false), {
+      updatedAt: 1,
+    })
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+
+    const signals: unknown[] = []
+    let resolveFirst: ((value: PushTopicsResponse) => void) | undefined
+    let resolveSecond: ((value: PushTopicsResponse) => void) | undefined
+    const firstFetch = new Promise<PushTopicsResponse>((resolve) => {
+      resolveFirst = resolve
+    })
+    const secondFetch = new Promise<PushTopicsResponse>((resolve) => {
+      resolveSecond = resolve
+    })
+    mockFetchPushTopics
+      .mockImplementationOnce((signal?: unknown) => {
+        signals.push(signal)
+        return firstFetch
+      })
+      .mockImplementationOnce((signal?: unknown) => {
+        signals.push(signal)
+        return secondFetch
+      })
+
+    const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(1))
+
+    let toggle!: Promise<void>
+    act(() => {
+      toggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+    })
+    await act(async () => {
+      await toggle
+    })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+
+    const updatedTopics = [
+      "schedule.changed",
+      "events.published",
+      "chat.message.created",
+      "system.release",
+    ]
+    await act(async () => {
+      resolveSecond?.(serverTopics(true, updatedTopics))
+      await secondFetch
+    })
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(mockSetPersistedTopics).toHaveBeenCalledWith(updatedTopics, { userId: "7" })
+
+    mockSetPersistedTopics.mockClear()
+    await act(async () => {
+      resolveFirst?.(serverTopics(false))
+      await firstFetch
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mockSetPersistedTopics).not.toHaveBeenCalled()
+    const firstSignal = signals[0]
+    expect(firstSignal).toBeInstanceOf(AbortSignal)
+    if (firstSignal instanceof AbortSignal) {
+      expect(firstSignal.aborted).toBe(true)
+    }
   })
 
   it("queues a topic choice made during an in-flight write and sends the latest state last", async () => {

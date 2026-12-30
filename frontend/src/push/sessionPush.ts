@@ -72,10 +72,18 @@ async function dropForeignPush(userId: string): Promise<void> {
   pushSubStorage.remove()
   const browserOwner = pushOwnerStorage.get()
   if (browserOwner === null || browserOwner === owner) return
-  pushOwnerStorage.remove()
   pushConsentStorage.remove()
   prunePushTopicsStorage(owner)
-  await (await currentSubscription())?.unsubscribe()
+  const subscription = await currentSubscription()
+  if (!subscription) {
+    pushOwnerStorage.remove()
+    return
+  }
+  if (await subscription.unsubscribe()) {
+    pushOwnerStorage.remove()
+  } else {
+    logWarning("Failed to revoke push subscription in browser")
+  }
 }
 
 function logFailedSync(error: unknown): void {

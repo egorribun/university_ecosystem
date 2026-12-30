@@ -73,8 +73,19 @@ type StoryDateErrorKey = "stories:errors.invalidDate" | "stories:errors.expirati
 type StoryDateValue = string | { raw: string; rejected: true }
 type StoryDates = { published_at: string; expires_at: string } | { error: StoryDateErrorKey }
 
-function normalizeStoryDateInput(value: string, timeZone: string | null): StoryDateValue {
+function normalizeStoryDateInput(
+  value: string,
+  timeZone: string | null,
+  original?: string
+): StoryDateValue {
   if (!timeZone || !value) return value
+  if (
+    original &&
+    Number.isFinite(Date.parse(original)) &&
+    value === formatEventDateInput(original, timeZone)
+  ) {
+    return original
+  }
   const resolution = resolveCampusWallTime(value, timeZone)
   return resolution.status === "valid" ? resolution.iso : { raw: value, rejected: true }
 }
@@ -537,7 +548,9 @@ function StoryAdminItem({
                 value={formatStoryDateInput(publishedAt, timeZone)}
                 fullWidth
                 onChange={(event) => {
-                  setPublishedAt(normalizeStoryDateInput(event.target.value, timeZone))
+                  setPublishedAt(
+                    normalizeStoryDateInput(event.target.value, timeZone, story.published_at)
+                  )
                 }}
               />
               <TextField
@@ -546,7 +559,9 @@ function StoryAdminItem({
                 value={formatStoryDateInput(expiresAt, timeZone)}
                 fullWidth
                 onChange={(event) => {
-                  setExpiresAt(normalizeStoryDateInput(event.target.value, timeZone))
+                  setExpiresAt(
+                    normalizeStoryDateInput(event.target.value, timeZone, story.expires_at)
+                  )
                 }}
               />
             </div>

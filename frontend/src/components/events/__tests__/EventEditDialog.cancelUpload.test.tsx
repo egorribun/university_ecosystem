@@ -369,12 +369,18 @@ async function editTitleAndPickImage(
   return file
 }
 
-/** The first save is refused: somebody else saved; then "Save my changes anyway". */
+/** The first save is refused: somebody else saved; pick a new image, then "Save my changes anyway". */
 async function saveOverTheNewerVersion(user: ReturnType<typeof userEvent.setup>) {
   mocks.apiPatch.mockRejectedValueOnce(editConflictError())
   mocks.apiGet.mockResolvedValue({ data: { ...baseEvent, speaker: "Dr. Orlova", version: "v2" } })
   await user.click(screen.getByRole("button", { name: COPY.en.save }))
   await user.click(await screen.findByRole("button", { name: "Show the new version" }))
+  await screen.findByRole("button", { name: "Save my changes anyway" })
+  const retryFile = new File([PNG_BYTES], "retry.png", { type: "image/png" })
+  await user.upload(getFileInput(), retryFile)
+  await waitFor(() =>
+    expect(screen.getByAltText(COPY.en.previewAlt)).toHaveAttribute("src", "blob:preview-2")
+  )
   await user.click(await screen.findByRole("button", { name: "Save my changes anyway" }))
 }
 
@@ -394,6 +400,7 @@ describe("EventDetailEditDialog upload cancellation", () => {
     stubObjectUrl()
     useAuthStore.setState({ user: testUser })
     mocks.uploadEventImage.mockReset()
+    mocks.apiGet.mockReset()
     mocks.apiPost.mockReset()
     mocks.apiPatch.mockReset()
     mocks.apiDelete.mockReset()
@@ -628,6 +635,7 @@ describe("EventEditDialog wired to useEventCardLogic upload cancellation", () =>
     stubObjectUrl()
     useAuthStore.setState({ user: testUser })
     mocks.uploadEventImage.mockReset()
+    mocks.apiGet.mockReset()
     mocks.apiPost.mockReset()
     mocks.apiPatch.mockReset()
     mocks.apiDelete.mockReset()

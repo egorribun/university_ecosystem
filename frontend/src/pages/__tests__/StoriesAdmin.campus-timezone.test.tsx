@@ -533,4 +533,51 @@ describe("StoriesAdmin campus wall times", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("stories:errors.invalidDate")
     expect(mocks.createStory).not.toHaveBeenCalled()
   })
+
+  it("preserves a story's original autumn DST fold published_at when restored after editing", async () => {
+    mocks.updateStory.mockReset().mockResolvedValue(undefined)
+    mocks.stories = [storyAt("2026-11-01T05:30:00.000Z", "2026-11-01T08:00:00.000Z")]
+    renderPage("America/New_York")
+
+    const card = await screen.findByRole("article")
+    const publishedInput = within(card).getByLabelText("stories:form.publishedAt")
+    const expiresInput = within(card).getByLabelText("stories:form.expiresAt")
+    expect(publishedInput).toHaveValue("2026-11-01T01:30")
+    expect(expiresInput).toHaveValue("2026-11-01T03:00")
+
+    fireEvent.change(publishedInput, { target: { value: "2026-11-01T02:00" } })
+    fireEvent.change(publishedInput, { target: { value: "2026-11-01T01:30" } })
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T04:00" } })
+    fireEvent.click(within(card).getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+    expect(mocks.updateStory).toHaveBeenCalledWith("story-night", {
+      published_at: "2026-11-01T05:30:00.000Z",
+      expires_at: "2026-11-01T09:00:00.000Z",
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("preserves a story's original autumn DST fold expires_at when restored after editing", async () => {
+    mocks.updateStory.mockReset().mockResolvedValue(undefined)
+    mocks.stories = [storyAt("2026-11-01T04:00:00.000Z", "2026-11-01T05:30:00.000Z")]
+    renderPage("America/New_York")
+
+    const card = await screen.findByRole("article")
+    const publishedInput = within(card).getByLabelText("stories:form.publishedAt")
+    const expiresInput = within(card).getByLabelText("stories:form.expiresAt")
+    expect(publishedInput).toHaveValue("2026-11-01T00:00")
+    expect(expiresInput).toHaveValue("2026-11-01T01:30")
+
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T02:00" } })
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T01:30" } })
+    fireEvent.click(within(card).getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+    expect(mocks.updateStory).toHaveBeenCalledWith("story-night", {
+      published_at: "2026-11-01T04:00:00.000Z",
+      expires_at: "2026-11-01T05:30:00.000Z",
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
 })
