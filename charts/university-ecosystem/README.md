@@ -463,8 +463,10 @@ contract against the existing Secrets. Keep it false in the installed release.
   `outboxWorker.metrics.port` to `null` (or omit it) to disable the listener;
   there is no separate boolean switch.
 - `networkPolicy.prometheus` must define non-empty `namespaceSelector` and
-  `podSelector` whenever either metrics listener is enabled (fail-closed chart
-  validation).
+  `podSelector` whenever any component using them is enabled, including
+  `backend.metrics.port`, `outboxWorker.metrics.port`, `wsHub.metrics.port`,
+  `fileProcessor`, `notificationsWorker`, `nats` with `config.monitor.enabled`,
+  or `temporal.server` (fail-closed chart validation).
 
 ## Migration Secret and ServiceAccount annotations
 

@@ -422,3 +422,46 @@ def test_backend_single_worker_capacity_preserves_total_processes_and_resources(
     development_resources = _render("development")
     development_backend = _deployment(development_resources, "backend")
     assert development_backend["spec"]["replicas"] == 4
+
+
+def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabled() -> (
+    None
+):
+    result = _dev_result(
+        "--set",
+        "backend.metrics.port=null",
+        "--set",
+        "outboxWorker.metrics.port=null",
+        "--set",
+        "wsHub.enabled=false",
+        "--set",
+        "notificationsWorker.enabled=false",
+        "--set",
+        "nats.config.monitor.enabled=false",
+        "--set",
+        "temporal.server.enabled=false",
+        "--set",
+        (
+            r"networkPolicy.prometheus.namespaceSelector"
+            r".kubernetes\.io/metadata\.name=null"
+        ),
+        "--set",
+        r"networkPolicy.prometheus.podSelector.app\.kubernetes\.io/name=null",
+    )
+    assert result.returncode == 0, result.stderr
+
+    resources = [
+        item for item in yaml.safe_load_all(result.stdout) if isinstance(item, dict)
+    ]
+    for item in resources:
+        if item.get("kind") != "NetworkPolicy":
+            continue
+        for rule in item.get("spec", {}).get("ingress") or []:
+            for peer in rule.get("from") or []:
+                for selector_key in ("namespaceSelector", "podSelector"):
+                    if selector_key in peer:
+                        assert peer[selector_key].get("matchLabels") != {}
+
+    gateway_policy = _policy(resources, "gateway")
+    for rule in gateway_policy["spec"].get("ingress") or []:
+        assert all(port.get("port") != 9102 for port in rule.get("ports") or [])
