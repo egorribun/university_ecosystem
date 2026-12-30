@@ -1,14 +1,5 @@
 /// <reference types="vite/client" />
 
-interface SyncManager {
-  getTags(): Promise<string[]>
-  register(tag: string): Promise<void>
-}
-
-interface ServiceWorkerRegistration {
-  readonly sync: SyncManager
-}
-
 interface Window {
   otel?: {
     recordMetric?: (name: string, value: number, tags?: Record<string, string>) => void
