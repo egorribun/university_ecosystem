@@ -2814,12 +2814,19 @@ describe("usePushPreferences", () => {
   })
 
   it("clears the replaced endpoint after enabling notifications succeeds", async () => {
+    const newEndpoint = "https://push.example/new"
+    const newDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(newEndpoint))
+    const newFingerprint = Array.from(new Uint8Array(newDigest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    )
+      .join("")
+      .slice(0, 12)
     const digest = vi.spyOn(crypto.subtle, "digest")
     try {
       installNotification("granted")
       mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
       mockEnsurePushSubscription.mockResolvedValue({
-        endpoint: "https://push.example/new",
+        endpoint: newEndpoint,
       } as PushSubscription)
       const { result } = await renderOwned(async () => ({
         ...serverTopics(false),
@@ -2827,6 +2834,12 @@ describe("usePushPreferences", () => {
       }))
       await deviceCheckRan(digest)
       expect(result.current.notificationsEnabled).toBe(false)
+
+      // Once enabled, the server lists the newly bound endpoint's fingerprint.
+      mockFetchPushTopics.mockResolvedValue({
+        ...serverTopics(false),
+        device_fingerprints: [newFingerprint],
+      })
 
       await act(async () => {
         await result.current.enableNotifications()

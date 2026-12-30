@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { AxiosError } from "axios"
-import { createElement, type PropsWithChildren } from "react"
+import { createElement, type ChangeEvent, type PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
@@ -373,6 +373,183 @@ describe("usePushPreferences edge contracts", () => {
       })
 
       expect(digest).not.toHaveBeenCalled()
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      digest.mockRestore()
+      client.clear()
+    }
+  })
+
+  it("rolls back a failed topic toggle to the server subset rather than defaults", async () => {
+    const client = createQueryClient()
+    const saveDeferred = deferred<void>()
+    mockFetchPushTopics.mockResolvedValueOnce(serverTopics(true, ["news.published"]))
+    mockUpdatePushTopics.mockReturnValueOnce(saveDeferred.promise)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), {
+        wrapper: createWrapper(client),
+      })
+
+      await waitFor(() => {
+        expect(result.current.topicsReady).toBe(true)
+        expect(result.current.topicsFetching).toBe(false)
+        expect(result.current.topicState["events.published"]).toBe(false)
+      })
+
+      let togglePromise!: Promise<void>
+      act(() => {
+        togglePromise = result.current.handleTopicToggle("events.published")(
+          {} as ChangeEvent<HTMLInputElement>,
+          true
+        )
+      })
+
+      await waitFor(() => {
+        expect(result.current.pushBusy).toBe(true)
+        expect(result.current.topicState["events.published"]).toBe(true)
+        expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+      })
+
+      await act(async () => {
+        saveDeferred.reject(new Error("save failed"))
+        await togglePromise
+      })
+
+      await waitFor(() => expect(result.current.pushBusy).toBe(false))
+      expect(result.current.topicState).toEqual({
+        "news.published": true,
+        "schedule.changed": false,
+        "events.published": false,
+        "chat.message.created": false,
+        "system.release": false,
+      })
+    } finally {
+      client.clear()
+    }
+  })
+
+  it("does not check replacement while a push action is busy", async () => {
+    const client = createQueryClient()
+    const digest = vi.spyOn(crypto.subtle, "digest").mockResolvedValue(new ArrayBuffer(32))
+    const topicsDeferred = deferred<PushTopicsResponse>()
+    const swDeferred = deferred<ServiceWorkerRegistration | null>()
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() })
+    mockGetOwnedPushSubscription.mockResolvedValue(
+      createMockSubscription("https://push.example.invalid/busy-check")
+    )
+    mockFetchPushTopics.mockReturnValueOnce(topicsDeferred.promise)
+    mockResolveServiceWorkerRegistration.mockReturnValueOnce(swDeferred.promise)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), {
+        wrapper: createWrapper(client),
+      })
+
+      await waitFor(() => {
+        expect(result.current.pushInitializing).toBe(false)
+        expect(result.current.notificationsEnabled).toBe(true)
+      })
+
+      let enablePromise!: Promise<void>
+      act(() => {
+        enablePromise = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(result.current.pushBusy).toBe(true))
+
+      await act(async () => {
+        topicsDeferred.resolve({ ...serverTopics(false), device_fingerprints: ["000000000000"] })
+        await topicsDeferred.promise
+      })
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(digest).not.toHaveBeenCalled()
+
+      await act(async () => {
+        swDeferred.resolve(null)
+        await enablePromise
+      })
+    } finally {
+      digest.mockRestore()
+      client.clear()
+    }
+  })
+
+  it("does not warn when an endpoint digest fails after unmount", async () => {
+    const client = createQueryClient()
+    const digestDeferred = deferred<ArrayBuffer>()
+    const digest = vi.spyOn(crypto.subtle, "digest").mockReturnValue(digestDeferred.promise)
+    mockGetOwnedPushSubscription.mockResolvedValue(
+      createMockSubscription("https://push.example.invalid/unmount-digest")
+    )
+    mockFetchPushTopics.mockResolvedValue({
+      ...serverTopics(false),
+      device_fingerprints: ["000000000000"],
+    })
+
+    try {
+      const { unmount } = renderHook(() => usePushPreferences(), {
+        wrapper: createWrapper(client),
+      })
+
+      await waitFor(() => expect(digest).toHaveBeenCalled())
+      unmount()
+
+      await act(async () => {
+        digestDeferred.reject(new Error("digest failed after unmount"))
+        await digestDeferred.promise.catch(() => undefined)
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(mockLogWarning).not.toHaveBeenCalled()
+    } finally {
+      digest.mockRestore()
+      client.clear()
+    }
+  })
+
+  it("keeps a newly enabled subscription when a stale digest settles first", async () => {
+    const client = createQueryClient()
+    const digestDeferred = deferred<ArrayBuffer>()
+    const digest = vi.spyOn(crypto.subtle, "digest").mockReturnValue(digestDeferred.promise)
+    const oldSub = createMockSubscription("https://push.example.invalid/old")
+    const newSub = createMockSubscription("https://push.example.invalid/new")
+    vi.stubGlobal("Notification", { permission: "granted", requestPermission: vi.fn() })
+    mockGetOwnedPushSubscription.mockResolvedValue(oldSub)
+    mockFetchPushTopics.mockResolvedValue({
+      ...serverTopics(false),
+      device_fingerprints: ["ffffffffffff"],
+    })
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      scope: "https://push.example.invalid/",
+    } as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue(newSub)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), {
+        wrapper: createWrapper(client),
+      })
+
+      await waitFor(() => expect(digest).toHaveBeenCalled())
+      mockFetchPushTopics.mockReturnValue(never())
+
+      await act(async () => {
+        const enabling = result.current.enableNotifications()
+        await enabling
+        digestDeferred.resolve(new ArrayBuffer(32))
+        await digestDeferred.promise
+        await Promise.resolve()
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
       expect(result.current.notificationsEnabled).toBe(true)
     } finally {
       digest.mockRestore()

@@ -106,12 +106,14 @@ const StatefulDialog = ({
   onSelect,
   conflict,
   onImageProp,
+  loading = false,
 }: {
   open: boolean
   onSave: (signal: AbortSignal) => void
   onSelect: (file: File | null) => void
   conflict?: EventEditConflict
   onImageProp?: (file: File | null) => void
+  loading?: boolean
 }) => {
   const [newImage, setNewImage] = useState<File | null>(null)
   useLayoutEffect(() => {
@@ -122,6 +124,7 @@ const StatefulDialog = ({
       {...createProps({
         open,
         onSave,
+        loading,
         newImage,
         setNewImage: (file) => {
           onSelect(file)
@@ -276,5 +279,125 @@ describe("EventEditDialog edge cases", () => {
     expect(onSaveAnyway).not.toHaveBeenCalled()
     expect(onSelect).not.toHaveBeenCalled()
     expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("clears a queued save when closing and reopening after selection", async () => {
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    const ClosingOnSelectDialog = () => {
+      const [open, setOpen] = useState(true)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Reopen dialog
+          </button>
+          <EventEditDialog
+            {...createProps({
+              open,
+              onSave,
+              newImage,
+              setNewImage: (file) => {
+                onSelect(file)
+                setNewImage(file)
+                setOpen(false)
+              },
+            })}
+          />
+        </>
+      )
+    }
+
+    render(<ClosingOnSelectDialog />)
+
+    const valid = makeDeferredFile("close-on-select.png")
+    fireEvent.change(getFileInput(), { target: { files: [valid.file] } })
+    fireEvent.submit(getForm())
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(valid.file)
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(onSave).not.toHaveBeenCalled()
+
+    fireEvent.click(screen.getByRole("button", { name: "Reopen dialog" }))
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+    await flushMicrotasks()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("does not replay a completed queued save when submit eligibility toggles", async () => {
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    const view = render(<StatefulDialog open loading={false} onSave={onSave} onSelect={onSelect} />)
+
+    const valid = makeDeferredFile("once.png")
+    fireEvent.change(getFileInput(), { target: { files: [valid.file] } })
+    fireEvent.submit(getForm())
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal)))
+
+    view.rerender(<StatefulDialog open loading onSave={onSave} onSelect={onSelect} />)
+    view.rerender(<StatefulDialog open loading={false} onSave={onSave} onSelect={onSelect} />)
+    await flushMicrotasks()
+
+    expect(onSave).toHaveBeenCalledTimes(1)
+  })
+
+  it("skips save anyway when a queued save becomes invalid before resolving", async () => {
+    const initialDraft: EventEditDraft = { ...draft, title: "", title_en: "Workshop" }
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    const onSaveAnyway = vi.fn()
+    const conflict: EventEditConflict = {
+      ...makeConflict(onSaveAnyway),
+      state: { status: "none" },
+    }
+    const DraftAndImageDialog = () => {
+      const [currentDraft, setCurrentDraft] = useState(initialDraft)
+      const [newImage, setNewImage] = useState<File | null>(null)
+      return (
+        <EventEditDialog
+          {...createProps({
+            draft: currentDraft,
+            openedDraft: initialDraft,
+            setDraft: setCurrentDraft,
+            onSave,
+            newImage,
+            setNewImage: (file) => {
+              onSelect(file)
+              setNewImage(file)
+            },
+            conflict,
+          })}
+        />
+      )
+    }
+
+    render(<DraftAndImageDialog />)
+
+    const valid = makeDeferredFile("save-invalid-with-conflict.png")
+    fireEvent.change(getFileInput(), { target: { files: [valid.file] } })
+    fireEvent.submit(getForm())
+
+    fireEvent.change(screen.getByLabelText("events:form.title_en"), { target: { value: "" } })
+    expect(saveButton()).toBeDisabled()
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+
+    await waitFor(() => expect(cancelButton()).toBeEnabled())
+    await flushMicrotasks()
+
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(valid.file)
+    expect(onSave).not.toHaveBeenCalled()
+    expect(onSaveAnyway).not.toHaveBeenCalled()
   })
 })
