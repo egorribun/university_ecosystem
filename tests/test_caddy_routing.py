@@ -408,7 +408,7 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
     )
     # One rule for every search parameter inside an encoded return address.
     encoded_rule = (
-        "(?i)(%(?:25){0,3}(?:3f|26)(?:"
+        "(?i)((?:[?&]|%(?:25){0,3}(?:3f|26))(?:"
         "(?:q|%(?:25){0,3}(?:71|51))"
         "|(?:s|%(?:25){0,3}(?:73|53))(?:e|%(?:25){0,3}(?:65|45))"
         "(?:a|%(?:25){0,3}(?:61|41))(?:r|%(?:25){0,3}(?:72|52))"
@@ -772,6 +772,26 @@ def test_uri_filter_redacts_mixed_and_double_encoded_nested_markers(
         filtered = _apply_caddy_uri_filter(operations, uri)
         assert first not in filtered, (
             f"Credential marker leaked for {uri!r} in {relative_path}"
+        )
+
+
+@pytest.mark.parametrize("relative_path", EDGE_CADDYFILES)
+def test_uri_filter_redacts_mixed_nested_search_query_value(
+    relative_path: str,
+) -> None:
+    """Mixed literal '?' and encoded '%3D' still redact nested search text."""
+    from uuid import uuid4
+
+    first = f"diag-{uuid4().hex}"
+    uri = f"/login?redirect=/search?q%3D{first}%26page%3D2"
+    content = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+    for operations in _caddy_uri_filter_blocks(content):
+        filtered = _apply_caddy_uri_filter(operations, uri)
+        assert first not in filtered, (
+            f"Search marker leaked for {uri!r} in {relative_path}"
+        )
+        assert "page%3D2" in filtered, (
+            f"Trailing parameter dropped for {uri!r} in {relative_path}"
         )
 
 
