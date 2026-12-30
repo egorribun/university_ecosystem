@@ -140,7 +140,7 @@ describe("EventDetailEditDialog contracts", () => {
 
   it("drops a picked image when the parent closes the dialog before saving", async () => {
     vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:abandoned")
-    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
     const user = userEvent.setup()
     const { rerender, client, props } = renderDialog()
 
@@ -157,6 +157,7 @@ describe("EventDetailEditDialog contracts", () => {
         <EventDetailEditDialog {...props} open={false} />
       </QueryClientProvider>
     )
+    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:abandoned")
     rerender(
       <QueryClientProvider client={client}>
         <EventDetailEditDialog {...props} open />
