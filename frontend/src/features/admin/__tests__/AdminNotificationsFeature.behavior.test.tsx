@@ -8,6 +8,7 @@ import { LanguageProvider } from "@/contexts/LanguageContext"
 import i18n from "@/i18n/config"
 import { CANONICAL_NOTIFICATION_TOPICS } from "@/notifications/contract"
 import { fetchAdminUserTopics, updateAdminUserTopics } from "@/api/notifications"
+import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import { AdminNotificationsFeature } from "../AdminNotificationsFeature"
 
 vi.mock("@/api/notifications", async (importOriginal) => {
@@ -320,5 +321,47 @@ describe("Admin notification topic changes", () => {
     await act(async () => recovered.resolve({ ...topics, topics: [] }))
     expect(screen.getByRole("status")).toHaveTextContent("Topics updated successfully.")
     expect(save).toBeEnabled()
+  })
+
+  it("resets loaded topics and user ID input when the session generation becomes invalid", async () => {
+    const generationKey = "ecosystem.session.generation.v1"
+    const previousGeneration = window.localStorage.getItem(generationKey)
+    const invalidGeneration = "not-json"
+    window.localStorage.removeItem(generationKey)
+    acceptBrowserSessionGeneration()
+    try {
+      const { user } = renderFeature()
+      await loadTopics(user)
+      expect(screen.getByRole("textbox", { name: "User ID" })).toHaveValue(topics.user_id)
+      expect(screen.getByRole("status")).toHaveTextContent("Topics loaded for")
+
+      await act(async () => {
+        window.localStorage.setItem(generationKey, invalidGeneration)
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: generationKey,
+            oldValue: null,
+            newValue: invalidGeneration,
+          })
+        )
+        await Promise.resolve()
+      })
+
+      expect(screen.getByRole("textbox", { name: "User ID" })).toHaveValue("")
+      expect(screen.queryByRole("checkbox", { name: "Published news" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("button", { name: "Save topics" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    } finally {
+      cleanup()
+      if (previousGeneration === null) {
+        window.localStorage.removeItem(generationKey)
+      } else {
+        window.localStorage.setItem(generationKey, previousGeneration)
+      }
+      await act(async () => {
+        acceptBrowserSessionGeneration()
+        await Promise.resolve()
+      })
+    }
   })
 })

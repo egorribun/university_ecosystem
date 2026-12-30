@@ -39,8 +39,8 @@ const checkboxClassName =
  */
 export function AdminNotificationsFeature() {
   const actingUserId = useAuthStore((s) => s.user?.id ?? null)
-  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
-  const ownerScope = `${actingUserId ?? "none"}:${sessionEpoch}:${sessionGeneration}`
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const ownerScope = `${actingUserId ?? "none"}:${sessionEpoch}:${sessionGeneration}:${sessionCurrent}`
   return <AdminNotificationsFeatureContent key={ownerScope} />
 }
 
