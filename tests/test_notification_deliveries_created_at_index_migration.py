@@ -247,3 +247,10 @@ def test_downgrade_drops_parent_index_with_bounded_timeouts(
         ("execute", "SET LOCAL statement_timeout = '60s'"),
         ("execute", f"DROP INDEX IF EXISTS public.{INDEX_NAME}"),
     ]
+
+
+def test_sqlite_database_fixture_declares_notification_created_at_index() -> None:
+    fixture_source = (
+        ROOT / "tests" / "fixtures" / "database" / "database.py"
+    ).read_text(encoding="utf-8")
+    assert INDEX_NAME in fixture_source

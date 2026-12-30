@@ -16,7 +16,7 @@ from sqlalchemy import (
     func,
 )
 from sqlalchemy.dialects.postgresql import TSVECTOR
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db.base import Base
 from app.core.events import EventEmitterMixin
@@ -97,17 +97,6 @@ class Event(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         max_length_check("events", "speaker", 512),
         max_length_check("events", "image_url", 2048),
         Index("ix_events_starts_at_is_active", "starts_at", "is_active"),
-    )
-    # Changed lazy="selectin" → lazy="noload".
-    # lazy="selectin" fires unconditional secondary SELECTs on every Event load,
-    # even when .files is never accessed (list pages, calendar views).
-    # With lazy="noload" the decision is explicit: query paths that need this
-    # collection add .options(selectinload(Event.files)) themselves.
-    files = relationship(
-        "EventFile",
-        cascade="all, delete-orphan",
-        passive_deletes=True,
-        lazy="noload",
     )
 
     def __repr__(self) -> str:

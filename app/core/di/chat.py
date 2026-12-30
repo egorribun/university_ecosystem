@@ -17,9 +17,6 @@ from app.services.chat.command_service import (
     ChatMessageDispatcher,
 )
 from app.services.chat.creation_service import ChatCreationService
-from app.services.chat.notification_service import (
-    ChatNotificationService as ChatWSNotificationService,
-)
 from app.services.chat.query_service import ChatQueryService
 
 
@@ -27,12 +24,6 @@ class ChatProvider(Provider):
     @provide(scope=Scope.REQUEST)
     def chat_attachment_service(self) -> ChatAttachmentService:
         return ChatAttachmentService()
-
-    @provide(scope=Scope.REQUEST)
-    def chat_ws_notification_service(
-        self, db: AsyncDatabaseSession
-    ) -> ChatWSNotificationService:
-        return ChatWSNotificationService(session=db)
 
     @provide(scope=Scope.REQUEST)
     def chat_query_service(self, uow: UnitOfWork) -> ChatQueryService:

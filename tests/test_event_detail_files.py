@@ -190,3 +190,7 @@ async def test_lists_neither_load_nor_send_files(async_client, db_session, files
     assert statements
     assert not [text for text in statements if "event_files" in text]
     case.checker.check_permission.assert_not_awaited()
+
+
+def test_event_model_has_no_orphaned_files_relationship() -> None:
+    assert not hasattr(models.Event, "files")

@@ -780,3 +780,52 @@ async def test_get_events_refuses_a_cursor_issued_for_another_query(
 
     with pytest.raises(event_service.InvalidEventsCursor):
         await service.get_events(**{**query, **changed}, cursor=first_page.next_cursor)
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_event_forward_locale_on_invalid_time_range(
+    event_service_closure,
+):
+    service, _, repo = event_service_closure
+    event = _event()
+    repo.get_for_edit.return_value = event
+    expected = translate("validation.events.end_after_start", locale="en")
+
+    with pytest.raises(ValueError) as create_exc:
+        await service.create_event(
+            schemas.EventCreate.model_construct(
+                starts_at=event.starts_at,
+                ends_at=event.starts_at,
+            ),
+            uuid4(),
+            locale="en",
+        )
+    assert str(create_exc.value) == expected
+
+    with pytest.raises(ValueError) as update_exc:
+        await service.update_event(
+            event.id,
+            schemas.EventUpdate.model_construct(ends_at=event.starts_at),
+            locale="en",
+        )
+    assert str(update_exc.value) == expected
+
+    expected_ru = translate("validation.events.end_after_start", locale="ru")
+    with pytest.raises(ValueError) as create_ru_exc:
+        await service.create_event(
+            schemas.EventCreate.model_construct(
+                starts_at=event.starts_at,
+                ends_at=event.starts_at,
+            ),
+            uuid4(),
+            locale="ru",
+        )
+    assert str(create_ru_exc.value) == expected_ru
+
+    with pytest.raises(ValueError) as update_ru_exc:
+        await service.update_event(
+            event.id,
+            schemas.EventUpdate.model_construct(ends_at=event.starts_at),
+            locale="ru",
+        )
+    assert str(update_ru_exc.value) == expected_ru

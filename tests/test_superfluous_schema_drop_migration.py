@@ -630,3 +630,5 @@ def test_sqlite_database_fixture_omits_duplicate_notif_channel_index() -> None:
         ROOT / "tests" / "fixtures" / "database" / "database.py"
     ).read_text(encoding="utf-8")
     assert "ix_notification_deliveries_notif_channel" not in fixture_source
+    assert "ix_events_starts_at_is_active" in fixture_source
+    assert 'for idx in ("starts_at", ' not in fixture_source
