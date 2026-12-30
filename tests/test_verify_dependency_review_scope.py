@@ -1590,9 +1590,9 @@ class DependencyIdentityDiagnosticTests(unittest.TestCase):
                     "services/caddy/go.mod",
                     "gomod",
                     "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-                    "1.46.0",
+                    "1.48.0",
                     "pkg:golang/go.opentelemetry.io/otel/exporters/otlp/"
-                    "otlptrace/otlptracegrpc@1.46.0",
+                    "otlptrace/otlptracegrpc@1.48.0",
                     "Apache-2.0 AND BSD-3-Clause",
                 )
             ),
@@ -1707,7 +1707,7 @@ class DependencyIdentityDiagnosticTests(unittest.TestCase):
                 "package_url"
             ],
             "pkg:golang/go.opentelemetry.io/otel/exporters/otlp/"
-            "otlptrace/otlptracegrpc@1.46.0",
+            "otlptrace/otlptracegrpc@1.48.0",
         )
         self.assertNotIn("withheld-", encoded)
         self.assertNotIn("source_repository_url", encoded)

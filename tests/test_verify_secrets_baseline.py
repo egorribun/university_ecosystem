@@ -95550,8 +95550,8 @@ _YEAREND_PINS = {
             " cf 4f f9 4a 66 9e f7 0e 37 89 25 67 73 bc 13 49"
         ),
         bytes.fromhex(
-            "bf ee 11 13 02 db 57 01 6d 8d 31 41 d6 d3 dd 61"
-            " 9e 79 00 ba d8 5b c9 a5 9a c6 b7 4d 32 80 1d 2d"
+            "c6 a2 de 54 05 0e ed 66 bd a3 e6 fd 5c 29 b9 88"
+            " 36 2b db 02 ed 44 66 ee f9 8f 17 39 22 37 80 71"
         ),
     ),
     "frontend/package.json": (
@@ -95830,8 +95830,8 @@ _YEAREND_PINS = {
             " ef b3 97 ed ae 4b 9e ce 36 15 df 9f f5 9c 7f 29"
         ),
         bytes.fromhex(
-            "5d a0 78 ec c6 80 0d 83 60 4e d1 99 01 0e d9 49"
-            " cd 8f 7a c4 f8 cd 7f 3b 08 a6 9f de 10 61 52 f4"
+            "74 51 86 1a 08 af ab 2c 18 62 22 22 9a 44 01 b3"
+            " af 08 2a e4 aa 9d 63 00 c9 b9 6b 16 17 36 fd ab"
         ),
     ),
     "tests/test_full_backend_reusable_contract.py": (
@@ -96603,12 +96603,12 @@ _YEAREND_HUNKS = {
         " 12 4e 1e 83 71 6c c0 47 70 b0 aa 1d 91 a2 b6 73 29 96 e4 72 f1 17 09 16 f1 c0"
     ),
     "docs/adr/ADR-047-risk-based-quality-policy.md": bytes.fromhex(
-        "78 da 25 8e 31 0e 83 30 0c 00 bf 62 b1 b0 04 28 a2 54 a2 5b df 11 21 11 81 03 51 53"
-        " 3b 8a cd d0 df 37 6d c7 3b dd 70 d6 0e fd 30 9a c1 d8 6a 11 7d 47 6c 24 af 50 0b 46"
-        " 5f 43 7d 92 38 8f 4d a0 18 08 6b 38 54 93 dc bb ce 33 a9 b4 3b f3 1e d1 a5 20 ed ca"
-        " af a5 85 07 1c cc 4f d0 c3 69 65 aa d5 11 b1 42 20 51 17 63 b1 08 3e 44 c5 0c a2 9c"
-        " e4 27 a4 44 06 84 81 18 32 26 ce a5 17 48 99 b7 73 c5 ad ad e6 d9 d8 eb 78 bb 98 be"
-        " 0c fe 61 2a 30 7d 61 fe 00 55 2d 3e 57"
+        "78 da 1d ca 41 0e 83 20 10 40 d1 ab 4c dc b8 41 ab a5 9a d8 5d cf 41 4c 24 38 28 29"
+        " 65 08 33 2e 7a fb 5a 97 ff e5 1b a3 7b 3d 28 ad 4c b5 b0 7c 23 36 5c 1c d4 8c d1 d7"
+        " 50 1f 89 ad c7 26 a4 18 12 d6 b0 8b 64 7e de 6e 9e 92 70 bb 11 6d 11 6d 0e dc 3a fa"
+        " 2c 2d bc 60 27 7a 83 ec 56 2a 55 39 9b 12 09 84 c4 62 63 3c 15 c1 87 28 58 80 85 32"
+        " 5f c0 e7 a4 80 09 12 41 c1 4c e5 fc 19 72 a1 f5 70 b8 b6 d5 3c 2b f3 18 c6 4e e9 bb"
+        " 32 57 8c dd a4 fa e9 1f f3 0f 55 44 3e 59"
     ),
     "frontend/package.json": bytes.fromhex(
         "78 da a5 59 4d 6f db 38 10 fd 2b 46 0e 3d 85 6e 92 a2 dd 45 80 ec 61 81 1e 16 7b 59"
@@ -97209,13 +97209,14 @@ _YEAREND_HUNKS = {
         " fb 7f 1b d2 a6 c5 ef 43 3b 89 5b 21 fe 2e 11 38 89 a2 28 be 01 02 70 1a 59"
     ),
     "tests/test_docker_startup_contracts.py": bytes.fromhex(
-        "78 da 95 8d cd 0e 82 30 0c 80 5f 65 d9 b9 26 40 84 e0 7b 78 db 16 32 b1 e0 e2 c6 70"
-        " 2b f8 fa 0e e1 a4 26 86 f6 d2 bf ef ab 10 15 e4 20 94 02 71 2a 6b c8 40 70 b6 85 e4"
-        " 9d d5 fd 55 72 48 f9 31 3c dc 50 5b ba 8d c1 5f 70 39 58 f8 bc 2e 33 c8 ab e3 6a 2b"
-        " 8a a2 86 62 d3 e9 18 31 50 82 9f da 36 16 67 b4 92 b3 c1 13 33 03 9b b5 9d 30 0a c9"
-        " 47 1f a9 0f 18 25 57 db c3 5d d8 c3 7e 81 bf d4 a9 6b fd d0 99 7e ad 29 e8 f6 de b4"
-        " de 39 43 0d 19 87 91 b4 1b d3 8e 99 c8 ce 61 c2 3f c6 f7 d7 dd 4e a5 d4 0b 64 fb 7a"
-        " d2"
+        "78 da 95 90 cb 6e c3 20 10 45 7f 05 b1 26 4e 20 0f d9 8b f6 2b ba 03 cb a2 ce 64 82"
+        " 0a 1e 07 88 fb fb c5 89 37 7d 29 ca b0 99 61 b8 e7 8a ab f5 41 48 a1 db 56 e8 66 5f"
+        " 8b 8d d0 9c 2d 65 f8 c9 5b 3c 1a 2e ca f9 71 b9 3a 83 f5 f9 3c 46 7a 87 f9 c1 ac 97"
+        " f5 7e 23 e4 61 77 a7 29 a5 6a a1 16 9c 4d 09 62 2e e2 4f eb 3b 0f 13 78 c3 d9 40 99"
+        " b9 81 4d d6 5f 21 69 c3 47 4a 19 23 24 c3 db c5 f0 29 d9 c5 ff 12 fe 85 2e 53 4f c3"
+        " c9 e1 bd cf d1 f6 1f 5d 4f 21 b8 dc 65 17 20 65 1b c6 b2 63 2e b1 b7 78 85 07 c4 9b"
+        " eb d3 cc 39 a0 ad 6c 9a 39 fa ef 3f 45 22 f4 50 21 79 3b 60 45 11 d7 18 c7 9e bd bc"
+        " b2 7f 36 93 ac ea 6d a5 4a 30 25 14 a4 2e d0 b1 e0 db 2f 7b 7c 99 2e"
     ),
     "tests/test_full_backend_reusable_contract.py": bytes.fromhex(
         "78 da 8b 8e 36 32 32 31 d3 31 d0 89 56 52 80 82 18 a5 c4 a2 92 cc b4 c4 e4 92 f8 82"

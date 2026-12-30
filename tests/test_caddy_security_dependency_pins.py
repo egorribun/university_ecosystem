@@ -22,11 +22,12 @@ _SELECTED_VERSION_FLOORS = {
     "github.com/go-jose/go-jose/v4": "v4.1.7",
     "golang.org/x/net": "v0.64.0",
     "golang.org/x/text": "v0.42.0",
-    "google.golang.org/grpc": "v1.83.2",
+    # The OTLP exporters v1.48.0 require it.
+    "google.golang.org/grpc": "v1.85.0",
 }
 
-# These were the old lower replacements; Caddy v2.11.7 must use its own
-# upstream x/crypto and OpenTelemetry requirements instead.
+# These were the old lower replacements. The require block selects x/crypto and
+# OpenTelemetry instead, at or above the versions Caddy v2.11.7 asks for.
 _NO_REPLACEMENT_MODULES = (
     "golang.org/x/crypto",
     "go.opentelemetry.io/otel/sdk",

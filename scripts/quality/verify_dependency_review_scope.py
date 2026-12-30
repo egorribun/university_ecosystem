@@ -53,11 +53,10 @@ EXPECTED_MODULES = {
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.48.0",
         "github.com/klauspost/compress": "v1.20.2",
     },
-    # Locked edge-proxy graph. v1.46.0 is the otlptracegrpc version
-    # selected by upstream caddy v2.11.7 itself, so it is the intended pin here
-    # and is not the v1.48.0 used by the three service modules above.
+    # Locked edge-proxy graph. Upstream caddy v2.11.7 selects the vulnerable
+    # otlptracegrpc v1.46.0; the lock raises it to the fixed v1.48.0.
     "services/caddy/go.mod": {
-        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.46.0",
+        "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": "v1.48.0",
         "github.com/klauspost/compress": "v1.20.2",
         "howett.net/plist": "v1.0.1",
     },
@@ -142,7 +141,7 @@ EXPECTED_ROWS = {
     _identity(
         "services/caddy/go.mod",
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc",
-        "1.46.0",
+        "1.48.0",
         OTLP_CADDY_LICENSE,
     ),
     _identity(
@@ -728,7 +727,7 @@ def format_dependency_identity_diagnostics(
         "go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracegrpc": (
             "services/caddy/go.mod",
             "gomod",
-            "1.46.0",
+            "1.48.0",
             "golang",
         ),
     }
