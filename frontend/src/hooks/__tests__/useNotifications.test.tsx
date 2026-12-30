@@ -1177,3 +1177,248 @@ describe("useNotifications — fetchMore", () => {
     expect(result.current.isFetchingMore).toBe(false)
   })
 })
+
+type MessageListener = (event: MessageEvent) => void
+
+function installBroadcastChannel(replacement: unknown): () => void {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "BroadcastChannel")
+  Object.defineProperty(globalThis, "BroadcastChannel", {
+    value: replacement,
+    configurable: true,
+    writable: true,
+  })
+  return () => {
+    if (previous) {
+      Object.defineProperty(globalThis, "BroadcastChannel", previous)
+    } else {
+      Reflect.deleteProperty(globalThis, "BroadcastChannel")
+    }
+  }
+}
+
+function createFakeBroadcastChannel() {
+  const instances: FakeBroadcastChannel[] = []
+
+  class FakeBroadcastChannel {
+    readonly name: string
+    closed = false
+    readonly postedMessages: unknown[] = []
+    private readonly listeners = new Set<MessageListener>()
+
+    constructor(name: string) {
+      this.name = name
+      instances.push(this)
+    }
+
+    addEventListener(type: string, listener: MessageListener) {
+      if (type === "message") {
+        this.listeners.add(listener)
+      }
+    }
+
+    removeEventListener(type: string, listener: MessageListener) {
+      if (type === "message") {
+        this.listeners.delete(listener)
+      }
+    }
+
+    postMessage(data: unknown) {
+      if (this.closed) {
+        throw new DOMException("Channel is closed", "InvalidStateError")
+      }
+      this.postedMessages.push(data)
+      const event = new MessageEvent("message", { data })
+      for (const peer of instances) {
+        if (peer === this || peer.closed || peer.name !== this.name) continue
+        for (const listener of peer.listeners) {
+          listener(event)
+        }
+      }
+    }
+
+    close() {
+      this.closed = true
+    }
+  }
+
+  return { FakeBroadcastChannel, instances }
+}
+
+describe("useNotifications — cross-tab sync channel", () => {
+  let restoreBroadcastChannel: (() => void) | null = null
+
+  const useBroadcastChannel = (replacement: unknown) => {
+    restoreBroadcastChannel?.()
+    restoreBroadcastChannel = installBroadcastChannel(replacement)
+  }
+
+  afterEach(() => {
+    restoreBroadcastChannel?.()
+    restoreBroadcastChannel = null
+  })
+
+  it("mounts and runs mutations when BroadcastChannel throws a SecurityError", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    const BlockedBroadcastChannel = vi.fn(function () {
+      throw new DOMException("blocked", "SecurityError")
+    })
+    useBroadcastChannel(BlockedBroadcastChannel)
+
+    const { qc, result, unmount } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    expect(BlockedBroadcastChannel).toHaveBeenCalledWith("ecosystem.notifications.sync")
+    expect(result.current.data.map((item) => item.id)).toEqual(["1"])
+
+    await act(async () => {
+      await expect(result.current.markRead("1")).resolves.toBeUndefined()
+    })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(qc.isFetching()).toBe(0))
+
+    await act(async () => {
+      await expect(result.current.markAll()).resolves.toBeUndefined()
+    })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(3))
+    await waitFor(() => expect(qc.isFetching()).toBe(0))
+
+    await act(async () => {
+      await expect(result.current.clearAll()).resolves.toBeUndefined()
+    })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(4))
+
+    expect(markNotificationRead).toHaveBeenCalledWith("1")
+    expect(markAllNotificationsRead).toHaveBeenCalledTimes(1)
+    expect(clearNotifications).toHaveBeenCalledTimes(1)
+    unmount()
+  })
+
+  it("shares one channel per QueryClient without self-echo and closes it after the last unmount", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    const { FakeBroadcastChannel, instances } = createFakeBroadcastChannel()
+    useBroadcastChannel(FakeBroadcastChannel)
+
+    const first = setup()
+    const second = renderHook(() => useNotifications(), { wrapper: first.wrapper })
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+
+    expect(instances).toHaveLength(1)
+    expect(instances[0]!.name).toBe("ecosystem.notifications.sync")
+
+    const invalidateSpy = vi.spyOn(first.qc, "invalidateQueries")
+    await act(async () => {
+      await first.result.current.markRead("1")
+    })
+
+    expect(instances[0]!.postedMessages).toHaveLength(1)
+    expect(instances[0]!.postedMessages[0]).toMatchObject({
+      type: "notifications-updated",
+      operation: "mark-read",
+    })
+    expect(invalidateSpy).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(2))
+
+    first.unmount()
+    expect(instances[0]!.closed).toBe(false)
+
+    await act(async () => {
+      await second.result.current.markAll()
+    })
+    expect(instances).toHaveLength(1)
+    expect(instances[0]!.postedMessages).toHaveLength(2)
+    expect(instances[0]!.postedMessages[1]).toMatchObject({
+      type: "notifications-updated",
+      operation: "mark-all",
+    })
+    expect(invalidateSpy).toHaveBeenCalledTimes(2)
+
+    second.unmount()
+    expect(instances[0]!.closed).toBe(true)
+  })
+
+  it("syncs notification updates across hooks on separate QueryClient instances", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    const { FakeBroadcastChannel, instances } = createFakeBroadcastChannel()
+    useBroadcastChannel(FakeBroadcastChannel)
+
+    const first = setup()
+    const second = setup()
+    await waitFor(() => expect(first.result.current.isLoading).toBe(false))
+    await waitFor(() => expect(second.result.current.isLoading).toBe(false))
+
+    expect(instances).toHaveLength(2)
+
+    const sourceInvalidateSpy = vi.spyOn(first.qc, "invalidateQueries")
+    const peerInvalidateSpy = vi.spyOn(second.qc, "invalidateQueries")
+
+    await act(async () => {
+      await first.result.current.markRead("1")
+    })
+
+    expect(sourceInvalidateSpy).toHaveBeenCalledTimes(1)
+    expect(peerInvalidateSpy).toHaveBeenCalledTimes(1)
+    expect(peerInvalidateSpy).toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(4))
+
+    first.unmount()
+    expect(instances.filter((channel) => channel.closed)).toHaveLength(1)
+
+    second.unmount()
+    expect(instances.every((channel) => channel.closed)).toBe(true)
+  })
+
+  it("mounts and runs mutations when BroadcastChannel is undefined", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    useBroadcastChannel(undefined)
+
+    const { result, unmount } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    await act(async () => {
+      await expect(result.current.markRead("1")).resolves.toBeUndefined()
+    })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(2))
+    unmount()
+  })
+
+  it("logs and completes markRead when posting to the sync channel throws", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    const { FakeBroadcastChannel, instances } = createFakeBroadcastChannel()
+    useBroadcastChannel(FakeBroadcastChannel)
+
+    const { result, unmount } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    const postError = new DOMException("closed", "InvalidStateError")
+    instances[0]!.postMessage = vi.fn(() => {
+      throw postError
+    })
+
+    await act(async () => {
+      await expect(result.current.markRead("1")).resolves.toBeUndefined()
+    })
+    await waitFor(() => expect(fetchNotificationsList).toHaveBeenCalledTimes(2))
+    expect(logWarning).toHaveBeenCalledWith(
+      "Failed to broadcast notification update across tabs",
+      postError
+    )
+    unmount()
+  })
+
+  it("logs and swallows errors when closing the sync channel on final unmount throws", async () => {
+    vi.mocked(fetchNotificationsList).mockResolvedValue(listResult([entry("1")]))
+    const { FakeBroadcastChannel, instances } = createFakeBroadcastChannel()
+    useBroadcastChannel(FakeBroadcastChannel)
+
+    const { result, unmount } = setup()
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    const closeError = new Error("close failed")
+    instances[0]!.close = vi.fn(() => {
+      throw closeError
+    })
+
+    expect(() => unmount()).not.toThrow()
+    expect(logWarning).toHaveBeenCalledWith("Failed to close notification sync channel", closeError)
+  })
+})
