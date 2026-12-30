@@ -110,7 +110,7 @@ async def issue_ws_upgrade_ticket(
     ticket = secrets.token_hex(32)  # 64-char hex, 256 bits of entropy
     # Tenant selection is deliberately excluded from the OTT contract. A raw
     # request header proves neither membership nor authorization, so promoting
-    # it into ws-hub ClientIdentity would enable cross-tenant spoofing.
+    # it into ws-hub session identity would enable cross-tenant spoofing.
     # The 15-second ticket lifetime authorizes an upgrade only; it must never
     # become the socket's credential lifetime or inherit a sliding cache TTL.
     expires_at_seconds = int(expires_at.timestamp())
