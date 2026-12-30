@@ -45,11 +45,6 @@ const readStoredLang = (): ResolvedLang | null => {
   }
 }
 
-const readSelectedLang = (): ResolvedLang | null => {
-  const selected = window.__UE_SELECTED_LANG__
-  return selected === "en" || selected === "ru" ? selected : null
-}
-
 export const resolveLoaderLang = (): ResolvedLang => {
   // SSR path — server.ts populates the getter per-request from the
   // `ue:language` cookie. During build-time prerender the request has no
@@ -67,8 +62,7 @@ export const resolveLoaderLang = (): ResolvedLang => {
     const storedLang = readStoredLang()
     if (storedLang) return storedLang
 
-    const selectedLang = readSelectedLang()
-    if (selectedLang) return selectedLang
+    if (window.__UE_SELECTED_LANG__ === "en") return "en"
   }
 
   return DEFAULT_LANG
