@@ -263,8 +263,13 @@ async def confirm_totp_enrollment(
     audit: FromDishka[AuditService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> MfaTotpEnrollmentOut:
-    # complete_totp_enrollment owns the User -> enrollment lock order.
-    enrollment = await db.get(MfaTotpEnrollment, payload.enrollment_id)
+    # Of two confirmations at the same moment only the first may end the other
+    # sessions: wait for the account, then read what the other one saved. This
+    # is the User -> enrollment lock order of complete_totp_enrollment.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    enrollment = await db.get(
+        MfaTotpEnrollment, payload.enrollment_id, populate_existing=True
+    )
     if not enrollment or enrollment.user_id != user.id:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
