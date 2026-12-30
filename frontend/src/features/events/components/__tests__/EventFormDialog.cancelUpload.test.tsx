@@ -1658,4 +1658,41 @@ describe("EventFormDialog upload cancellation", () => {
     expect(mocks.apiGet).not.toHaveBeenCalled()
     expect(mocks.deleteEvent).toHaveBeenCalledOnce()
   })
+
+  it("cancels without refreshing when the session changes before an image publish patch resolves", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-image-patch-resolve-session" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-image-patch.png")
+    mocks.apiPatch.mockImplementationOnce(() => {
+      patchStarted.resolve()
+      return pendingPatch.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    const expectation = expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    await patchStarted.promise
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+    pendingPatch.resolve({ data: {} })
+
+    await expectation
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
 })

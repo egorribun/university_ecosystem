@@ -110,7 +110,7 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
                 })
               )
             } catch (deleteErr) {
-              if (!ownsSession() || deleteErr instanceof EventUploadCancelledError) {
+              if (!ownsSession()) {
                 throw new EventUploadCancelledError()
               }
               logError("[EventFormDialog] rollback delete after cancel failed:", deleteErr)
@@ -172,6 +172,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
                 ? api.patch(`/events/${eventId}`, patchBody, { signal })
                 : api.patch(`/events/${eventId}`, patchBody)
             )
+            if (!ownsSession()) {
+              throw new EventUploadCancelledError()
+            }
             publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {
             if (!ownsSession()) {
