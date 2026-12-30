@@ -377,9 +377,11 @@ describe("useProfileSync mutation contracts", () => {
     expect(view.result.current.loading).toBe(false)
 
     await act(async () => {
-      resolveFetch(snapshot("cached-loading-user"))
+      resolveFetch(view.result.current.user)
       await pendingFetch
     })
+    await waitFor(() => expect(view.result.current.bootstrapPending).toBe(false))
+    expect(useAuthStore.getState().sessionUnknown).toBe(false)
     view.unmount()
   })
 
