@@ -10,6 +10,7 @@ import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Susp
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
 
@@ -63,6 +64,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   priority,
 }) => {
   const { user } = useAuth()
+  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
   const isAdmin = user?.role === "admin"
   const adminOwner = user?.role === "admin" ? (user.id ?? null) : null
   const { t } = useTranslation(["news", "common"])
@@ -101,8 +103,17 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     if (prev.isAdmin === isAdmin && prev.adminOwner === adminOwner) return
     setEditSession(null)
     setConfirmDeleteOpen(false)
+    setLoading(false)
     setError("")
   }, [adminOwner, isAdmin])
+
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration])
+  const prevSessionKeyRef = useRef(sessionKey)
+  useEffect(() => {
+    if (prevSessionKeyRef.current === sessionKey) return
+    prevSessionKeyRef.current = sessionKey
+    setLoading(false)
+  }, [sessionKey])
 
   // Feed cards show counts only; the comment list is requested on the detail page.
   const { interactions, toggleLikeAsync } = useNewsInteraction(id, {

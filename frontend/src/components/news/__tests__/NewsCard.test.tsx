@@ -70,6 +70,7 @@ vi.mock("@/api/client", () => ({
 vi.mock("@/components/news/NewsCardView", () => ({
   NewsCardView: (props: {
     isAdmin: boolean
+    loading: boolean
     editOpen: boolean
     confirmDeleteOpen: boolean
     error: string
@@ -78,7 +79,7 @@ vi.mock("@/components/news/NewsCardView", () => ({
     onDeleteConfirm: () => void
     onToggleLike: () => void
   }) => (
-    <div>
+    <article data-loading={props.loading}>
       <button type="button" onClick={props.onToggleLike}>
         Toggle like
       </button>
@@ -101,7 +102,7 @@ vi.mock("@/components/news/NewsCardView", () => ({
         </div>
       )}
       {props.error && <div role="status">{props.error}</div>}
-    </div>
+    </article>
   ),
 }))
 
@@ -318,6 +319,7 @@ describe("NewsCard behavioral contracts", () => {
       await user.click(await screen.findByRole("button", { name: "Open delete" }))
       await user.click(screen.getByRole("button", { name: "Confirm delete" }))
       expect(mocks.deleteNews).toHaveBeenCalledWith("/news/news-1")
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
 
       act(() => {
         invalidateSessionEpoch()
@@ -335,6 +337,48 @@ describe("NewsCard behavioral contracts", () => {
       expect(onChange).not.toHaveBeenCalled()
       expect(screen.queryByRole("status")).not.toBeInTheDocument()
       expect(screen.getByRole("dialog", { name: "Delete article" })).toBeInTheDocument()
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
     }
   )
+
+  it("resets loading when switching to a different admin while delete is pending", async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    let resolveDelete!: (value: { data: Record<string, never> }) => void
+    mocks.deleteNews.mockImplementationOnce(
+      () =>
+        new Promise<{ data: Record<string, never> }>((resolve) => {
+          resolveDelete = resolve
+        })
+    )
+    mocks.user = { id: "admin-1", role: "admin" }
+    render(
+      <Suspense fallback={null}>
+        <NewsCard {...baseProps} onChange={onChange} />
+      </Suspense>
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Open delete" }))
+    await user.click(screen.getByRole("button", { name: "Confirm delete" }))
+    expect(mocks.deleteNews).toHaveBeenCalledWith("/news/news-1")
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+    act(() => {
+      invalidateSessionEpoch()
+      mocks.user = { id: "admin-2", role: "admin" }
+    })
+
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+    expect(screen.queryByRole("dialog", { name: "Delete article" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolveDelete({ data: {} })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+  })
 })
