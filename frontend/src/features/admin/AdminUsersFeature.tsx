@@ -106,11 +106,13 @@ export function AdminUsersFeature() {
   const [mutationErrors, setMutationErrors] = useState<Map<MutationScope, true>>(() => new Map())
   const latestMutationRequestIds = useRef(new Map<MutationScope, number>())
   const nextMutationRequestId = useRef(0)
+  const inFlightDeletesRef = useRef<Set<string>>(new Set())
   const isDeleting =
     userToDelete !== null && deletingMutationScope === deleteMutationScope(userToDelete.id)
 
   useEffect(() => {
     latestMutationRequestIds.current.clear()
+    inFlightDeletesRef.current.clear()
     setMutationErrors(new Map())
     setUserToDelete(null)
     setConfirmDeleteName("")
@@ -183,6 +185,8 @@ export function AdminUsersFeature() {
 
   const executeDelete = useCallback(
     async (userId: string, options?: { skipStepUp?: boolean }) => {
+      if (inFlightDeletesRef.current.has(userId)) return
+      inFlightDeletesRef.current.add(userId)
       const scope = deleteMutationScope(userId)
       const requestId = beginMutation(scope)
       const ownsSession = captureSessionEpoch()
@@ -205,6 +209,7 @@ export function AdminUsersFeature() {
         reportMutationError(scope)
       } finally {
         if (ownsSession() && latestMutationRequestIds.current.get(scope) === requestId) {
+          inFlightDeletesRef.current.delete(userId)
           setDeletingMutationScope((currentScope) => (currentScope === scope ? null : currentScope))
         }
       }
