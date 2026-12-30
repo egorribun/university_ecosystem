@@ -25,6 +25,8 @@ vi.mock("@/api/news", () => ({
 }))
 
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { editConflictError } from "@/tests/helpers/editConflictError"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const INVALID_HEADER_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x18])
@@ -178,5 +180,105 @@ describe("NewsDetailEditDialog image check edge cases", () => {
         previous.resolveBytes(INVALID_HEADER_BYTES)
       })
     }
+  })
+
+  it("stops a save if the dialog unmounts just as the image check finishes", async () => {
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    const view = renderDialog({ onSuccess, onError, onClose })
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockImplementationOnce(() => {
+      view.unmount()
+      return "blob:unmounted-after-check"
+    })
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const pending = makeDeferredFile("pending.png")
+
+    fireEvent.change(getFileInput(), { target: { files: [pending.file] } })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await act(async () => {
+      pending.resolveBytes(PNG_BYTES)
+      await flushMicrotasks()
+    })
+
+    expect(createObjectURL).toHaveBeenCalledExactlyOnceWith(pending.file)
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+})
+
+describe("NewsDetailEditDialog session change edge cases", () => {
+  it("stops a save after the session changes while the image check is pending", async () => {
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stale-session")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const pending = makeDeferredFile("pending.png")
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    renderDialog({ onSuccess, onError, onClose })
+
+    fireEvent.change(getFileInput(), { target: { files: [pending.file] } })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      pending.resolveBytes(PNG_BYTES)
+      await flushMicrotasks()
+    })
+
+    expect(apiMocks.uploadNewsImage).not.toHaveBeenCalled()
+    expect(apiMocks.updateNews).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it.each<[string, () => unknown]>([
+    ["a save error", () => new Error("server error")],
+    ["an edit conflict", editConflictError],
+  ])("ignores %s that arrives after the session changes", async (_label, createError) => {
+    let rejectSave: (error: unknown) => void = () => undefined
+    let pendingSave: Promise<{ data: typeof initialData }> = Promise.resolve({
+      data: { ...initialData },
+    })
+    apiMocks.updateNews.mockImplementationOnce(() => {
+      pendingSave = new Promise((_resolve, reject) => {
+        rejectSave = reject
+      })
+      return pendingSave
+    })
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const onClose = vi.fn()
+    renderDialog({
+      initialData: { ...initialData, version: "v1" },
+      onSuccess,
+      onError,
+      onClose,
+    })
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await act(async () => {
+      await flushMicrotasks()
+    })
+    expect(apiMocks.updateNews).toHaveBeenCalledOnce()
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      rejectSave(createError())
+      await pendingSave.catch(() => undefined)
+      await flushMicrotasks()
+    })
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
   })
 })
