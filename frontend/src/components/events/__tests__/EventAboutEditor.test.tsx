@@ -1015,6 +1015,16 @@ describe("EventAboutEditor - somebody else saved first", () => {
       resolvePatch({ status: 200, data: { version: "v2" } })
       await Promise.resolve()
     })
+
+    await act(async () => {
+      localStorage.removeItem("ecosystem.session.generation.v1")
+      acceptBrowserSessionGeneration()
+      await Promise.resolve()
+    })
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    expect(screen.getByRole("textbox")).toBeEnabled()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
   })
 
   it("ignores an in-flight save settlement after canEdit toggles off and back on", async () => {
@@ -1075,6 +1085,10 @@ describe("EventAboutEditor - somebody else saved first", () => {
     expect(onSuccess).not.toHaveBeenCalled()
     expect(onUpdate).not.toHaveBeenCalled()
     expect(onError).not.toHaveBeenCalled()
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    expect(screen.getByRole("textbox")).toBeEnabled()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
   })
 
   it("ignores an in-flight save rejection after canEdit toggles off and back on", async () => {

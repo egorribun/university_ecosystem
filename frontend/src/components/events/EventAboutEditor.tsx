@@ -77,7 +77,10 @@ export function EventAboutEditor({
   const canEditVersionRef = useRef(0)
   if (prevCanEdit !== canEdit) {
     setPrevCanEdit(canEdit)
-    if (!canEdit) setEditing(false)
+    if (!canEdit) {
+      setEditing(false)
+      setSaving(false)
+    }
   }
   useIsomorphicLayoutEffect(() => {
     if (prevCanEditRef.current === canEdit) return
