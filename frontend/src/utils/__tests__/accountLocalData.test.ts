@@ -40,6 +40,9 @@ describe("account local storage keys", () => {
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
     expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
     expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
+    expect(eventsListLegacyKey("12", "ru", "active")).toBe("events:list:account:12:ru:active")
+    expect(eventsListLegacyKey("a:b/c", "en", "all")).toBe("events:list:account:a%3Ab%2Fc:en:all")
+    expect(pushEducationDismissKey(7)).toBe("ecosystem.push.education.dismissedAt:7")
   })
 })
 
@@ -204,7 +207,7 @@ describe("clearAccountLocalStorage", () => {
       localStorage.setItem(pushEducationDismissKey("A"), "1700000000000")
       localStorage.setItem(pushEducationDismissKey("B"), "1700000000001")
 
-      clearAccountLocalStorage("B")
+      expect(clearAccountLocalStorage("B")).toBe(true)
 
       expect(localStorage.getItem(pushEducationDismissKey("A"))).toBeNull()
       expect(localStorage.getItem(pushEducationDismissKey("B"))).toBe("1700000000001")
@@ -337,6 +340,7 @@ describe("clearAccountLocalStorage", () => {
       "null",
       "42",
       "{}",
+      JSON.stringify({ perUser: null }),
       JSON.stringify({ perUser: "bad" }),
       JSON.stringify({ perUser: [] }),
     ])("removes malformed push last topics payload %s", (raw) => {
