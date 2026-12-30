@@ -1132,9 +1132,14 @@ describe("MapLibreMap", () => {
     expect(onDeselectBuilding).toHaveBeenCalledTimes(1)
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
 
-    fireEvent.click(screen.getByTestId("building-open-ГУК"))
+    const gukOpenButton = screen.getByTestId("building-open-ГУК")
+    gukOpenButton.focus()
+    fireEvent.click(gukOpenButton)
+    gukOpenButton.blur()
+    expect(document.activeElement).toBe(document.body)
     fireEvent.click(screen.getByTestId("building-close-ГУК"))
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+    expect(gukOpenButton).toHaveFocus()
 
     fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
     expect(onDeselectBuilding).toHaveBeenCalledTimes(2)
