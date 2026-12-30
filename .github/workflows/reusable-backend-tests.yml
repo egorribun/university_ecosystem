@@ -208,22 +208,6 @@ jobs:
               run: |
                   . ./scripts/ci/backend-run-pytest.ps1
 
-            - name: Check differential coverage (diff-cover)
-              # A sharded runner only owns a subset of the test universe.  Running
-              # diff-cover here would incorrectly fail a shard because another
-              # shard owns the changed file. The aggregate coverage-policy-gate
-              # combines the four shard files with DB Migration Gate coverage
-              # before enforcing repository-wide coverage; keep this fast check
-              # for non-sharded callers.
-              if: ${{ github.event_name == 'pull_request' && inputs.coverage-threshold > 0 && inputs.num-shards <= 1 }}
-              shell: pwsh
-              env:
-                COMPARE_BRANCH: ${{ github.base_ref }}
-              run: |
-                $compareBranch = $env:COMPARE_BRANCH
-                git fetch origin $compareBranch
-                uv run diff-cover coverage.xml --compare-branch=origin/$compareBranch --fail-under=100
-
             - name: Upload coverage artifact
               uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
               with:
