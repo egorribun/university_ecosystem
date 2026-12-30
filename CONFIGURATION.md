@@ -579,7 +579,6 @@ Every file-processor setting in `bindConfigEnvironment` binds only
 | `FP_JWKS_URL` | Backend JWKS endpoint. HTTPS is required when internal HTTP mTLS is enabled. | Unset |
 | `FP_JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds; nonpositive values fall back to the default. | `300` |
 | `FP_JWT_ACTIVE_KID` | Key identifier for the static PEM fallback. | `primary` |
-| `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |

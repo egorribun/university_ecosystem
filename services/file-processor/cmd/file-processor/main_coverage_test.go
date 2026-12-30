@@ -162,16 +162,6 @@ func TestCloseTemporalClient_NilIsNoOp(t *testing.T) {
 	assert.NotPanics(t, func() { closeTemporalClient(nil) })
 }
 
-func TestLoadRSAPublicKey_Valid(t *testing.T) {
-	key := generateRSAKey(t)
-	loaded, err := loadRSAPublicKey(context.Background(), &config.Config{
-		RSAPublicKeyPEM: rsaPublicPEM(t, &key.PublicKey),
-	}, discardLogger())
-	require.NoError(t, err)
-	require.NotNil(t, loaded)
-	assert.Equal(t, key.N, loaded.N)
-}
-
 func TestLoadRSAPublicKey_FromFile(t *testing.T) {
 	key := generateRSAKey(t)
 	keyPath := filepath.Join(t.TempDir(), "jwt_rs256.pub.pem")
@@ -758,7 +748,7 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 func TestParseRSAPublicKey_InvalidPEM(t *testing.T) {
 	_, err := parseRSAPublicKey("not-pem-at-all")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no PEM block found in RSA_PUBLIC_KEY_PEM")
+	assert.Contains(t, err.Error(), "no PEM block found in the RSA public key")
 
 	_, err = parseRSAPublicKey("-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDh\n-----END PRIVATE KEY-----")
 	require.Error(t, err)
@@ -772,9 +762,12 @@ func TestRunMain_InvalidRSAPEM(t *testing.T) {
 		}
 		return
 	}
+	keyPath := filepath.Join(t.TempDir(), "invalid.pub.pem")
+	require.NoError(t, os.WriteFile(keyPath, []byte("invalid-pem-key"), 0o600))
 	// #nosec
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=TestRunMain_InvalidRSAPEM")
-	cmd.Env = append(os.Environ(), "BE_CRASHER=1", "FP_RSA_PUBLIC_KEY_PEM=invalid-pem-key", "FP_JWT_SECRET=secret")
+	cmd.Env = append(os.Environ(), "BE_CRASHER=1", "FP_JWT_SECRET=secret")
+	cmd.Env = append(cmd.Env, "FP_RSA_PUBLIC_KEY_FILE="+keyPath)
 	err := cmd.Run()
 	var e *exec.ExitError
 	if errors.As(err, &e) {

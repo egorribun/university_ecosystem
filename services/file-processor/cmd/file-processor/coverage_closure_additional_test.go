@@ -67,7 +67,6 @@ func TestRunMainFailsClosedWhenJWKSInitializationFails(t *testing.T) {
 	t.Setenv("FP_ENVIRONMENT", "development")
 	t.Setenv("FP_JWT_SECRET", "run-main-jwks-test-secret")
 	t.Setenv("FP_JWKS_URL", server.URL)
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 
 	err := runMain(context.Background())
@@ -111,7 +110,6 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 	t.Setenv("FP_GRPC_TLS_KEY_FILE", "/run/secrets/internal-grpc-mtls/tls.key")
 	t.Setenv("FP_GRPC_CLIENT_CA_FILE", "/run/secrets/internal-grpc-mtls/ca.crt")
 	t.Setenv("FP_GRPC_ALLOWED_CLIENT_URIS", "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "")
 	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://"+redisServer.addr()+"/0")
