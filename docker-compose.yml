@@ -77,6 +77,7 @@ services:
       NATS_URL: nats://nats:4222
       NATS_AUTH_TOKEN: ${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY is required - set in .env file}
+      INTERNAL_AUTH_TOKEN: ${WS_HUB_INTERNAL_SECRET:?WS_HUB_INTERNAL_SECRET is required - set in .env file}
       JWT_AUDIENCE: ${JWT_AUDIENCE:-university-ecosystem-api}
       JWT_ISSUER: ${JWT_ISSUER:-university-ecosystem}
       EMBEDDED_OUTBOX_WORKER_ENABLED: "false"

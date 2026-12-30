@@ -1,8 +1,13 @@
 # Production internal TLS and production-mode Go services (ADR-058).
 #
-# Layer this file last, after docker-compose.prod.yml:
+# Layer this file fourth, right after docker-compose.prod.yml:
 #   docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml \
 #     -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d
+# Always place docker-compose.observability.yml after docker-compose.prod-tls.yml
+# (along with optional overlays such as docker-compose.backup-alerts.yml and
+# docker-compose.backup-offhost.yml): docker-compose.prod-tls.yml replaces
+# ws-hub's environment with !override, so placing docker-compose.observability.yml
+# before it drops WS_HUB_METRICS_ADDR.
 #
 # The Go services refuse to start in production mode over plaintext, so every hop
 # they depend on is served over TLS from one private CA that the operator creates

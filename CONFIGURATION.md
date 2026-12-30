@@ -14,11 +14,12 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | - |
-| `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | - |
-| `AUDIT_LOG_SECRET` | Audit log signing secret (min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
-| `INTERNAL_HMAC_SECRET` | Internal gateway signature key (Required in production). The production Compose stack gives the backend, gateway and file-processor the same `internal_hmac_secret` file secret, so one value serves all three | - |
-| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change tokens (min 32 bytes; required in staging/production) | - |
+| `ENVIRONMENT` | `dev`, `development`, `local`, `test`, `testing`, `staging`, or `production` | Required (no default) |
+| `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Required (no field default; dev-only SQLite fallback when `_allow_missing=True`) |
+| `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | Required (no field default; ephemeral dev fallback when `_allow_missing=True`) |
+| `AUDIT_LOG_SECRET` | Audit log signing secret (HMAC key, min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
+| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes; required outside development). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack gives the backend, gateway and file-processor the same `internal_hmac_secret` file secret, so one value serves all three | Empty locally; required outside development |
+| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests (min 32 bytes; required in staging/production) | Unset locally; required in staging/production |
 
 ---
 
@@ -26,7 +27,6 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Validated at startup |
 | `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. The Helm chart takes the same login from the `notifications-database-url` key of the connection Secret. | Required by `docker-compose.yml` |
 | `MIGRATION_DATABASE_URL` | Compose stacks only: `ue_migrator` login for the `migrations` service (`alembic upgrade head`). It owns the schema and is the only superuser login outside bootstrap. The application does not read this name. | Required by `docker-compose.yml` |
 | `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker`, `ue_migrator`, `ue_spicedb`, and `ue_temporal` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
@@ -58,15 +58,11 @@ corresponding plaintext variable.
 | `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset or blank (the env examples ship `MVP_TENANT_ID=` empty and Compose passes it through), no default tenant is selected and existing fail-closed RLS behavior remains. Any other value must be a UUID, or startup fails. `docker-compose.prod.yml` requires it for the backend, both workers and the migrations service. The Helm chart renders it for the backend and both workers from `backend.config.mvpTenantId` (empty means unset; any other value must be a canonical UUID); the deploy workflow supplies it from the `MVP_TENANT_ID` GitHub Environment variable through `.github/scripts/deploy-helm.sh`, which requires a canonical UUID for production releases and only warns elsewhere. | Unset (`None`) |
 | `MVP_TENANT_NAME` | Display name used only by `python -m app.services.tenant_bootstrap`, which the Compose `migrations` service runs after Alembic to create the `MVP_TENANT_ID` row when it is missing. Request handling never reads it. The step is skipped while name and slug are both empty; setting only one fails. Max 256 characters. | Empty |
 | `MVP_TENANT_SLUG` | Slug for the same bootstrap row: 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit. It must not belong to another tenant. | Empty |
-| `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL in minutes; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this value × 60 seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` for one email from one client address (an IPv6 `/64` counts as one address); see ADR-063. Empty disables them. | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
-| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack uses the file form everywhere | Required outside development |
-| `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
-| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests | Required in staging/prod |
 | `PASSWORD_HIBP_CHECK_ENABLED` | Screens new passwords against the Have I Been Pwned range API (k-anonymity prefix only). Staging and production turn it on when unset and reject an explicit `false` | `false` in development; forced `true` in staging/production |
 | `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens. Outside development the API refuses to start when the file is missing, unreadable by the container user (UID 10001 in the published image) or not a valid RSA private key, and `/health/ready` answers 503 while the active signing key cannot be resolved. Development logs a warning and falls back to `SECRET_KEY`. | `.secrets/jwt_rs256.pem` |
 | `JWT_AUDIENCE` | Expected JWT audience for zero-trust consumers | `university-ecosystem-api` |
@@ -214,7 +210,6 @@ In the Helm chart, `smtp.host`, `smtp.port`, `smtp.security`, `smtp.user` and `s
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ENVIRONMENT` | `dev`, `development`, `local`, `test`, `testing`, `staging`, or `production` | `development` |
 | `FRONTEND_ORIGIN` | Primary frontend URL for CORS | `http://localhost:5173` |
 | `ENABLE_OTEL` | Enable OpenTelemetry tracing | `true` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry collector endpoint. The Go gateway defaults to `tempo:4317`. | `http://localhost:4317` (backend) |
@@ -298,11 +293,6 @@ and are not part of this inventory.
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `DATABASE_READ_REPLICA_URL` | Database read replica URL. Defined in `app/core/config/database.py`. | Unset |
-
-### `app/core/config/integrations.py`
-
-| Variable | Description | Default |
-|----------|-------------|---------|
 
 ### `app/core/config/mixins/cors_settings.py`
 
@@ -504,10 +494,8 @@ the set from literal names passed to `os.Getenv`, `os.LookupEnv`, the `getEnv*`
 helpers, secret readers and the file-processor secret table. It separately checks the
 file-processor's `FP_`-prefixed Viper struct fields. A secret-capable name also accepts
 a `<NAME>_FILE` mount where the Go code reads it through `readSecretEnv` or the `_FILE` lookup.
-Among environment variables for file-processor fields explicitly bound in
-`bindConfigEnvironment`, Viper checks the `FP_` name first and falls back to the
-bound unprefixed name when it is absent. An explicitly empty `FP_` value takes
-precedence over the unprefixed name.
+Every file-processor setting in `bindConfigEnvironment` binds only
+`FP_`-prefixed names (`FP_<KEY>`); unprefixed environment variables are ignored.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -516,7 +504,6 @@ precedence over the unprefixed name.
 | `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match). `ws-hub` rejects every other non-empty `Origin`, permits requests without this header and makes no implicit same-origin check. | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
-| `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
 | `BACKEND_URL` | Gateway upstream URL for the backend service. | `http://backend:8000` |
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
@@ -563,6 +550,13 @@ precedence over the unprefixed name.
 | `SPIFFE_ENDPOINT_SOCKET` | SPIFFE Workload API socket path. The backend has no default and requires an absolute Unix socket when internal HTTP mTLS is enabled. | `unix:///run/spire/sockets/agent.sock` (Go gateway and ws-hub) |
 | `SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain. | `university.ecosystem` |
 | `SPIFFE_MY_ID` | SPIFFE ID of the workload reading this variable. | Gateway: `spiffe://university.ecosystem/ns/default/sa/gateway`; ws-hub: `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
+| `OTEL_EXPORTER_OTLP_INSECURE` | Disables TLS for the ws-hub OpenTelemetry OTLP gRPC exporter (`true` for local development; omit for TLS in production). | Unset (TLS enabled) |
+| `SSR_MTLS_ENABLED` | Enables the frontend `ssr-proxy` SPIFFE mTLS sidecar; must be `true` to start. | Unset (must be `true`) |
+| `SSR_BACKEND_ORIGIN` | Bare `https://` backend origin that `ssr-proxy` forwards to over SPIFFE mTLS. | Required (no default) |
+| `SSR_PROXY_LISTEN_ADDR` | Loopback IP literal `host:port` listen address of `ssr-proxy` (hostnames such as `localhost` are rejected). | `127.0.0.1:18000` |
+| `SSR_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain accepted by `ssr-proxy`. | Required (no default) |
+| `SSR_SPIFFE_ID` | Workload SPIFFE ID presented by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
+| `SSR_BACKEND_SPIFFE_ID` | Backend peer SPIFFE ID authorized by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
 | `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |

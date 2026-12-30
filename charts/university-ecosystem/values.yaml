@@ -632,17 +632,6 @@ networkPolicy:
 # Infrastructure (Dependencies)
 # Official Redis and NATS dependencies use bounded workload resources.
 # Run `helm dependency update` after modifying.
-postgres:
-  enabled: true  # External — managed by CloudNativePG or external RDS
-  config:
-    # Required by the LISTEN/NOTIFY outbox recovery watermark.
-    track_commit_timestamp: true
-
-postgresql:
-  enabled: true
-  config:
-    track_commit_timestamp: true
-
 # First-party Redis cache and official NATS chart contract.
 redis:
   enabled: true
@@ -650,7 +639,6 @@ redis:
     enabled: true
     allowExternal: false
     allowExternalEgress: false
-  architecture: standalone
   image:
     registry: docker.io
     repository: redis
@@ -856,10 +844,7 @@ nats:
   natsBox:
     enabled: false
 
-minio:
-  enabled: true  # External — managed separately
 temporal:
-  enabled: true  # External — managed separately
   # The PostgreSQL-backed, JWT-authorized Temporal server of the Compose stack.
   # Off by default. Enabling it needs fileProcessor.config.temporalHost
   # "temporal:7233" and temporalTLSDisabled false (see the chart README).

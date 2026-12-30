@@ -2061,10 +2061,8 @@ def test_helm_outbox_scaler_targets_a_real_database_backed_worker() -> None:
 
     assert values["global"]["imageRegistry"] == ""
     assert "cdcWorker" not in values
-    assert "wal_level" not in values["postgres"]
-    assert "wal_level" not in values["postgresql"]
-    assert values["postgres"]["config"]["track_commit_timestamp"] is True
-    assert values["postgresql"]["config"]["track_commit_timestamp"] is True
+    assert "postgres" not in values
+    assert "postgresql" not in values
     assert values["outboxWorker"]["enabled"] is True
     assert "python -m app.workers.outbox" in deployment
     assert "EMBEDDED_OUTBOX_WORKER_ENABLED" in backend

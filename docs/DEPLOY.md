@@ -40,7 +40,7 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Задайте `GATEWAY_TRUSTED_PROXIES` и `WS_HUB_TRUSTED_PROXIES`: адрес Caddy в сети `public` (например, подсеть `public` из `UE_PUBLIC_NET_SUBNET`, по умолчанию `10.210.12.0/24`, или `/32` самого Caddy, если вы фиксируете его адрес). Без них gateway и ws-hub принимают Caddy за каждого клиента, и все пользователи делят один лимит (100 запросов/с на gateway, 120 WebSocket-апгрейдов в минуту на ws-hub). Пока любая из переменных не задана, рендер Compose завершается ошибкой. `TRUSTED_PROXIES` остаётся отдельным списком для backend.
   - Сгенерируйте материал внутреннего TLS и задайте `INTERNAL_TLS_SOURCE_DIR` (см. [Внутренний TLS для production Compose](#внутренний-tls-для-production-compose)).
   - Затем запускайте `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d`, явно задав `FRONTEND_ORIGIN` и `FRONTEND_ORIGINS`; Go overlay обязателен, потому что Caddy направляет API и WebSocket-трафик через gateway/ws-hub, а TLS overlay обязателен, потому что эти сервисы работают в production-режиме (см. [ADR-058](adr/ADR-058-production-internal-tls.md)).
-  - Порядок файлов Compose важен: Docker Compose 5.6 игнорирует `!reset` в третьем и последующих `-f`-файлах, поэтому `docker-compose.prod-tls.yml` задаёт окружение Go-сервисов целиком через `!override`, а не удаляет переменные.
+  - Порядок файлов Compose важен: `docker-compose.prod-tls.yml` идёт четвёртым, сразу после `docker-compose.prod.yml`. Docker Compose 5.6 игнорирует `!reset` в третьем и последующих `-f`-файлах, поэтому `docker-compose.prod-tls.yml` задаёт окружение Go-сервисов целиком через `!override`, а не удаляет переменные. Необязательные оверлеи (`docker-compose.observability.yml`, `docker-compose.backup-alerts.yml`, `docker-compose.backup-offhost.yml`) всегда указывайте после `docker-compose.prod-tls.yml`: если поставить `docker-compose.observability.yml` раньше, `WS_HUB_METRICS_ADDR` пропадёт.
 - Helm chart читает подключения из заранее созданного Secret `university-connections` (полный список ключей приведён в `charts/university-ecosystem/values.yaml`). Кольцо TOTP — ключ application Secret для backend и migration Job. Активный key ID является прямым несекретным значением chart. Оба не-auth worker не получают эти настройки. В staging и production обязательно задайте `applicationSecrets.existingSecret`. Этот Secret должен содержать JWT/RSA-ключи, отдельные HMAC/интеграционные секреты, S3 credentials (ключи `minio-access-key`/`minio-secret-key`) и Temporal API key, перечисленные там же. Staging/production-render отклоняет plaintext S3, Temporal, gRPC и OTLP. Так секреты не попадают в Helm release state, а небезопасная конфигурация не доходит до кластера.
 - Исходящая почта в Kubernetes: backend и outbox worker берут сервер из `smtp.host`, `smtp.port` (587), `smtp.security` (`starttls` или `ssl`), `smtp.user` и `smtp.from`; в staging и production chart не рендерится без хоста и адреса отправителя. Пароль пользователя `smtp.user` — ключ `smtp-password` application Secret, а не значение chart. Назовите почтовый сервер для NetworkPolicy: его адреса в `smtp.egressCIDRs`, а для релея внутри кластера — `smtp.namespaceSelector` и `smtp.podSelector`. Web Push выключен, пока не задан `webPush.publicKey` (чарт отклоняет всё, кроме целого публичного ключа: `B` и ещё 86 символов, с необязательным завершающим `=`); вместе с ним задайте `webPush.subject` (адрес `mailto:` или `https`-URL) и положите приватный ключ в ключ `vapid-private-key` того же Secret. Deploy-workflow берёт их из переменных (не секретов) GitHub Environment: `SMTP_HOST` и `MAIL_FROM` обязательны для staging и production; `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `VAPID_PUBLIC_KEY` и `VAPID_SUBJECT` необязательны. `SMTP_EGRESS_CIDRS` (через запятую) обязательна, если блок `smtp` файла значений `HELM_VALUES_FILE` сам не называет почтовый сервер.
 - Объектное хранилище в Kubernetes: outbox worker получает те же настройки `STORAGE_*` и файлы S3-ключей, что и backend. MinIO внутри кластера (`backend.config.storageS3EndpointURL` называет сервис одним словом или в namespace релиза) должен иметь label `app.kubernetes.io/name=minio` и явный порт в URL; внешний endpoint должен использовать TCP 443.
@@ -62,7 +62,7 @@ gateway, ws-hub и file-processor как projected files. Каждый workload 
 ## Production-деплой через Compose (один хост)
 
 Поддерживаемый production-стенд на одном хосте рендерится и запускается одной
-командой (оверлей TLS из [ADR-058](adr/ADR-058-production-internal-tls.md) идёт последним):
+командой (оверлей TLS из [ADR-058](adr/ADR-058-production-internal-tls.md) идёт четвёртым, сразу после `docker-compose.prod.yml`; необязательные оверлеи добавляются после него):
 
 ```bash
 docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d
@@ -77,6 +77,13 @@ backend через `environment: !override`, а не сбрасывает отк
 `tests/test_production_compose_deployment.py` рендерит именно эту команду и падает,
 если у какого-либо сервиса открытый секрет остаётся рядом с двойником `*_FILE` или
 backend теряет несекретную настройку базового файла.
+
+Необязательные оверлеи (`-f docker-compose.observability.yml`,
+`-f docker-compose.backup-alerts.yml`, `-f docker-compose.backup-offhost.yml`)
+всегда ставьте после `-f docker-compose.prod-tls.yml`: `docker-compose.prod-tls.yml`
+заменяет окружение `ws-hub` через `environment: !override`, поэтому
+`docker-compose.observability.yml` перед `docker-compose.prod-tls.yml` теряет
+`WS_HUB_METRICS_ADDR`.
 
 Compose не отрендерит конфигурацию, пока не заданы входы ниже, поэтому для первого
 запуска нужны все, кроме файлов с пометкой «только Temporal»: они нужны при запуске

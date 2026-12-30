@@ -37,13 +37,14 @@
         }
       ]
     },
-    "internalGrpcPeer": {
+    "internalGrpcGatewayClient": {
       "type": "object",
       "additionalProperties": false,
       "required": [
         "existingSecret",
         "certKey",
-        "privateKeyKey"
+        "privateKeyKey",
+        "caKey"
       ],
       "properties": {
         "existingSecret": {
@@ -56,6 +57,27 @@
           "$ref": "#/definitions/secretDataKey"
         },
         "caKey": {
+          "$ref": "#/definitions/secretDataKey"
+        }
+      }
+    },
+    "internalGrpcFileProcessorServer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "existingSecret",
+        "certKey",
+        "privateKeyKey",
+        "clientCAKey"
+      ],
+      "properties": {
+        "existingSecret": {
+          "$ref": "#/definitions/optionalSecretResourceName"
+        },
+        "certKey": {
+          "$ref": "#/definitions/secretDataKey"
+        },
+        "privateKeyKey": {
           "$ref": "#/definitions/secretDataKey"
         },
         "clientCAKey": {
@@ -114,9 +136,6 @@
           "type": "string",
           "minLength": 1
         },
-        "registry": {
-          "type": "string"
-        },
         "pullPolicy": {
           "type": "string",
           "enum": [
@@ -131,15 +150,6 @@
         },
         "tag": {
           "type": "string"
-        },
-        "pullSecrets": {
-          "type": "array",
-          "items": {
-            "$ref": "#/definitions/secretResourceName"
-          }
-        },
-        "debug": {
-          "type": "boolean"
         }
       }
     },
@@ -201,6 +211,29 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 65535
+        }
+      }
+    },
+    "gatewayService": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "port"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "ClusterIP",
+            "NodePort",
+            "LoadBalancer"
+          ]
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
         },
         "nodePort": {
           "type": "integer",
@@ -238,28 +271,6 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 100
-        }
-      }
-    },
-    "imageComponent": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "replicaCount": {
-          "type": "integer",
-          "minimum": 1
-        },
-        "image": {
-          "$ref": "#/definitions/image"
-        },
-        "service": {
-          "$ref": "#/definitions/service"
-        },
-        "resources": {
-          "$ref": "#/definitions/resources"
         }
       }
     },
@@ -361,24 +372,6 @@
         }
       }
     },
-    "featureFlagWithConfig": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
-        "config": {
-          "type": "object",
-          "additionalProperties": false,
-          "properties": {
-            "track_commit_timestamp": {
-              "type": "boolean"
-            }
-          }
-        }
-      }
-    },
     "redis": {
       "type": "object",
       "additionalProperties": false,
@@ -387,8 +380,15 @@
           "type": "boolean",
           "const": true
         },
-        "architecture": {
-          "const": "standalone"
+        "nameOverride": {
+          "type": "string",
+          "maxLength": 47,
+          "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
+        },
+        "fullnameOverride": {
+          "type": "string",
+          "maxLength": 49,
+          "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
         },
         "global": {
           "$ref": "#/properties/global"
@@ -573,9 +573,14 @@
         }
       }
     },
+    "nameOverride": {
+      "type": "string",
+      "maxLength": 28,
+      "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
+    },
     "fullnameOverride": {
       "type": "string",
-      "maxLength": 63,
+      "maxLength": 30,
       "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
     },
     "global": {
@@ -613,9 +618,6 @@
             "$ref": "#/definitions/secretResourceName"
           }
         },
-        "defaultStorageClass": {
-          "type": "string"
-        },
         "security": {
           "type": "object",
           "additionalProperties": false,
@@ -624,9 +626,6 @@
               "type": "boolean"
             }
           }
-        },
-        "compatibility": {
-          "type": "object"
         }
       }
     },
@@ -793,10 +792,10 @@
           }
         },
         "gatewayClient": {
-          "$ref": "#/definitions/internalGrpcPeer"
+          "$ref": "#/definitions/internalGrpcGatewayClient"
         },
         "fileProcessorServer": {
-          "$ref": "#/definitions/internalGrpcPeer"
+          "$ref": "#/definitions/internalGrpcFileProcessorServer"
         }
       }
     },
@@ -1210,7 +1209,7 @@
           "$ref": "#/definitions/image"
         },
         "service": {
-          "$ref": "#/definitions/service"
+          "$ref": "#/definitions/gatewayService"
         },
         "podAnnotations": {
           "type": "object",
@@ -1994,12 +1993,6 @@
         }
       }
     },
-    "postgres": {
-      "$ref": "#/definitions/featureFlagWithConfig"
-    },
-    "postgresql": {
-      "$ref": "#/definitions/featureFlagWithConfig"
-    },
     "redis": {
       "$ref": "#/definitions/redis"
     },
@@ -2536,9 +2529,6 @@
                 "$ref": "#/definitions/secretResourceName"
               }
             },
-            "defaultStorageClass": {
-              "type": "string"
-            },
             "security": {
               "type": "object",
               "additionalProperties": false,
@@ -2547,9 +2537,6 @@
                   "type": "boolean"
                 }
               }
-            },
-            "compatibility": {
-              "type": "object"
             },
             "image": {
               "type": "object",
@@ -2627,22 +2614,10 @@
         }
       }
     },
-    "minio": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "enabled": {
-          "type": "boolean"
-        }
-      }
-    },
     "temporal": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "enabled": {
-          "type": "boolean"
-        },
         "server": {
           "type": "object",
           "additionalProperties": false,
@@ -2782,8 +2757,14 @@
   "allOf": [
     {
       "if": {
+        "required": [
+          "global"
+        ],
         "properties": {
           "global": {
+            "required": [
+              "environment"
+            ],
             "properties": {
               "environment": {
                 "const": "staging"
@@ -2810,8 +2791,14 @@
     },
     {
       "if": {
+        "required": [
+          "global"
+        ],
         "properties": {
           "global": {
+            "required": [
+              "environment"
+            ],
             "properties": {
               "environment": {
                 "const": "production"
