@@ -506,9 +506,16 @@ export function useChatWebSocket({
         void queryClient.invalidateQueries({ queryKey: NOTIFICATIONS_QUERY_KEY })
       })
     }
-    const cancel = () => {
+    const cancel = (markPendingStale: boolean) => {
+      const hadScheduled = scheduled
       generation += 1
       scheduled = false
+      if (markPendingStale && hadScheduled) {
+        void queryClient.invalidateQueries({
+          queryKey: NOTIFICATIONS_QUERY_KEY,
+          refetchType: "none",
+        })
+      }
     }
     return { schedule, cancel }
   })
@@ -623,6 +630,7 @@ export function useChatWebSocket({
   useIsomorphicLayoutEffect(() => {
     if (seenMessageSessionRef.current !== currentUserId) {
       accountEpochRef.current += 1
+      notificationInvalidationRef.cancel(false)
       clearReplayCheckpoints(seenMessageSessionRef.current)
       seenMessageIdsRef.current.clear()
       suppressedEchoesRef.current.clear()
@@ -1761,7 +1769,7 @@ export function useChatWebSocket({
 
   // Only refs, the constant cleanup and the provider's store are captured.
   const disconnect = useConstant(() => () => {
-    notificationInvalidationRef.cancel()
+    notificationInvalidationRef.cancel(true)
     cleanup()
     ticketRequestRef.current?.abort()
     ticketRequestRef.current = null

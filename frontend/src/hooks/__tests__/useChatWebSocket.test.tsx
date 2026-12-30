@@ -1094,7 +1094,8 @@ describe("useChatWebSocket", () => {
       unread_count: 201,
       last_message: { id: "message-201" },
     })
-    expect(invalidateQueries).toHaveBeenCalledTimes(603)
+    // 201 message invalidations + 201 chat invalidations + 1 coalesced notification invalidation.
+    expect(invalidateQueries).toHaveBeenCalledTimes(403)
     vi.unstubAllGlobals()
   })
 
@@ -1385,6 +1386,92 @@ describe("useChatWebSocket", () => {
     })
 
     session.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it("cancels a pending notification invalidation without marking stale on account switch", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532631"
+    mocks.parseWsMessage.mockReturnValue({
+      type: "message_deleted",
+      chat_id: chatId,
+      message_id: "msg-1",
+      deleted_at: "2026-12-30T10:00:00Z",
+    })
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const session = renderHook(
+      ({ userId }: { userId: string }) => useChatWebSocket({ currentUserId: userId }),
+      { initialProps: { userId: "account-a" }, wrapper }
+    )
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => {
+      TestWebSocket.instances[0]?.onmessage?.({ data: "deleted" } as MessageEvent)
+      session.rerender({ userId: "account-b" })
+    })
+    await Promise.resolve()
+
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: ["notifications", "list"],
+      refetchType: "none",
+    })
+
+    session.unmount()
+    vi.unstubAllGlobals()
+  })
+
+  it("marks notifications stale without refetch when disconnecting with a pending invalidation", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const chatId = "8ef3bb0c-a893-4f74-bdb4-01544a532632"
+    mocks.parseWsMessage.mockReturnValue({
+      type: "message_deleted",
+      chat_id: chatId,
+      message_id: "msg-2",
+      deleted_at: "2026-12-30T10:00:00Z",
+    })
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const session = renderHook(
+      () => useChatWebSocket({ currentUserId: "disconnect-pending-user" }),
+      { wrapper }
+    )
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => {
+      TestWebSocket.instances[0]?.onmessage?.({ data: "deleted" } as MessageEvent)
+      session.unmount()
+    })
+    await Promise.resolve()
+
+    expect(invalidate).toHaveBeenCalledWith({
+      queryKey: ["notifications", "list"],
+      refetchType: "none",
+    })
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
+    vi.unstubAllGlobals()
+  })
+
+  it("does not invalidate notifications when disconnecting without a pending invalidation", async () => {
+    TestWebSocket.instances = []
+    vi.stubGlobal("WebSocket", TestWebSocket)
+    const invalidate = vi.spyOn(QueryClient.prototype, "invalidateQueries")
+    const session = renderHook(() => useChatWebSocket({ currentUserId: "disconnect-idle-user" }), {
+      wrapper,
+    })
+    await waitFor(() => expect(TestWebSocket.instances).toHaveLength(1))
+
+    act(() => {
+      session.unmount()
+    })
+    await Promise.resolve()
+
+    expect(invalidate).not.toHaveBeenCalledWith({
+      queryKey: ["notifications", "list"],
+      refetchType: "none",
+    })
+    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
     vi.unstubAllGlobals()
   })
 

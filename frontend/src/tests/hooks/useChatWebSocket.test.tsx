@@ -1383,7 +1383,7 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     unmount()
   })
 
-  it("cancels a pending coalesced notification invalidation on unmount before microtask flush", async () => {
+  it("marks pending coalesced notification invalidation stale without refetch on unmount before microtask flush", async () => {
     const queryClient = new QueryClient()
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
     const { socket, unmount } = await mountAndOpen(
@@ -1422,6 +1422,8 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
         filters.queryKey.length === NOTIFICATIONS_QUERY_KEY.length &&
         filters.queryKey.every((part, index) => part === NOTIFICATIONS_QUERY_KEY[index])
     )
-    expect(notificationCalls).toHaveLength(0)
+    expect(notificationCalls).toEqual([
+      [{ queryKey: NOTIFICATIONS_QUERY_KEY, refetchType: "none" }],
+    ])
   })
 })
