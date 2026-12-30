@@ -150,7 +150,14 @@ export const EventsFeature = () => {
   if (myPaging.scope !== myScope) setMyPaging(currentMyPaging)
 
   /* ── Create dialog ── */
+  const adminOwner = user?.role === "admin" || user?.role === "teacher" ? user.id : null
+  const isAdmin = adminOwner !== null
   const [createOpen, setCreateOpen] = useState(false)
+  const [prevAdminOwner, setPrevAdminOwner] = useState(adminOwner)
+  if (prevAdminOwner !== adminOwner) {
+    setPrevAdminOwner(adminOwner)
+    setCreateOpen(false)
+  }
 
   /* ── Data fetching ── */
   const eventsListFilters = useMemo(() => {
@@ -350,8 +357,6 @@ export const EventsFeature = () => {
     isComplete: !listIsPending && !hasNextPage && !eventsListError,
   })
 
-  const isAdmin = user?.role === "admin" || user?.role === "teacher"
-
   return (
     <div className="events-theme relative w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14 overflow-x-clip">
       <div className="relative z-[1]">
@@ -416,6 +421,7 @@ export const EventsFeature = () => {
         </div>
 
         <EventFormDialog
+          key={adminOwner}
           open={createOpen}
           onClose={() => setCreateOpen(false)}
           onSuccess={refreshEvents}

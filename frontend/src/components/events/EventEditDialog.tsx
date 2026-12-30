@@ -105,7 +105,6 @@ export function EventEditDialog({
     if (!open) {
       openSessionRef.current += 1
       if (imageLoadingRef.current) cancelUpload()
-      else uploadAbortRef.current = null
       setPendingSaveAction(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
@@ -117,7 +116,6 @@ export function EventEditDialog({
     () => () => {
       openSessionRef.current += 1
       if (imageLoadingRef.current) cancelUpload()
-      else uploadAbortRef.current = null
     },
     [cancelUpload]
   )
@@ -213,27 +211,10 @@ export function EventEditDialog({
     if (!matched) return
     if (pendingSaveAction.kind === "save" && canSubmit) {
       onSave(startUpload())
-    } else if (
-      pendingSaveAction.kind === "saveAnyway" &&
-      validation.valid &&
-      !saving &&
-      !asking &&
-      conflict?.state.status === "shown"
-    ) {
+    } else if (pendingSaveAction.kind === "saveAnyway" && conflict) {
       conflict.onSaveAnyway(pendingSaveAction.latest, startUpload())
     }
-  }, [
-    open,
-    pendingSaveAction,
-    newImage,
-    canSubmit,
-    onSave,
-    startUpload,
-    validation.valid,
-    saving,
-    asking,
-    conflict,
-  ])
+  }, [open, pendingSaveAction, newImage, canSubmit, onSave, startUpload, conflict])
 
   const awaitPendingCheck = (
     pendingCheck: Promise<File | null>,
@@ -265,16 +246,7 @@ export function EventEditDialog({
   }
 
   const handleSaveAnyway = (latest: EventFormDraft) => {
-    if (
-      !validation.valid ||
-      saving ||
-      checkingImage ||
-      asking ||
-      submittedCheckRef.current !== null ||
-      !conflict
-    ) {
-      return
-    }
+    if (!conflict || submittedCheckRef.current !== null) return
     const pendingCheck = pendingImageCheckRef.current
     if (pendingCheck === null) {
       conflict.onSaveAnyway(latest, startUpload())

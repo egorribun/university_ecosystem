@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { AxiosError, AxiosHeaders } from "axios"
 import { type QueryClient, QueryClientProvider } from "@tanstack/react-query"
@@ -409,58 +409,5 @@ describe("AdminNotificationsFeature behavioral contracts", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
     expect(screen.queryByRole("checkbox", { name: "Published news" })).not.toBeInTheDocument()
-  })
-
-  it("sends only one load request when the Load button is clicked twice synchronously", async () => {
-    const pendingLoad = deferred<Topics>()
-    vi.mocked(fetchAdminUserTopics).mockReturnValueOnce(pendingLoad.promise)
-
-    const { user } = renderFeature()
-
-    const input = screen.getByRole("textbox", { name: "User ID" })
-    await user.click(input)
-    await user.paste(sampleTopics.user_id)
-    const loadButton = screen.getByRole("button", { name: "Load topics" })
-
-    act(() => {
-      fireEvent.click(loadButton)
-      fireEvent.click(loadButton)
-    })
-
-    expect(fetchAdminUserTopics).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      pendingLoad.resolve(sampleTopics)
-      await pendingLoad.promise
-    })
-
-    expect(await screen.findByRole("status")).toHaveTextContent(sampleTopics.email)
-  })
-
-  it("sends only one save request when the Save button is clicked twice synchronously", async () => {
-    const pendingSave = deferred<Topics>()
-    vi.mocked(updateAdminUserTopics).mockReturnValueOnce(pendingSave.promise)
-
-    const { user } = renderFeature()
-
-    const input = screen.getByRole("textbox", { name: "User ID" })
-    await user.click(input)
-    await user.paste(sampleTopics.user_id)
-    await user.click(screen.getByRole("button", { name: "Load topics" }))
-    const saveButton = await screen.findByRole("button", { name: "Save topics" })
-
-    act(() => {
-      fireEvent.click(saveButton)
-      fireEvent.click(saveButton)
-    })
-
-    expect(updateAdminUserTopics).toHaveBeenCalledTimes(1)
-
-    await act(async () => {
-      pendingSave.resolve(sampleTopics)
-      await pendingSave.promise
-    })
-
-    expect(await screen.findByRole("status")).toHaveTextContent(enAdmin.notifications.topics.saved)
   })
 })

@@ -294,7 +294,6 @@ function EventDetailContent({ id }: { id: string }) {
       {/* Edit dialog (wired to editOpen state set by header's onEditOpen) */}
       {canManage && (
         <EventDetailEditDialog
-          key={managerOwner}
           open={editOpen}
           onClose={() => setEditOpen(false)}
           event={event}

@@ -359,10 +359,6 @@ export function MapLibreMapComponent({
   )
 
   useEffect(() => {
-    if (activePopupId === null) popupTriggerRef.current = null
-  }, [activePopupId])
-
-  useEffect(() => {
     popupTriggerRef.current = null
   }, [requestedPlace])
 

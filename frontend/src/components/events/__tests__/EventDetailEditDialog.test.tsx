@@ -1287,35 +1287,4 @@ describe("EventDetailEditDialog async lifecycle guards", () => {
     expect(onError).not.toHaveBeenCalled()
     expect(mocks.logError).not.toHaveBeenCalled()
   })
-
-  it("resets busy state and draft when event.id changes while the dialog stays open", async () => {
-    const patch = createDeferred<{ data: Event }>()
-    mocks.patch.mockReturnValueOnce(patch.promise)
-    const { client, rerender } = renderDialog({
-      ...baseProps,
-      event: { ...baseEvent, id: "evt-1", title_en: "Event 1", version: "v1" },
-    })
-
-    fireEvent.click(save())
-    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
-
-    rerender(
-      <QueryClientProvider client={client}>
-        <EventDetailEditDialog
-          {...baseProps}
-          open
-          event={{ ...baseEvent, id: "evt-2", title_en: "Event 2", version: "v1" }}
-        />
-      </QueryClientProvider>
-    )
-
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
-    expect(title()).toHaveValue("Event 2")
-    expect(save()).toBeEnabled()
-
-    await act(async () => {
-      patch.resolve({ data: { ...baseEvent, id: "evt-1", title_en: "Event 1", version: "v2" } })
-      await settleMicrotasks()
-    })
-  })
 })

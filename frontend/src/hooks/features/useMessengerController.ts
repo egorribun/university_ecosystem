@@ -885,7 +885,7 @@ export const useMessengerController = () => {
         if (olderHistoryRequestRef.current === request) {
           olderHistoryRequestRef.current = null
           olderHistoryAbortRef.current = null
-          if (!abortController.signal.aborted && ownsSession()) setIsLoadingOlderMessages(false)
+          if (!abortController.signal.aborted) setIsLoadingOlderMessages(false)
         }
       })
     olderHistoryRequestRef.current = request

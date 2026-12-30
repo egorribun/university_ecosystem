@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useState } from "react"
 import type { ChangeEvent } from "react"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
@@ -10,7 +10,6 @@ import PageFadeIn from "@/components/motion/PageFadeIn"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { NOTIFICATION_TOPIC_LABEL_KEYS, normalizeNotificationTopic } from "@/notifications/contract"
-import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -55,18 +54,6 @@ function AdminNotificationsFeatureContent() {
   const [topicsMessage, setTopicsMessage] = useState<string | null>(null)
   const [topicsError, setTopicsError] = useState<string | null>(null)
   const [topicsBusy, setTopicsBusy] = useState(false)
-  const inFlightRef = useRef(false)
-  const mountedRef = useRef(true)
-
-  useEffect(() => {
-    mountedRef.current = true
-    return () => {
-      mountedRef.current = false
-      inFlightRef.current = false
-    }
-  }, [])
-
-  const isCurrent = (ownsSession: () => boolean) => mountedRef.current && ownsSession()
 
   const buildTopicState = useCallback(
     (allowed: readonly string[], selectedTopics: readonly string[]) => {
@@ -89,20 +76,16 @@ function AdminNotificationsFeatureContent() {
   }
 
   const handleLoadTopics = useCallback(async () => {
-    if (inFlightRef.current) return
     const trimmed = topicsUserIdInput.trim()
     if (!trimmed) {
       setTopicsError(t("admin:notifications.topics.invalidId"))
       setTopicsData(null)
       return
     }
-    const ownsSession = captureSessionEpoch()
-    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
       const data = await fetchAdminUserTopics(trimmed)
-      if (!isCurrent(ownsSession)) return
       setTopicsData(data)
       setTopicsState(buildTopicState(data.allowed_topics, data.topics))
       setTopicsMessage(
@@ -112,14 +95,10 @@ function AdminNotificationsFeatureContent() {
         })
       )
     } catch (error) {
-      if (!isCurrent(ownsSession)) return
       setTopicsData(null)
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.loadError")))
     } finally {
-      if (isCurrent(ownsSession)) {
-        inFlightRef.current = false
-        setTopicsBusy(false)
-      }
+      setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsUserIdInput])
 
@@ -132,10 +111,7 @@ function AdminNotificationsFeatureContent() {
   )
 
   const handleSaveTopics = useCallback(async () => {
-    if (inFlightRef.current) return
     const currentTopics = topicsData!
-    const ownsSession = captureSessionEpoch()
-    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
@@ -143,18 +119,13 @@ function AdminNotificationsFeatureContent() {
         (topic) => topicsState[normalizeTopicKey(topic)]
       )
       const updated = await updateAdminUserTopics(currentTopics.user_id, selectedTopics)
-      if (!isCurrent(ownsSession)) return
       setTopicsData(updated)
       setTopicsState(buildTopicState(updated.allowed_topics, updated.topics))
       setTopicsMessage(t("admin:notifications.topics.saved"))
     } catch (error) {
-      if (!isCurrent(ownsSession)) return
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.saveError")))
     } finally {
-      if (isCurrent(ownsSession)) {
-        inFlightRef.current = false
-        setTopicsBusy(false)
-      }
+      setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsData, topicsState])
 
