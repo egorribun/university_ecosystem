@@ -6,7 +6,7 @@ import asyncio
 import signal
 import socket
 import sys
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
@@ -391,69 +391,157 @@ async def test_start_worker_monitoring_server_times_out_after_ten_seconds_and_ca
 
 
 @pytest.mark.asyncio
-async def test_start_worker_monitoring_server_event_started_failure_cancels_wait(
+async def test_notifications_worker_receives_sigterm_while_metrics_listener_runs(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from app.core import observability
+    from app.workers import notifications as notifications_mod
 
-    created_events: list[TrackingEvent] = []
+    port = _free_loopback_port()
+    monkeypatch.setattr(
+        notifications_mod.settings, "notifications_worker_metrics_host", "127.0.0.1"
+    )
+    monkeypatch.setattr(
+        notifications_mod.settings, "notifications_worker_metrics_port", port
+    )
 
-    class TrackingEvent:
-        def __init__(self) -> None:
-            self._event = asyncio.Event()
-            self.wait_cancelled = False
-            created_events.append(self)
+    ready = asyncio.Event()
+    webpush_cleanup = MagicMock()
 
-        def is_set(self) -> bool:
-            return self._event.is_set()
+    async def fake_scheduler_run_forever(_self: Any) -> None:
+        ready.set()
+        await asyncio.Event().wait()
 
-        async def wait(self) -> bool:
-            try:
-                return await self._event.wait()
-            except asyncio.CancelledError:
-                self.wait_cancelled = True
-                raise
+    async def fake_audit_run_forever(_self: Any) -> None:
+        await asyncio.Event().wait()
 
-    class FakeServer:
-        def __init__(self, _config: object) -> None:
-            self.should_exit = False
-            self.started = TrackingEvent()
+    monkeypatch.setattr(
+        notifications_mod, "configure_worker_observability", MagicMock()
+    )
+    monkeypatch.setattr(notifications_mod, "wait_db", AsyncMock())
+    monkeypatch.setattr(
+        notifications_mod, "webpush", SimpleNamespace(cleanup=webpush_cleanup)
+    )
+    monkeypatch.setattr(
+        notifications_mod.NotificationsScheduler,
+        "run_forever",
+        fake_scheduler_run_forever,
+    )
+    monkeypatch.setattr(
+        notifications_mod.AuditChainCheck, "run_forever", fake_audit_run_forever
+    )
 
-        async def serve(self) -> None:
-            raise OSError("bind failed")
+    loop = asyncio.get_running_loop()
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
 
-    monkeypatch.setattr(observability.uvicorn, "Server", FakeServer)
-    with pytest.raises(RuntimeError, match=r"127\.0\.0\.1:9124"):
-        await asyncio.wait_for(
-            observability.start_worker_monitoring_server(
-                FastAPI(), host="127.0.0.1", port=9124
-            ),
-            timeout=1.0,
-        )
+    def _sentinel(*_args: object) -> None:
+        return None
 
-    assert len(created_events) == 1
-    assert created_events[0].wait_cancelled is True
+    signal.signal(signal.SIGTERM, _sentinel)
+    worker_task = asyncio.create_task(notifications_mod.run_worker())
+    try:
+        await asyncio.wait_for(ready.wait(), timeout=5.0)
+
+        # Wait until _wait_for_signals installs the SIGTERM handler before raising it.
+        async def _wait_for_sigterm_handler() -> None:
+            while signal.getsignal(signal.SIGTERM) is _sentinel:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(_wait_for_sigterm_handler(), timeout=5.0)
+        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+            response = await client.get(f"http://127.0.0.1:{port}/metrics")
+        assert response.status_code == 200
+
+        signal.raise_signal(signal.SIGTERM)
+        await asyncio.wait_for(worker_task, timeout=5.0)
+    finally:
+        if not worker_task.done():
+            worker_task.cancel()
+        await asyncio.gather(worker_task, return_exceptions=True)
+        for sig, prev in (
+            (signal.SIGINT, prev_sigint),
+            (signal.SIGTERM, prev_sigterm),
+        ):
+            with suppress(NotImplementedError):
+                loop.remove_signal_handler(sig)
+            signal.signal(sig, prev)
+
+    webpush_cleanup.assert_called_once_with()
+    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+        with pytest.raises((httpx.ConnectError, OSError)):
+            await client.get(f"http://127.0.0.1:{port}/metrics")
 
 
 @pytest.mark.asyncio
-async def test_start_worker_monitoring_server_preserves_signal_handlers() -> None:
-    from app.core import observability
+async def test_outbox_worker_receives_sigterm_while_metrics_listener_runs(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from app.workers import outbox as outbox_mod
 
-    before_int = signal.getsignal(signal.SIGINT)
-    before_term = signal.getsignal(signal.SIGTERM)
     port = _free_loopback_port()
-
-    stop = await observability.start_worker_monitoring_server(
-        FastAPI(), host="127.0.0.1", port=port
+    fake_settings = SimpleNamespace(
+        outbox_poll_interval_seconds=60.0,
+        outbox_batch_size=5,
+        outbox_max_retries=3,
+        outbox_worker_metrics_host="127.0.0.1",
+        outbox_worker_metrics_port=port,
     )
-    try:
-        assert signal.getsignal(signal.SIGINT) == before_int
-        assert signal.getsignal(signal.SIGTERM) == before_term
-    finally:
-        await stop()
+    fake_broker = SimpleNamespace(connect=AsyncMock(), close=AsyncMock())
+    _patch_outbox_runtime_dependencies(
+        monkeypatch, tmp_path, fake_settings, fake_broker
+    )
 
-    assert signal.getsignal(signal.SIGINT) == before_int
-    assert signal.getsignal(signal.SIGTERM) == before_term
+    ready = asyncio.Event()
+
+    async def fake_run_forever(self: Any) -> None:
+        self._is_running = True
+        ready.set()
+        while self._is_running:
+            await self._wakeup_event.wait()
+
+    monkeypatch.setattr(outbox_mod.OutboxWorker, "run_forever", fake_run_forever)
+
+    loop = asyncio.get_running_loop()
+    prev_sigint = signal.getsignal(signal.SIGINT)
+    prev_sigterm = signal.getsignal(signal.SIGTERM)
+
+    def _sentinel(*_args: object) -> None:
+        return None
+
+    signal.signal(signal.SIGTERM, _sentinel)
+    main_task = asyncio.create_task(outbox_mod.main())
+    try:
+        await asyncio.wait_for(ready.wait(), timeout=5.0)
+
+        # Wait until _wait_for_signals installs the SIGTERM handler before raising it.
+        async def _wait_for_sigterm_handler() -> None:
+            while signal.getsignal(signal.SIGTERM) is _sentinel:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(_wait_for_sigterm_handler(), timeout=5.0)
+        async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+            response = await client.get(f"http://127.0.0.1:{port}/metrics")
+        assert response.status_code == 200
+
+        signal.raise_signal(signal.SIGTERM)
+        await asyncio.wait_for(main_task, timeout=5.0)
+    finally:
+        if not main_task.done():
+            main_task.cancel()
+        await asyncio.gather(main_task, return_exceptions=True)
+        for sig, prev in (
+            (signal.SIGINT, prev_sigint),
+            (signal.SIGTERM, prev_sigterm),
+        ):
+            with suppress(NotImplementedError):
+                loop.remove_signal_handler(sig)
+            signal.signal(sig, prev)
+
+    fake_broker.close.assert_awaited_once()
+    async with httpx.AsyncClient(trust_env=False, timeout=5.0) as client:
+        with pytest.raises((httpx.ConnectError, OSError)):
+            await client.get(f"http://127.0.0.1:{port}/metrics")
 
 
 @pytest.mark.asyncio

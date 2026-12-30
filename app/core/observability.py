@@ -874,8 +874,8 @@ async def start_worker_monitoring_server(
         lifespan="on",
     )
     server = uvicorn.Server(config)
-    if hasattr(server, "capture_signals"):
-        vars(server)["capture_signals"] = _no_signal_capture
+    # Prevent uvicorn from replacing the worker's or API's SIGTERM/SIGINT handlers.
+    vars(server)["capture_signals"] = _no_signal_capture
 
     async def _run_server() -> BaseException | None:
         try:
@@ -886,34 +886,19 @@ async def start_worker_monitoring_server(
 
     task: asyncio.Task[BaseException | None] = asyncio.create_task(_run_server())
 
-    # Wait for server to start - handle both old (Event) and new (bool) Uvicorn versions
-    started = getattr(server, "started", None)
-    if started is not None and hasattr(started, "wait"):
-        # Old Uvicorn: started is an asyncio.Event
-        wait_task: asyncio.Task[Any] = asyncio.create_task(started.wait())
-        wait_set: set[asyncio.Task[Any]] = {wait_task, task}
-        _, _ = await asyncio.wait(wait_set, return_when=asyncio.FIRST_COMPLETED)
-        if not started.is_set():
-            wait_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await wait_task
+    for _ in range(100):  # 10 second timeout
+        if server.started:
+            break
+        if task.done():
             _raise_monitoring_startup_error(task, host=host, port=port)
-        await wait_task
+        await asyncio.sleep(0.1)
     else:
-        # New Uvicorn (0.30+): started is a bool, poll until ready
-        for _ in range(100):  # 10 second timeout
-            if getattr(server, "started", False):
-                break
-            if task.done():
-                _raise_monitoring_startup_error(task, host=host, port=port)
-            await asyncio.sleep(0.1)
-        else:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
-            raise RuntimeError(
-                f"Metrics server on {host}:{port} timed out after 10s while starting"
-            )
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        raise RuntimeError(
+            f"Metrics server on {host}:{port} timed out after 10s while starting"
+        )
 
     async def _stop() -> None:
         if not server.should_exit:

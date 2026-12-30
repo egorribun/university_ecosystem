@@ -1,7 +1,6 @@
 """Observability configuration and worker runtime-path tests."""
 
-import asyncio
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -244,28 +243,6 @@ def test_get_periodic_task_metrics_cache():
     m1 = app.core.observability.get_periodic_task_metrics("test_task")
     m2 = app.core.observability.get_periodic_task_metrics("test_task")
     assert m1 is m2
-
-
-@pytest.mark.asyncio
-async def test_start_worker_monitoring_server_old_uvicorn():
-    mock_server = MagicMock()
-    mock_event = asyncio.Event()
-    mock_server.started = mock_event
-    mock_server.should_exit = False
-
-    async def serve() -> None:
-        mock_event.set()
-
-    mock_server.serve = AsyncMock(side_effect=serve)
-
-    with patch("uvicorn.Server", return_value=mock_server):
-        stop_fn = await app.core.observability.start_worker_monitoring_server(
-            MagicMock(), host="127.0.0.1", port=8000
-        )
-        assert mock_event.is_set()
-        await stop_fn()
-        mock_server.serve.assert_awaited_once()
-        assert mock_server.should_exit is True
 
 
 def test_configure_worker_observability():
