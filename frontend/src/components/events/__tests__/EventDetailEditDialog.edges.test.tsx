@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -249,5 +249,111 @@ describe("EventDetailEditDialog edge cases", () => {
       {},
       { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
+  })
+
+  it("does not close the dialog when a pending save finishes after unmount", async () => {
+    let resolvePatch!: (value: { data: Event }) => void
+    const patch = new Promise<{ data: Event }>((resolve) => {
+      resolvePatch = resolve
+    })
+    mocks.patch.mockReturnValueOnce(patch)
+    const user = userEvent.setup()
+    const { unmount, props } = renderDialog()
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    unmount()
+    await act(async () => {
+      resolvePatch({ data: { ...baseEvent, version: "v2" } })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it("does not close the dialog when a pending save finishes after closing and unmounting", async () => {
+    let resolvePatch!: (value: { data: Event }) => void
+    const patch = new Promise<{ data: Event }>((resolve) => {
+      resolvePatch = resolve
+    })
+    mocks.patch.mockReturnValueOnce(patch)
+    const user = userEvent.setup()
+    const { rerender, unmount, client, props } = renderDialog()
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} open={false} />
+      </QueryClientProvider>
+    )
+    unmount()
+    await act(async () => {
+      resolvePatch({ data: { ...baseEvent, version: "v2" } })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(props.onClose).not.toHaveBeenCalled()
+  })
+
+  it("keeps a new save locked when a stale save settles after close and reopen", async () => {
+    let resolveFirst!: (value: { data: Event }) => void
+    let resolveSecond!: (value: { data: Event }) => void
+    const firstPatch = new Promise<{ data: Event }>((resolve) => {
+      resolveFirst = resolve
+    })
+    const secondPatch = new Promise<{ data: Event }>((resolve) => {
+      resolveSecond = resolve
+    })
+    mocks.patch.mockReturnValueOnce(firstPatch).mockReturnValueOnce(secondPatch)
+    const user = userEvent.setup()
+    const { rerender, client, props } = renderDialog()
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} open={false} />
+      </QueryClientProvider>
+    )
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...props} open={true} />
+      </QueryClientProvider>
+    )
+
+    const cancelButton = () => screen.getByRole("button", { name: "common:buttons.cancel" })
+    await waitFor(() => expect(cancelButton()).toBeEnabled())
+    expect(saveButton()).not.toHaveAttribute("aria-disabled")
+
+    await user.click(saveButton())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledTimes(2))
+    expect(cancelButton()).toBeDisabled()
+
+    await act(async () => {
+      resolveFirst({ data: { ...baseEvent, version: "v2" } })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(cancelButton()).toBeDisabled()
+    expect(props.onClose).not.toHaveBeenCalled()
+    const form = saveButton().closest("form")
+    if (!form) throw new Error("Expected form")
+    fireEvent.submit(form)
+    expect(mocks.patch).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      resolveSecond({ data: { ...baseEvent, version: "v3" } })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(props.onClose).toHaveBeenCalledOnce())
+    expect(mocks.patch).toHaveBeenCalledTimes(2)
   })
 })
