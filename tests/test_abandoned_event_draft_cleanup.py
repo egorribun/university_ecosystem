@@ -1126,3 +1126,108 @@ async def test_draft_cleanup_ignores_foreign_and_non_canonical_listing_entries(
 
     assert deleted == 1
     assert backend.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_stops_listing_when_deadline_expires(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draft = await EventRepository(db_session).create(
+        _draft_data("Old draft", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+    keys = sorted([_event_key(uuid.uuid4()) for _ in range(2)] + [_event_key(draft.id)])
+    calls: list[str | None] = []
+
+    class _CountingBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            calls.append(start_after)
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    clock = iter([0.0, 1.0, 6.0, 6.0, 6.0])
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: next(clock))
+
+    await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=_CountingBackend(
+            [StoredObject(key, NOW - timedelta(days=2)) for key in keys]
+        ),
+        now=NOW,
+    )
+    assert calls == [None]
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_batches_reference_scans_and_keeps_referenced_pdf(
+    db_session: AsyncSession,
+) -> None:
+    draft = await EventRepository(db_session).create(
+        _draft_data("Draft with many files", NOW - timedelta(hours=25))
+    )
+    await db_session.flush()
+    image_keys = [_event_key(draft.id) for _ in range(3)]
+    pdf_urls = [
+        f"/static/event_files/event_{draft.id}_{uuid.uuid4().hex}.pdf" for _ in range(3)
+    ]
+    kept_pdf = pdf_urls[0]
+    db_session.add_all(EventFile(event_id=draft.id, file_url=url) for url in pdf_urls)
+    db_session.add(News(title="Keeps PDF", content=f"Attachment {kept_pdf}"))
+    await db_session.commit()
+
+    ref_scans = 0
+
+    def _count_ref_scans(
+        conn, cursor, statement, parameters, context, executemany
+    ) -> None:
+        nonlocal ref_scans
+        del conn, cursor, parameters, context, executemany
+        if statement.count("UNION ALL") >= 2:
+            ref_scans += 1
+
+    sync_engine = db_session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", _count_ref_scans)
+    try:
+        backend = _Backend(
+            [StoredObject(key, NOW - timedelta(days=2)) for key in image_keys]
+        )
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session, backend=backend, now=NOW
+        )
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _count_ref_scans)
+
+    assert deleted == 1
+    assert ref_scans <= 1
+    assert kept_pdf not in backend.deleted
+    assert set(backend.deleted) == set(image_keys) | set(pdf_urls[1:])
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_handles_empty_needle_and_all_referenced_files(
+    db_session: AsyncSession,
+) -> None:
+    empty_draft = await EventRepository(db_session).create(
+        _draft_data("Draft with blank url needle", NOW - timedelta(hours=25))
+    )
+    all_ref_draft = await EventRepository(db_session).create(
+        _draft_data("Draft with all files referenced", NOW - timedelta(hours=25))
+    )
+    await db_session.flush()
+    db_session.add(EventFile(event_id=empty_draft.id, file_url="   "))
+    ref_pdf = f"/static/event_files/event_{all_ref_draft.id}_{uuid.uuid4().hex}.pdf"
+    db_session.add(EventFile(event_id=all_ref_draft.id, file_url=ref_pdf))
+    db_session.add(News(title="Keeps all", content=f"Link {ref_pdf}"))
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session, backend=backend, now=NOW
+    )
+
+    assert deleted == 2
+    assert backend.deleted == []
