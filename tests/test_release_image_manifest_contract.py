@@ -394,6 +394,11 @@ def test_consumer_cli_checks_and_parses_the_same_manifest_bytes(
     assert outputs["backend-digest"] == verified_backend_digest
     assert outputs["manifest-sha256"] == hashlib.sha256(verified_bytes).hexdigest()
 
+    # The release workflow verifies only and asks for no step outputs.
+    manifest_path.write_bytes(verified_bytes)
+    monkeypatch.setattr(sys, "argv", sys.argv[:-2])
+    assert verifier.main() == 0
+
 
 def test_frontend_build_contract_schema_fails_closed_on_field_collection() -> None:
     schema_path = ROOT / "quality" / "release-frontend-build-contract.schema.json"
