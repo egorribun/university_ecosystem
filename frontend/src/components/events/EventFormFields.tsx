@@ -94,6 +94,8 @@ export function EventFormFields({
     onPendingCheckRef.current = onPendingCheck
   }, [onPendingCheck])
 
+  // Why the last chosen photo was not taken; the next choice or Clear ends it.
+  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const previousImageResetKeyRef = useRef(imageResetKey)
   useEffect(() => {
     if (previousImageResetKeyRef.current === imageResetKey) return
@@ -113,8 +115,6 @@ export function EventFormFields({
     []
   )
 
-  // Why the last chosen photo was not taken; the next choice or Clear ends it.
-  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const [visited, setVisited] = useState<ReadonlySet<EventFormRequiredField>>(() => new Set())
   const english = language === "en"
 
