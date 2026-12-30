@@ -132,6 +132,7 @@ export function EventAboutEditor({
         const heading = sectionRef.current
         if (heading === null || heading.ownerDocument.activeElement !== heading.ownerDocument.body)
           return
+        if (!isSessionCurrent()) return
         heading.focus()
       }, 0)
     } catch (err) {

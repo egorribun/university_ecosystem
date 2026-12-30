@@ -578,6 +578,48 @@ describe("EventAboutEditor", () => {
     }
   })
 
+  it("does not focus the heading when the session epoch changes before the timer runs", async () => {
+    vi.useFakeTimers()
+    try {
+      mockPatch.mockResolvedValueOnce({ status: 200 })
+      let resolveUpdate!: () => void
+      const refresh = new Promise<void>((resolve) => {
+        resolveUpdate = resolve
+      })
+      const onUpdate = vi.fn(() => refresh)
+      render(<EventAboutEditor {...baseProps} onUpdate={onUpdate} />)
+
+      fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Updated workshop details" },
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(onUpdate).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        resolveUpdate()
+        await refresh
+        await Promise.resolve()
+      })
+      expect(vi.getTimerCount()).toBe(1)
+
+      invalidateSessionEpoch()
+      act(() => {
+        vi.runAllTimers()
+      })
+
+      expect(
+        screen.getByRole("heading", { name: "events:detail.sections.about.title" })
+      ).not.toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("ignores a late save refresh rejection after the session epoch changes", async () => {
     mockPatch.mockResolvedValueOnce({ status: 200 })
     let rejectUpdate!: (reason: unknown) => void
