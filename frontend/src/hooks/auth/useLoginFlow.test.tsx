@@ -249,6 +249,7 @@ describe("useLoginForm.onSubmit", () => {
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(window.localStorage.getItem("auth:lastEmail")).toBeNull()
     expect(result.current.submitError).toBe("auth:login.sessionChanged")
+    expect(result.current.form.formState.errors.root?.type).toBe("server")
   })
 
   it("remembers the email without requesting trusted-device MFA bypass", async () => {
