@@ -1430,10 +1430,9 @@ class ChatMaintenanceService:
     ) -> None:
         """Add a member to a group (any participant may add).
 
-        After commit, delete the former chat-participant and presence-audience
-        cache keys of the new and existing members. broadcast_to_chat reads the
-        roster from the database; ws-hub caches the join answer per user and
-        chat, so that entry is invalidated too. No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
+        broadcast_to_chat reads the roster from the database. After commit,
+        ws-hub's cached join answer for the added user and chat is invalidated.
+        No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
         member-change frames). add_participant is idempotent (added == False ⇒ no
         membership change ⇒ skip the invalidation).
         """

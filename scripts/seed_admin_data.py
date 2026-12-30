@@ -15,7 +15,7 @@ Creates:
 - 1 admin user: admin@university.dev (password supplied via TEST_PASSWORD)
 - 6 additional users (mix of students + teachers across 3 groups) for AdminUsers
 - 11 audit log entries for AdminAudit (signed via SecureAuditService)
-- 4 dead-letter worker jobs
+- 3 dead-letter worker jobs
 - Stories: created by seed_demo_data.py — no seeding needed here
 """
 
@@ -632,7 +632,7 @@ async def main() -> None:
                 print("\n[5/6] Audit logs")
                 await seed_audit_logs(db, admin, others)
 
-                print("\n[6/6] Dead-letter notification jobs")
+                print("\n[6/6] Dead-letter worker jobs")
                 await seed_dead_letter_jobs(db)
 
                 await db.commit()
