@@ -144,7 +144,7 @@ vi.mock("@/components/mfa/OtpEntry", () => ({
     error,
     loading,
   }: {
-    onSubmit: (value: string) => void
+    onSubmit?: (value: string) => void
     error?: string | null
     loading?: boolean
   }) => (
@@ -153,7 +153,7 @@ vi.mock("@/components/mfa/OtpEntry", () => ({
         type="button"
         disabled={loading}
         data-loading={Boolean(loading)}
-        onClick={() => onSubmit("123456")}
+        onClick={() => onSubmit?.("123456")}
       >
         otp-submit
       </button>

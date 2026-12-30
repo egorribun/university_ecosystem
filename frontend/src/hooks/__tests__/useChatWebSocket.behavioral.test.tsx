@@ -1251,6 +1251,7 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])?.items[0]
     ).toMatchObject({ id: "peer-1", read_status: false })
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
@@ -1273,6 +1274,7 @@ describe("read receipts and edit timestamp ordering", () => {
       })
     )
 
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
 
     act(() =>
@@ -1291,6 +1293,7 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
     ).toStrictEqual(["self-msg-1", "peer-msg-1"])
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
@@ -1322,6 +1325,7 @@ describe("read receipts and edit timestamp ordering", () => {
     )
 
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
 
     act(() =>
@@ -1368,6 +1372,7 @@ describe("read receipts and edit timestamp ordering", () => {
       )
 
       expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+      await flush()
       expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     }
   )
@@ -2500,6 +2505,7 @@ describe("reconnect, edit, and delete query invalidation scopes", () => {
     const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
     expect(chats[0]?.last_message).toBeUndefined()
     expect(chats[1]?.last_message).toStrictEqual(preview)
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
