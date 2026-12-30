@@ -85,6 +85,13 @@ def test_connect_span_recognizes_db_system_name_and_ignores_missing_attributes(
 
     missing_attrs_span.set_attribute.assert_not_called()
 
+    no_attrs_span = SimpleNamespace(name="connect", set_attribute=MagicMock())
+    monkeypatch.setattr(span_privacy.trace, "get_current_span", lambda: no_attrs_span)
+
+    span_privacy._name_database_error(context)
+
+    no_attrs_span.set_attribute.assert_not_called()
+
 
 def test_second_scrubbing_exporter_does_not_register_duplicate_engine_listener(
     monkeypatch: pytest.MonkeyPatch,
