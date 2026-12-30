@@ -149,7 +149,7 @@ def test_secure_audit_rejects_empty_explicit_key_list():
         SecureAuditService(signing_keys=[])
 
 
-def test_find_valid_key_returns_none_when_rust_matches_but_key_recheck_fails():
+def test_find_valid_signature_returns_none_when_rust_matches_but_key_recheck_fails():
     service = SecureAuditService(signing_keys=[b"old", b"new"])
     log = _audit_log_stub()
     log.signature = service._compute_signature(log)
@@ -164,21 +164,21 @@ def test_find_valid_key_returns_none_when_rust_matches_but_key_recheck_fails():
 
 
 @pytest.mark.parametrize("signature", ["v2:short", "v2:" + "g" * 64])
-def test_find_valid_key_rejects_malformed_v2_digest(signature: str) -> None:
+def test_find_valid_signature_rejects_malformed_v2_digest(signature: str) -> None:
     service = SecureAuditService(signing_key=b"test-key")
     log = _audit_log_stub(signature=signature)
 
     assert service._find_valid_signature(log) == (None, None)
 
 
-def test_find_valid_key_rejects_unversioned_non_digest_signature() -> None:
+def test_find_valid_signature_rejects_unversioned_non_digest_signature() -> None:
     service = SecureAuditService(signing_key=b"test-key")
     log = _audit_log_stub(signature="not-a-digest")
 
     assert service._find_valid_signature(log) == (None, None)
 
 
-def test_find_valid_key_falls_back_to_python_when_rust_is_unavailable():
+def test_find_valid_signature_falls_back_to_python_when_rust_is_unavailable():
     service = SecureAuditService(signing_keys=[b"old", b"new"])
     log = SimpleNamespace(
         id=uuid4(),
@@ -289,7 +289,7 @@ async def test_record_domain_event_signs_actor_and_signature_version_metadata():
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("tamper", ["actor_id", "remove_signature_marker"])
-async def test_verify_chain_integrity_rejects_actor_metadata_tampering(tamper: str):
+async def test_verify_chains_rejects_actor_metadata_tampering(tamper: str):
     service = SecureAuditService(signing_key=b"key")
     db, event, _actor_id = await _record_v2_event(service)
     if tamper == "actor_id":
@@ -309,7 +309,7 @@ async def test_verify_chain_integrity_rejects_actor_metadata_tampering(tamper: s
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_passes_v2_metadata_to_mocked_rust_boundary():
+async def test_verify_chains_passes_v2_metadata_to_mocked_rust_boundary():
     """Check the canonical payload passed to the Rust adapter mock, not native Rust."""
     service = SecureAuditService(signing_key=b"key")
     db, event, _actor_id = await _record_v2_event(service)
@@ -341,7 +341,7 @@ async def test_verify_chain_integrity_passes_v2_metadata_to_mocked_rust_boundary
     ],
 )
 @pytest.mark.parametrize("rust_available", [False, True])
-async def test_verify_chain_integrity_rejects_invalid_signature_metadata(
+async def test_verify_chains_rejects_invalid_signature_metadata(
     metadata: object, rust_available: bool
 ):
     service = SecureAuditService(signing_key=b"key")
@@ -365,7 +365,7 @@ async def test_verify_chain_integrity_rejects_invalid_signature_metadata(
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_passes_historical_payload_to_mocked_rust_boundary():
+async def test_verify_chains_passes_historical_payload_to_mocked_rust_boundary():
     """Check legacy canonicalization at the mocked Rust adapter boundary."""
     service = SecureAuditService(signing_key=b"key")
     event = _event(
@@ -608,7 +608,7 @@ async def test_create_logs_empty_batch_is_a_noop():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_accepts_empty_result():
+async def test_verify_chains_accepts_empty_result():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     db.execute = _answers(_Result())
@@ -620,7 +620,7 @@ async def test_verify_chain_integrity_accepts_empty_result():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_accepts_only_unchained_outbox_rows():
+async def test_verify_chains_accepts_only_unchained_outbox_rows():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     unchained = _event("OUTBOX", {"kind": "notice"}, sequence_number=1)
@@ -640,7 +640,7 @@ async def test_verify_chain_integrity_accepts_only_unchained_outbox_rows():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_uses_rust_success_path():
+async def test_verify_chains_uses_rust_success_path():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -660,7 +660,7 @@ async def test_verify_chain_integrity_uses_rust_success_path():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_normalizes_naive_rust_event_time():
+async def test_verify_chains_normalizes_naive_rust_event_time():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime(2026, 1, 1, 12, 0))
@@ -676,7 +676,7 @@ async def test_verify_chain_integrity_normalizes_naive_rust_event_time():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_reports_rust_failure():
+async def test_verify_chains_reports_rust_failure():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -692,7 +692,7 @@ async def test_verify_chain_integrity_reports_rust_failure():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_falls_back_when_rust_raises():
+async def test_verify_chains_falls_back_when_rust_raises():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -719,7 +719,7 @@ async def test_verify_chain_integrity_falls_back_when_rust_raises():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_python_fallback_accepts_rotated_key_and_groups_events():
+async def test_verify_chains_python_fallback_accepts_rotated_key_and_groups_events():
     service = SecureAuditService(signing_keys=[b"old", b"key"])
     db = MagicMock()
     first = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -739,7 +739,7 @@ async def test_verify_chain_integrity_python_fallback_accepts_rotated_key_and_gr
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_python_fallback_normalizes_naive_event_time():
+async def test_verify_chains_python_fallback_normalizes_naive_event_time():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime(2026, 1, 1, 12, 0))
@@ -754,7 +754,7 @@ async def test_verify_chain_integrity_python_fallback_normalizes_naive_event_tim
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_reports_link_discontinuity():
+async def test_verify_chains_reports_link_discontinuity():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     first = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -776,7 +776,7 @@ async def test_verify_chain_integrity_reports_link_discontinuity():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_fallback_rechecks_link_discontinuity():
+async def test_verify_chains_fallback_rechecks_link_discontinuity():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     first = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -813,7 +813,7 @@ async def test_verify_chain_integrity_fallback_rechecks_link_discontinuity():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_fallback_rejects_non_string_prev_hash():
+async def test_verify_chains_fallback_rejects_non_string_prev_hash():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     first = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -836,7 +836,7 @@ async def test_verify_chain_integrity_fallback_rejects_non_string_prev_hash():
 
 
 @pytest.mark.asyncio
-async def test_verify_chain_integrity_reports_payload_tampering():
+async def test_verify_chains_reports_payload_tampering():
     service = SecureAuditService(signing_key=b"key")
     db = MagicMock()
     event = _event("CUSTOM", {"value": 1}, created_at=datetime.now(UTC))
@@ -901,7 +901,7 @@ def test_secure_audit_service_handles_race_inside_lock():
         audit_module._secure_audit_service = original
 
 
-def test_verify_integrity_accepts_rotated_legacy_signature_on_rust_fast_path() -> None:
+def test_signature_status_accepts_rotated_legacy_signature_on_rust_fast_path() -> None:
     service = SecureAuditService(signing_keys=[b"old", b"new"])
     log = _audit_log_stub()
     log.signature = service._compute_legacy_signature(log, key=b"new")
@@ -914,7 +914,7 @@ def test_verify_integrity_accepts_rotated_legacy_signature_on_rust_fast_path() -
     rust.verify_audit_signature.assert_called_once()
 
 
-def test_secure_audit_verify_integrity_accepts_legacy_signature_in_python_fallback() -> (
+def test_secure_audit_signature_status_accepts_legacy_signature_in_python_fallback() -> (
     None
 ):
     service = SecureAuditService(signing_keys=[b"old", b"new"])

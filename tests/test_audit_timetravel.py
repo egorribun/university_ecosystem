@@ -71,7 +71,7 @@ async def test_record_domain_event_hmac_chain(db_session):
     assert report.head_problems == ()
 
 
-async def test_verify_chain_integrity_tamper_detection(db_session):
+async def test_verify_chains_tamper_detection(db_session):
     audit_service = get_secure_audit_service()
     agg_id = uuid.uuid4()
 

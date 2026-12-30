@@ -645,7 +645,7 @@ async def test_perf_009_dlq_quarantine_contention_falls_back_to_single_row_cas(
 
 
 @pytest.mark.asyncio
-async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -> None:
+async def test_perf_016_verify_chains_multi_batch_keyset_pagination() -> None:
     from app.services.audit_service import SecureAuditService
 
     svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
