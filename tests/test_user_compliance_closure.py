@@ -81,9 +81,15 @@ async def test_register_user_runs_hibp_check_when_enabled():
             new=AsyncMock(return_value="hashed"),
         ),
     ):
-        await service.register_user(_user_create())
+        await service.register_user(
+            _user_create(
+                avatar_url="https://media.example.invalid/avatars/other-owner.png",
+            )
+        )
 
     hibp.assert_awaited_once_with("Password-123!")
+    created_user = repo.create_with_invite.await_args.args[0]
+    assert "avatar_url" not in created_user
 
 
 @pytest.mark.asyncio
