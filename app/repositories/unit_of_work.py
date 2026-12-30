@@ -8,7 +8,6 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
-from app.repositories.notification_repository import NotificationRepository
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
 from app.repositories.story_repository import StoryRepository
 from app.repositories.user_repository import UserRepository
@@ -29,7 +28,7 @@ class UnitOfWork:
     Usage:
         async with UnitOfWork(session_factory) as uow:
             user = await uow.users.get(user_id)
-            await uow.notifications.create(...)
+            await uow.news.create(...)
             await uow.commit()
     """
 
@@ -50,7 +49,6 @@ class UnitOfWork:
         self.auth = AuthRepository(session)
         self.chats = ChatRepository(session)
         self.events = EventRepository(session)
-        self.notifications = NotificationRepository(session)
         self.news = NewsRepository(session)
         self.stories = StoryRepository(session)
         self.sessions = ActiveSessionRepository(session)
