@@ -167,7 +167,7 @@ def _caddy_uri_filter_blocks(content: str) -> list[list[tuple[str, str]]]:
         re.findall(r"^\s*regexp\s+(\S+)\s+(\S+)\s*$", block, re.MULTILINE)
         for block in blocks
     ]
-    assert all(len(operations) == 16 for operations in parsed)
+    assert all(len(operations) == 17 for operations in parsed)
     return parsed
 
 
@@ -430,7 +430,8 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         ")(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
         "${1}REDACTED",
     )
-    encoded_credential_rule = (
+    # Two rules for the credentials there: Caddy limits the length of a pattern.
+    encoded_token_rule = (
         "(?i)((?:[?&](?:#|%(?:25){0,3}23)?"
         "|%(?:25){0,3}(?:(?:3f|26)(?:#|%(?:25){0,3}23)?|23))(?:"
         "(?:t|%(?:25){0,3}(?:74|54))(?:o|%(?:25){0,3}(?:6f|4f))"
@@ -441,7 +442,13 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
         "(?:e|%(?:25){0,3}(?:65|45))(?:t|%(?:25){0,3}(?:74|54))"
         "|(?:c|%(?:25){0,3}(?:63|43))(?:o|%(?:25){0,3}(?:6f|4f))"
         "(?:d|%(?:25){0,3}(?:64|44))(?:e|%(?:25){0,3}(?:65|45))"
-        "|(?:p|%(?:25){0,3}(?:70|50))(?:a|%(?:25){0,3}(?:61|41))"
+        ")(?:%(?:25){0,3}3d|=))(?:[^&#%]|%[^2&#]|%2[^36&#])*",
+        "${1}REDACTED",
+    )
+    encoded_password_rule = (
+        "(?i)((?:[?&](?:#|%(?:25){0,3}23)?"
+        "|%(?:25){0,3}(?:(?:3f|26)(?:#|%(?:25){0,3}23)?|23))(?:"
+        "(?:p|%(?:25){0,3}(?:70|50))(?:a|%(?:25){0,3}(?:61|41))"
         "(?:s|%(?:25){0,3}(?:73|53))(?:s|%(?:25){0,3}(?:73|53))"
         "(?:w|%(?:25){0,3}(?:77|57))(?:o|%(?:25){0,3}(?:6f|4f))"
         "(?:r|%(?:25){0,3}(?:72|52))(?:d|%(?:25){0,3}(?:64|44))"
@@ -479,10 +486,14 @@ def test_caddy_uri_redaction_rules_keep_path_first_and_sensitive_keys_ordered() 
             assert path_pattern.startswith("(?i)^")
             assert path_replacement == "[REDACTED]"
 
-            assert operations[-3] == encoded_rule
-            assert operations[-2] == encoded_credential_rule
+            # Caddy refuses to start with a pattern above 1000 characters.
+            assert all(len(pattern) <= 1000 for pattern, _ in operations)
+
+            assert operations[-4] == encoded_rule
+            assert operations[-3] == encoded_token_rule
+            assert operations[-2] == encoded_password_rule
             assert operations[-1] == encoded_reset_path_rule
-            query_operations = operations[1:-3]
+            query_operations = operations[1:-4]
             assert (
                 tuple(replacement for _, replacement in query_operations)
                 == expected_replacements
