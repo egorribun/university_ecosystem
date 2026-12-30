@@ -73,6 +73,18 @@ def test_configuration_reference_tracks_runtime_defaults_and_security_semantics(
     assert "`RETENTION_CHATS_DAYS`" not in document
 
 
+def test_configuration_reference_uses_full_admin_dlq_path() -> None:
+    document = (ROOT / "CONFIGURATION.md").read_text(encoding="utf-8")
+    rows = {
+        match.group(1): line
+        for line in document.splitlines()
+        if (match := re.search(r"\|\s*`([A-Z][A-Z0-9_]+)`\s*\|", line))
+    }
+
+    assert "/api/v1/admin/dlq" in rows["NATS_TASK_MAX_DELIVERIES"]
+    assert re.search(r"(?<!/api/v1)/admin/dlq\b", document) is None
+
+
 def test_local_example_marks_mfa_ttl_as_an_explicit_override() -> None:
     example = (ROOT / ".env.example").read_text(encoding="utf-8")
 
