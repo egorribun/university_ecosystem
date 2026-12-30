@@ -1431,8 +1431,8 @@ server {
 
 ## Campus timezone
 
-`CAMPUS_TIMEZONE` sets the IANA timezone used for recurring lessons,
-reminders, and calendar exports; the default is `UTC`. Production uses
+`CAMPUS_TIMEZONE` sets the IANA timezone used for recurring lessons and
+reminders; the default is `UTC`. Production uses
 `Europe/Moscow`: `docker-compose.prod.yml` sets it for the backend and both
 workers, and `.github/scripts/deploy-helm.sh` sets
 `backend.config.campusTimezone` for production Helm releases, which renders it

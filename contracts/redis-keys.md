@@ -146,7 +146,7 @@ It is never derived from a sliding session-cache TTL.
 
 | Key Pattern | TTL / Wait | Owner (write) | Readers | Purpose |
 |-------------|------------|---------------|---------|---------|
-| `chat_init:{min_id}:{max_id}` | 5s lease; acquisition waits up to 4s | Python `app/services/chat/creation_service.py` | Python direct-message creation (`create_chat`) | Distributed lock for creating one direct-message chat for the sorted participant ID pair |
+| `chat_init:{min_id}:{max_id}` | 10s lease; acquisition waits up to 4s (5.5s outer timeout) | Python `app/services/chat/creation_service.py` | Python direct-message creation (`create_chat`) | Distributed lock for creating one direct-message chat for the sorted participant ID pair |
 
 ---
 

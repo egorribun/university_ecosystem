@@ -112,7 +112,7 @@ For event-driven background workers (`outbox-worker`, `backend`), even during of
 - The Helm chart contains the KEDA `ScaledObject` and
   `TriggerAuthentication` templates, controller-safe replica guards, and the
   native-HPA exclusion logic described by this decision.
-- The standalone outbox-worker deployment includes its KEDA `ScaledObject`.
+- The standalone `k8s/outbox-worker/` manifests were removed (see the 2026-12-26 status note above); the `outbox-worker` `ScaledObject` lives only in `charts/university-ecosystem/templates/keda-scaledobjects.yaml`.
 - KEDA and hibernation remain explicit environment-level opt-ins. The chart
   defaults both to disabled, so installing the chart never assumes that the
   KEDA CRDs are present and never scales production workloads to zero by

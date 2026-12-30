@@ -1453,8 +1453,8 @@ server {
 
 ## Часовой пояс кампуса
 
-`CAMPUS_TIMEZONE` задаёт часовой пояс IANA для повторяющихся занятий,
-напоминаний и экспорта календаря; значение по умолчанию — `UTC`.
+`CAMPUS_TIMEZONE` задаёт часовой пояс IANA для повторяющихся занятий и
+напоминаний; значение по умолчанию — `UTC`.
 В production используется `Europe/Moscow`: `docker-compose.prod.yml` задаёт его
 для backend и обоих worker, а `.github/scripts/deploy-helm.sh` задаёт
 `backend.config.campusTimezone` для production-релизов Helm, и chart передаёт

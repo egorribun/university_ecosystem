@@ -37,7 +37,7 @@ The gateway's session revocation mechanism depends critically on the exact forma
 | `revoked` | `jti` | `{jti}` | `revoked:jti:{jti-uuid}` |
 | `ott` | `ws` | `{ticket}` | `ott:ws:{random-hex}` |
 | `rate-limit` | _(none)_ | `{composite}` | `rate-limit:{user}:{path}` |
-| `session` | `v2` | `{sid}` | `session:v2:{sid-uuid}` |
+| `session` | `v2` | `{jti}` | `session:v2:{jti}` |
 
 ## Consequences
 

@@ -191,7 +191,7 @@ sequenceDiagram
     ClientA->>WSHub: Только управляющие кадры: join / leave / heartbeat_ping (Защита <60 КБ)
     ClientA->>Caddy: POST /api/v1/chats/{chat_id}/messages (JWT + CSRF)
     Caddy->>Backend: Проверка JWT, подпись X-Internal-Signature (HMAC), запись в БД + Outbox
-    Backend->>NATS: Outbox-воркер публикует событие в NATS Subject (chat.{room})
+    Backend->>NATS: Outbox-воркер публикует событие в NATS Subject (chat.{chat_id})
     NATS-->>WSHub: Доставка доверенного события подписанным нодам WS-Hub
     WSHub-->>ClientB: Рассылка кадра авторизованным соединениям комнаты
 ```

@@ -88,8 +88,13 @@ Hosted evidence for the released v1.0.0 source is recorded in the
   - [ADR-059 verified copies of the exact Alpine package pins](adr/ADR-059-alpine-apk-mirror.md)
   - [ADR-060 Envoy Gateway and Gateway API for the v1.1 kind deployment (proposed)](adr/ADR-060-envoy-gateway-kind-deployment.md)
   - [ADR-061 per-mutant equivalent registry](adr/ADR-061-per-mutant-equivalent-registry.md)
+  - [ADR-062 removal of the Spotify integration](adr/ADR-062-remove-spotify-integration.md)
   - [ADR-063 login lockout by email and client address](adr/ADR-063-login-lockout-email-and-client-address.md)
+  - [ADR-064 removal of semantic search](adr/ADR-064-remove-semantic-search.md)
+  - [ADR-065 removal of self-service data export and account deletion](adr/ADR-065-remove-own-data-export-and-account-deletion.md)
   - [ADR-066 news and events are searched in PostgreSQL](adr/ADR-066-search-in-postgresql.md)
+  - [ADR-067 presence is recorded by ws-hub](adr/ADR-067-presence-under-ws-hub.md)
+  - [ADR-068 signed head mark of each audit hash chain](adr/ADR-068-signed-audit-chain-head.md)
 - Testing guides:
   - [quality dashboard](testing/dashboard.md)
   - [CI check catalog runbook](testing/ci-check-catalog-runbook.md)

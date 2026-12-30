@@ -52,5 +52,5 @@ These patterns are not used in the current codebase; must be enforced via code r
 ## Implementation
 
 - `docker-compose.prod.yml` — PgBouncer service with pinned image, file-backed password, tmpfs-generated configuration, healthcheck, and migration dependency
-- `k8s/backend/` — PgBouncer deployment and service (if running in K8s)
+- `k8s/backend/` — no PgBouncer deployment or service remains (see the 2026-12-27 status note above)
 - `app/core/database.py` — `pool_timeout=30s`, `pool_size` tuned for post-bouncer throughput
