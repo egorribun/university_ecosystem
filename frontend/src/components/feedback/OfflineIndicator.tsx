@@ -1,37 +1,17 @@
-import { useEffect, useState, useSyncExternalStore } from "react"
+import { useEffect, useState } from "react"
 import { createPortal } from "react-dom"
 import { WifiOff, Wifi } from "lucide-react"
 import { useTranslation } from "react-i18next"
+import { create } from "zustand"
 import { cn } from "@/utils/cn"
 import { TIMEOUTS } from "@/config/timeouts"
 
-let layoutOfflineBannerCount = 0
-const layoutOfflineBannerListeners = new Set<() => void>()
-
-function notifyLayoutOfflineBannerListeners(): void {
-  for (const listener of layoutOfflineBannerListeners) {
-    listener()
-  }
-}
+/** How many mounted layouts show their own offline banner instead of the toast. */
+const useLayoutOfflineBanners = create(() => ({ count: 0 }))
 
 export function registerLayoutOfflineBanner(): () => void {
-  layoutOfflineBannerCount += 1
-  notifyLayoutOfflineBannerListeners()
-  return () => {
-    layoutOfflineBannerCount = Math.max(0, layoutOfflineBannerCount - 1)
-    notifyLayoutOfflineBannerListeners()
-  }
-}
-
-function subscribeLayoutOfflineBanner(listener: () => void): () => void {
-  layoutOfflineBannerListeners.add(listener)
-  return () => {
-    layoutOfflineBannerListeners.delete(listener)
-  }
-}
-
-function getLayoutOfflineBannerSnapshot(): boolean {
-  return layoutOfflineBannerCount > 0
+  useLayoutOfflineBanners.setState(({ count }) => ({ count: count + 1 }))
+  return () => useLayoutOfflineBanners.setState(({ count }) => ({ count: count - 1 }))
 }
 
 /**
@@ -45,11 +25,7 @@ export function OfflineIndicator() {
   // Keep the initial browser render deterministic for hydration while making
   // the initial connection state the source of truth for visibility.
   const [show, setShow] = useState(isOffline)
-  const hasLayoutOfflineBanner = useSyncExternalStore(
-    subscribeLayoutOfflineBanner,
-    getLayoutOfflineBannerSnapshot,
-    getLayoutOfflineBannerSnapshot
-  )
+  const hasLayoutOfflineBanner = useLayoutOfflineBanners(({ count }) => count > 0)
   const { t } = useTranslation("system")
 
   useEffect(() => {
