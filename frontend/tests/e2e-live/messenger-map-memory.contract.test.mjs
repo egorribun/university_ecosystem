@@ -452,7 +452,7 @@ test("the map fixture is the pinned style and URL of the map long-task acceptanc
   )
 })
 
-test("messenger and map cycles use real SPA navigation and the shared heap helper", () => {
+test("messenger and map cycles use real SPA navigation and the shared heap helper", async () => {
   const overlayEvent = deferredOverlays.match(
     /DEFERRED_GLOBAL_OVERLAYS_READY_EVENT = "([^"]+)"/u
   )?.[1]
@@ -480,11 +480,63 @@ test("messenger and map cycles use real SPA navigation and the shared heap helpe
   assert.match(spec, /await expect\(canvas\)\.toHaveCount\(0\)/u)
   assert.match(
     spec,
-    /for \(let cycle = 0; cycle < MEASURED_CYCLES; cycle \+= 1\) \{\s*await openAndClose\(\)\s*snapshots\.push\(await settleViewerCleanup\(page, cdp\)\)\s*if \(RETAINED_HEAP_SNAPSHOT_CYCLES\.includes\(cycle\)\) \{\s*retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)\s*\}\s*\}/u
+    /for \(let cycle = 0; cycle < MEASURED_CYCLES; cycle \+= 1\) \{\s*await openAndClose\(\)\s*snapshots\.push\(await settleStableCounters\(page, cdp\)\)\s*if \(RETAINED_HEAP_SNAPSHOT_CYCLES\.includes\(cycle\)\) \{\s*retainedHeap\.push\(await settleHeapSummary\(page, cdp\)\)\s*\}\s*\}/u
   )
   assert.match(
     spec,
-    /__ueDeferredGlobalOverlaysReady === true\s*\)\s*await settleViewerCleanup\(page, cdp\)/u
+    /__ueDeferredGlobalOverlaysReady === true\s*\)\s*await settleStableCounters\(page, cdp\)/u
+  )
+  const specStatements = topLevelStatements(spec, "messenger-map-memory.live.spec.ts")
+  const settleStableSource = specStatements.get("settleStableCounters")
+  assert.ok(settleStableSource, "settleStableCounters is declared at the top level")
+  const settleStableFile = ts.createSourceFile(
+    "settle-stable-counters.ts",
+    settleStableSource,
+    ts.ScriptTarget.Latest,
+    true
+  )
+  const pollCalls = []
+  const visitPollCalls = (node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(node.expression) &&
+      node.expression.name.text === "toBe" &&
+      node.arguments.length === 1 &&
+      node.arguments[0].kind === ts.SyntaxKind.TrueKeyword &&
+      ts.isCallExpression(node.expression.expression) &&
+      ts.isPropertyAccessExpression(node.expression.expression.expression) &&
+      node.expression.expression.expression.name.text === "poll" &&
+      ts.isIdentifier(node.expression.expression.expression.expression) &&
+      node.expression.expression.expression.expression.text === "expect"
+    ) {
+      pollCalls.push(node.expression.expression)
+    }
+    ts.forEachChild(node, visitPollCalls)
+  }
+  visitPollCalls(settleStableFile)
+  assert.equal(pollCalls.length, 1, "settleStableCounters uses expect.poll(...).toBe(true)")
+  assert.equal(
+    pollCalls[0].arguments.length,
+    1,
+    "settleStableCounters calls expect.poll without a custom timeout option"
+  )
+  assert.match(
+    pollCalls[0].arguments[0].getText(settleStableFile),
+    /await settleViewerCleanup\(page, cdp\)/u
+  )
+  const {
+    HEAP_PLATEAU_TOLERANCE_BYTES,
+    MEASURED_CYCLES,
+    RETAINED_HEAP_SNAPSHOT_CYCLES,
+    WARM_UP_CYCLES,
+  } = await import(heapPlateauUrl.href)
+  assert.equal(WARM_UP_CYCLES, 1)
+  assert.equal(MEASURED_CYCLES, 20)
+  assert.deepEqual(RETAINED_HEAP_SNAPSHOT_CYCLES, [4, 19])
+  assert.equal(HEAP_PLATEAU_TOLERANCE_BYTES, 512 * 1024)
+  assert.equal(
+    initializer(spec, "messenger-map-memory.live.spec.ts", "MEMORY_CYCLE_TEST_TIMEOUT_MS"),
+    "180_000"
   )
   assert.match(
     spec,
@@ -501,5 +553,192 @@ test("messenger and map cycles use real SPA navigation and the shared heap helpe
     JSON.parse(packageJson)
       .scripts["test:e2e:live:contract"].split(/\s+/u)
       .includes("tests/e2e-live/messenger-map-memory.contract.test.mjs")
+  )
+})
+
+test("memory counters are re-read after warm-up and each cycle until two consecutive readings agree", async (t) => {
+  const { MEASURED_CYCLES, RETAINED_HEAP_SNAPSHOT_CYCLES, WARM_UP_CYCLES } = await import(
+    heapPlateauUrl.href
+  )
+  const statements = topLevelStatements(spec, "messenger-map-memory.live.spec.ts")
+  assert.ok(statements.has("settleStableCounters"), "settleStableCounters exists in the spec")
+  assert.ok(statements.has("measureOpenCloseCycles"), "measureOpenCloseCycles exists in the spec")
+  const javascript = ts.transpileModule(
+    [statements.get("settleStableCounters"), statements.get("measureOpenCloseCycles")].join("\n"),
+    { compilerOptions: { target: ts.ScriptTarget.ES2022 } }
+  ).outputText
+
+  const counterSnapshot = (documents, nodes, jsEventListeners) => ({
+    domCounters: { documents, nodes, jsEventListeners },
+  })
+  const loadHelpers = ({
+    readings,
+    maxPollAttempts = 10,
+    invokePoll = true,
+    pollError = new Error("counters did not settle"),
+    onHeap,
+    events,
+  }) => {
+    let readingIndex = 0
+    let cleanupCalls = 0
+    const expect = {
+      poll(callback, ...rest) {
+        assert.equal(rest.length, 0, "expect.poll is called without a custom timeout option")
+        return {
+          async toBe(expected) {
+            assert.equal(expected, true)
+            if (!invokePoll) return
+            for (let attempt = 0; attempt < maxPollAttempts; attempt += 1) {
+              if ((await callback()) === expected) return
+            }
+            throw pollError
+          },
+        }
+      },
+    }
+    const settleViewerCleanup = async () => {
+      cleanupCalls += 1
+      const index = Math.min(readingIndex, readings.length - 1)
+      readingIndex += 1
+      const reading = readings[index]
+      if (events) {
+        const { documents, nodes, jsEventListeners } = reading.domCounters
+        events.push(`cleanup:${documents}/${nodes}/${jsEventListeners}`)
+      }
+      return reading
+    }
+    const settleHeapSummary = async () => {
+      if (onHeap) return onHeap()
+      return { nodeCount: 1, selfSizeByNodeType: { object: 1 } }
+    }
+    const windowState = { __ueDeferredGlobalOverlaysReady: false }
+    const helpers = runInNewContext(
+      `${javascript}\n({ settleStableCounters, measureOpenCloseCycles })`,
+      {
+        expect,
+        settleViewerCleanup,
+        settleHeapSummary,
+        WARM_UP_CYCLES,
+        MEASURED_CYCLES,
+        RETAINED_HEAP_SNAPSHOT_CYCLES,
+        window: windowState,
+      }
+    )
+    return {
+      ...helpers,
+      windowState,
+      getCleanupCalls: () => cleanupCalls,
+    }
+  }
+
+  await t.test("returns immediately when two consecutive readings agree", async () => {
+    const settledReading = counterSnapshot(2, 788, 458)
+    const helpers = loadHelpers({ readings: [settledReading, settledReading] })
+    const result = await helpers.settleStableCounters({}, {})
+    assert.equal(helpers.getCleanupCalls(), 2)
+    assert.deepEqual({ ...result.domCounters }, { documents: 2, nodes: 788, jsEventListeners: 458 })
+  })
+
+  for (const [label, spike] of [
+    ["jsEventListeners", counterSnapshot(2, 788, 470)],
+    ["documents", counterSnapshot(3, 788, 458)],
+    ["nodes", counterSnapshot(2, 800, 458)],
+  ]) {
+    await t.test(
+      `re-reads after transient ${label} drift until consecutive readings agree`,
+      async () => {
+        const settledReading = counterSnapshot(2, 788, 458)
+        const helpers = loadHelpers({ readings: [spike, settledReading, settledReading] })
+        const result = await helpers.settleStableCounters({}, {})
+        assert.equal(helpers.getCleanupCalls(), 3)
+        assert.deepEqual(
+          { ...result.domCounters },
+          { documents: 2, nodes: 788, jsEventListeners: 458 }
+        )
+      }
+    )
+  }
+
+  await t.test("propagates poll failure when counters keep changing", async () => {
+    const drifting = Array.from({ length: 5 }, (_, index) => counterSnapshot(2, 788, 458 + index))
+    const helpers = loadHelpers({
+      readings: drifting,
+      maxPollAttempts: 4,
+      pollError: new Error("poll timed out"),
+    })
+    await assert.rejects(() => helpers.settleStableCounters({}, {}), /poll timed out/u)
+    assert.ok(helpers.getCleanupCalls() >= 4)
+  })
+
+  await t.test("throws when expect.poll resolves without invoking its callback", async () => {
+    const settledReading = counterSnapshot(2, 788, 458)
+    const helpers = loadHelpers({ readings: [settledReading], invokePoll: false })
+    await assert.rejects(() => helpers.settleStableCounters({}, {}), /No stable memory counters/u)
+  })
+
+  await t.test(
+    "measureOpenCloseCycles settles warm-up and each cycle before recording",
+    async () => {
+      const warmUpReadings = [
+        counterSnapshot(2, 800, 470),
+        counterSnapshot(2, 788, 458),
+        counterSnapshot(2, 788, 458),
+      ]
+      const spikedCycles = new Set([0, 4, 19])
+      const expectedListeners = Array.from({ length: MEASURED_CYCLES }, (_, cycle) => 450 + cycle)
+      const measuredReadings = expectedListeners.flatMap((listeners, cycle) => {
+        const settled = counterSnapshot(2, 788, listeners)
+        return spikedCycles.has(cycle)
+          ? [counterSnapshot(2, 788, listeners + 20), settled, settled]
+          : [settled, settled]
+      })
+      const events = []
+      const heapCycles = []
+      let openCloseCount = 0
+      const helpers = loadHelpers({
+        readings: [...warmUpReadings, ...measuredReadings],
+        events,
+        onHeap: () => {
+          const cycle = openCloseCount - WARM_UP_CYCLES - 1
+          heapCycles.push(cycle)
+          events.push(`heap:${cycle}`)
+          return { nodeCount: cycle + 1, selfSizeByNodeType: { object: cycle + 1 } }
+        },
+      })
+      const page = {
+        async waitForFunction(predicate) {
+          assert.equal(predicate(), false)
+          helpers.windowState.__ueDeferredGlobalOverlaysReady = true
+          assert.equal(predicate(), true)
+          events.push("overlays-ready")
+        },
+      }
+      const measured = await helpers.measureOpenCloseCycles(page, {}, async () => {
+        openCloseCount += 1
+        events.push(`cycle:${openCloseCount}`)
+      })
+      assert.equal(openCloseCount, WARM_UP_CYCLES + MEASURED_CYCLES)
+      assert.equal(helpers.getCleanupCalls(), warmUpReadings.length + measuredReadings.length)
+      assert.deepEqual(events.slice(0, 6), [
+        "cycle:1",
+        "overlays-ready",
+        "cleanup:2/800/470",
+        "cleanup:2/788/458",
+        "cleanup:2/788/458",
+        "cycle:2",
+      ])
+      assert.equal(measured.snapshots.length, MEASURED_CYCLES)
+      assert.deepEqual(
+        [...measured.snapshots.map((snapshot) => snapshot.domCounters.jsEventListeners)],
+        expectedListeners
+      )
+      assert.deepEqual(heapCycles, [4, 19])
+      assert.deepEqual([...measured.retainedHeap.map((entry) => entry.nodeCount)], [5, 20])
+      const heap4Index = events.indexOf("heap:4")
+      assert.equal(events[heap4Index - 1], "cleanup:2/788/454")
+      assert.equal(events[heap4Index + 1], "cycle:7")
+      assert.equal(events.at(-2), "cleanup:2/788/469")
+      assert.equal(events.at(-1), "heap:19")
+    }
   )
 })

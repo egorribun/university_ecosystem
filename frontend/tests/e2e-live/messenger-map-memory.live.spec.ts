@@ -132,9 +132,35 @@ async function expectRussianLightDocument(page: Page, pathname: string): Promise
 }
 
 /**
+ * Re-read settled DOM counters until two consecutive readings agree.
+ * Client-side waits (a query retry backoff, a 429 Retry-After wait, a socket
+ * reconnect) can hold listeners on non-DOM targets for a moment with nothing
+ * on the wire; a single reading would count them as retained state.
+ */
+async function settleStableCounters(page: Page, cdp: CDPSession): Promise<MemorySnapshot> {
+  let previous = await settleViewerCleanup(page, cdp)
+  let stable: MemorySnapshot | undefined
+  await expect
+    .poll(async () => {
+      const next = await settleViewerCleanup(page, cdp)
+      const agreed =
+        next.domCounters.documents === previous.domCounters.documents &&
+        next.domCounters.nodes === previous.domCounters.nodes &&
+        next.domCounters.jsEventListeners === previous.domCounters.jsEventListeners
+      previous = next
+      if (agreed) stable = next
+      return agreed
+    })
+    .toBe(true)
+  if (stable === undefined) throw new Error("No stable memory counters")
+  return stable
+}
+
+/**
  * Run the warm-up cycle, wait until the deferred global overlays have mounted (the
- * warm-up click promotes them), then take one settled snapshot after every measured cycle
- * and a retained-heap snapshot after the last cycle of the first and the last window.
+ * warm-up click promotes them) and consecutive settled readings agree, then wait until
+ * consecutive settled readings agree after every measured cycle and take a retained-heap
+ * snapshot after the last cycle of the first and the last window.
  */
 async function measureOpenCloseCycles(
   page: Page,
@@ -147,13 +173,13 @@ async function measureOpenCloseCycles(
   await page.waitForFunction(
     () => (window as DeferredOverlaysProbeWindow).__ueDeferredGlobalOverlaysReady === true
   )
-  await settleViewerCleanup(page, cdp)
+  await settleStableCounters(page, cdp)
 
   const snapshots: MemorySnapshot[] = []
   const retainedHeap: HeapSnapshotSummary[] = []
   for (let cycle = 0; cycle < MEASURED_CYCLES; cycle += 1) {
     await openAndClose()
-    snapshots.push(await settleViewerCleanup(page, cdp))
+    snapshots.push(await settleStableCounters(page, cdp))
     if (RETAINED_HEAP_SNAPSHOT_CYCLES.includes(cycle)) {
       retainedHeap.push(await settleHeapSummary(page, cdp))
     }
