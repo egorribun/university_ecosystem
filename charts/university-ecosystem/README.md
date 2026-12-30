@@ -466,7 +466,7 @@ contract against the existing Secrets. Keep it false in the installed release.
   `podSelector` whenever any component using them is enabled, including
   `backend.metrics.port`, `outboxWorker.metrics.port`, `wsHub.metrics.port`,
   `fileProcessor`, `notificationsWorker`, `nats` with `config.monitor.enabled`,
-  or `temporal.server` (fail-closed chart validation). When both selectors are
+  or `temporal.server` (fail-closed chart validation). When either selector is
   empty, `gateway` omits its port-9102 Prometheus ingress rule and
   `prometheus.io/*` scrape annotations.
 

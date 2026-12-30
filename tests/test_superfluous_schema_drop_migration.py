@@ -351,8 +351,16 @@ def test_downgrade_restores_table_columns_fks_then_indexes_concurrently(
         "ix_invite_codes_used_by_user_id",
     ):
         assert not any(name in stmt for stmt in phase1_creates)
-    assert any(
-        "SET statement_timeout = '15min'" == sql
+    assert autocommit_events[:2] == [
+        ("execute", "SET lock_timeout = '10s'"),
+        ("execute", "SET statement_timeout = '15min'"),
+    ]
+    assert autocommit_events[-2:] == [
+        ("execute", "SET lock_timeout = DEFAULT"),
+        ("execute", "SET statement_timeout = DEFAULT"),
+    ]
+    assert not any(
+        sql.startswith("DROP INDEX CONCURRENTLY")
         for kind, sql in autocommit_events
         if kind == "execute"
     )
@@ -416,7 +424,11 @@ def test_downgrade_drops_only_invalid_concurrent_indexes_before_rebuild(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     migration = _migration()
-    invalid_names = ("ix_events_starts_at", "ix_grades_student_id")
+    invalid_names = (
+        "ix_events_starts_at",
+        "ix_grades_student_id",
+        "ix_messages_forwarded_from_message_id",
+    )
     fake_op = _FakeOp(invalid_rows=[(name,) for name in invalid_names])
     monkeypatch.setattr(migration, "op", fake_op)
 
@@ -441,31 +453,19 @@ def test_downgrade_drops_only_invalid_concurrent_indexes_before_rebuild(
     assert "pg_catalog.pg_index" in query_sql
     assert "indisvalid" in query_sql
     assert "public" in query_sql
-    for name, _, _ in DROPPED_INDEXES:
+    for name, _ in migration._DOWNGRADE_CONCURRENT_INDEXES:
         assert name in query_sql
 
-    ddl_events = [
-        event
-        for event in autocommit_events[3:-2]
-        if event[0] == "execute"
-        and (
-            "ix_messages_forwarded_from_message_id" not in event[1]
-            and "ix_invite_codes_used_by_user_id" not in event[1]
-        )
-    ]
+    ddl_events = [event for event in autocommit_events[3:-2] if event[0] == "execute"]
     invalid_set = set(invalid_names)
     expected_ddl: list[tuple[str, str]] = []
-    for name, table, cols in DROPPED_INDEXES:
+    for name, target in migration._DOWNGRADE_CONCURRENT_INDEXES:
         if name in invalid_set:
             expected_ddl.append(
                 ("execute", f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
             )
         expected_ddl.append(
-            (
-                "execute",
-                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
-                f"ON public.{table} USING btree ({cols})",
-            )
+            ("execute", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}")
         )
     assert ddl_events == expected_ddl
 

@@ -28,12 +28,11 @@ Upgrade phases:
   ``ix_notifications_user_created``).
 
 Downgrade restores the empty table, columns, foreign keys (idempotently), and
-non-concurrent indexes inside a transaction, then recreates the twelve dropped
-indexes concurrently outside a transaction, dropping any ``INVALID`` index
-among the twelve concurrently before recreating it while keeping valid indexes
-intact. On the partitioned ``notification_deliveries`` and ``notifications``
-tables, ``CREATE INDEX IF NOT EXISTS`` omits ``ONLY`` so PostgreSQL propagates
-restored indexes across existing partitions.
+``ON ONLY`` parent shells for the four partitioned indexes inside a transaction,
+then recreates all fourteen non-partitioned indexes concurrently outside a
+transaction (dropping any ``INVALID`` index among them concurrently before
+recreating it while keeping valid indexes intact) and builds each unattached
+leaf partition index concurrently before running ``ATTACH PARTITION``.
 """
 
 from __future__ import annotations
