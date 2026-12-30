@@ -685,3 +685,107 @@ func TestValidate_TenantSpoofingDefense(t *testing.T) {
 		assert.Equal(t, "", capturedTenantID)
 	})
 }
+
+func TestJWTMiddleware_ClockSkewLeewayKeepsStrictExpiry(t *testing.T) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+
+	pubASN1, err := x509.MarshalPKIXPublicKey(&privateKey.PublicKey)
+	require.NoError(t, err)
+	pubBytes := pem.EncodeToMemory(&pem.Block{
+		Type:  "PUBLIC KEY",
+		Bytes: pubASN1,
+	})
+
+	m := NewJWTMiddlewareWithConfig(testSecret, string(pubBytes), newUnrevokedRedisClient(t), DefaultL1CacheConfig())
+	validateRouter := createTestRouter(m.Validate())
+
+	var authenticated bool
+	optionalRouter := gin.New()
+	optionalRouter.GET("/test", m.Optional(), func(c *gin.Context) {
+		_, authenticated = c.Get("user_id")
+		c.Status(http.StatusOK)
+	})
+
+	mintToken := func(iat, nbf, exp time.Time, jti string) string {
+		claims := Claims{
+			RegisteredClaims: jwt.RegisteredClaims{
+				Issuer:    DefaultJWTIssuer,
+				Audience:  jwt.ClaimStrings{DefaultJWTAudience},
+				IssuedAt:  jwt.NewNumericDate(iat),
+				NotBefore: jwt.NewNumericDate(nbf),
+				ExpiresAt: jwt.NewNumericDate(exp),
+				ID:        jti,
+			},
+			UserID:   "clock-skew-user",
+			IsActive: true,
+		}
+		signed, signErr := jwt.NewWithClaims(jwt.SigningMethodRS256, claims).SignedString(privateKey)
+		require.NoError(t, signErr)
+		return signed
+	}
+
+	now := time.Now().UTC()
+	cases := []struct {
+		name     string
+		iat      time.Time
+		nbf      time.Time
+		exp      time.Time
+		accepted bool
+	}{
+		{
+			name:     "within_leeway_two_seconds",
+			iat:      now.Add(2 * time.Second),
+			nbf:      now.Add(2 * time.Second),
+			exp:      now.Add(5 * time.Minute),
+			accepted: true,
+		},
+		{
+			name:     "beyond_leeway_six_minutes",
+			iat:      now.Add(6 * time.Minute),
+			nbf:      now.Add(6 * time.Minute),
+			exp:      now.Add(15 * time.Minute),
+			accepted: false,
+		},
+		{
+			name:     "expired_one_second_ago",
+			iat:      now.Add(-5 * time.Minute),
+			nbf:      now.Add(-5 * time.Minute),
+			exp:      now.Add(-1 * time.Second),
+			accepted: false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run("validate_"+tc.name, func(t *testing.T) {
+			tokenString := mintToken(tc.iat, tc.nbf, tc.exp, "validate-"+tc.name)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
+			request.Header.Set("Authorization", "Bearer "+tokenString)
+			recorder := httptest.NewRecorder()
+
+			validateRouter.ServeHTTP(recorder, request)
+
+			if tc.accepted {
+				assert.Equal(t, http.StatusOK, recorder.Code)
+				return
+			}
+			assert.Equal(t, http.StatusUnauthorized, recorder.Code)
+			if tc.name == "expired_one_second_ago" {
+				assert.Contains(t, recorder.Body.String(), "invalid token")
+			}
+		})
+
+		t.Run("optional_"+tc.name, func(t *testing.T) {
+			authenticated = false
+			tokenString := mintToken(tc.iat, tc.nbf, tc.exp, "optional-"+tc.name)
+			request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
+			request.Header.Set("Authorization", "Bearer "+tokenString)
+			recorder := httptest.NewRecorder()
+
+			optionalRouter.ServeHTTP(recorder, request)
+
+			assert.Equal(t, http.StatusOK, recorder.Code)
+			assert.Equal(t, tc.accepted, authenticated)
+		})
+	}
+}

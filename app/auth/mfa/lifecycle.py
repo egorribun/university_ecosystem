@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 from uuid import UUID
 
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.models import (
@@ -399,6 +400,7 @@ async def reset_user_mfa(
         user.email_mfa_enabled_at = None
         user.mfa_epoch = previous_epoch + 1
         user.trusted_devices = []
+        set_committed_value(user, "totp_enrollments", [])
 
     await db.flush()
 

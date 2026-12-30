@@ -76,9 +76,13 @@ export const startEmailMfaEnablement = async () => {
 }
 
 export const resendEmailMfaChallenge = async (challengeToken: string) => {
+  const requestOptions: Pick<ApiRequestConfig, "skipRateLimitQueue"> = {
+    skipRateLimitQueue: true,
+  }
   const { data } = await resendEmailMfaChallengeApiV1AuthMfaEmailResendPost({
     body: { challenge_token: challengeToken },
     throwOnError: true,
+    ...requestOptions,
   })
   return data
 }

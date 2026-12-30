@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.orm import selectinload
 
 from app.auth.mfa import lifecycle
 from app.models import (
@@ -327,12 +327,44 @@ async def test_reset_of_a_fresh_account_counts_from_zero(db_session) -> None:
 
 
 async def test_reset_of_a_missing_account_changes_nothing(db_session) -> None:
-    gone = SimpleNamespace(id=uuid.uuid4())
+    gone = User(
+        id=uuid.uuid4(),
+        email=f"{_unique()}@example.com",
+        hashed_password=_unique(),
+        mfa_epoch=0,
+    )
 
     stats = await lifecycle.reset_user_mfa(db_session, user=gone)
 
     assert stats.changed is False
     assert gone.mfa_epoch == 1
+
+
+async def test_reset_clears_loaded_totp_enrollments_on_orm_user(db_session) -> None:
+    user = await _account(
+        db_session,
+        mfa_required=True,
+        mfa_default_method="totp",
+        mfa_epoch=2,
+    )
+    await _factor(db_session, user)
+    user_id = user.id
+    db_session.expunge_all()
+
+    loaded_user = (
+        await db_session.execute(
+            select(User)
+            .options(selectinload(User.totp_enrollments))
+            .where(User.id == user_id)
+        )
+    ).scalar_one()
+    assert len(loaded_user.totp_enrollments) == 1
+
+    stats = await lifecycle.reset_user_mfa(db_session, user=loaded_user)
+
+    assert stats.totp_deleted == 1
+    assert loaded_user.totp_enrollments == []
+    assert await _count(db_session, MfaTotpEnrollment, loaded_user) == 0
 
 
 async def test_reset_needs_an_account(db_session) -> None:

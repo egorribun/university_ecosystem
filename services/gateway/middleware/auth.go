@@ -1064,6 +1064,16 @@ func validateIAT(claims *Claims) error {
 	return nil
 }
 
+// validateStrictExpiry keeps token expiration exact (0s leeway) when the
+// parser allows jwtMaxClockSkew for iat and nbf, so revoked or expired tokens
+// cannot be accepted past their expiration boundary.
+func validateStrictExpiry(claims *Claims) error {
+	if claims.ExpiresAt == nil || !claims.ExpiresAt.Time.After(time.Now()) {
+		return fmt.Errorf("token expired")
+	}
+	return nil
+}
+
 func validateSubject(claims *Claims) error {
 	if claims == nil || strings.TrimSpace(claims.UserID) == "" {
 		return fmt.Errorf("token missing sub claim")
@@ -1256,6 +1266,7 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 			jwt.WithValidMethods(validMethods),
 			jwt.WithIssuedAt(),
 			jwt.WithExpirationRequired(),
+			jwt.WithLeeway(jwtMaxClockSkew),
 			jwt.WithAudience(m.audience),
 			jwt.WithIssuer(m.issuer),
 		)
@@ -1283,6 +1294,10 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 		// or older than jwtMaxTokenAge).
 		if err := validateIAT(claims); err != nil {
 			AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", err.Error(), "https://api.university.edu/probs/invalid-token")
+			return
+		}
+		if err := validateStrictExpiry(claims); err != nil {
+			AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token", "https://api.university.edu/probs/invalid-token")
 			return
 		}
 
@@ -1374,6 +1389,7 @@ func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop //
 			jwt.WithValidMethods(optValidMethods),
 			jwt.WithIssuedAt(),
 			jwt.WithExpirationRequired(),
+			jwt.WithLeeway(jwtMaxClockSkew),
 			jwt.WithAudience(m.audience),
 			jwt.WithIssuer(m.issuer),
 		)
@@ -1399,6 +1415,10 @@ func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop //
 
 		// enforce iat temporal bounds for optional auth too.
 		if err := validateIAT(claims); err != nil {
+			c.Next()
+			return
+		}
+		if err := validateStrictExpiry(claims); err != nil {
 			c.Next()
 			return
 		}

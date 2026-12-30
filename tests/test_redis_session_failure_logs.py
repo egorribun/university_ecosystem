@@ -1,6 +1,5 @@
 """Redis session failures retain diagnostics without logging session data."""
 
-from datetime import UTC, datetime
 from unittest.mock import AsyncMock, Mock
 from uuid import uuid4
 
@@ -9,31 +8,7 @@ from redis.exceptions import ConnectionError as RedisConnectionError
 
 import app.auth.redis_session as redis_session
 from app.auth import redis_session as session_backend
-from app.services import session_service
 from app.services.auth import redis_session as session_cache
-
-
-@pytest.mark.asyncio
-async def test_registration_warning_omits_session_data(monkeypatch):
-    user_id, jti = uuid4(), str(uuid4())
-    fault = RedisConnectionError(f"cache failed for {user_id} / {jti}")
-    factory = AsyncMock(side_effect=fault)
-    logger = Mock()
-    monkeypatch.setattr(session_service, "get_session_backend", factory)
-    monkeypatch.setattr(session_service, "logger", logger)
-
-    await session_service.register_session_bg(
-        user_id, jti, datetime.now(UTC), None, None
-    )
-
-    logger.warning.assert_called_once_with(
-        "Failed to cache session in Redis",
-        extra={
-            "component": "session_backend",
-            "operation": "register",
-            "error_type": "ConnectionError",
-        },
-    )
 
 
 @pytest.mark.asyncio

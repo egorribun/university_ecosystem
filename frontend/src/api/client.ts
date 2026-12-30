@@ -52,6 +52,7 @@ const RATE_LIMIT_SKIP_ALLOWLIST = new Set([
   "/auth/login",
   "/auth/mfa/step-up",
   "/auth/mfa/verify",
+  "/api/v1/auth/mfa/email/resend",
   "/auth/session/signing-key",
   "/users/me",
   "/auth/refresh",

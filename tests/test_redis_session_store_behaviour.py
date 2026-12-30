@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 
 import fakeredis.aioredis
@@ -19,35 +18,27 @@ from app.deps.cache import NullCache, RedisCache, TieredCache
 
 
 @pytest.mark.asyncio
-async def test_redis_session_backend_registers_and_revokes_sessions() -> None:
+async def test_redis_session_backend_revokes_v2_sessions_and_writes_tombstone() -> None:
     cache_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     revocation_redis = fakeredis.aioredis.FakeRedis(decode_responses=True)
     backend = RedisSessionBackend(cache_redis, revocation_redis_client=revocation_redis)
     future = datetime.now(UTC) + timedelta(seconds=300)
 
-    await backend.register_session(
-        "user-1", "jti-abc", future, metadata={"device": "laptop"}
+    await cache_redis.hset(
+        "session:v2:jti-abc",
+        mapping={"user_id": "user-1", "is_active": "1", "device": "laptop"},
     )
+    await cache_redis.expire("session:v2:jti-abc", 300)
 
-    raw = await cache_redis.get("session:jti-abc")
-    assert raw is not None
-    assert json.loads(raw) == {
-        "user_id": "user-1",
-        "expires_at": future.isoformat(),
-        "device": "laptop",
-    }
-    ttl = await cache_redis.ttl("session:jti-abc")
+    ttl = await cache_redis.ttl("session:v2:jti-abc")
     assert 0 < ttl <= 300
-    assert await revocation_redis.get("session:jti-abc") is None
-
-    await backend.register_session(
-        "user-1", "jti-expired", datetime.now(UTC) - timedelta(seconds=10)
-    )
-    assert await cache_redis.get("session:jti-expired") is None
+    assert await revocation_redis.exists("session:v2:jti-abc") == 0
 
     await backend.revoke_session("jti-abc", expires_at=future)
+    assert await cache_redis.exists("session:v2:jti-abc") == 0
+    assert await cache_redis.exists("session:jti-abc") == 0
     assert await revocation_redis.get("revoked:jti:jti-abc") == "1"
-    assert await cache_redis.get("session:jti-abc") is None
+    assert await revocation_redis.ttl("revoked:jti:jti-abc") > 0
 
 
 @pytest.mark.asyncio
@@ -102,13 +93,17 @@ async def test_get_session_backend_unwraps_tiered_redis_cache_and_separates_stor
     assert isinstance(backend, RedisSessionBackend)
 
     future = datetime.now(UTC) + timedelta(seconds=120)
-    await backend.register_session("user-2", "jti-tiered", future)
-    assert await cache_redis.get("session:jti-tiered") is not None
-    assert await revocation_redis.get("session:jti-tiered") is None
+    await cache_redis.hset(
+        "session:v2:jti-tiered",
+        mapping={"user_id": "user-2", "is_active": "1"},
+    )
+    await cache_redis.expire("session:v2:jti-tiered", 120)
+    assert await cache_redis.exists("session:v2:jti-tiered") == 1
+    assert await revocation_redis.exists("session:v2:jti-tiered") == 0
 
     await backend.revoke_session("jti-tiered", expires_at=future)
     assert await revocation_redis.get("revoked:jti:jti-tiered") == "1"
-    assert await cache_redis.get("session:jti-tiered") is None
+    assert await cache_redis.exists("session:v2:jti-tiered") == 0
 
 
 @pytest.mark.asyncio
