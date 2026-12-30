@@ -560,7 +560,7 @@ async def upload_news_image(
         await service.register_uploaded_image(url, owner_user_id=user.id)
     except NewsImageOwnershipError:
         raise_forbidden(locale)
-    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup
+    except BaseException:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup
         # Clean up the unreferenced news image before re-raising.
         await _cleanup_unreferenced_news_image(str(url))
         raise

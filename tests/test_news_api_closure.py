@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import uuid
 from types import SimpleNamespace
@@ -778,3 +779,35 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=_admin().id
     )
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_cleans_up_on_cancellation() -> None:
+    handler = inspect.unwrap(news_api.upload_news_image)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = asyncio.CancelledError()
+
+    with (
+        patch.object(news_api, "scan_for_malware", new_callable=AsyncMock),
+        patch.object(
+            news_api,
+            "save_upload",
+            new_callable=AsyncMock,
+            return_value=NEWS_IMAGE_URL,
+        ),
+        patch.object(
+            news_api, "_cleanup_unreferenced_news_image", new_callable=AsyncMock
+        ) as cleanup,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await call_injected(
+            handler,
+            file=upload,
+            request=_request(locale="en"),
+            user=_admin(),
+            provides={"NewsService": service},
+        )
+
+    cleanup.assert_awaited_once_with(NEWS_IMAGE_URL)
