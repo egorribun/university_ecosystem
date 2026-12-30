@@ -245,34 +245,31 @@ beforeEach(async () => {
   listeners = created.listeners
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
-  const cachesKeysSpy = vi.spyOn(created.scope.caches, "keys")
-  const originalDelete = globalThis.indexedDB.deleteDatabase.bind(globalThis.indexedDB)
-  let deleteSettled = false
-  const deleteDatabaseSpy = vi
-    .spyOn(globalThis.indexedDB, "deleteDatabase")
-    .mockImplementation((name: string) => {
-      const request = originalDelete(name)
-      const markSettled = () => {
-        deleteSettled = true
-      }
-      request.addEventListener("success", markSettled)
-      request.addEventListener("error", markSettled)
-      request.addEventListener("blocked", markSettled)
-      return request
-    })
-  try {
-    await import("@/sw")
-    // Bootstrap starts asynchronously on import; wait until the message
-    // listener is registered and legacy cache and database cleanup finish.
-    await vi.waitFor(() => {
-      expect(listeners.has("message")).toBe(true)
-      expect(cachesKeysSpy).toHaveBeenCalled()
-      expect(deleteSettled).toBe(true)
-    })
-  } finally {
-    cachesKeysSpy.mockRestore()
-    deleteDatabaseSpy.mockRestore()
-  }
+  const pendingStartup: Promise<unknown>[] = []
+  vi.doMock("@/sw/api", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/sw/api")>()
+    return {
+      ...actual,
+      purgeLegacyCaches: () => {
+        const result = actual.purgeLegacyCaches()
+        pendingStartup.push(result)
+        return result
+      },
+      purgeLegacyOfflineDatabase: () => {
+        const result = actual.purgeLegacyOfflineDatabase()
+        pendingStartup.push(result)
+        return result
+      },
+    }
+  })
+  await import("@/sw")
+  // Bootstrap starts asynchronously on import; wait until the message
+  // listener is registered and both legacy cleanup tasks have settled.
+  await vi.waitFor(() => {
+    expect(listeners.has("message")).toBe(true)
+    expect(pendingStartup).toHaveLength(2)
+  })
+  await Promise.all(pendingStartup)
 }, 30_000)
 
 afterEach(async () => {
@@ -280,6 +277,7 @@ afterEach(async () => {
     await Promise.all(pendingEvents)
     if (eventErrors.length) throw new AggregateError(eventErrors, "Service worker event failed")
   } finally {
+    vi.doUnmock("@/sw/api")
     vi.restoreAllMocks()
     vi.clearAllMocks()
     vi.unstubAllGlobals()
