@@ -15,6 +15,7 @@ import { changedFields } from "@/utils/changedFields"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
 import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
@@ -256,6 +257,8 @@ export function NewsDetailEditDialog({
     if (savingRef.current) return
     const telemetryContext = captureActiveTelemetryContext()
     const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
+    const isCurrent = () => openingRef.current === opening && ownsSession()
     savingRef.current = true
     setSaving(true)
     try {
@@ -263,7 +266,7 @@ export function NewsDetailEditDialog({
       const pendingImageCheck = pendingImageCheckRef.current
       if (pendingImageCheck) {
         const checkedFile = await pendingImageCheck
-        if (openingRef.current !== opening) return
+        if (!isCurrent()) return
         if (!checkedFile) return
         image = checkedFile
       }
@@ -288,7 +291,7 @@ export function NewsDetailEditDialog({
             if (uploadAbortRef.current === controller) uploadAbortRef.current = null
             if (openingRef.current === opening) setImageLoading(false)
           }
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted || !isCurrent()) return
           uploadedImageCache.set(image, finalImageUrl)
         }
       }
@@ -305,6 +308,7 @@ export function NewsDetailEditDialog({
           values.version
         )
       )
+      if (!ownsSession()) return
       queryClient.setQueryData<NewsItem>(["news", newsId, language], (prev) =>
         prev
           ? {
@@ -326,8 +330,8 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
-      // A form opened again meanwhile holds another version than the refused one.
-      if (isEditConflict(error) && openingRef.current === opening) {
+      if (!isCurrent()) return
+      if (isEditConflict(error)) {
         dirtyRef.current = true
         conflict.report(values.version)
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
