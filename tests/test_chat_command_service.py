@@ -1299,6 +1299,7 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
         with _patch_member_caches():
@@ -1323,24 +1324,53 @@ class TestGroupMemberManagement:
         with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
-        # The heir is chosen after the owner's row is gone, excluding the owner.
+        # The heir is chosen under the lock, excluding the leaving owner.
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
         uow.chats.set_group_owner.assert_awaited_once_with(chat.id, heir)
         uow.commit.assert_awaited_once()
         calls = [call[0] for call in uow.chats.mock_calls]
-        assert calls.index("remove_participant") < calls.index("select_group_heir")
-        assert calls.index("select_group_heir") < calls.index("set_group_owner")
+        assert calls.index("select_group_heir") < calls.index("remove_participant")
+        assert calls.index("remove_participant") < calls.index("set_group_owner")
 
     @pytest.mark.asyncio
-    async def test_an_owner_still_leaves_when_no_heir_is_found(self):
-        # The roster is locked, so a remaining member normally guarantees an
-        # heir. Without one no owner is written and the removal still commits.
+    async def test_owner_leaving_selects_heir_without_any_account_not_erased(
+        self,
+    ) -> None:
+        owner = _mock_user()
+        heir = uuid.uuid4()
+        chat = _mock_chat(
+            owner.id, heir, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_messages = AsyncMock(return_value=([], False, None))
+        uow.chats.delete_chat = AsyncMock()
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=heir)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with _patch_member_caches():
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.set_group_owner.assert_awaited_once_with(chat.id, heir)
+        uow.chats.delete_chat.assert_not_awaited()
+        uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_owner_leaving_deletes_group_when_select_group_heir_returns_none(
+        self,
+    ) -> None:
         owner = _mock_user()
         chat = _mock_chat(
             owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_messages = AsyncMock(return_value=([], False, None))
+        uow.chats.delete_chat = AsyncMock()
         uow.chats.remove_participant = AsyncMock(return_value=1)
         uow.chats.select_group_heir = AsyncMock(return_value=None)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
@@ -1348,7 +1378,10 @@ class TestGroupMemberManagement:
         with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.delete_chat.assert_awaited_once_with(chat.id)
+        uow.chats.remove_participant.assert_not_awaited()
         uow.chats.set_group_owner.assert_not_awaited()
         uow.commit.assert_awaited_once()
 
@@ -1360,13 +1393,18 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
         with _patch_member_caches():
             await svc.remove_participant(chat.id, member, member.id, "en")
             await svc.remove_participant(chat.id, owner, member.id, "en")
 
-        uow.chats.select_group_heir.assert_not_awaited()
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        assert uow.chats.select_group_heir.await_args_list == [
+            call(chat.id, member.id),
+            call(chat.id, member.id),
+        ]
         uow.chats.set_group_owner.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1383,6 +1421,7 @@ class TestGroupMemberManagement:
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
         # Nobody else is in the group: it goes, so there is nothing to inherit.
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.delete_chat.assert_awaited_once_with(chat.id)
         uow.chats.select_group_heir.assert_not_awaited()
         uow.chats.set_group_owner.assert_not_awaited()
@@ -1390,18 +1429,20 @@ class TestGroupMemberManagement:
     @pytest.mark.asyncio
     async def test_leaving_when_already_gone_does_not_reassign_the_group(self):
         owner = _mock_user()
-        chat = _mock_chat(
-            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
-        )
+        other_id = uuid.uuid4()
+        chat = _mock_chat(owner.id, other_id, chat_type="group", created_by=owner.id)
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=0)
+        uow.chats.select_group_heir = AsyncMock(return_value=other_id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
         with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
-        uow.chats.select_group_heir.assert_not_awaited()
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.remove_participant.assert_awaited_once_with(chat.id, owner.id)
         uow.chats.set_group_owner.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1416,6 +1457,7 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         operations = []
         uow.chats.add.side_effect = lambda item: operations.append(("add", item))
         uow.commit.side_effect = lambda: operations.append(("commit", None))
@@ -1519,6 +1561,7 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
         with _patch_member_caches():
