@@ -772,3 +772,57 @@ func TestBenignBase64CursorWithTrailingEqualsIsPreserved(t *testing.T) {
 		t.Fatalf("RedactQuery(%q) = %q, want %q", rawQuery, got, rawQuery)
 	}
 }
+
+func TestMixedEncodedSearchWithEncodedAmpInWrapperURLsIsRedacted(t *testing.T) {
+	cases := []struct {
+		name      string
+		rawQuery  func(dyn, dyn2 string) string
+		checkDyn2 bool
+		keepValue string
+	}{
+		{
+			name:      "relative_path_encoded_search_and_page",
+			rawQuery:  func(dyn, _ string) string { return "next=/search?q%3D" + dyn + "%26page%3D2" },
+			keepValue: "page",
+		},
+		{
+			name:      "absolute_url_encoded_search_and_page",
+			rawQuery:  func(dyn, _ string) string { return "next=https://example.test/search?q%3D" + dyn + "%26page%3D2" },
+			keepValue: "page",
+		},
+		{
+			name:      "relative_path_encoded_search_and_token",
+			rawQuery:  func(dyn, dyn2 string) string { return "next=/search?q%3D" + dyn + "%26token%3D" + dyn2 },
+			checkDyn2: true,
+		},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dyn := "dyn" + fmt.Sprintf("%d", 700+index) + "term"
+			dyn2 := "dyn" + fmt.Sprintf("%d", 800+index) + "val"
+			rawQuery := tc.rawQuery(dyn, dyn2)
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login")
+			if tc.checkDyn2 {
+				assertNotContains(t, gotText, dyn2)
+			}
+			if tc.keepValue != "" {
+				assertContains(t, gotText, tc.keepValue)
+			}
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]")
+			if tc.checkDyn2 {
+				assertNotContains(t, gotQuery, dyn2)
+			}
+			if tc.keepValue != "" {
+				assertContains(t, gotQuery, tc.keepValue)
+			}
+		})
+	}
+}
