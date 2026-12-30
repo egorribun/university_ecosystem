@@ -21,7 +21,7 @@ import type { User } from "@/types/User"
 import type { UserState } from "@/types/Auth"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { etagCache } from "@/api/interceptors/etagCache"
-import { createI18nInstance } from "@/i18n/config"
+import globalI18n, { createI18nInstance } from "@/i18n/config"
 
 const studentRole = "student" as User["role"]
 const adminRole = "admin" as User["role"]
@@ -487,6 +487,28 @@ describe("useDashboardSchedule edge contracts", () => {
         localStorage.setItem("ue:language", previousStored)
       }
       act(() => useAuthStore.setState({ user: null, loading: true }))
+    }
+  })
+
+  it("sends Accept-Language matching the query language when global i18n differs", async () => {
+    const previousLanguage = globalI18n.language
+    try {
+      await globalI18n.changeLanguage("ru")
+      expect(globalI18n.language).toBe("ru")
+      const client = createClient()
+      const enOptions = createScheduleQueryOptions(client, studentRole, "group-1", false, "en")
+      mockGet.mockResolvedValueOnce({ status: 200, data: [lesson] })
+
+      await expect(enOptions.queryFn(queryContext())).resolves.toEqual([lesson])
+      expect(mockGet).toHaveBeenCalledWith(
+        "/schedule/group-1",
+        expect.objectContaining({
+          etagCacheKey: "schedule:group:group-1:en",
+          headers: { "Accept-Language": "en" },
+        })
+      )
+    } finally {
+      await globalI18n.changeLanguage(previousLanguage)
     }
   })
 })
