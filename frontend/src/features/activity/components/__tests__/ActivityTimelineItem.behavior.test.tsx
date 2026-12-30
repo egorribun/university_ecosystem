@@ -101,6 +101,16 @@ describe("ActivityTimelineItem", () => {
       score: "A" as unknown as number,
     })
     expect(letter.paragraphs).toEqual(["Music \u2014 A", "on 2026-06-05"])
+    letter.unmount()
+
+    // Numeric scores are formatted to at most two decimals.
+    const rounded = renderItem({
+      type: "grade",
+      date: "2026-06-06",
+      course: "Chemistry",
+      score: 4.567,
+    })
+    expect(rounded.paragraphs).toEqual(["Chemistry \u2014 4.57", "on 2026-06-06"])
   })
 
   it("shows a participation with its role underneath when it has one", () => {
