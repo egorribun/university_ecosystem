@@ -57,6 +57,7 @@ export function ScheduleDialogs({
         toBackendLessonType={toBackendLessonType}
         toLessonTypeId={toLessonTypeId}
         applyScheduleUpdate={applyScheduleUpdate}
+        captureScheduleReceipt={captureScheduleReceipt}
         refresh={refresh}
       />
     </>
