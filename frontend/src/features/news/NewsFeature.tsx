@@ -46,7 +46,14 @@ export const NewsFeature = () => {
   } = useNewsListQuery({ language })
   const isInitialLoading = (isNewsQueryPending ?? isNewsQueryLoading) && isOnline
 
+  const isAdmin = user?.role === "admin"
+  const adminOwner = isAdmin ? (user?.id ?? null) : null
   const [addOpen, setAddOpen] = useState(false)
+  const [prevAdminOwner, setPrevAdminOwner] = useState(adminOwner)
+  if (prevAdminOwner !== adminOwner) {
+    setPrevAdminOwner(adminOwner)
+    setAddOpen(false)
+  }
 
   // URL-synced filters — (mirror of EventsFeature convention).
   // Local-only state kept for dialog open flags and text-search debouncing
@@ -144,7 +151,7 @@ export const NewsFeature = () => {
     <div className="news-theme w-full text-text-primary py-6 sm:py-8 md:py-10 px-4 sm:px-6 md:px-10 lg:px-14">
       <NewsHeader
         onAddClick={() => setAddOpen(true)}
-        isAdmin={user?.role === "admin"}
+        isAdmin={isAdmin}
         newsCount={filteredNews.length}
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
@@ -166,7 +173,7 @@ export const NewsFeature = () => {
           fetchNextPage={fetchNextPage}
           refreshNews={refreshNews}
           onAddClick={() => setAddOpen(true)}
-          isAdmin={user?.role === "admin"}
+          isAdmin={isAdmin}
           isOnline={isOnline}
           emptyReason={
             debouncedSearch.trim() || (activeCategory !== "all" && activeCategory !== "saved")
@@ -181,7 +188,9 @@ export const NewsFeature = () => {
         />
       </div>
 
-      <NewsFormDialog open={addOpen} onClose={() => setAddOpen(false)} />
+      {isAdmin && (
+        <NewsFormDialog key={adminOwner} open={addOpen} onClose={() => setAddOpen(false)} />
+      )}
 
       <NewsShortcutsOverlay />
     </div>

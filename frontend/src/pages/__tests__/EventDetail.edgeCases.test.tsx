@@ -131,10 +131,30 @@ vi.mock("@/components/events/EventDetailSkeleton", () => ({
   EventDetailSkeleton: () => <div role="status" aria-label="Loading event" />,
 }))
 
-vi.mock("@/components/events/EventDetailEditDialog", () => ({
-  EventDetailEditDialog: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog" aria-label="Edit event dialog" /> : null,
-}))
+vi.mock("@/components/events/EventDetailEditDialog", async () => {
+  const { useState } = await import("react")
+  return {
+    EventDetailEditDialog: ({ open, event }: { open: boolean; event: Event }) => {
+      const [draftTitle, setDraftTitle] = useState(event.title ?? "")
+      const [wasOpen, setWasOpen] = useState(open)
+      if (open !== wasOpen) {
+        setWasOpen(open)
+        setDraftTitle(event.title ?? "")
+      }
+      return open ? (
+        <div role="dialog" aria-label="Edit event dialog">
+          <label>
+            Title
+            <input
+              value={draftTitle}
+              onChange={(changeEvent) => setDraftTitle(changeEvent.target.value)}
+            />
+          </label>
+        </div>
+      ) : null
+    },
+  }
+})
 
 vi.mock("@/components/events/EventTicketDialog", () => ({
   EventTicketDialog: ({
@@ -692,5 +712,63 @@ describe("EventDetail edge cases", () => {
     expect(
       screen.queryByRole("button", { name: enEvents.detail.actions.zoom })
     ).not.toBeInTheDocument()
+  })
+
+  it("closes the delete confirmation dialog when switching from manager to student", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    expect(
+      screen.getByRole("alertdialog", { name: enEvents.card.dialogs.delete.title })
+    ).toBeInTheDocument()
+
+    mocks.user = { id: "student-1", role: "student" }
+    rerenderWith()
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("closes the edit dialog and discards its draft when switching from one manager to another", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const dialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    const titleInput = within(dialog).getByLabelText("Title")
+    fireEvent.change(titleInput, { target: { value: "Manager draft title" } })
+    expect(titleInput).toHaveValue("Manager draft title")
+
+    mocks.user = { id: "admin-2", role: "admin" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Manager draft title")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const reopenedDialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    expect(within(reopenedDialog).getByLabelText("Title")).toHaveValue(baseEvent.title)
+  })
+
+  it("closes the edit dialog and discards its draft when switching from manager to student", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const dialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    const titleInput = within(dialog).getByLabelText("Title")
+    fireEvent.change(titleInput, { target: { value: "Manager draft title" } })
+    expect(titleInput).toHaveValue("Manager draft title")
+
+    mocks.user = { id: "student-1", role: "student" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Manager draft title")).not.toBeInTheDocument()
+
+    mocks.user = { id: "admin-1", role: "admin" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const reopenedDialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    expect(within(reopenedDialog).getByLabelText("Title")).toHaveValue(baseEvent.title)
   })
 })

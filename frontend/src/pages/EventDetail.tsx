@@ -112,6 +112,13 @@ function EventDetailContent({ id }: { id: string }) {
 
   const isAdmin = user?.role === "admin" || user?.role === "teacher"
   const canManage = canManageEvent(user, event?.created_by)
+  const managerOwner = canManage ? (user?.id ?? null) : null
+  const [prevManagerOwner, setPrevManagerOwner] = useState(managerOwner)
+  if (prevManagerOwner !== managerOwner) {
+    setPrevManagerOwner(managerOwner)
+    setEditOpen(false)
+    setConfirmDeleteOpen(false)
+  }
 
   const refreshEvent = useCallback(async () => {
     await Promise.all([
@@ -287,6 +294,7 @@ function EventDetailContent({ id }: { id: string }) {
       {/* Edit dialog (wired to editOpen state set by header's onEditOpen) */}
       {canManage && (
         <EventDetailEditDialog
+          key={managerOwner}
           open={editOpen}
           onClose={() => setEditOpen(false)}
           event={event}
@@ -308,17 +316,19 @@ function EventDetailContent({ id }: { id: string }) {
       )}
 
       {/* Delete confirmation */}
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title={t("events:card.dialogs.delete.title")}
-        message={t("events:card.dialogs.delete.description")}
-        confirmText={t("common:buttons.delete")}
-        cancelText={t("common:buttons.cancel")}
-        variant="danger"
-        onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmDeleteOpen(false)}
-        isLoading={deleting}
-      />
+      {canManage && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={t("events:card.dialogs.delete.title")}
+          message={t("events:card.dialogs.delete.description")}
+          confirmText={t("common:buttons.delete")}
+          cancelText={t("common:buttons.cancel")}
+          variant="danger"
+          onConfirm={() => void handleDelete()}
+          onCancel={() => setConfirmDeleteOpen(false)}
+          isLoading={deleting}
+        />
+      )}
 
       {/* Snackbar */}
       <Snackbar open={!!snackbar} message={snackbar} onClose={() => setSnackbar("")} />
