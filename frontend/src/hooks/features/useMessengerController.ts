@@ -910,8 +910,10 @@ export const useMessengerController = () => {
       if (inList.chat_type !== "group" || !detail) return inList
       // A tie keeps the list: a change of the roster does not move updated_at, and the
       // age of a cached answer says nothing about the age of what it holds.
+      const detailUpdatedAt = messageEpochMicroseconds(detail.updated_at ?? "")
+      const inListUpdatedAt = messageEpochMicroseconds(inList.updated_at ?? "")
       const preferDetailMetadata =
-        Date.parse(detail.updated_at ?? "") > Date.parse(inList.updated_at ?? "")
+        detailUpdatedAt !== null && inListUpdatedAt !== null && detailUpdatedAt > inListUpdatedAt
       const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
       if (preferDetailMetadata) {
         return {
