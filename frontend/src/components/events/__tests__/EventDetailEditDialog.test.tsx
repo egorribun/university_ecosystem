@@ -685,6 +685,14 @@ describe("EventDetailEditDialog", () => {
     )
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
     expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Updated event title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() =>
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/events/evt-2",
+        {},
+        { headers: {}, params: { lang: "en" } }
+      )
+    )
   })
 
   it("reports image upload failures and does not issue a patch", async () => {
@@ -703,6 +711,10 @@ describe("EventDetailEditDialog", () => {
 
       await waitFor(() => expect(onError).toHaveBeenCalledWith("events:card.messages.saveFailure"))
       expect(mocks.patch).not.toHaveBeenCalled()
+      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "common:buttons.save" })).not.toHaveAttribute(
+        "aria-disabled"
+      )
     } finally {
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
@@ -957,6 +969,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     await user.click(screen.getByRole("button", { name: "editConflict.show" }))
     await user.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
 
+    expect(screen.getByRole("status")).toHaveTextContent("editConflict.replaced")
     expect(title()).toHaveValue("Their title")
     expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
     await user.click(save())
@@ -999,6 +1012,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith("events:card.messages.saveFailure"))
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
     await user.click(save())

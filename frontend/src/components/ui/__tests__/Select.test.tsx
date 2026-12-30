@@ -703,8 +703,9 @@ describe("Select — keyboard", () => {
     fireEvent.click(btn)
     expect(btn).toHaveAttribute("aria-activedescendant", "special-option-1")
     fireEvent.keyDown(btn, { key: "Arrow" })
-    fireEvent.keyDown(btn, { key: "b", ctrlKey: true })
-    fireEvent.keyDown(btn, { key: "b", metaKey: true })
+    fireEvent.keyDown(btn, { key: "a", ctrlKey: true })
+    fireEvent.keyDown(btn, { key: "a", metaKey: true })
+    fireEvent.keyDown(btn, { key: "" })
     expect(btn).toHaveAttribute("aria-activedescendant", "special-option-1")
   })
 
@@ -944,6 +945,7 @@ describe("Select — empty options", () => {
 
   it.each<{ label: string; shrunkOptions: React.ComponentProps<typeof Select>["options"] }>([
     { label: "a shorter list", shrunkOptions: [OPTIONS[0]!] },
+    { label: "length equal to active index", shrunkOptions: [OPTIONS[0]!, OPTIONS[1]!] },
     { label: "an empty list", shrunkOptions: [] },
   ])("keeps active index cleared after shrinking to $label and regrowing", ({ shrunkOptions }) => {
     const onValueChange = vi.fn()

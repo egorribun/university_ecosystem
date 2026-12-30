@@ -61,8 +61,11 @@ describe("NavbarOverflowMenu", () => {
     expect(trigger).toHaveClass("size-11")
     expect(trigger).toHaveAttribute("aria-expanded", "false")
 
+    const onTriggerFocus = vi.fn()
+    trigger.addEventListener("focus", onTriggerFocus)
     await userEvent.click(trigger)
 
+    expect(onTriggerFocus).not.toHaveBeenCalled()
     expect(trigger).toHaveAttribute("aria-expanded", "true")
     const menu = screen.getByRole("menu")
     expect(document.getElementById("navbar-overflow-menu")).toContainElement(menu)
