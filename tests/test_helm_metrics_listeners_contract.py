@@ -16,6 +16,7 @@ from tests.test_helm_staging_contract import _render_staging
 
 ROOT = Path(__file__).resolve().parents[1]
 VALUES_PATH = ROOT / "charts" / "university-ecosystem" / "values.yaml"
+STAGING_VALUES_PATH = ROOT / "charts" / "university-ecosystem" / "values-staging.yaml"
 RELEASE = "metrics-contract"
 DEFAULT_BACKEND_METRICS_PORT = 9104
 DEFAULT_OUTBOX_METRICS_PORT = 9105
@@ -50,6 +51,18 @@ def _deployment(resources: list[dict[str, Any]], component: str) -> dict[str, An
         item
         for item in resources
         if item.get("kind") == "Deployment"
+        and item["metadata"].get("labels", {}).get("app.kubernetes.io/component")
+        == component
+    ]
+    assert len(matches) == 1, component
+    return matches[0]
+
+
+def _hpa(resources: list[dict[str, Any]], component: str) -> dict[str, Any]:
+    matches = [
+        item
+        for item in resources
+        if item.get("kind") == "HorizontalPodAutoscaler"
         and item["metadata"].get("labels", {}).get("app.kubernetes.io/component")
         == component
     ]
@@ -369,3 +382,43 @@ def test_reserved_metrics_env_override_fails_render(
     result = _dev_result("--set-string", f"{value_path}.{env_name}=untrusted")
     assert result.returncode != 0
     assert env_name in result.stderr
+
+
+def test_backend_single_worker_capacity_preserves_total_processes_and_resources() -> (
+    None
+):
+    expected_resources = {
+        "requests": {"cpu": "125m", "memory": "384Mi"},
+        "limits": {"cpu": "1000m", "memory": "768Mi"},
+    }
+
+    values = _values_yaml()
+    backend_values = values["backend"]
+    assert backend_values["replicaCount"] == 4
+    assert backend_values["resources"] == expected_resources
+    assert backend_values["autoscaling"]["minReplicas"] == 4
+    assert backend_values["autoscaling"]["maxReplicas"] == 16
+    assert values["keda"]["backend"]["minReplicas"] == 4
+    assert values["keda"]["backend"]["maxReplicas"] == 16
+    hibernation_backend = values["hibernation"]["workloads"]["backend"]
+    assert hibernation_backend["minReplicasDay"] == 4
+    assert hibernation_backend["maxReplicasDay"] == 16
+
+    staging_values = yaml.safe_load(STAGING_VALUES_PATH.read_text(encoding="utf-8"))
+    assert isinstance(staging_values, dict)
+    assert staging_values["backend"]["autoscaling"]["minReplicas"] == 4
+    assert staging_values["backend"]["autoscaling"]["maxReplicas"] == 12
+
+    staging_resources = _render("staging")
+    staging_backend = _deployment(staging_resources, "backend")
+    staging_container = _container(staging_backend, "backend")
+    _assert_single_gunicorn_worker(staging_container)
+    assert staging_container["resources"] == expected_resources
+
+    staging_hpa = _hpa(staging_resources, "backend")
+    assert staging_hpa["spec"]["minReplicas"] == 4
+    assert staging_hpa["spec"]["maxReplicas"] == 12
+
+    development_resources = _render("development")
+    development_backend = _deployment(development_resources, "backend")
+    assert development_backend["spec"]["replicas"] == 4

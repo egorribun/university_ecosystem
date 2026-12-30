@@ -69,7 +69,7 @@ For event-driven background workers (`outbox-worker`, `backend`), even during of
 |---|---|---|---|---|---|
 | `outbox-worker` | `outbox-worker` | `postgresql`, `cron` | Unprocessed `stored_events` rows | `targetQueryValue: 50` | 1 - 10 (0 in hibernation) |
 | `file-processor` | `file-processor` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | `minReplicasDay` - 10 (0 in hibernation) |
-| `backend` | `backend` | `nats-jetstream`, `cron` | `TASK_QUEUE` lag | `lagThreshold: 25` | 2 - 8 (0 in hibernation) |
+| `backend` | `backend` | `nats-jetstream`, `cron` | `TASK_QUEUE` lag | `lagThreshold: 25` | 4 - 16 (0 in hibernation) |
 | `frontend` | `frontend` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |
 | `gateway` | `gateway` | `cron` (hibernation) | Time schedule (off-peak) | `desiredReplicas: 0` | 2 - 5 (0 in hibernation) |
 
@@ -81,7 +81,7 @@ For event-driven background workers (`outbox-worker`, `backend`), even during of
 2. **Kyverno Policy Compliance**:
    - Custom resources (`ScaledObject`, `TriggerAuthentication`) and spawned pods adhere strictly to cluster Kyverno policies (`disallow-latest-tag`, `require-run-as-non-root`, `disallow-privilege-escalation`, `require-readonly-root-filesystem`).
 3. **Database Connection Pool Safeguards**:
-   - `maxReplicaCount` limits (`outboxWorker: 10`, `fileProcessor: 10`, `backend: 8`) prevent worker replica explosions from exhausting PostgreSQL PgBouncer connection pools (`pool_size=10`).
+   - `maxReplicaCount` limits (`outboxWorker: 10`, `fileProcessor: 10`, `backend: 16`, with a single worker process per backend pod so `16 * 1 = 16` worker processes match the earlier `8 * 2`) prevent worker replica explosions from exhausting PostgreSQL PgBouncer connection pools (`pool_size=10`).
 4. **Flapping Prevention & Cooldown Windows**:
    - `cooldownPeriod` (60s - 300s) and `pollingInterval` (15s - 30s) prevent rapid scaling thrashing during transient load spikes.
    - HPA stabilization windows (`scaleUp: 30s`, `scaleDown: 300s`) dampen scaling oscillations.

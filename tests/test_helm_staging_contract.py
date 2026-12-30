@@ -1447,7 +1447,7 @@ def test_staging_render_rejects_inline_nats_auth_material(override: str) -> None
         ),
         (
             "--set",
-            "backend.autoscaling.minReplicas=7",
+            "backend.autoscaling.minReplicas=13",
             "backend.autoscaling.maxReplicas must be greater than or equal to minReplicas",
         ),
         (

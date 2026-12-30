@@ -536,4 +536,4 @@ def test_hibernation_values_omit_unused_max_replicas_day_for_event_workloads() -
     workloads = _values(CHART / "values.yaml")["hibernation"]["workloads"]
     assert "maxReplicasDay" not in workloads["fileProcessor"]
     assert "maxReplicasDay" not in workloads["outboxWorker"]
-    assert workloads["backend"]["maxReplicasDay"] == 8
+    assert workloads["backend"]["maxReplicasDay"] == 16
