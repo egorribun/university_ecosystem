@@ -32,6 +32,11 @@ describe("texts in the reader's language", () => {
   it("writes numbers with the language's decimal mark", async () => {
     expect(formatDecimal(4.5, 1, i18n)).toBe("4,5")
     expect(formatMeasure(2.5, i18n)).toBe("2,5")
+    expect(formatMeasure(1234.567, i18n)).toBe("1234,57")
+    const resolvedOnly = i18n.createInstance()
+    resolvedOnly.resolvedLanguage = "ru"
+    resolvedOnly.language = ""
+    expect(formatDecimal(4.5, 1, resolvedOnly)).toBe("4,5")
     await i18n.changeLanguage("en")
     expect(formatDecimal(4.5, 1, i18n)).toBe("4.5")
     // A stubbed translation hook hands over no instance.

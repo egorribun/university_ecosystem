@@ -23,78 +23,6 @@ describe("HTTP 429 retry budget with TanStack Query", () => {
     vi.restoreAllMocks()
   })
 
-  it("limits total HTTP requests to at most 3 for chatsQueryOptions on repeated 429 responses", async () => {
-    const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
-    const { default: api } = await import("@/api/client")
-    const { createQueryClient } = await import("@/app/queryClient")
-    const { chatsQueryOptions } = await import("@/api/hooks/messenger")
-
-    const originalAdapter = api.defaults.adapter
-    let requests = 0
-    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
-      requests += 1
-      throw new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", config, undefined, {
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: AxiosHeaders.from({ "retry-after": "0" }),
-        data: { detail: "slow down" },
-        config,
-      })
-    }
-
-    const client = createQueryClient()
-    try {
-      const pending = client.fetchQuery(chatsQueryOptions()).catch((error: unknown) => error)
-      await vi.runAllTimersAsync()
-      const outcome = await pending
-
-      expect(isAxiosError(outcome)).toBe(true)
-      expect(isAxiosError(outcome) ? outcome.response?.status : undefined).toBe(429)
-      expect(requests).toBeLessThanOrEqual(3)
-    } finally {
-      client.clear()
-      api.defaults.adapter = originalAdapter
-    }
-  })
-
-  it("limits total HTTP requests to at most 3 for default QueryClient options on repeated 429 responses", async () => {
-    const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
-    const { default: api } = await import("@/api/client")
-    const { createQueryClient } = await import("@/app/queryClient")
-
-    const originalAdapter = api.defaults.adapter
-    let requests = 0
-    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
-      requests += 1
-      throw new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", config, undefined, {
-        status: 429,
-        statusText: "Too Many Requests",
-        headers: AxiosHeaders.from({ "retry-after": "0" }),
-        data: { detail: "slow down" },
-        config,
-      })
-    }
-
-    const client = createQueryClient()
-    try {
-      const pending = client
-        .fetchQuery({
-          queryKey: ["rate-limit-default"],
-          queryFn: ({ signal }) => api.get("/events", { signal }),
-        })
-        .catch((error: unknown) => error)
-      await vi.runAllTimersAsync()
-      const outcome = await pending
-
-      expect(isAxiosError(outcome)).toBe(true)
-      expect(isAxiosError(outcome) ? outcome.response?.status : undefined).toBe(429)
-      expect(requests).toBeLessThanOrEqual(3)
-    } finally {
-      client.clear()
-      api.defaults.adapter = originalAdapter
-    }
-  })
-
   it("retries non-429 errors until maxRetries and applies capped exponential backoff", async () => {
     const { AxiosError, AxiosHeaders } = await import("axios")
     const { defaultQueryRetryDelay, shouldRetryQuery } = await import("@/api/hooks/queryRetry")
@@ -170,5 +98,85 @@ describe("HTTP 429 retry budget with TanStack Query", () => {
     expect(retryPolicy(0, badGateway)).toBe(true)
     expect(retryPolicy(1, badGateway)).toBe(true)
     expect(retryPolicy(2, serverError)).toBe(false)
+  })
+
+  it("limits total HTTP requests to at most 3 for chatsQueryOptions on repeated 429 responses", async () => {
+    const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
+    const { default: api } = await import("@/api/client")
+    const { createQueryClient } = await import("@/app/queryClient")
+    const { chatsQueryOptions } = await import("@/api/hooks/messenger")
+
+    const client = createQueryClient()
+    const originalAdapter = api.defaults.adapter
+    let requests = 0
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      requests += 1
+      if (requests > 10) {
+        void client.cancelQueries()
+        throw new Error("unexpected retry loop")
+      }
+      throw new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", config, undefined, {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: AxiosHeaders.from({ "retry-after": "0" }),
+        data: { detail: "slow down" },
+        config,
+      })
+    }
+
+    try {
+      const pending = client.fetchQuery(chatsQueryOptions()).catch((error: unknown) => error)
+      await vi.runAllTimersAsync()
+      const outcome = await pending
+
+      expect(isAxiosError(outcome)).toBe(true)
+      expect(isAxiosError(outcome) ? outcome.response?.status : undefined).toBe(429)
+      expect(requests).toBeLessThanOrEqual(3)
+    } finally {
+      client.clear()
+      api.defaults.adapter = originalAdapter
+    }
+  })
+
+  it("limits total HTTP requests to at most 3 for default QueryClient options on repeated 429 responses", async () => {
+    const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
+    const { default: api } = await import("@/api/client")
+    const { createQueryClient } = await import("@/app/queryClient")
+
+    const client = createQueryClient()
+    const originalAdapter = api.defaults.adapter
+    let requests = 0
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      requests += 1
+      if (requests > 10) {
+        void client.cancelQueries()
+        throw new Error("unexpected retry loop")
+      }
+      throw new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", config, undefined, {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: AxiosHeaders.from({ "retry-after": "0" }),
+        data: { detail: "slow down" },
+        config,
+      })
+    }
+
+    try {
+      const pending = client
+        .fetchQuery({
+          queryKey: ["rate-limit-default"],
+          queryFn: ({ signal }) => api.get("/events", { signal }),
+        })
+        .catch((error: unknown) => error)
+      await vi.runAllTimersAsync()
+      const outcome = await pending
+
+      expect(isAxiosError(outcome)).toBe(true)
+      expect(isAxiosError(outcome) ? outcome.response?.status : undefined).toBe(429)
+      expect(requests).toBeLessThanOrEqual(3)
+    } finally {
+      client.clear()
+      api.defaults.adapter = originalAdapter
+    }
   })
 })
