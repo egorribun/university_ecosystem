@@ -111,6 +111,7 @@ describe("queryClient ownership and persistence boundaries", () => {
     rotateBrowserSession()
     publishAccount(null)
     store.clear()
+    window.sessionStorage.clear()
   })
 
   afterEach(() => {
@@ -118,6 +119,7 @@ describe("queryClient ownership and persistence boundaries", () => {
     vi.useRealTimers()
     publishAccount(null)
     store.clear()
+    window.sessionStorage.clear()
     resetIoTracking()
   })
 
@@ -347,5 +349,41 @@ describe("queryClient ownership and persistence boundaries", () => {
 
     await expect(idbPersister.restoreClient()).resolves.toBeUndefined()
     expect(io.delCalls).toContain(ownerKey)
+  })
+
+  it("wipes departed account chat replay checkpoints from sessionStorage on sign-out", () => {
+    setQueryCacheIdentity("user-a")
+    window.sessionStorage.setItem(
+      "university.chat.replay.v2:user-a",
+      JSON.stringify({ entries: [["chat-1", 5, "tok-a"]] })
+    )
+    window.sessionStorage.setItem(
+      "university.chat.replay.v2:user-b",
+      JSON.stringify({ entries: [["chat-2", 9, "tok-b"]] })
+    )
+    window.sessionStorage.setItem("unrelated-key", "keep")
+
+    setQueryCacheIdentity(null)
+
+    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
+    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBeNull()
+    expect(window.sessionStorage.getItem("unrelated-key")).toBe("keep")
+  })
+
+  it("wipes other accounts' chat replay checkpoints from sessionStorage while keeping the incoming owner", () => {
+    setQueryCacheIdentity("user-a")
+    const userBValue = JSON.stringify({ entries: [["chat-2", 9, "tok-b"]] })
+    window.sessionStorage.setItem(
+      "university.chat.replay.v2:user-a",
+      JSON.stringify({ entries: [["chat-1", 5, "tok-a"]] })
+    )
+    window.sessionStorage.setItem("university.chat.replay.v2:user-b", userBValue)
+    window.sessionStorage.setItem("unrelated-key", "keep")
+
+    setQueryCacheIdentity("user-b")
+
+    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-a")).toBeNull()
+    expect(window.sessionStorage.getItem("university.chat.replay.v2:user-b")).toBe(userBValue)
+    expect(window.sessionStorage.getItem("unrelated-key")).toBe("keep")
   })
 })

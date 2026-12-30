@@ -13,6 +13,7 @@ import { purgeOfflineDatabase } from "@/db/purge"
 import { logError } from "@/app/logger"
 import {
   clearAccountLocalStorage,
+  clearAccountSessionStorage,
   LEGACY_BOOKMARKS_KEY,
   clearRetiredLocalStorage,
   isStaleLessonNoteKey,
@@ -296,10 +297,12 @@ const retireBrowserQueryState = (refetchLive: boolean) => {
  * before accounts wait for this account to adopt them.
  */
 function wipeOfflineAccountData(incomingOwner: string | null, signingIn: boolean): void {
-  const found = clearAccountLocalStorage(
+  const clearedLocal = clearAccountLocalStorage(
     incomingOwner,
     signingIn ? LEGACY_BOOKMARKS_KEY : undefined
   )
+  const clearedSession = clearAccountSessionStorage(incomingOwner)
+  const found = clearedLocal || clearedSession
   etagCache.clear()
   if (typeof indexedDB === "undefined") return
   const keep = incomingOwner === null ? null : scopedKey(incomingOwner)
