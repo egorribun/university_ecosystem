@@ -64,6 +64,12 @@ def _account_erased() -> Any:
 class ErasedParticipantError(Exception):
     """Raised when a locked direct-chat participant row is already erased."""
 
+    def __init__(self, erased_ids: frozenset[uuid.UUID]) -> None:
+        self.erased_ids = erased_ids
+        super().__init__(
+            "Erased participant(s): " + ", ".join(sorted(str(i) for i in erased_ids))
+        )
+
 
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
 # mutation of this literal is therefore equivalent by construction.
@@ -734,7 +740,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         self,
         participants: list[User],
         *,
-        reject_erased_user_id: uuid.UUID | None = None,
+        reject_erased: bool = False,
     ) -> ChatDTO:
         """
         Create a new chat with the given participants.
@@ -754,12 +760,9 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     .with_for_update(read=True)
                 )
             ).all()
-            erased_ids = {user_id for user_id, is_erased in rows if is_erased}
-            if (
-                reject_erased_user_id is not None
-                and reject_erased_user_id in erased_ids
-            ):
-                raise ErasedParticipantError(str(reject_erased_user_id))
+            erased_ids = frozenset(user_id for user_id, is_erased in rows if is_erased)
+            if reject_erased and erased_ids:
+                raise ErasedParticipantError(erased_ids)
             if not erased_ids:
                 dm_key = dm_key_for(pair_ids[0], pair_ids[1])
         new_chat = Chat(dm_key=dm_key)
@@ -1017,9 +1020,14 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         return max(_rowcount(result), 0)
 
     async def delete_message_attachments(
-        self, message_id: uuid.UUID, *, chat_id: uuid.UUID
+        self,
+        message_id: uuid.UUID,
+        *,
+        chat_id: uuid.UUID,
+        user_id: uuid.UUID | None = None,
     ) -> list[str]:
         """Delete Attachment rows for a message in ``chat_id`` and return URLs."""
+        await self._set_message_rls_user(user_id)
         result = await self.db.execute(
             delete(Attachment)
             .where(
@@ -1225,7 +1233,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         yet covered by the mark BEFORE upserting, so the broadcast gate keeps DM
         semantics (only broadcast when something new became read); (b) upsert the
         receipt to ``read_at``, never moving it backwards; (c) return
-        ``(read_at, affected)``. The WS frame shape is UNCHANGED
+        ``(persisted_read_at, affected)``. The WS frame shape is UNCHANGED
         (``{type:"read", chat_id, user_id, read_at}``).
         """
         await self._set_message_rls_user(user_id)
