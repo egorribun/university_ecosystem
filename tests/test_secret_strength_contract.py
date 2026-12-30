@@ -376,3 +376,50 @@ def test_check_lines_leaves_malformed_or_compound_expansions_unwrapped(
 
     assert checker._extract_expansion_default(expression) is None
     assert checker._check_lines(operational_env) == []
+
+
+@pytest.mark.parametrize(
+    "default_value",
+    [
+        "#",
+        "short#123",
+        "short # padding text that pushes length over twenty four",
+    ],
+)
+def test_check_lines_rejects_hash_inside_weak_expansion_defaults(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    default_value: str,
+) -> None:
+    operational_env = tmp_path / ".env"
+    expansion = "$" + "{VAR:-" + default_value + "}"
+    operational_env.write_text(f"{FIELD_NAME}={expansion}\n", encoding="utf-8")
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == [
+        f"{operational_env}:{FIELD_NAME} uses a weak value"
+    ]
+
+
+def test_check_lines_allows_strong_unquoted_secret_with_embedded_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    operational_env = tmp_path / ".env"
+    strong_unquoted = f"{secrets.token_urlsafe(16)}#xyz"
+    operational_env.write_text(
+        f"{FIELD_NAME}={strong_unquoted}\n{FIELD_NAME}=# comment\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == []
+
+    trailing_comment = tmp_path / "comment.env"
+    expansion = "$" + "{VAR:-short} # trailing comment text"
+    trailing_comment.write_text(f"{FIELD_NAME}={expansion}\n", encoding="utf-8")
+    assert checker._check_lines(trailing_comment) == [
+        f"{trailing_comment}:{FIELD_NAME} uses a weak value"
+    ]
