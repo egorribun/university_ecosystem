@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"crypto/rsa"
 	"net/http"
 	"net/http/httptest"
@@ -55,7 +54,7 @@ func TestNewJWTMiddlewareWithConfigAndIssuerRejectsInvalidSettings(t *testing.T)
 func TestValidate_RejectsMissingAndForeignIssuer(t *testing.T) {
 	privateKey, publicPEM := rsaTestKeys(t)
 	middleware := NewJWTMiddlewareWithConfig(testSecret, publicPEM, newUnrevokedRedisClient(t), DefaultL1CacheConfig())
-	router := createTestRouter(middleware.Validate(context.Background()))
+	router := createTestRouter(middleware.Validate())
 
 	for _, testCase := range []struct {
 		name   string
@@ -90,7 +89,7 @@ func TestValidate_AcceptsOldAndNewRSAKeysWithConfiguredIssuer(t *testing.T) {
 		"old": &oldPrivateKey.PublicKey,
 		"new": &newPrivateKey.PublicKey,
 	})
-	router := createTestRouter(middleware.Validate(context.Background()))
+	router := createTestRouter(middleware.Validate())
 
 	for _, testCase := range []struct {
 		kid        string
@@ -117,7 +116,7 @@ func TestOptional_IssuerNegativeControlsRemainUnauthenticated(t *testing.T) {
 	middleware := NewJWTMiddlewareWithConfig(testSecret, publicPEM, newUnrevokedRedisClient(t), DefaultL1CacheConfig())
 	var authenticated bool
 	router := gin.New()
-	router.GET("/test", middleware.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Optional(), func(c *gin.Context) {
 		_, authenticated = c.Get("user_id")
 		c.Status(http.StatusOK)
 	})

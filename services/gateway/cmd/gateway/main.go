@@ -80,8 +80,8 @@ var (
 	redisReconnectPolicy = middleware.DefaultReconnectPolicy
 	// bodyReadPolicy sets the per-request body deadline; tests shorten it.
 	bodyReadPolicy          = middleware.DefaultBodyReadPolicy
-	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
-		return jwtMiddleware.Optional(ctx)
+	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware) gin.HandlerFunc {
+		return jwtMiddleware.Optional()
 	}
 	newOTLPTraceExporterFunc = func(ctx context.Context, opts ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
 		return otlptracegrpc.New(ctx, opts...)
@@ -204,11 +204,11 @@ func callNewRevocationRedisClient(ctx context.Context, urlStr string) (*redis.Cl
 	return fn(ctx, urlStr)
 }
 
-func callOptionalAuthHandler(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
+func callOptionalAuthHandler(jwtMiddleware *middleware.JWTMiddleware) gin.HandlerFunc {
 	hooksMu.RLock()
 	fn := optionalAuthHandlerFunc
 	hooksMu.RUnlock()
-	return fn(jwtMiddleware, ctx)
+	return fn(jwtMiddleware)
 }
 
 func callNewOTLPTraceExporter(ctx context.Context, opts ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
@@ -901,8 +901,8 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	reportCutOffAnswers(wsProxy, logger, "WS Hub Proxy answer cut off")
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
-	validateAuthFn := jwtMiddleware.Validate(ctx)
-	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
+	validateAuthFn := jwtMiddleware.Validate()
+	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware)
 	authenticatedRateLimitFn := rateLimiter.AuthenticatedMiddleware(ctx)
 	wsPathProxyFn := func(c *gin.Context) {
 		// Gin does not permit a static /ws/ticket route beside /ws/*path. Keep

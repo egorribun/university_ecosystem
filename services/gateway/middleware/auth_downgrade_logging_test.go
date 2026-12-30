@@ -24,8 +24,8 @@ func TestJWTAlgorithmWarningsOmitRequestMetadata(t *testing.T) {
 		status     int
 		message    string
 	}{
-		{"required", m.Validate(t.Context()), http.StatusUnauthorized, "algorithm downgrade attempt rejected"},
-		{"optional", m.Optional(t.Context()), http.StatusOK, "algorithm downgrade attempt rejected (optional)"},
+		{"required", m.Validate(), http.StatusUnauthorized, "algorithm downgrade attempt rejected"},
+		{"optional", m.Optional(), http.StatusOK, "algorithm downgrade attempt rejected (optional)"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			var logs bytes.Buffer

@@ -288,7 +288,7 @@ func TestPanicBeforeTheAnswerIsA500AndTheNextRequestWorks(t *testing.T) {
 	output, logger := captureProcessLogs(t)
 	hooksMu.Lock()
 	previous := optionalAuthHandlerFunc
-	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware, context.Context) gin.HandlerFunc {
+	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			if c.Query("fail") != "" {
 				panic(fmt.Sprintf("auth failed for %s %v", c.Request.URL, c.Request.Header))
@@ -476,7 +476,7 @@ func TestSentryEventOfAStringPanicHasItsStackAndRoute(t *testing.T) {
 	_, logger := captureProcessLogs(t)
 	hooksMu.Lock()
 	previous := optionalAuthHandlerFunc
-	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware, context.Context) gin.HandlerFunc {
+	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			panic(fmt.Sprintf("auth failed for %s %v", c.Request.URL, c.Request.Header))
 		}

@@ -382,7 +382,7 @@ func TestOptional_DowngradeAndServiceUnavailable(t *testing.T) {
 	hsToken := createValidToken(testSecret, claims)
 
 	router := gin.New()
-	router.GET("/test", middleware.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Optional(), func(c *gin.Context) {
 		_, exists := c.Get("user_id")
 		c.JSON(http.StatusOK, gin.H{"authenticated": exists})
 	})
@@ -410,7 +410,7 @@ func TestOptional_DowngradeAndServiceUnavailable(t *testing.T) {
 	middleware.l1cache.Purge()
 
 	router2 := gin.New()
-	router2.GET("/test", middleware.Optional(context.Background()), func(c *gin.Context) {
+	router2.GET("/test", middleware.Optional(), func(c *gin.Context) {
 		_, exists := c.Get("user_id")
 		c.JSON(http.StatusOK, gin.H{"authenticated": exists})
 	})
@@ -425,7 +425,7 @@ func TestOptional_DowngradeAndServiceUnavailable(t *testing.T) {
 
 	// 3. Validate fails secure (returns 503 Service Unavailable)
 	router3 := gin.New()
-	router3.GET("/test", middleware.Validate(context.Background()), func(c *gin.Context) {
+	router3.GET("/test", middleware.Validate(), func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 

@@ -280,7 +280,7 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
-		router.Use(m.Validate(context.Background()))
+		router.Use(m.Validate())
 		router.GET("/test", func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
@@ -318,7 +318,7 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
-		router.Use(m.Validate(context.Background()))
+		router.Use(m.Validate())
 		router.GET("/test", func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
@@ -368,7 +368,7 @@ func TestValidate_Optional_Gin(t *testing.T) {
 
 		m := NewJWTMiddlewareWithConfig("secret", "", rClient, DefaultL1CacheConfig())
 		router := gin.New()
-		router.Use(m.Optional(context.Background()))
+		router.Use(m.Optional())
 		router.GET("/test", func(c *gin.Context) {
 			userID, _ := c.Get("user_id")
 			c.JSON(http.StatusOK, gin.H{"user_id": userID})

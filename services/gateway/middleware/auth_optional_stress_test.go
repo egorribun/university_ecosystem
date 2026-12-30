@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,7 +16,7 @@ import (
 
 func createOptionalTestRouter(m *JWTMiddleware, capturedState *map[string]interface{}) *gin.Engine {
 	router := gin.New()
-	router.GET("/optional-test", m.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/optional-test", m.Optional(), func(c *gin.Context) {
 		state := make(map[string]interface{})
 		if val, exists := c.Get("user_id"); exists {
 			state["user_id"] = val

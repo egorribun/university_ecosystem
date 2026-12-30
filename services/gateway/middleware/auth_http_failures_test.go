@@ -102,7 +102,7 @@ func TestValidate_MalformedTokenHeader(t *testing.T) {
 	m := NewJWTMiddlewareWithConfig(testSecret, pubPEM, nil, DefaultL1CacheConfig())
 
 	router := gin.New()
-	router.GET("/test", m.Validate(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Validate(), func(c *gin.Context) {
 		c.Status(http.StatusOK)
 	})
 
@@ -121,7 +121,7 @@ func TestOptional_MalformedAndDowngrade(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	t.Run("malformed header optional", func(t *testing.T) {
 		rec := httptest.NewRecorder()

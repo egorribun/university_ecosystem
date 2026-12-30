@@ -972,7 +972,8 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 //   - Validate() (failSecure=true)  → 503 Service Unavailable
 //   - Optional() (failSecure=false) → continue as unauthenticated (not as authenticated)
 func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bool, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	// A client that gives up its request must not count as a Redis failure.
+	reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 50*time.Millisecond)
 	defer cancel()
 
 	start := time.Now()
@@ -1203,7 +1204,7 @@ func (m *JWTMiddleware) hmacVerificationKey() (interface{}, error) {
 }
 
 // Validate returns a Gin middleware that validates JWT tokens.
-func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint:gocognit,cyclop // JWT validation is inherently complex
+func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop // JWT validation is inherently complex
 	return func(c *gin.Context) {
 		// 1. Try to get token from cookie (BFF pattern)
 		tokenString, err := c.Cookie(AccessTokenCookieName)
@@ -1234,7 +1235,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			}
 			if alg != "RS256" {
 				// Structured logging for SOC/SIEM algorithm downgrade detection.
-				slog.WarnContext(ctx, "algorithm downgrade attempt rejected",
+				slog.WarnContext(c.Request.Context(), "algorithm downgrade attempt rejected",
 					"event", "jwt_alg_downgrade")
 				AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token algorithm", "https://api.university.edu/probs/invalid-token")
 				return
@@ -1283,7 +1284,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 		}
 
 		// Edge-level Session Revocation Check with L1 Cache (fail-secure)
-		isValid, shouldDeny, err := m.verifySession(ctx, claims.ID, true)
+		isValid, shouldDeny, err := m.verifySession(c.Request.Context(), claims.ID, true)
 		if err != nil {
 			// Log error rather than swallowing.
 			// Handled by shouldDeny logic below if failSecure=true.
@@ -1325,7 +1326,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 }
 
 // Optional returns a middleware that extracts JWT claims but doesn't require auth.
-func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint:gocognit,cyclop // mirrors Validate complexity
+func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop // mirrors Validate complexity
 	return func(c *gin.Context) {
 		tenantID := ""
 
@@ -1353,7 +1354,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			if algErr != nil || alg != "RS256" {
 				// Malformed header or downgrade attempt — treat as unauthenticated.
 				if algErr == nil {
-					slog.WarnContext(ctx, "algorithm downgrade attempt rejected (optional)",
+					slog.WarnContext(c.Request.Context(), "algorithm downgrade attempt rejected (optional)",
 						"event", "jwt_alg_downgrade")
 				}
 				c.Next()
@@ -1403,7 +1404,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 		// refuses a request: unless the session is confirmed, because it is
 		// revoked or the store cannot be asked, the request continues anonymous.
 		// The backend checks revocation again and fails closed there.
-		isValid, _, err := verifySessionFunc(m, ctx, claims.ID, false)
+		isValid, _, err := verifySessionFunc(m, c.Request.Context(), claims.ID, false)
 		if err != nil || !isValid {
 			c.Next()
 			return

@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -47,7 +46,7 @@ func TestValidate_JWTIssuerNormalizationMatchesPythonForRealTokens(t *testing.T)
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
 			middleware := NewJWTMiddlewareWithConfigAndIssuer(testSecret, publicPEM, newUnrevokedRedisClient(t), DefaultL1CacheConfig(), DefaultJWTAudience, testCase.configured)
-			router := createTestRouter(middleware.Validate(context.Background()))
+			router := createTestRouter(middleware.Validate())
 			token := jwt.NewWithClaims(jwt.SigningMethodRS256, issuerTestClaims(testCase.canonicalClaim, "normalized-"+testCase.name))
 			tokenString, err := token.SignedString(privateKey)
 			require.NoError(t, err)

@@ -1,7 +1,6 @@
 package middleware_test
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
@@ -62,7 +61,7 @@ func identityBoundaryToken(t *testing.T, subject, tokenID string) string {
 func TestValidate_RejectsWhitespaceOnlySubject(t *testing.T) {
 	middleware := newIdentityBoundaryMiddleware(t)
 	router := gin.New()
-	router.GET("/test", middleware.Validate(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Validate(), func(c *gin.Context) {
 		c.Status(http.StatusNoContent)
 	})
 
@@ -85,7 +84,7 @@ func TestOptional_DoesNotSignBlankSubjectOrTamperedTokenForBackend(t *testing.T)
 	proxy := httputil.NewSingleHostReverseProxy(target)
 	middleware := newIdentityBoundaryMiddleware(t)
 	router := gin.New()
-	router.GET("/test", middleware.Optional(context.Background()), handlers.ProxyHandler(proxy, []byte("synthetic-internal-hmac-key")))
+	router.GET("/test", middleware.Optional(), handlers.ProxyHandler(proxy, []byte("synthetic-internal-hmac-key")))
 
 	validToken := identityBoundaryToken(t, "synthetic-user", "tampered-signature-optional")
 	parts := strings.Split(validToken, ".")
@@ -155,7 +154,7 @@ func TestOptional_ProxyHandler_Integration(t *testing.T) {
 	proxy := httputil.NewSingleHostReverseProxy(targetURL)
 
 	router := gin.New()
-	router.GET("/proxy-test", m.Optional(context.Background()), handlers.ProxyHandler(proxy, internalSecret))
+	router.GET("/proxy-test", m.Optional(), handlers.ProxyHandler(proxy, internalSecret))
 
 	t.Run("token only sets X-Tenant-ID and HMAC signature downstream", func(t *testing.T) {
 		forwardedHeaders = nil
