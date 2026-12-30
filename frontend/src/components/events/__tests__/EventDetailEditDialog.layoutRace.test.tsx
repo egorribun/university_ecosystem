@@ -96,13 +96,14 @@ describe("EventDetailEditDialog upload settlement across closing commit", () => 
 
   it("resets savingRef during layout commit and ignores a stale upload resolution with an unaborted signal", async () => {
     let resolveFirstUpload!: (url: string) => void
-    mocks.uploadEventImage.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          resolveFirstUpload = resolve
-        })
-    )
-    mocks.patch.mockImplementationOnce(() => new Promise(() => undefined))
+    mocks.uploadEventImage
+      .mockImplementationOnce(
+        () =>
+          new Promise<string>((resolve) => {
+            resolveFirstUpload = resolve
+          })
+      )
+      .mockImplementationOnce(() => new Promise<string>(() => undefined))
 
     function LayoutSaveTrigger({ active, signal }: { active: boolean; signal: AbortSignal }) {
       useLayoutEffect(() => {
@@ -123,22 +124,16 @@ describe("EventDetailEditDialog upload settlement across closing commit", () => 
     })
     expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
 
+    // Invoke onSave in the same layout commit as open={false} before passive effects run.
     act(() => {
       rerender(
         <QueryClientProvider client={client}>
           <EventDetailEditDialog {...props} open={false} />
-        </QueryClientProvider>
-      )
-    })
-    act(() => {
-      rerender(
-        <QueryClientProvider client={client}>
-          <EventDetailEditDialog {...props} open />
           <LayoutSaveTrigger active signal={secondController.signal} />
         </QueryClientProvider>
       )
     })
-    expect(mocks.patch).toHaveBeenCalledTimes(1)
+    expect(mocks.uploadEventImage).toHaveBeenCalledTimes(2)
     expect(firstController.signal.aborted).toBe(false)
 
     await act(async () => {
@@ -146,7 +141,7 @@ describe("EventDetailEditDialog upload settlement across closing commit", () => 
       for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
 
-    expect(mocks.patch).toHaveBeenCalledTimes(1)
+    expect(mocks.patch).not.toHaveBeenCalled()
     expect(props.onSuccess).not.toHaveBeenCalled()
   })
 
