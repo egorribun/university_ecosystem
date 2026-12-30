@@ -2880,6 +2880,9 @@ def test_nightly_chaos_starts_only_its_declared_compose_dependency_closure() -> 
         "postgres-roles-init",
         "postgres-databases-init",
         "minio",
+        # The backend is healthy only when its authorization service answers.
+        "spicedb",
+        "spicedb-migrate",
     }
     closure: set[str] = set()
     pending = list(roots)
