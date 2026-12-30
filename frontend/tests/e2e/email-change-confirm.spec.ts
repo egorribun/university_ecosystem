@@ -19,6 +19,7 @@ const COPY = {
       "The link has no token. Open the link from the email again, or request a new one in Settings → Security.",
     hint: "Request a new link in Settings → Security.",
     toSecurity: "Security settings",
+    signIn: "Sign in",
     serverReason: "The email confirmation link is invalid or has expired",
   },
   ru: {
@@ -31,6 +32,7 @@ const COPY = {
       "В ссылке нет токена. Откройте ссылку из письма ещё раз или запросите новую в разделе «Настройки» → «Безопасность».",
     hint: "Запросите новую ссылку в разделе «Настройки» → «Безопасность».",
     toSecurity: "Настройки безопасности",
+    signIn: "Войти",
     serverReason: "Ссылка для подтверждения email недействительна или устарела",
   },
 } as const
@@ -76,10 +78,8 @@ for (const language of ["en", "ru"] as const) {
       await expect(page.getByRole("heading", { level: 1, name: copy.title })).toBeVisible()
       await expect(page.getByText(copy.successTitle)).toBeVisible()
       await expect(page.getByRole("status").filter({ hasText: copy.success })).toBeVisible()
-      await expect(page.getByRole("link", { name: copy.toSecurity })).toHaveAttribute(
-        "href",
-        /\/settings\?tab=security$/u
-      )
+      await expect(page.getByRole("link", { name: copy.toSecurity })).toHaveCount(0)
+      await expect(page.getByRole("button", { name: copy.signIn })).toBeVisible()
       expect(confirmRequests).toEqual([{ token: "mailed-token-123" }])
       // The one-time token must not stay in the URL, history or a bookmark.
       await expect(page).toHaveURL(/\/settings\/email-confirm$/u)
