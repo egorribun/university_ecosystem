@@ -52,7 +52,6 @@ function Harness(): ReactNode {
     submitError: undefined,
     onSubmit: vi.fn(),
     pendingMfa: null,
-    savedEmail: "",
   } as FormStub
   return <LoginCredentialForm form={form} />
 }

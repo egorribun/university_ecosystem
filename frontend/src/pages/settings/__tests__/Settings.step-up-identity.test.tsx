@@ -139,7 +139,6 @@ function AuthHarness() {
         pendingMfa,
         loading: false,
         authOperation: busy,
-        resetEtagCache: noop,
       }}
     >
       <button type="button" onClick={() => setExternalBusy(true)}>

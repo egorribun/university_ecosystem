@@ -51,7 +51,6 @@ interface AuthContextActions {
   submitMfaChallenge: AuthContextType["submitMfaChallenge"]
   requireMfa: AuthContextType["requireMfa"]
   endExpiredSession: AuthContextType["endExpiredSession"]
-  resetEtagCache: typeof resetEtagCache
   authOperation: boolean
 }
 
@@ -67,7 +66,6 @@ export const AuthContext = createContext<AuthContextActions>({
   submitMfaChallenge: async () => false,
   requireMfa: async () => null,
   endExpiredSession: () => {},
-  resetEtagCache,
   authOperation: false,
 } as AuthContextActions)
 
@@ -193,7 +191,6 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const value = useMemo(
     () => ({
       ...actionsValue,
-      resetEtagCache,
       authOperation,
       user: committedUser,
       loading: profileLoading,

@@ -209,7 +209,6 @@ export function useLoginForm() {
   return {
     // Form instance
     form,
-    savedEmail, // Exposed for default value logic if needed elsewhere
     // State
     caps,
     setCaps,

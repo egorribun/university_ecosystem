@@ -188,7 +188,6 @@ function makeAuthValue(
     submitMfaChallenge: vi.fn().mockResolvedValue(true),
     requireMfa: vi.fn().mockResolvedValue(null),
     endExpiredSession: vi.fn(),
-    resetEtagCache: vi.fn(),
     authOperation: false,
     ...overrides,
   }

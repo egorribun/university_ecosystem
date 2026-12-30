@@ -66,7 +66,6 @@ function Harness({
       await rhf.handleSubmit(onValid)(event)
     },
     pendingMfa: null,
-    savedEmail: "",
   }
   return <LoginCredentialForm form={form} />
 }

@@ -126,7 +126,6 @@ function LogoutAuthProvider({ children }: PropsWithChildren) {
         setUser,
         refresh: actions.refresh,
         pendingMfa,
-        resetEtagCache,
       }}
     >
       {children}
