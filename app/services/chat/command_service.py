@@ -1523,10 +1523,14 @@ class ChatMaintenanceService:
 
             others = [p for p in snapshot.participant_ids if p != target_user_id]
             # The roster is locked: whoever leaves or adds at the same moment
-            # waits, then sees what this transaction did.
-            last_member = target_user_id in snapshot.participant_ids and not (
-                others and await self.repository.any_account_not_erased(others)
+            # waits, then sees what this transaction did. One query determines
+            # whether any non-erased peer remains and who inherits ownership.
+            heir = (
+                await self.repository.select_group_heir(chat_id, target_user_id)
+                if target_user_id in snapshot.participant_ids and others
+                else None
             )
+            last_member = target_user_id in snapshot.participant_ids and heir is None
             if last_member:
                 await delete_locked_chat(
                     self.repository,
@@ -1544,13 +1548,11 @@ class ChatMaintenanceService:
                 await self.repository.delete_chat_notifications_for_user(
                     chat_id, target_user_id
                 )
-            if affected and not last_member and snapshot.created_by == target_user_id:
+            if affected and heir is not None and snapshot.created_by == target_user_id:
                 # The owner left: hand the group to the member who joined first
                 # (ties go to the oldest account), so someone can still remove
                 # members. The roster is still locked from the snapshot above.
-                heir = await self.repository.select_group_heir(chat_id, target_user_id)
-                if heir is not None:
-                    await self.repository.set_group_owner(chat_id, heir)
+                await self.repository.set_group_owner(chat_id, heir)
             if affected:
                 removal_event_id = _generate_uuid7()
                 self.repository.add(

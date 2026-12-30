@@ -7,6 +7,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 RUST_EXT_LIB = ROOT / "native" / "rust_ext" / "src" / "lib.rs"
+RUST_EXT_FUZZ_SCHEDULE = (
+    ROOT / "native" / "rust_ext" / "fuzz" / "fuzz_targets" / "fuzz_schedule_item.rs"
+)
 
 
 def _read_lib_source() -> str:
@@ -67,3 +70,15 @@ def test_bounded_extraction_replaces_two_step_sequence_len_checks() -> None:
     detect_start = prod_source.index("fn detect_conflicts_py(")
     detect_body = prod_source[detect_start : prod_source.index("\n}\n", detect_start)]
     assert "existing.len() > MAX_CONFLICT_ITEMS" not in detect_body
+
+
+def test_check_conflict_proto_is_test_only_and_fuzz_uses_detect_conflicts() -> None:
+    """Fuzzing must call the public detect_conflicts API for symmetry checks."""
+    source = _read_lib_source()
+    fuzz_source = RUST_EXT_FUZZ_SCHEDULE.read_text(encoding="utf-8")
+
+    assert "pub fn check_conflict_proto" not in source
+    assert re.search(r"#\[cfg\(test\)\]\s+fn check_conflict_proto\b", source)
+    assert "check_conflict_proto" not in fuzz_source
+    assert len(re.findall(r"\bdetect_conflicts\(", fuzz_source)) >= 2
+    assert "assert_eq!(forward, reverse);" in fuzz_source

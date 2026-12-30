@@ -4,7 +4,7 @@ This module writes three relations defined in ``schema.zed`` best effort on the
 backend request path after the domain commit:
 
 - ``event#creator`` by the event service after ``create_event`` commits.
-- ``event#attendee`` by the attendance service after register/unregister commits.
+- ``event#attendee`` by EventService after register/unregister commits.
 - ``group#participant`` by the registration/create handlers and profile service
   after a ``group_id`` change commits (see ``sync_group_participant``).
 
@@ -158,7 +158,10 @@ def _relationship_update(
 
 
 class EventRelationshipWriter:
-    """Writes event creator/attendee relations through an open async channel."""
+    """Writes event creator/attendee and group participant relations.
+
+    Sends updates through an open async channel.
+    """
 
     def __init__(self, channel: grpc.aio.Channel) -> None:
         self._channel = channel

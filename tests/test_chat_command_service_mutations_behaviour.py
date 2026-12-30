@@ -444,7 +444,7 @@ async def test_remove_participant_deletes_when_others_erased() -> None:
             participant_ids=(leaving_user.id, erased_id),
         )
     )
-    uow.chats.any_account_not_erased = AsyncMock(return_value=False)
+    uow.chats.select_group_heir = AsyncMock(return_value=None)
     uow.chats.get_messages = AsyncMock(
         return_value=(
             [
@@ -462,7 +462,7 @@ async def test_remove_participant_deletes_when_others_erased() -> None:
     with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub):
         await service.remove_participant(chat_id, leaving_user, leaving_user.id, "en")
 
-    uow.chats.any_account_not_erased.assert_awaited_once_with([erased_id])
+    uow.chats.any_account_not_erased.assert_not_awaited()
     uow.chats.remove_participant.assert_not_awaited()
     uow.chats.get_messages.assert_awaited_once_with(
         chat_id,
@@ -476,7 +476,7 @@ async def test_remove_participant_deletes_when_others_erased() -> None:
     )
     uow.flush.assert_awaited_once()
     uow.chats.delete_chat.assert_awaited_once_with(chat_id)
-    uow.chats.select_group_heir.assert_not_awaited()
+    uow.chats.select_group_heir.assert_awaited_once_with(chat_id, leaving_user.id)
     uow.chats.set_group_owner.assert_not_awaited()
     uow.commit.assert_awaited_once()
     uow.rollback.assert_not_awaited()
@@ -541,6 +541,7 @@ async def test_remove_participant_solo_member_deletes_group() -> None:
         await service.remove_participant(chat_id, owner, owner.id, "en")
 
     uow.chats.any_account_not_erased.assert_not_awaited()
+    uow.chats.select_group_heir.assert_not_awaited()
     uow.chats.remove_participant.assert_not_awaited()
     uow.chats.delete_chat.assert_awaited_once_with(chat_id)
     stored = [item.args[0] for item in uow.chats.add.call_args_list]
@@ -576,13 +577,15 @@ async def test_remove_participant_keeps_group_with_live_peer() -> None:
             participant_ids=(owner.id, other_id),
         )
     )
-    uow.chats.any_account_not_erased = AsyncMock(return_value=True)
+    uow.chats.select_group_heir = AsyncMock(return_value=other_id)
     service = ChatMaintenanceService(uow, MagicMock())
 
     with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()):
         await service.remove_participant(chat_id, owner, owner.id, "en")
 
-    uow.chats.any_account_not_erased.assert_awaited_once_with([other_id])
+    uow.chats.any_account_not_erased.assert_not_awaited()
+    uow.chats.select_group_heir.assert_awaited_once_with(chat_id, owner.id)
+    uow.chats.set_group_owner.assert_awaited_once_with(chat_id, other_id)
     uow.chats.delete_chat.assert_not_awaited()
     uow.chats.remove_participant.assert_awaited_once_with(chat_id, owner.id)
 
@@ -608,6 +611,8 @@ async def test_remove_participant_absent_target_keeps_group() -> None:
     with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", invalidate_hub):
         await service.remove_participant(chat_id, owner, absent_id, "en")
 
+    uow.chats.any_account_not_erased.assert_not_awaited()
+    uow.chats.select_group_heir.assert_not_awaited()
     uow.chats.delete_chat.assert_not_awaited()
     uow.chats.remove_participant.assert_awaited_once_with(chat_id, absent_id)
     uow.chats.add.assert_not_called()

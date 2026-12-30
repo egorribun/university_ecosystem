@@ -147,11 +147,10 @@ async def delete_groups_left_by_erased_account(
         if snapshot is None or user_id not in snapshot.participant_ids:
             continue
         others = [member for member in snapshot.participant_ids if member != user_id]
-        if others and await repository.any_account_not_erased(others):
+        heir = await repository.select_group_heir(chat_id, user_id) if others else None
+        if heir is not None:
             if snapshot.created_by == user_id:
-                heir = await repository.select_group_heir(chat_id, user_id)
-                if heir is not None:
-                    await repository.set_group_owner(chat_id, heir)
+                await repository.set_group_owner(chat_id, heir)
             continue
         await delete_locked_chat(
             repository,
