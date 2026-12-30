@@ -13,8 +13,9 @@ import { SCHEDULE_CHECK_FRESH_MS, useNotifications } from "../useNotifications"
 import { navigateAfterNotificationRead } from "@/components/feedback/NotificationsBell"
 import type { NotificationEntry, NotificationsListResult } from "@/api/notifications"
 
-const { generatedCheckSchedule, logWarning } = vi.hoisted(() => ({
+const { generatedCheckSchedule, generatedListNotifications, logWarning } = vi.hoisted(() => ({
   generatedCheckSchedule: vi.fn(),
+  generatedListNotifications: vi.fn(),
   logWarning: vi.fn(),
 }))
 
@@ -22,6 +23,7 @@ vi.mock("@/app/logger", () => ({ logWarning }))
 vi.mock("@/api/generated", async (importOriginal) => ({
   ...(await importOriginal<_MockedModuleType1>()),
   checkScheduleAndGenerateApiV1NotificationsCheckSchedulePost: generatedCheckSchedule,
+  listNotificationsApiV1NotificationsGet: generatedListNotifications,
 }))
 
 /**
@@ -499,6 +501,34 @@ describe("useNotifications — list query", () => {
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.data).toEqual([])
     expect(result.current.unreadCount).toBe(0)
+  })
+
+  it("forwards TanStack Query's AbortSignal through fetchNotificationsList to the SDK", async () => {
+    const { fetchNotificationsList: realFetchNotificationsList } =
+      await vi.importActual<_MockedModuleType2>("@/api/notifications")
+    let receivedSignal: AbortSignal | undefined
+    let resolveList: ((value: { data: NotificationsListResult }) => void) | undefined
+    generatedListNotifications.mockImplementationOnce((options?: { signal?: AbortSignal }) => {
+      receivedSignal = options?.signal
+      return new Promise((resolve) => {
+        resolveList = resolve
+      })
+    })
+    vi.mocked(fetchNotificationsList).mockImplementationOnce(realFetchNotificationsList)
+
+    const { qc, unmount } = setup()
+    try {
+      await waitFor(() => expect(generatedListNotifications).toHaveBeenCalledTimes(1))
+
+      expect(receivedSignal).toBeInstanceOf(AbortSignal)
+      expect(receivedSignal?.aborted).toBe(false)
+
+      await qc.cancelQueries({ queryKey: ["notifications", "list"] })
+      expect(receivedSignal?.aborted).toBe(true)
+    } finally {
+      resolveList?.({ data: listResult([]) })
+      unmount()
+    }
   })
 })
 
@@ -1111,7 +1141,10 @@ describe("useNotifications — fetchMore", () => {
     expect(result.current.hasMore).toBe(false)
     expect(result.current.unreadCount).toBe(0)
     expect(result.current.nextCursor).toBeNull()
-    expect(fetchNotificationsList).toHaveBeenLastCalledWith({ cursor: "c1" })
+    expect(fetchNotificationsList).toHaveBeenLastCalledWith(
+      { cursor: "c1" },
+      expect.any(AbortSignal)
+    )
   })
 
   it("does not load a later page while the first page is missing", async () => {
@@ -1125,7 +1158,10 @@ describe("useNotifications — fetchMore", () => {
       await result.current.fetchMore("seed")
     })
 
-    expect(fetchNotificationsList).not.toHaveBeenCalledWith({ cursor: "seed" })
+    expect(fetchNotificationsList).not.toHaveBeenCalledWith(
+      { cursor: "seed" },
+      expect.any(AbortSignal)
+    )
     expect(result.current.data).toEqual([])
   })
 

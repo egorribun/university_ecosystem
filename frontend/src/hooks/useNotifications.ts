@@ -440,11 +440,11 @@ export function useNotifications() {
   const list = useInfiniteQuery({
     queryKey: NOTIFICATIONS_QUERY_KEY,
     enabled: !bootstrapPending || (ownerId !== null && !gate.blocked),
-    queryFn: async ({ pageParam }) => {
+    queryFn: async ({ pageParam, signal }) => {
       gate.cancelIfBlocked()
       const data = pageParam
-        ? await fetchNotificationsList({ cursor: pageParam })
-        : await fetchNotificationsList()
+        ? await fetchNotificationsList({ cursor: pageParam }, signal)
+        : await fetchNotificationsList(undefined, signal)
       return normalize(data)
     },
     initialPageParam: undefined as string | undefined,
