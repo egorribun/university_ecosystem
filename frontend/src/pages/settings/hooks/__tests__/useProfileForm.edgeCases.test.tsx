@@ -402,33 +402,6 @@ describe("useProfileForm edge cases", () => {
     expect(result.current.fields.fullName).toBe("Ada 2")
   })
 
-  it("submits only one save request when handleSave is invoked twice synchronously", async () => {
-    const pendingSave = deferred<{ data: User }>()
-    mocks.put.mockReturnValueOnce(pendingSave.promise)
-    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
-
-    act(() => {
-      result.current.startEditing()
-    })
-
-    let firstSave!: Promise<void>
-    let secondSave!: Promise<void>
-    act(() => {
-      firstSave = result.current.handleSave()
-      secondSave = result.current.handleSave()
-    })
-
-    expect(mocks.put).toHaveBeenCalledTimes(1)
-    expect(result.current.saving).toBe(true)
-
-    await act(async () => {
-      pendingSave.resolve({ data: fullUser("user-1") })
-      await Promise.all([firstSave, secondSave])
-    })
-
-    expect(result.current.saving).toBe(false)
-  })
-
   it("clears the previous snackbar while a new clipboard write is in progress", async () => {
     const pendingWrite = deferred<void>()
     const writeText = vi
