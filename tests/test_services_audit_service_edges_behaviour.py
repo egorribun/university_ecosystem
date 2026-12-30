@@ -7,7 +7,7 @@ import json
 import sys
 from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from hashlib import sha256
 from types import SimpleNamespace
 from uuid import UUID
@@ -515,6 +515,31 @@ async def test_record_domain_event_preserves_explicit_created_at() -> None:
                 _p1_head_signature(("order", str(agg_id)), (2, stored_second.hash)),
             )
         }
+
+
+async def test_record_domain_event_non_utc_offset_verifies_after_reload() -> None:
+    service = _p1_service()
+    agg_id = UUID(int=153)
+    offset_time = datetime(2025, 4, 10, 11, 30, tzinfo=timezone(timedelta(hours=3)))
+
+    async with _p1_sqlite_session() as session:
+        await service.record_domain_event(
+            session,
+            event_type="ORDER_PLACED",
+            aggregate_type="order",
+            aggregate_id=agg_id,
+            payload={"quantity": 1},
+            created_at=offset_time,
+        )
+        await session.flush()
+        await session.commit()
+        session.expire_all()
+
+        report = await service.verify_chains(session, "order", str(agg_id))
+        assert report.is_valid is True
+        assert report.broken_chains == 0
+        assert report.chain_failures == ()
+        assert report.head_problems == ()
 
 
 async def test_record_domain_events_batch_with_no_actor_marks_only_healthy() -> None:

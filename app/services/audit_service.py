@@ -1088,6 +1088,8 @@ class SecureAuditService:
         now = created_at or datetime.now(UTC)
         if now.tzinfo is None:
             now = now.replace(tzinfo=UTC)
+        else:
+            now = now.astimezone(UTC)
         now_iso = now.isoformat()
 
         event_metadata: dict[str, Any] = {
