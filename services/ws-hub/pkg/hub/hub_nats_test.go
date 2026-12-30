@@ -960,7 +960,7 @@ func TestRunLoop_SequencedRoomBroadcastEvictsFullClient(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// Stop / HasJWKSCache
+// Stop
 // ---------------------------------------------------------------------------
 
 func TestStop_IsIdempotent(t *testing.T) {
@@ -969,9 +969,4 @@ func TestStop_IsIdempotent(t *testing.T) {
 	assert.True(t, h.stopped.Load(), "first stop closes hub admission")
 	require.NotPanics(t, h.Stop, "second call must be safe under stopOnce")
 	assert.True(t, h.stopped.Load(), "idempotent stop leaves hub stopped")
-}
-
-func TestHasJWKSCache_FalseWithoutSetup(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	assert.False(t, h.HasJWKSCache())
 }

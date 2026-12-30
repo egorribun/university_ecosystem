@@ -137,7 +137,7 @@ func TestSetupHubAndHandlers_ProbesHealth(t *testing.T) {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "/health/ready", nil)
 		require.NoError(t, err)
 		mux.ServeHTTP(rec, req)
-		// Expecting 502/503 because NATS/Redis/JWKS are not initialized/configured
+		// Expecting 502/503 because NATS/Redis are not initialized/configured
 		assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
 		assert.Contains(t, rec.Body.String(), "degraded")
 	})
@@ -437,20 +437,6 @@ func TestRunServer_ShutdownHTTPGetsFreshContextWhenHubStopIsSlow(t *testing.T) {
 	assert.Greater(t, info2.remaining, 5*time.Second)
 }
 
-func TestSetupHub_JWKS(t *testing.T) {
-	cfg := &config.Config{
-		Port:           "8081",
-		BackendURL:     "http://localhost:1",
-		AllowedOrigins: []string{"http://localhost:3000"},
-		JWKSURL:        "http://127.0.0.1:1/jwks",
-	}
-	logger := initLogger()
-	h, err := setupHubWithRevocation(context.Background(), cfg, logger, nil, nil, nil)
-	require.NoError(t, err)
-	assert.NotNil(t, h)
-	assert.True(t, h.HasJWKSCache())
-}
-
 func TestRunServer_Error(t *testing.T) {
 	cfg := &config.Config{Port: "-1"}
 	logger := initLogger()
@@ -510,7 +496,6 @@ func TestSetupHubAndHandlers_ReadinessHealthy(t *testing.T) {
 		Port:           "8081",
 		BackendURL:     "http://localhost:1",
 		AllowedOrigins: []string{"http://localhost:3000"},
-		JWKSURL:        "http://127.0.0.1:1/jwks",
 	}
 	logger := initLogger()
 

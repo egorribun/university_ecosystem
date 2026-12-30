@@ -35,13 +35,11 @@ func resetBootstrapSeams(t *testing.T) {
 	oldNewSpiffe := newSpiffeClientFunc
 	oldCloseRedis := closeRedisFunc
 	oldCloseSpiffe := closeSpiffeClientFunc
-	oldSetupJWKS := setupJWKSFunc
 	oldSubscribe := subscribeNATSFunc
 	oldConfigureSPIFFE := configureAuthSPIFFEFunc
 	oldNATSConnected := healthNATSConnectedFunc
 	oldRedisConfigured := healthRedisConfiguredFunc
 	oldRedisPing := healthRedisPingFunc
-	oldJWKSReady := healthJWKSReadyFunc
 	oldShutdown := shutdownHTTPServerFunc
 	t.Cleanup(func() {
 		initTracerFunc = oldTracer
@@ -53,13 +51,11 @@ func resetBootstrapSeams(t *testing.T) {
 		newSpiffeClientFunc = oldNewSpiffe
 		closeRedisFunc = oldCloseRedis
 		closeSpiffeClientFunc = oldCloseSpiffe
-		setupJWKSFunc = oldSetupJWKS
 		subscribeNATSFunc = oldSubscribe
 		configureAuthSPIFFEFunc = oldConfigureSPIFFE
 		healthNATSConnectedFunc = oldNATSConnected
 		healthRedisConfiguredFunc = oldRedisConfigured
 		healthRedisPingFunc = oldRedisPing
-		healthJWKSReadyFunc = oldJWKSReady
 		shutdownHTTPServerFunc = oldShutdown
 	})
 	initTracerFunc = func(context.Context, *config.Config) (*sdktrace.TracerProvider, error) {
@@ -256,20 +252,14 @@ func TestInitRedis_NeverClosesTheKeptClientAfterPingFailure(t *testing.T) {
 	require.NoError(t, rdb.Close())
 }
 
-func TestSetupHub_CleansUpOnJWKSAndSubscriptionFailures(t *testing.T) {
-	resetBootstrapSeams(t)
-	setupJWKSFunc = func(*hub.Hub, context.Context, string) error { return errors.New("jwks setup failed") }
-	h, err := setupHubWithRevocation(context.Background(), &config.Config{JWKSURL: "http://jwks.test"}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil, nil)
-	assert.Nil(t, h)
-	assert.EqualError(t, err, "jwks setup failed")
-
+func TestSetupHub_CleansUpOnSubscriptionFailure(t *testing.T) {
 	resetBootstrapSeams(t)
 	subscribeNATSFunc = func(*hub.Hub, context.Context) error {
 		return errors.New("subscription failed")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	h, err = setupHubWithRevocation(ctx, &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), &nats.Conn{}, nil, nil)
+	h, err := setupHubWithRevocation(ctx, &config.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), &nats.Conn{}, nil, nil)
 	assert.Nil(t, h)
 	assert.EqualError(t, err, "subscription failed")
 }
@@ -409,7 +399,6 @@ func TestSetupHandlers_ReadinessReadyEncodeFailure(t *testing.T) {
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
 	healthRedisConfiguredFunc = func(*redis.Client) bool { return true }
 	healthRedisPingFunc = func(context.Context, *redis.Client) error { return nil }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 
 	var logBuf bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logBuf, nil))

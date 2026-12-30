@@ -17,7 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
-	"github.com/university-ecosystem/ws-hub/pkg/hub"
 )
 
 func TestAdversarial_ReadinessHandler_StressAndFailureModes(t *testing.T) {
@@ -37,13 +36,10 @@ func TestAdversarial_ReadinessHandler_StressAndFailureModes(t *testing.T) {
 	h := mustNewTestHub(t, nil, logger, nil, &config.Config{}, rdb, revRdb)
 
 	oldNats := healthNATSConnectedFunc
-	oldJWKS := healthJWKSReadyFunc
 	t.Cleanup(func() {
 		healthNATSConnectedFunc = oldNats
-		healthJWKSReadyFunc = oldJWKS
 	})
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 
 	handler := newReadinessHandler(h, logger, nil, rdb, revRdb)
 

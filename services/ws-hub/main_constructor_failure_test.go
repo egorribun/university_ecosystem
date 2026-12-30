@@ -21,17 +21,15 @@ func TestSetupHubRejectsConstructorErrorsBeforeStartingDependents(t *testing.T) 
 			oldAuth := newBackendAuthClientFunc
 			oldHub := newRuntimeHubFunc
 			oldSPIFFE := configureAuthSPIFFEFunc
-			oldJWKS := setupJWKSFunc
 			oldSubscribe := subscribeNATSFunc
 			t.Cleanup(func() {
 				newBackendAuthClientFunc = oldAuth
 				newRuntimeHubFunc = oldHub
 				configureAuthSPIFFEFunc = oldSPIFFE
-				setupJWKSFunc = oldJWKS
 				subscribeNATSFunc = oldSubscribe
 			})
 			ctx := t.Context()
-			cfg := &config.Config{BackendURL: "https://backend.test", JWKSURL: "https://backend.test/jwks"}
+			cfg := &config.Config{BackendURL: "https://backend.test"}
 			rdb, revocationRDB := &redis.Client{}, &redis.Client{}
 			nc := &nats.Conn{}
 			want := errors.New("injected constructor failure")
@@ -62,10 +60,6 @@ func TestSetupHubRejectsConstructorErrorsBeforeStartingDependents(t *testing.T) 
 			configureAuthSPIFFEFunc = func(*hub.InternalAPIAuthClient, *spiffe.Client, string) error {
 				downstreamCalls++
 				return errors.New("unexpected SPIFFE initialization")
-			}
-			setupJWKSFunc = func(*hub.Hub, context.Context, string) error {
-				downstreamCalls++
-				return errors.New("unexpected JWKS initialization")
 			}
 			subscribeNATSFunc = func(*hub.Hub, context.Context) error {
 				downstreamCalls++
