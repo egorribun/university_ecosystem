@@ -3492,6 +3492,7 @@ def test_live_playwright_auth_status_rows_accept_lf_and_crlf(
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=email-mfa-login-accept-private status=200\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=email-otp-register status=600\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=private-check status=200\n",
+        "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-notifications-queue status=403\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=messenger-message-send status=503 url=https://private.invalid/path\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=99\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=600\n",
@@ -3584,22 +3585,22 @@ def test_live_playwright_http_status_deduplicates_and_bounds_records() -> None:
         for status in range(100, 600)
     )
     assert live_stand._live_playwright_http_statuses(output) == [
-        ("desktop", "admin-users", status) for status in range(100, 232)
+        ("desktop", "admin-users", status) for status in range(100, 216)
     ]
 
 
 def test_live_playwright_http_status_discards_rows_after_the_closed_cap() -> None:
     output = "".join(
         f"UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status={status}\n"
-        for status in range(100, 233)
+        for status in range(100, 217)
     )
-    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=233 private-url\n"
+    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=217 private-url\n"
     records = live_stand._live_playwright_http_statuses(output)
-    assert len(records) == 132
+    assert len(records) == 116
     assert records[0] == ("desktop", "admin-users", 100)
-    assert records[-1] == ("desktop", "admin-users", 231)
-    assert ("desktop", "admin-users", 232) not in records
-    assert ("desktop", "admin-users", 233) not in records
+    assert records[-1] == ("desktop", "admin-users", 215)
+    assert ("desktop", "admin-users", 216) not in records
+    assert ("desktop", "admin-users", 217) not in records
 
 
 def test_live_playwright_http_status_retains_retry_after_eight_initial_records() -> (
@@ -3610,7 +3611,7 @@ def test_live_playwright_http_status_retains_retry_after_eight_initial_records()
         for project in ("desktop", "mobile")
         for check in (
             "admin-users",
-            "admin-notifications-queue",
+            "topics-status",
             "messenger-message-send",
             "password-reset-replay",
         )
@@ -3663,7 +3664,7 @@ def test_live_playwright_emits_only_bounded_status_and_retry_metadata(
             + auth_sentinels
             + retry_sentinels
             + rate_limit_sentinel
-            + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-notifications-queue status=403\n"
+            + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=topics-status status=403\n"
             + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-users status="
         ).encode(),
         stderr=(
@@ -3690,7 +3691,7 @@ def test_live_playwright_emits_only_bounded_status_and_retry_metadata(
         "live E2E HTTP project=mobile check=auth-session-cap status=403",
         "live E2E HTTP project=desktop check=auth-logout status=401",
         "live E2E HTTP project=desktop check=auth-session-preflight status=403",
-        "live E2E HTTP project=mobile check=admin-notifications-queue status=403",
+        "live E2E HTTP project=mobile check=topics-status status=403",
         "live E2E retry project=mobile check=auth-logout retry_after_seconds=40 decision=retry remaining_ms=30000",
         "live E2E retry project=mobile check=email-otp-verification-wrong-code retry_after_seconds=2 decision=retry remaining_ms=1200",
         "live E2E retry project=mobile check=email-mfa-enabled-login retry_after_seconds=17 decision=retry remaining_ms=59999",
@@ -4252,7 +4253,7 @@ def test_live_playwright_preserves_control_characters_before_diagnostic_validati
         "b'private\\rUE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=401\\n'"
         "+ b'UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=403\\r'"
         "+ b'UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=500\\n'"
-        "+ b'UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-notifications-queue status=503\\r\\n'"
+        "+ b'UE_LIVE_HTTP_STATUS_V1 project=mobile check=topics-status status=503\\r\\n'"
         "+ b'private\\rUE_LIVE_PAGE_ERROR_V1 project=desktop check=password-reset page=login type=error count=2\\n'"
         "+ b'UE_LIVE_PAGE_ERROR_V1 project=mobile check=password-reset page=reset-password type=type-error count=1\\r\\n'"
         "+ b'UE_LIVE_PROFILE_SAVE_V1 project=mobile status=422 detail=array detail_count=1 detail_msg=true alert_count=0 save_disabled=false route=profile page_error_count=0 page_error=none\\r\\n')"
@@ -4267,7 +4268,7 @@ def test_live_playwright_preserves_control_characters_before_diagnostic_validati
     assert printed.out.splitlines() == [
         "+ " + " ".join(live_stand._live_e2e_command(mode="smoke")),
         _EMPTY_HTTP_OPERATIONS_LINE,
-        "live E2E HTTP project=mobile check=admin-notifications-queue status=503",
+        "live E2E HTTP project=mobile check=topics-status status=503",
         "live E2E page error project=mobile check=password-reset page=reset-password type=type-error count=1",
         "live E2E outcome=passed exit_code=0",
     ]
