@@ -8,7 +8,11 @@ import structlog
 from fastapi import HTTPException
 from structlog.testing import LogCapture
 
-from app.utils.sanitization import sanitize_filename, sanitize_rich_text
+from app.utils.sanitization import (
+    escape_text_angles,
+    sanitize_filename,
+    sanitize_rich_text,
+)
 
 
 @pytest.mark.parametrize(
@@ -199,3 +203,35 @@ def test_sanitize_rich_text_logs_failure_with_module_logger(
             "logger": "app.utils.sanitization",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<!-->List<Q> text", "List<Q> text"),
+        ("<!-->List<B> text", "List<B> text"),
+        ("<!--->List<Q> text", "List<Q> text"),
+        ("<!----!>List<Q> text", "List<Q> text"),
+        ("<!-- note --!>List<Q> text", "List<Q> text"),
+        ("<!---!>List<Q> text", ""),
+        ("<!--a--!-->List<Q> text", "List<Q> text"),
+    ],
+)
+def test_sanitize_rich_text_handles_html5_comment_closers(
+    raw: str, expected: str
+) -> None:
+    assert sanitize_rich_text(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<!-->List<A>", "<!-->List&lt;A>"),
+        ("<!--->List<A>", "<!--->List&lt;A>"),
+        ("<!-- note --!>List<A>", "<!-- note --!>List&lt;A>"),
+    ],
+)
+def test_escape_text_angles_handles_html5_comment_closers(
+    raw: str, expected: str
+) -> None:
+    assert escape_text_angles(raw) == expected
