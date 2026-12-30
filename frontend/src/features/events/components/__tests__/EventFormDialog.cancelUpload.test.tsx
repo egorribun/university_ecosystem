@@ -41,6 +41,7 @@ const mocks = vi.hoisted(() => ({
   createEvent: vi.fn<() => Promise<{ id: string }>>(),
   uploadEventImage:
     vi.fn<(file: File, eventId?: string | number, signal?: AbortSignal) => Promise<string>>(),
+  apiGet: vi.fn<(url: string) => Promise<{ data: Record<string, unknown> }>>(),
   apiPatch:
     vi.fn<
       (
@@ -72,6 +73,7 @@ vi.mock("@/api/events", () => ({
 }))
 vi.mock("@/api/client", () => ({
   default: {
+    get: mocks.apiGet,
     patch: mocks.apiPatch,
   },
 }))
@@ -82,10 +84,15 @@ vi.mock("@/app/logger", () => ({
   logError: mocks.logError,
 }))
 
-import { EventUploadCancelledError } from "@/components/events/EventCreateDialog"
+import { AxiosError, AxiosHeaders } from "axios"
+import {
+  EventImageAttachError,
+  EventUploadCancelledError,
+} from "@/components/events/EventCreateDialog"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { EventFormDialog } from "@/features/events/components/EventFormDialog"
 import { createI18nInstance } from "@/i18n/config"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
 
@@ -298,7 +305,7 @@ async function mountCreateDialog({
   const i18n = createI18nInstance(language)
   const user = userEvent.setup()
 
-  render(
+  const { unmount } = render(
     <I18nextProvider i18n={i18n}>
       <CampusTimezoneProvider timeZone="America/New_York">
         <HarnessContext.Provider value={{ language, onClose, onSuccess }}>
@@ -310,7 +317,7 @@ async function mountCreateDialog({
 
   await screen.findByRole("dialog", { name: COPY[language].createTitle })
 
-  return { history, router, user, onClose, onSuccess }
+  return { history, router, user, onClose, onSuccess, unmount }
 }
 
 async function fillFormAndPickImage(
@@ -337,9 +344,11 @@ describe("EventFormDialog upload cancellation", () => {
     mocks.dialogProps = undefined
     mocks.createEvent.mockReset()
     mocks.uploadEventImage.mockReset()
+    mocks.apiGet.mockReset()
     mocks.apiPatch.mockReset()
     mocks.deleteEvent.mockReset()
     mocks.logError.mockReset()
+    mocks.apiGet.mockResolvedValue({ data: {} })
     mocks.apiPatch.mockResolvedValue({ data: {} })
     mocks.deleteEvent.mockResolvedValue(undefined)
   })
@@ -963,5 +972,270 @@ describe("EventFormDialog upload cancellation", () => {
     } finally {
       window.removeEventListener("unhandledrejection", onUnhandledRejection)
     }
+  })
+
+  it("does not roll back the draft on unmount abort after the session changes while createEvent is pending", async () => {
+    const pendingCreate = createDeferred<{ id: string }>()
+    const createStarted = createDeferred<void>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockImplementationOnce(() => {
+      createStarted.resolve()
+      return pendingCreate.promise
+    })
+
+    const { unmount } = await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await createStarted.promise
+    invalidateSessionEpoch()
+    unmount()
+    controller.abort()
+    pendingCreate.resolve({ id: "evt-session-change" })
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.uploadEventImage).not.toHaveBeenCalled()
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("probes on publish patch abort and rolls back without logging an attach error when the event is not found", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    const requestConfig = { headers: new AxiosHeaders() }
+    const notFoundError = new AxiosError(
+      "Not found",
+      AxiosError.ERR_BAD_REQUEST,
+      requestConfig,
+      undefined,
+      {
+        data: {},
+        status: 404,
+        statusText: "Not Found",
+        headers: {},
+        config: requestConfig,
+      }
+    )
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-patch-abort-404" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-404.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockRejectedValueOnce(notFoundError)
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-patch-abort-404")
+    expect(mocks.deleteEvent).toHaveBeenCalledOnce()
+    expect(mocks.deleteEvent).toHaveBeenCalledWith({
+      path: { event_id: "evt-patch-abort-404" },
+      throwOnError: true,
+    })
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("probes on publish patch abort and refreshes without logging an attach error when the event is already published", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-patch-abort-200" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-200.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockResolvedValueOnce({ data: { id: "evt-patch-abort-200" } })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+
+    await expect(submitPromise).resolves.toBeUndefined()
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-patch-abort-200")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).toHaveBeenCalledOnce()
+  })
+
+  it("does not attach, roll back, or log after the session changes while uploadEventImage is pending", async () => {
+    const pendingUpload = createDeferred<string>()
+    const uploadStarted = createDeferred<void>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-session-during-upload" })
+    mocks.uploadEventImage.mockImplementationOnce(() => {
+      uploadStarted.resolve()
+      return pendingUpload.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await uploadStarted.promise
+    invalidateSessionEpoch()
+    controller.abort()
+    pendingUpload.resolve("https://cdn.example/never.png")
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.apiPatch).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("does not probe, roll back, or log when publish patch fails after the session changes", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-session-during-patch" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-session-patch.png")
+    mocks.apiPatch.mockImplementationOnce(() => {
+      patchStarted.resolve()
+      return pendingPatch.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    invalidateSessionEpoch()
+    pendingPatch.reject(new Error("Patch failed after session change"))
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("throws EventImageAttachError and logs the probe failure when publish patch abort probe returns 500", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    const requestConfig = { headers: new AxiosHeaders() }
+    const serverError = new AxiosError(
+      "Server error",
+      AxiosError.ERR_BAD_RESPONSE,
+      requestConfig,
+      undefined,
+      {
+        data: {},
+        status: 500,
+        statusText: "Internal Server Error",
+        headers: {},
+        config: requestConfig,
+      }
+    )
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-patch-abort-500" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-500.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockRejectedValueOnce(serverError)
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventImageAttachError)
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-patch-abort-500")
+    expect(mocks.logError).toHaveBeenCalledOnce()
+    expect(mocks.logError).toHaveBeenCalledWith(
+      "[EventFormDialog] publish probe failed:",
+      serverError
+    )
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
   })
 })
