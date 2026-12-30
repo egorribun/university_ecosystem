@@ -12,14 +12,17 @@ esac
 # travel only over stdin, never awk variables/argv or process environment.
 write_user() {
     awk -v role="$1" '
+        NR == 1 { sub(/\r$/, ""); value = $0 }
         NR > 1 || length($0) == 0 || /[[:cntrl:]]/ { invalid = 1 }
-        NR == 1 { value = $0 }
         END {
             if (NR != 1 || invalid) exit 1
             gsub(/"/, "\"\"", value)
             printf "\"%s\" \"%s\"\n", role, value
         }
-    ' < "$2"
+    ' < "$2" || {
+        printf 'Invalid secret file for role %s\n' "$1" >&2
+        exit 1
+    }
 }
 {
     write_user ue_app /run/secrets/ue_app_db_password
