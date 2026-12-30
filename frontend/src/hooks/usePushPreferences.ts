@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
-import { useQuery, useQueryClient } from "@tanstack/react-query"
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query"
 import { isAxiosError } from "axios"
 import { deleteSubscription, fetchPushTopics, updatePushTopics } from "@/api/notifications"
 import { logError, logWarning } from "@/app/logger"
@@ -79,6 +79,27 @@ const isUnreachable = (error: unknown) =>
 /** The session answered for another account than the query was keyed by. */
 class PushTopicsAccountChangedError extends Error {}
 
+type BindSeqState = {
+  bindSeq: number
+  latestTopicsBindSeq: number
+}
+
+const bindSeqByClient = new WeakMap<QueryClient, Map<string, BindSeqState>>()
+
+function getBindSeqState(queryClient: QueryClient, scopeKey: string): BindSeqState {
+  let states = bindSeqByClient.get(queryClient)
+  if (!states) {
+    states = new Map<string, BindSeqState>()
+    bindSeqByClient.set(queryClient, states)
+  }
+  let state = states.get(scopeKey)
+  if (!state) {
+    state = { bindSeq: 0, latestTopicsBindSeq: 0 }
+    states.set(scopeKey, state)
+  }
+  return state
+}
+
 export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const { onNotify } = options ?? {}
   const { t } = useTranslation(["notifications"])
@@ -86,11 +107,14 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   // SSR stubs, cache placeholders and hydrating sessions have no identity.
   const confirmedUserId = useAuthStore(getConfirmedUserId)
   const [sessionEpoch, sessionGeneration] = useSessionIdentity()
+  const queryClient = useQueryClient()
+  const bindScopeKey = `${confirmedUserId}:${sessionEpoch}:${sessionGeneration}`
   const pushTopicsQuery = useQuery({
     queryKey: ["notifications", "push-topics", confirmedUserId],
     queryFn: async ({ signal }): Promise<PushTopicsResponse> => {
       const isSessionCurrent = captureSessionEpoch(sessionEpoch)
-      const startedAtBindSeq = subscriptionBindSeqRef.current
+      const bindState = getBindSeqState(queryClient, bindScopeKey)
+      const startedAtBindSeq = bindState.bindSeq
       const response = await fetchPushTopics(signal)
       if (signal.aborted) return response
       // The session answered for whoever is signed in now; never store that
@@ -102,7 +126,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       setPersistedTopics(response.has_preferences ? response.topics : null, {
         userId: confirmedUserId,
       })
-      latestTopicsBindSeqRef.current = Math.max(latestTopicsBindSeqRef.current, startedAtBindSeq)
+      bindState.latestTopicsBindSeq = Math.max(bindState.latestTopicsBindSeq, startedAtBindSeq)
       return response
     },
     enabled: confirmedUserId !== null,
@@ -154,14 +178,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const droppedEndpointRef = useRef<string | undefined>(undefined)
   // Minimum topics dataUpdateCount required before reactive replacement may drop this subscription.
   const minTopicsUpdateCountRef = useRef<number>(0)
-  const subscriptionBindSeqRef = useRef<number>(0)
-  const latestTopicsBindSeqRef = useRef<number>(0)
   const [pushSupported, setPushSupported] = useState(true)
   const [notificationPermission, setNotificationPermission] = useState(readNotificationPermission)
   const [pushBusy, setPushBusy] = useState(false)
   const [pushConnectStatus, setPushConnectStatus] = useState<PushConnectStatus>("idle")
   const [pushInitializing, setPushInitializing] = useState(true)
-  const queryClient = useQueryClient()
   const topicLabels = useMemo(
     () =>
       NOTIFICATION_TOPIC_KEYS.reduce(
@@ -291,7 +312,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       }
       // The endpoint is bound now.
       droppedEndpointRef.current = undefined
-      subscriptionBindSeqRef.current += 1
+      getBindSeqState(queryClient, bindScopeKey).bindSeq += 1
       minTopicsUpdateCountRef.current =
         (queryClient.getQueryState(["notifications", "push-topics", owner])?.dataUpdateCount ?? 0) +
         1
@@ -319,7 +340,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         setPushInitializing(false)
       }
     }
-  }, [confirmedUserId, invalidatePushQueries, notify, queryClient, sessionEpoch, t])
+  }, [bindScopeKey, confirmedUserId, invalidatePushQueries, notify, queryClient, sessionEpoch, t])
 
   const disableNotifications = useCallback(async () => {
     const owner = confirmedUserId
@@ -603,13 +624,14 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     const topicsUpdateCount =
       queryClient.getQueryState(["notifications", "push-topics", confirmedUserId])
         ?.dataUpdateCount ?? 0
+    const bindState = getBindSeqState(queryClient, bindScopeKey)
     if (
       pushBusy ||
       topicsFetching ||
       !pushSubscription ||
       !registeredFingerprints ||
       topicsQueryError ||
-      latestTopicsBindSeqRef.current < subscriptionBindSeqRef.current ||
+      bindState.latestTopicsBindSeq < bindState.bindSeq ||
       topicsUpdateCount < minTopicsUpdateCountRef.current
     ) {
       return
@@ -632,6 +654,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       active = false
     }
   }, [
+    bindScopeKey,
     confirmedUserId,
     pushBusy,
     queryClient,
