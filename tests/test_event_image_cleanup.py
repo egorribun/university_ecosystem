@@ -431,7 +431,7 @@ SEARCHED = frozenset(
     attachments.file_type attachments.filename attachments.url
     audit_chain_heads.aggregate_id audit_chain_heads.aggregate_type
     audit_chain_heads.last_hash audit_chain_heads.signature
-    chats.demo_seed_key chats.name
+    chats.demo_seed_key chats.dm_key chats.name
     data_access_logs.resource_id data_access_logs.signature
     data_access_logs.user_agent
     dead_letter_jobs.error_message dead_letter_jobs.job_type

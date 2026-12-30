@@ -198,7 +198,7 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     // Scroll and finish normal actionability checks before pausing app timers.
     await email.click({ trial: true })
 
-    const feedback = page.getByTestId("profile-save-feedback")
+    const feedback = page.locator("body > .fixed.z-toast")
     const toasts = feedback.getByRole("status").or(feedback.getByRole("alert"))
     // The unmocked clipboard decides the outcome: a copied address is a polite
     // status, and a write the browser refuses is an error alert. Either way the

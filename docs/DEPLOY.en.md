@@ -696,8 +696,9 @@ reconciliation proof, and an explicit rollout applies the new values.
   Downgrade drops the column; stop the upgraded application first.
 - Revision `202612290002` adds the nullable column `chats.dm_key`
   (`varchar`) without rewriting the table and enforces
-  `CHECK (dm_key IS NULL OR chat_type = 'dm')`, added `NOT VALID` and validated
-  in its own step. The partial unique index `uq_chats_dm_key` is built
+  `CHECK (dm_key IS NULL OR chat_type = 'dm')` and
+  `CHECK (length(dm_key) <= 73)`, added `NOT VALID` and validated
+  in their own step. The partial unique index `uq_chats_dm_key` is built
   concurrently, so writes continue, and then a batched backfill under
   `ue_rls_bypass` assigns the key only to the oldest direct chat per pair by
   `(created_at, id)`; existing duplicate direct chats stay unmerged with
@@ -717,7 +718,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   when run directly. Because `uq_chats_dm_key` is already active under
   `READ COMMITTED`, handle or retry `unique_violation` (`23505`) if upgraded
   instances are creating direct chats concurrently. Downgrade drops the index
-  concurrently, then the check constraint and column; stop the upgraded
+  concurrently, then both check constraints and the column; stop the upgraded
   application first.
 - Revision `202612290003` narrows `ck_schedule_weekday_valid` on `schedule` to
   Monday through Saturday. A preflight stops the migration without deleting rows

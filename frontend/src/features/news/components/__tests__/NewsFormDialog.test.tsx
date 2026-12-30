@@ -316,7 +316,7 @@ describe("NewsFormDialog", () => {
     expect(
       await screen.findByText(/Only \.jpg, \.jpeg, \.png and \.webp formats are supported/i)
     ).toBeInTheDocument()
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:valid")
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:valid"))
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(screen.queryByRole("img", { name: /new cover/i })).not.toBeInTheDocument()
   })
@@ -414,7 +414,8 @@ describe("NewsFormDialog", () => {
     await waitFor(() =>
       expect(screen.getByRole("img", { name: /new cover/i })).toHaveAttribute("src", "blob:second")
     )
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:first")
+    // The effect that releases the old URL runs after the new picture is shown.
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:first"))
   })
 
   it("asks the browser to focus the cover input when the cover is the only invalid field on submit", async () => {

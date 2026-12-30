@@ -218,7 +218,7 @@ test("profile editor cancellation and rejected oversized save preserve values be
       rejectedSaveResponse.status(),
       "the database-bound profile field rejects a value beyond its supported size"
     ).toBeGreaterThanOrEqual(400)
-    const profileFeedback = page.getByTestId("profile-save-feedback")
+    const profileFeedback = page.locator("body > .fixed.z-toast")
     try {
       await expect(profileFeedback.getByRole("alert")).toBeVisible()
     } catch (assertionError) {

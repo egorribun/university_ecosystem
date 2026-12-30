@@ -4,7 +4,8 @@ Revision ID: 202612290002
 Revises: 202612290001
 
 Adds the nullable ``chats.dm_key`` (``character varying``) column, a
-``CHECK (dm_key IS NULL OR chat_type = 'dm')`` constraint, the partial unique
+``CHECK (dm_key IS NULL OR chat_type = 'dm')`` constraint, the length bound
+``CHECK (length(dm_key) <= 73)`` (two UUIDs and a colon), the partial unique
 index ``uq_chats_dm_key`` over non-null keys, and a batched backfill that
 assigns canonical pair keys to existing direct chats.
 
@@ -16,11 +17,12 @@ Each phase is repeatable:
   a member of ``ue_rls_bypass``.
 * Phase 1 (transaction, ``lock_timeout = 10s``, ``statement_timeout = 60s``):
   adds ``chats.dm_key`` if absent (metadata-only, no table rewrite), drops any
-  prior ``ck_chats_dm_key``, and adds ``ck_chats_dm_key`` as ``NOT VALID``.
+  prior ``ck_chats_dm_key`` and ``ck_chats_dm_key_max_length``, and adds both as
+  ``NOT VALID``.
   These metadata steps take a brief ``ACCESS EXCLUSIVE`` lock bounded by the
   10 second lock wait.
 * Phase 2 (autocommit, ``lock_timeout = 10s``, ``statement_timeout = 15min``,
-  restored to ``DEFAULT`` in ``finally``): validates ``ck_chats_dm_key`` under
+  restored to ``DEFAULT`` in ``finally``): validates both constraints under
   ``SHARE UPDATE EXCLUSIVE`` (reads and writes continue), drops any prior
   (including invalid) ``uq_chats_dm_key`` concurrently, builds it concurrently
   under ``SHARE UPDATE EXCLUSIVE``, and then fills ``dm_key`` in committed
@@ -39,7 +41,7 @@ key is already held by another row, the candidate row stays ``NULL``.
 
 Downgrade drops ``uq_chats_dm_key`` concurrently outside a transaction (taking
 ``SHARE UPDATE EXCLUSIVE``, with a 10 second lock wait and 15 minute statement
-timeout reset to ``DEFAULT`` in ``finally``), then drops ``ck_chats_dm_key``
+timeout reset to ``DEFAULT`` in ``finally``), then drops both constraints
 and ``chats.dm_key`` inside a transaction (brief ``ACCESS EXCLUSIVE`` lock,
 10 second lock wait, and 60 second statement timeout).
 """
@@ -147,11 +149,21 @@ def upgrade() -> None:
         "ALTER TABLE public.chats ADD CONSTRAINT ck_chats_dm_key "
         "CHECK (dm_key IS NULL OR chat_type = 'dm') NOT VALID"
     )
+    op.execute(
+        "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key_max_length"
+    )
+    op.execute(
+        "ALTER TABLE public.chats ADD CONSTRAINT ck_chats_dm_key_max_length "
+        "CHECK (length(dm_key) <= 73) NOT VALID"
+    )
     with op.get_context().autocommit_block():
         op.execute("SET lock_timeout = '10s'")
         op.execute("SET statement_timeout = '15min'")
         try:
             op.execute("ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key")
+            op.execute(
+                "ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key_max_length"
+            )
             op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.uq_chats_dm_key")
             op.execute(
                 "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_chats_dm_key "
@@ -174,4 +186,7 @@ def downgrade() -> None:
             op.execute("SET statement_timeout = DEFAULT")
     _set_timeouts()
     op.execute("ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key")
+    op.execute(
+        "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key_max_length"
+    )
     op.execute("ALTER TABLE public.chats DROP COLUMN IF EXISTS dm_key")

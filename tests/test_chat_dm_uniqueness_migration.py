@@ -8,6 +8,7 @@ import pkgutil
 from contextlib import nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
+from uuid import uuid4
 
 import pydantic
 import pytest
@@ -16,7 +17,7 @@ from sqlalchemy.dialects import postgresql, sqlite
 from sqlalchemy.schema import CreateIndex
 
 import app.schemas
-from app.models.chat import Chat
+from app.models.chat import Chat, dm_key_for
 from tests.test_bound_text_columns_migration import _statements
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -47,7 +48,7 @@ def test_upgrade_orders_rls_check_column_not_valid_check_concurrent_index_and_ba
 ):
     statements = _statements(_migration().upgrade)
 
-    assert len(statements) == 16
+    assert len(statements) == 19
     assert statements[:2] == [
         "SET LOCAL lock_timeout = '10s'",
         "SET LOCAL statement_timeout = '60s'",
@@ -60,24 +61,28 @@ def test_upgrade_orders_rls_check_column_not_valid_check_concurrent_index_and_ba
     assert "RAISE EXCEPTION" in rls_guard
     assert "ALTER TABLE" not in rls_guard
 
-    assert statements[3:10] == [
+    assert statements[3:13] == [
         "ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS dm_key character varying",
         "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key",
         "ALTER TABLE public.chats ADD CONSTRAINT ck_chats_dm_key "
         "CHECK (dm_key IS NULL OR chat_type = 'dm') NOT VALID",
+        "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key_max_length",
+        "ALTER TABLE public.chats ADD CONSTRAINT ck_chats_dm_key_max_length "
+        "CHECK (length(dm_key) <= 73) NOT VALID",
         "COMMIT",
         "SET lock_timeout = '10s'",
         "SET statement_timeout = '15min'",
         "ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key",
+        "ALTER TABLE public.chats VALIDATE CONSTRAINT ck_chats_dm_key_max_length",
     ]
 
     # The index comes first: every batch of the backfill looks up the held keys.
-    assert statements[10:12] == [
+    assert statements[13:15] == [
         "DROP INDEX CONCURRENTLY IF EXISTS public.uq_chats_dm_key",
         "CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS uq_chats_dm_key "
         "ON public.chats (dm_key) WHERE dm_key IS NOT NULL",
     ]
-    backfill = statements[12]
+    backfill = statements[15]
     assert backfill.startswith("DO $$")
     for clause in (
         "row_security_active('public.chats')",
@@ -100,7 +105,7 @@ def test_upgrade_orders_rls_check_column_not_valid_check_concurrent_index_and_ba
     ):
         assert clause in backfill
 
-    assert statements[13:] == [
+    assert statements[16:] == [
         "SET lock_timeout = DEFAULT",
         "SET statement_timeout = DEFAULT",
         "BEGIN",
@@ -148,6 +153,7 @@ def test_downgrade_drops_index_concurrently_then_check_and_column() -> None:
         "SET LOCAL lock_timeout = '10s'",
         "SET LOCAL statement_timeout = '60s'",
         "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key",
+        "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key_max_length",
         "ALTER TABLE public.chats DROP COLUMN IF EXISTS dm_key",
     ]
     assert statements.count("COMMIT") == statements.count("BEGIN") == 1
@@ -196,6 +202,9 @@ def test_model_declares_dm_key_check_and_partial_unique_index() -> None:
     assert (
         checks["ck_chats_dm_key"].sqltext.text == "dm_key IS NULL OR chat_type = 'dm'"
     )
+    # The bound is exactly the canonical key: two UUIDs and a colon.
+    assert checks["ck_chats_dm_key_max_length"].sqltext.text == "length(dm_key) <= 73"
+    assert len(dm_key_for(uuid4(), uuid4())) == 73
 
     indexes = {index.name: index for index in table.indexes}
     assert "uq_chats_dm_key" in indexes
