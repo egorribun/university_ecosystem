@@ -879,6 +879,8 @@ _AUTH_HTTP_DIAG_EXPECTED_STATUS = {
         if operation == "student_admin_read"
         else 400
         if operation in {"password_change_invalid", "totp_recovery_replay"}
+        else 204
+        if operation in {"push_topics_initial", "push_topics_optout"}
         else 200
     )
     for operation in (
