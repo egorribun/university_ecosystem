@@ -2572,11 +2572,10 @@ mod recurring_schedule_regressions {
     #[test]
     fn recurring_hours_stay_occupied_from_any_reference_date() {
         let existing = lesson(1, 20_000, 9 * 3600, 10 * 3600);
-        assert!(detect_conflicts(
-            lesson(2, -7, 9 * 3600, 10 * 3600),
-            vec![existing.clone()],
-        )
-        .is_ok_and(|items| !items.is_empty()));
+        assert!(
+            detect_conflicts(lesson(2, -7, 9 * 3600, 10 * 3600), vec![existing.clone()],)
+                .is_ok_and(|items| !items.is_empty())
+        );
         assert!(
             detect_conflicts(lesson(3, -7, 10 * 3600, 11 * 3600), vec![existing])
                 .is_ok_and(|items| items.is_empty())
@@ -2685,8 +2684,7 @@ mod recurring_schedule_regressions {
         let monday = lesson(2, -7, 1_800, 5_400);
         assert!(detect_conflicts(sunday.clone(), vec![monday.clone()])
             .is_ok_and(|items| !items.is_empty()));
-        assert!(detect_conflicts(monday, vec![sunday.clone()])
-            .is_ok_and(|items| !items.is_empty()));
+        assert!(detect_conflicts(monday, vec![sunday.clone()]).is_ok_and(|items| !items.is_empty()));
 
         let touching = lesson(3, 14, 3_600, 7_200);
         assert!(detect_conflicts(sunday.clone(), vec![touching.clone()])
@@ -2761,8 +2759,9 @@ mod recurring_schedule_regressions {
             };
             assert!(detect_conflicts(first.clone(), vec![second.clone()])
                 .is_ok_and(|items| items.is_empty()));
-            assert!(detect_conflicts(second, vec![first.clone()])
-                .is_ok_and(|items| items.is_empty()));
+            assert!(
+                detect_conflicts(second, vec![first.clone()]).is_ok_and(|items| items.is_empty())
+            );
         }
     }
 
