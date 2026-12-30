@@ -247,24 +247,35 @@ async def _referenced_needles(db: AsyncSession, needles: set[str]) -> set[str]:
     if not wanted:
         return set()
     dialect = db.get_bind().dialect.name
-    selects = []
-    for table, columns in _reference_tables(dialect):
-        text = _row_text(columns)
-        selects.append(
-            select(text.label("reference"))
-            .select_from(table)
-            .where(or_(*(text.contains(needle, autoescape=True) for needle in wanted)))
-        )
-    query = union_all(*selects)
+    tables = _reference_tables(dialect)
+    batch_size = max(1, min(100, 10_000 // max(1, len(tables))))
     found: set[str] = set()
-    values = await db.stream_scalars(query.execution_options(yield_per=_LOAD_BATCH))
-    async for value in values:
-        row_value = value or ""
-        for needle in wanted:
-            if needle not in found and needle in row_value:
-                found.add(needle)
-        if len(found) == len(wanted):
-            break
+    for offset in range(0, len(wanted), batch_size):
+        batch = wanted[offset : offset + batch_size]
+        selects = []
+        for table, columns in tables:
+            text = _row_text(columns)
+            selects.append(
+                select(text.label("reference"))
+                .select_from(table)
+                .where(
+                    or_(*(text.contains(needle, autoescape=True) for needle in batch))
+                )
+            )
+        query = union_all(*selects)
+        batch_found: set[str] = set()
+        values = await db.stream_scalars(query.execution_options(yield_per=_LOAD_BATCH))
+        try:
+            async for value in values:
+                row_value = value or ""
+                for needle in batch:
+                    if needle not in batch_found and needle in row_value:
+                        batch_found.add(needle)
+                if len(batch_found) == len(batch):
+                    break
+        finally:
+            await values.close()
+        found.update(batch_found)
     return found
 
 

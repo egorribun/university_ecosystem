@@ -1231,3 +1231,73 @@ async def test_draft_cleanup_handles_empty_needle_and_all_referenced_files(
 
     assert deleted == 2
     assert backend.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_batches_large_needle_sets(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _referenced_needles
+
+    db_session.add_all(
+        [
+            News(title="First", content="ref needle_0000"),
+            News(title="Last", content="ref needle_0104"),
+        ]
+    )
+    await db_session.commit()
+
+    calls = 0
+    original_stream = db_session.stream_scalars
+
+    async def _counted_stream(statement):
+        nonlocal calls
+        calls += 1
+        return await original_stream(statement)
+
+    monkeypatch.setattr(db_session, "stream_scalars", _counted_stream)
+
+    needles = {f"needle_{i:04d}" for i in range(105)}
+    found = await _referenced_needles(db_session, needles)
+
+    assert found == {"needle_0000", "needle_0104"}
+    assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_closes_stream_on_early_match(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services.event_image_cleanup import _referenced_needles
+
+    closed = AsyncMock()
+
+    class _FakeScalarResult:
+        def __init__(self, items: list[str]) -> None:
+            self._items = iter(items)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> str:
+            try:
+                return next(self._items)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+        async def close(self) -> None:
+            await closed()
+
+    async def _fake_stream(_statement):
+        return _FakeScalarResult(["contains needle_0000", "unused row"])
+
+    monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+    found = await _referenced_needles(db_session, {"needle_0000"})
+
+    assert found == {"needle_0000"}
+    closed.assert_awaited_once()
