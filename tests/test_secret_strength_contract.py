@@ -245,3 +245,73 @@ def test_symlinked_parent_cannot_alias_repository_template(
 
     assert checker.main() == 1
     assert f"{alias_template}:{FIELD_NAME} uses a weak value" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "operator_and_default",
+    [
+        ":-short",
+        ":=short",
+        ":-change" + "me",
+        "-short",
+        "=short",
+    ],
+)
+def test_check_lines_rejects_weak_variable_expansion_defaults(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    operator_and_default: str,
+) -> None:
+    operational_env = tmp_path / ".env"
+    expansion = "$" + "{VAR" + operator_and_default + "}"
+    operational_env.write_text(f"{FIELD_NAME}={expansion}\n", encoding="utf-8")
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == [
+        f"{operational_env}:{FIELD_NAME} uses a weak value"
+    ]
+
+
+@pytest.mark.parametrize(
+    "raw_value",
+    [
+        "abc # padding text that pushes length over twenty four",
+        '"abc" # padding text that pushes length over twenty four',
+    ],
+)
+def test_check_lines_ignores_inline_comments_when_measuring_value_strength(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    raw_value: str,
+) -> None:
+    operational_env = tmp_path / ".env"
+    operational_env.write_text(f"{FIELD_NAME}={raw_value}\n", encoding="utf-8")
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == [
+        f"{operational_env}:{FIELD_NAME} uses a weak value"
+    ]
+
+
+def test_check_lines_allows_empty_default_required_message_and_quoted_hash(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    operational_env = tmp_path / ".env"
+    empty_default = "$" + "{VAR:-}"
+    required_error = "$" + "{VAR:?short}"
+    strong_quoted_with_hash = (
+        f'"{secrets.token_urlsafe(16)}#{secrets.token_urlsafe(16)}"'
+    )
+    operational_env.write_text(
+        f"{FIELD_NAME}={empty_default}\n"
+        f"{FIELD_NAME}={required_error}\n"
+        f"{FIELD_NAME}={strong_quoted_with_hash}\n",
+        encoding="utf-8",
+    )
+
+    monkeypatch.setattr(checker, "ROOT", tmp_path)
+
+    assert checker._check_lines(operational_env) == []
