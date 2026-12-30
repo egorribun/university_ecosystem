@@ -55,12 +55,10 @@ export function EventDetailEditDialog({
   // this dialog mounted, so an inline About edit or a refetch while it is
   // closed must not leave a stale draft that a later save would write back.
   // Adjusted during render (not in an effect) so the first open frame is fresh.
-  const openFor = open ? event.id : null
-  const [wasOpenFor, setWasOpenFor] = useState<string | null>(openFor)
-  if (openFor !== wasOpenFor) {
-    setWasOpenFor(openFor)
-    // Also on closing or switching events: a closed dialog shows nothing, and
-    // another event must never inherit the previous draft.
+  const [wasOpen, setWasOpen] = useState(open)
+  if (open !== wasOpen) {
+    setWasOpen(open)
+    // Also on closing: a closed dialog shows nothing, so only the opening matters.
     setDraft(initialDraft)
     setOpenedDraft(initialDraft)
   }
@@ -98,7 +96,7 @@ export function EventDetailEditDialog({
     setImageLoading(false)
     clearConflict()
     setNewImage(null)
-  }, [open, event.id, clearConflict])
+  }, [open, clearConflict])
 
   useEffect(
     () => () => {
@@ -232,7 +230,6 @@ export function EventDetailEditDialog({
 
   return (
     <EventEditDialog
-      key={event.id}
       open={open}
       onClose={handleClose}
       draft={draft}
