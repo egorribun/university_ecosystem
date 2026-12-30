@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import tomllib
+from dataclasses import dataclass, field
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -334,16 +335,491 @@ def _anchor_of(expression: ast.expr, test: Path, root: Path) -> str | None:
         return None
 
 
-def _joined(node: ast.expr) -> tuple[ast.expr, list[str]] | None:
-    parts: list[str] = []
-    while isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-        if not (
-            isinstance(node.right, ast.Constant) and isinstance(node.right.value, str)
-        ):
+@dataclass(frozen=True)
+class _HelperJoin:
+    base: str
+    position: int | None
+    name: str | None
+
+
+@dataclass
+class _Scope:
+    anchors: dict[str, str] = field(default_factory=dict)
+    strings: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    sequences: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    params: dict[str, str] = field(default_factory=dict)
+    helpers: dict[str, tuple[_HelperJoin, ...]] = field(default_factory=dict)
+
+    def copy(self) -> _Scope:
+        return _Scope(
+            anchors=dict(self.anchors),
+            strings=dict(self.strings),
+            sequences=dict(self.sequences),
+            params=dict(self.params),
+            helpers=dict(self.helpers),
+        )
+
+    def shadow(self, name: str) -> None:
+        self.anchors.pop(name, None)
+        self.strings.pop(name, None)
+        self.sequences.pop(name, None)
+        self.params.pop(name, None)
+        self.helpers.pop(name, None)
+
+
+@dataclass(frozen=True)
+class _ScanContext:
+    test: Path
+    root: Path
+    test_rel: str
+    reads: dict[str, set[str]]
+    helper_joins: list[_HelperJoin] | None = None
+    param_specs: dict[str, tuple[int | None, str | None]] | None = None
+
+
+def _div_chain(node: ast.BinOp) -> tuple[ast.expr, list[ast.expr]]:
+    parts: list[ast.expr] = []
+    current: ast.expr = node
+    while isinstance(current, ast.BinOp) and isinstance(current.op, ast.Div):
+        parts.append(current.right)
+        current = current.left
+    return current, parts[::-1]
+
+
+def _string_values(node: ast.expr, scope: _Scope) -> tuple[str, ...] | None:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return (node.value,)
+    if isinstance(node, ast.Name):
+        return scope.strings.get(node.id)
+    return None
+
+
+def _string_sequence(node: ast.expr, scope: _Scope) -> tuple[str, ...] | None:
+    if isinstance(node, ast.Name):
+        return scope.sequences.get(node.id)
+    if not isinstance(node, (ast.Tuple, ast.List, ast.Set)) or not node.elts:
+        return None
+    items: list[str] = []
+    for element in node.elts:
+        values = _string_values(element, scope)
+        if values is None:
             return None
-        parts.append(node.right.value)
-        node = node.left
-    return (node, parts[::-1]) if parts else None
+        items.extend(values)
+    return tuple(dict.fromkeys(items))
+
+
+def _normalize_relative(parts: tuple[str, ...] | list[str]) -> str | None:
+    joined = "/".join(part for part in parts if part).replace("\\", "/")
+    if any(c in joined for c in "*?[{$"):
+        return None
+    segments = [segment for segment in joined.split("/") if segment and segment != "."]
+    if ".." in segments:
+        return None
+    return "/".join(segments)
+
+
+def _joined_anchor(node: ast.expr, scope: _Scope) -> str | None:
+    if not isinstance(node, ast.BinOp) or not isinstance(node.op, ast.Div):
+        return None
+    base_node, parts = _div_chain(node)
+    if not isinstance(base_node, ast.Name) or base_node.id not in scope.anchors:
+        return None
+    segments = [scope.anchors[base_node.id]]
+    for part in parts:
+        values = _string_values(part, scope)
+        if values is None or len(values) != 1:
+            return None
+        segments.append(values[0])
+    return _normalize_relative(segments)
+
+
+def _record_read(
+    reads: dict[str, set[str]], test_rel: str, base: str, value: str
+) -> None:
+    relative = _normalize_relative((base, value))
+    if not relative:
+        return
+    reads.setdefault(relative, set()).add(test_rel)
+
+
+def _record_binop_join(node: ast.BinOp, scope: _Scope, ctx: _ScanContext) -> None:
+    if not isinstance(node.op, ast.Div):
+        return
+    base_node, parts = _div_chain(node)
+    if not isinstance(base_node, ast.Name) or base_node.id not in scope.anchors:
+        return
+    bases = (scope.anchors[base_node.id],)
+    for part in parts[:-1]:
+        values = _string_values(part, scope)
+        if values is None:
+            return
+        bases = tuple(
+            "/".join(segment for segment in (base, value) if segment)
+            for base in bases
+            for value in values
+        )
+    last = parts[-1]
+    last_values = _string_values(last, scope)
+    if last_values is not None:
+        for base in bases:
+            for value in last_values:
+                _record_read(ctx.reads, ctx.test_rel, base, value)
+        return
+    if (
+        ctx.helper_joins is not None
+        and ctx.param_specs is not None
+        and isinstance(last, ast.Name)
+        and last.id in scope.params
+    ):
+        position, name = ctx.param_specs[scope.params[last.id]]
+        for base in bases:
+            ctx.helper_joins.append(
+                _HelperJoin(base=base, position=position, name=name)
+            )
+
+
+def _record_helper_call(node: ast.Call, scope: _Scope, ctx: _ScanContext) -> None:
+    if not isinstance(node.func, ast.Name) or node.func.id not in scope.helpers:
+        return
+    positional: list[ast.expr] = []
+    for arg in node.args:
+        if isinstance(arg, ast.Starred):
+            break
+        positional.append(arg)
+    keywords = {kw.arg: kw.value for kw in node.keywords if kw.arg is not None}
+    for join in scope.helpers[node.func.id]:
+        arg_expr: ast.expr | None = None
+        if join.position is not None and join.position < len(positional):
+            arg_expr = positional[join.position]
+        elif join.name is not None and join.name in keywords:
+            arg_expr = keywords[join.name]
+        if arg_expr is None:
+            continue
+        values = _string_values(arg_expr, scope)
+        if values is not None:
+            for value in values:
+                _record_read(ctx.reads, ctx.test_rel, join.base, value)
+
+
+def _target_names(target: ast.expr) -> list[str]:
+    if isinstance(target, ast.Name):
+        return [target.id]
+    if isinstance(target, (ast.Tuple, ast.List)):
+        names: list[str] = []
+        for element in target.elts:
+            names.extend(_target_names(element))
+        return names
+    if isinstance(target, ast.Starred):
+        return _target_names(target.value)
+    return []
+
+
+def _arg_names(args: ast.arguments) -> list[str]:
+    names = [arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
+    if args.vararg is not None:
+        names.append(args.vararg.arg)
+    if args.kwarg is not None:
+        names.append(args.kwarg.arg)
+    return names
+
+
+def _param_specs(
+    fn: ast.FunctionDef | ast.AsyncFunctionDef,
+) -> dict[str, tuple[int | None, str | None]]:
+    specs: dict[str, tuple[int | None, str | None]] = {}
+    for index, arg in enumerate(fn.args.posonlyargs):
+        specs[arg.arg] = (index, None)
+    offset = len(fn.args.posonlyargs)
+    for index, arg in enumerate(fn.args.args):
+        specs[arg.arg] = (offset + index, arg.arg)
+    for arg in fn.args.kwonlyargs:
+        specs[arg.arg] = (None, arg.arg)
+    return specs
+
+
+def _assign_name(name: str, value: ast.expr, scope: _Scope, ctx: _ScanContext) -> None:
+    directory = _anchor_of(value, ctx.test, ctx.root)
+    anchor_path = _joined_anchor(value, scope)
+    strings = _string_values(value, scope)
+    sequences = _string_sequence(value, scope)
+    scope.shadow(name)
+    if directory is not None:
+        scope.anchors[name] = directory
+    elif anchor_path is not None:
+        scope.anchors[name] = anchor_path
+    elif strings is not None:
+        scope.strings[name] = strings
+    elif sequences is not None:
+        scope.sequences[name] = sequences
+
+
+def _terminates(body: list[ast.stmt]) -> bool:
+    return bool(body) and isinstance(
+        body[-1], (ast.Return, ast.Raise, ast.Break, ast.Continue)
+    )
+
+
+def _merge_into(target: _Scope, branches: list[_Scope]) -> None:
+    if not branches:
+        return
+    anchor_keys = {name for branch in branches for name in branch.anchors}
+    target.anchors = {
+        name: value
+        for name in anchor_keys
+        if (value := branches[0].anchors.get(name)) is not None
+        and all(branch.anchors.get(name) == value for branch in branches[1:])
+    }
+    helper_keys = {name for branch in branches for name in branch.helpers}
+    target.helpers = {
+        name: value
+        for name in helper_keys
+        if (value := branches[0].helpers.get(name)) is not None
+        and all(branch.helpers.get(name) == value for branch in branches[1:])
+    }
+    string_keys = {name for branch in branches for name in branch.strings}
+    target.strings = {
+        name: tuple(
+            dict.fromkeys(
+                item for branch in branches for item in branch.strings.get(name, ())
+            )
+        )
+        for name in string_keys
+    }
+    sequence_keys = {name for branch in branches for name in branch.sequences}
+    target.sequences = {
+        name: tuple(
+            dict.fromkeys(
+                item for branch in branches for item in branch.sequences.get(name, ())
+            )
+        )
+        for name in sequence_keys
+    }
+    merged_params: dict[str, str] = {}
+    for branch in branches:
+        merged_params.update(branch.params)
+    target.params = merged_params
+
+
+def _visit_expr(node: ast.expr, scope: _Scope, ctx: _ScanContext) -> None:
+    if isinstance(node, ast.BinOp):
+        _record_binop_join(node, scope, ctx)
+        _visit_expr(node.left, scope, ctx)
+        _visit_expr(node.right, scope, ctx)
+        return
+    if isinstance(node, ast.Call):
+        _record_helper_call(node, scope, ctx)
+        _visit_expr(node.func, scope, ctx)
+        for arg in node.args:
+            _visit_expr(arg, scope, ctx)
+        for keyword in node.keywords:
+            _visit_expr(keyword.value, scope, ctx)
+        return
+    if isinstance(node, ast.Lambda):
+        for default in (*node.args.defaults, *node.args.kw_defaults):
+            if default is not None:
+                _visit_expr(default, scope, ctx)
+        lambda_scope = scope.copy()
+        lambda_scope.params.clear()
+        for name in _arg_names(node.args):
+            lambda_scope.shadow(name)
+        _visit_expr(node.body, lambda_scope, ctx)
+        return
+    if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
+        comp_scope = scope.copy()
+        for generator in node.generators:
+            _visit_expr(generator.iter, comp_scope, ctx)
+            iter_strings = _string_sequence(generator.iter, comp_scope)
+            for name in _target_names(generator.target):
+                comp_scope.shadow(name)
+            if isinstance(generator.target, ast.Name) and iter_strings is not None:
+                comp_scope.strings[generator.target.id] = iter_strings
+            for condition in generator.ifs:
+                _visit_expr(condition, comp_scope, ctx)
+        if isinstance(node, ast.DictComp):
+            _visit_expr(node.key, comp_scope, ctx)
+            _visit_expr(node.value, comp_scope, ctx)
+        else:
+            _visit_expr(node.elt, comp_scope, ctx)
+        return
+    if isinstance(node, ast.NamedExpr):
+        _visit_expr(node.value, scope, ctx)
+        _assign_name(node.target.id, node.value, scope, ctx)
+        return
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, ast.expr):
+            _visit_expr(child, scope, ctx)
+
+
+def _visit_function(
+    stmt: ast.FunctionDef | ast.AsyncFunctionDef,
+    body_base_scope: _Scope,
+    sig_scope: _Scope,
+    ctx: _ScanContext,
+) -> None:
+    for decorator in stmt.decorator_list:
+        _visit_expr(decorator, sig_scope, ctx)
+    for default in (*stmt.args.defaults, *stmt.args.kw_defaults):
+        if default is not None:
+            _visit_expr(default, sig_scope, ctx)
+    fn_scope = body_base_scope.copy()
+    fn_scope.params.clear()
+    for name in _arg_names(stmt.args):
+        fn_scope.shadow(name)
+    inner_ctx = _ScanContext(
+        test=ctx.test, root=ctx.root, test_rel=ctx.test_rel, reads=ctx.reads
+    )
+    _visit_block(stmt.body, fn_scope, inner_ctx)
+
+
+def _visit_class(
+    stmt: ast.ClassDef,
+    method_base_scope: _Scope,
+    exec_scope: _Scope,
+    ctx: _ScanContext,
+) -> None:
+    for base in stmt.bases:
+        _visit_expr(base, exec_scope, ctx)
+    for keyword in stmt.keywords:
+        _visit_expr(keyword.value, exec_scope, ctx)
+    for decorator in stmt.decorator_list:
+        _visit_expr(decorator, exec_scope, ctx)
+    class_scope = exec_scope.copy()
+    class_scope.params.clear()
+    inner_ctx = _ScanContext(
+        test=ctx.test, root=ctx.root, test_rel=ctx.test_rel, reads=ctx.reads
+    )
+    for item in stmt.body:
+        if isinstance(item, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            _visit_function(item, method_base_scope, class_scope, inner_ctx)
+        elif isinstance(item, ast.ClassDef):
+            _visit_class(item, method_base_scope, class_scope, inner_ctx)
+        else:
+            _visit_stmt(item, class_scope, inner_ctx)
+
+
+def _visit_block(body: list[ast.stmt], scope: _Scope, ctx: _ScanContext) -> None:
+    for statement in body:
+        _visit_stmt(statement, scope, ctx)
+
+
+def _visit_stmt(stmt: ast.stmt, scope: _Scope, ctx: _ScanContext) -> None:
+    if isinstance(stmt, ast.Assign):
+        _visit_expr(stmt.value, scope, ctx)
+        if len(stmt.targets) == 1 and isinstance(stmt.targets[0], ast.Name):
+            _assign_name(stmt.targets[0].id, stmt.value, scope, ctx)
+        else:
+            for target in stmt.targets:
+                _visit_expr(target, scope, ctx)
+                for name in _target_names(target):
+                    scope.shadow(name)
+        return
+    if isinstance(stmt, ast.AnnAssign):
+        if stmt.value is not None:
+            _visit_expr(stmt.value, scope, ctx)
+            if isinstance(stmt.target, ast.Name):
+                _assign_name(stmt.target.id, stmt.value, scope, ctx)
+            else:
+                _visit_expr(stmt.target, scope, ctx)
+                for name in _target_names(stmt.target):
+                    scope.shadow(name)
+        return
+    if isinstance(stmt, ast.AugAssign):
+        _visit_expr(stmt.value, scope, ctx)
+        _visit_expr(stmt.target, scope, ctx)
+        for name in _target_names(stmt.target):
+            scope.shadow(name)
+        return
+    if isinstance(stmt, ast.Delete):
+        for target in stmt.targets:
+            _visit_expr(target, scope, ctx)
+            for name in _target_names(target):
+                scope.shadow(name)
+        return
+    if isinstance(stmt, (ast.For, ast.AsyncFor)):
+        _visit_expr(stmt.iter, scope, ctx)
+        iter_strings = _string_sequence(stmt.iter, scope)
+        loop_scope = scope.copy()
+        for name in _target_names(stmt.target):
+            loop_scope.shadow(name)
+            scope.shadow(name)
+        if isinstance(stmt.target, ast.Name) and iter_strings is not None:
+            loop_scope.strings[stmt.target.id] = iter_strings
+        _visit_block(stmt.body, loop_scope, ctx)
+        _visit_block(stmt.orelse, scope, ctx)
+        _merge_into(scope, [loop_scope, scope])
+        return
+    if isinstance(stmt, (ast.With, ast.AsyncWith)):
+        for item in stmt.items:
+            _visit_expr(item.context_expr, scope, ctx)
+            if item.optional_vars is not None:
+                for name in _target_names(item.optional_vars):
+                    scope.shadow(name)
+        _visit_block(stmt.body, scope, ctx)
+        return
+    if isinstance(stmt, ast.If):
+        _visit_expr(stmt.test, scope, ctx)
+        then_scope = scope.copy()
+        else_scope = scope.copy()
+        _visit_block(stmt.body, then_scope, ctx)
+        _visit_block(stmt.orelse, else_scope, ctx)
+        live = [
+            branch
+            for body, branch in ((stmt.body, then_scope), (stmt.orelse, else_scope))
+            if not _terminates(body)
+        ]
+        _merge_into(scope, live)
+        return
+    if isinstance(stmt, ast.While):
+        _visit_expr(stmt.test, scope, ctx)
+        body_scope = scope.copy()
+        _visit_block(stmt.body, body_scope, ctx)
+        _visit_block(stmt.orelse, scope, ctx)
+        _merge_into(scope, [body_scope, scope])
+        return
+    if isinstance(stmt, (ast.Try, ast.TryStar)):
+        try_scope = scope.copy()
+        _visit_block(stmt.body, try_scope, ctx)
+        live = []
+        if not _terminates(stmt.body):
+            else_scope = try_scope.copy()
+            _visit_block(stmt.orelse, else_scope, ctx)
+            if not _terminates(stmt.orelse):
+                live.append(else_scope)
+        for handler in stmt.handlers:
+            handler_scope = scope.copy()
+            if handler.type is not None:
+                _visit_expr(handler.type, handler_scope, ctx)
+            if handler.name is not None:
+                handler_scope.shadow(handler.name)
+            _visit_block(handler.body, handler_scope, ctx)
+            if not _terminates(handler.body):
+                live.append(handler_scope)
+        _merge_into(scope, live)
+        _visit_block(stmt.finalbody, scope, ctx)
+        return
+    if isinstance(stmt, ast.Match):
+        _visit_expr(stmt.subject, scope, ctx)
+        live_cases: list[_Scope] = []
+        for case in stmt.cases:
+            case_scope = scope.copy()
+            if case.guard is not None:
+                _visit_expr(case.guard, case_scope, ctx)
+            _visit_block(case.body, case_scope, ctx)
+            if not _terminates(case.body):
+                live_cases.append(case_scope)
+        _merge_into(scope, live_cases)
+        return
+    if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+        _visit_function(stmt, scope, scope, ctx)
+        scope.shadow(stmt.name)
+        return
+    if isinstance(stmt, ast.ClassDef):
+        _visit_class(stmt, scope, scope, ctx)
+        scope.shadow(stmt.name)
+        return
+    for child in ast.iter_child_nodes(stmt):
+        if isinstance(child, ast.expr):
+            _visit_expr(child, scope, ctx)
 
 
 def repository_reads(root: Path) -> dict[str, set[str]]:
@@ -355,38 +831,59 @@ def repository_reads(root: Path) -> dict[str, set[str]]:
             tree = ast.parse(test.read_text(encoding="utf-8"))
         except SyntaxError:
             continue
-        anchors: dict[str, str] = {}
+        test_rel = test.relative_to(root).as_posix()
+        module_scope = _Scope()
+        functions: dict[str, ast.FunctionDef | ast.AsyncFunctionDef] = {}
+        collect_ctx = _ScanContext(test=test, root=root, test_rel=test_rel, reads={})
         for statement in tree.body:
-            if not (
-                isinstance(statement, ast.Assign)
-                and len(statement.targets) == 1
-                and isinstance(statement.targets[0], ast.Name)
-            ):
-                continue
-            name = statement.targets[0].id
-            directory = _anchor_of(statement.value, test, root)
-            if directory is not None:
-                anchors[name] = directory
-                continue
-            joined = _joined(statement.value)
-            if joined and isinstance(joined[0], ast.Name) and joined[0].id in anchors:
-                anchors[name] = "/".join(
-                    part for part in (anchors[joined[0].id], *joined[1]) if part
-                )
-        for node in ast.walk(tree):
-            joined = _joined(node) if isinstance(node, ast.BinOp) else None
-            if not joined or not isinstance(joined[0], ast.Name):
-                continue
-            if joined[0].id not in anchors:
-                continue
-            relative = (
-                "/".join(part for part in (anchors[joined[0].id], *joined[1]) if part)
-                .replace("\\", "/")
-                .strip("/")
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                functions[statement.name] = statement
+            elif isinstance(statement, ast.ClassDef):
+                functions.pop(statement.name, None)
+            else:
+                _visit_stmt(statement, module_scope, collect_ctx)
+                if isinstance(statement, ast.Assign):
+                    for target in statement.targets:
+                        for name in _target_names(target):
+                            functions.pop(name, None)
+                elif (
+                    isinstance(statement, ast.AnnAssign) and statement.value is not None
+                ):
+                    for name in _target_names(statement.target):
+                        functions.pop(name, None)
+                elif isinstance(statement, ast.Delete):
+                    for target in statement.targets:
+                        for name in _target_names(target):
+                            functions.pop(name, None)
+        helpers: dict[str, tuple[_HelperJoin, ...]] = {}
+        for fn_name, fn in functions.items():
+            specs = _param_specs(fn)
+            joins: list[_HelperJoin] = []
+            fn_scope = module_scope.copy()
+            for name in _arg_names(fn.args):
+                fn_scope.shadow(name)
+            fn_scope.params = {name: name for name in specs}
+            helper_ctx = _ScanContext(
+                test=test,
+                root=root,
+                test_rel=test_rel,
+                reads={},
+                helper_joins=joins,
+                param_specs=specs,
             )
-            if not relative or ".." in relative or any(c in relative for c in "*?[{$"):
-                continue
-            reads.setdefault(relative, set()).add(test.relative_to(root).as_posix())
+            _visit_block(fn.body, fn_scope, helper_ctx)
+            if joins:
+                helpers[fn_name] = tuple(dict.fromkeys(joins))
+        module_scope.helpers = helpers
+        exec_scope = _Scope(helpers=dict(helpers))
+        scan_ctx = _ScanContext(test=test, root=root, test_rel=test_rel, reads=reads)
+        for statement in tree.body:
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                _visit_function(statement, module_scope, exec_scope, scan_ctx)
+            elif isinstance(statement, ast.ClassDef):
+                _visit_class(statement, module_scope, exec_scope, scan_ctx)
+            else:
+                _visit_stmt(statement, exec_scope, scan_ctx)
     return reads
 
 
@@ -502,3 +999,114 @@ def test_the_scan_finds_reads_through_aliases_and_ignores_temporary_roots(
         uncopied_reads(tmp_path, ["README.md", "k8s", "tools", "covered.txt"], reads)
         == {}
     )
+
+
+def test_the_scan_finds_variable_loop_and_helper_reads(tmp_path: Path) -> None:
+    (tmp_path / "tests").mkdir()
+    (tmp_path / "docs").mkdir()
+    for filename in (
+        "mod.md",
+        "skill.md",
+        "typed.md",
+        "a.md",
+        "b.md",
+        "c.md",
+        "d.md",
+        "h.md",
+        "kw.md",
+        "v.md",
+        "l1.md",
+        "l2.md",
+        "s1.md",
+        "s2.md",
+        "comp.md",
+        "sub.md",
+        "still_repo.md",
+        "fixed.md",
+        "caller_rel.md",
+    ):
+        (tmp_path / "docs" / filename).write_text(filename, encoding="utf-8")
+    (tmp_path / "tests" / "test_extended.py").write_text(
+        "from pathlib import Path\n"
+        "ROOT = Path(__file__).resolve().parents[1]\n"
+        "root = Path(__file__).resolve().parents[1]\n"
+        "DOCS = ROOT / 'docs'\n"
+        "MODULE_DOC = 'docs/mod.md'\n"
+        "rel = 'docs/mod_rel.md'\n"
+        "PATHS = ('docs/c.md', 'docs/d.md')\n"
+        "def _read(rel: str) -> str:\n"
+        "    return (ROOT / rel).read_text(encoding='utf-8')\n"
+        "def _read_sub(name: str) -> str:\n"
+        "    return (ROOT / 'docs' / name).read_text(encoding='utf-8')\n"
+        "def _compose(path: str) -> Path:\n"
+        "    return ROOT / path\n"
+        "def _read_other(path: Path) -> str:\n"
+        "    return path.read_text(encoding='utf-8')\n"
+        "def _read_fixed(rel: str) -> str:\n"
+        "    rel = 'docs/fixed.md'\n"
+        "    return (ROOT / rel).read_text(encoding='utf-8')\n"
+        "def _read_dynamic(rel: str) -> str:\n"
+        "    rel = str(rel).strip()\n"
+        "    return (ROOT / rel).read_text(encoding='utf-8')\n"
+        "def test_reads(tmp_path: Path) -> None:\n"
+        "    _read_other(ROOT / MODULE_DOC)\n"
+        "    skill_path = 'docs/skill.md'\n"
+        "    _read_other(ROOT / skill_path)\n"
+        "    typed_doc: str = 'docs/typed.md'\n"
+        "    (ROOT / typed_doc).read_text()\n"
+        "    for p in ('docs/a.md', 'docs/b.md'):\n"
+        "        (ROOT / p).read_text()\n"
+        "    for p in PATHS:\n"
+        "        (ROOT / p).read_text()\n"
+        "    local_set = {'docs/s1.md', 'docs/s2.md'}\n"
+        "    for p in local_set:\n"
+        "        (ROOT / p).read_text()\n"
+        "    _read('docs/h.md')\n"
+        "    _read(rel='docs/kw.md')\n"
+        "    var_path = 'docs/v.md'\n"
+        "    _read(var_path)\n"
+        "    for item in ['docs/l1.md', 'docs/l2.md']:\n"
+        "        _read(item)\n"
+        "    _compose('docs/comp.md')\n"
+        "    _read_sub('sub.md')\n"
+        "    _read('docs/caller_rel.md')\n"
+        "    _read_fixed('docs/not_read.md')\n"
+        "    _read_dynamic('docs/not_read_dyn.md')\n"
+        "    (ROOT / '.').exists()\n"
+        "    (ROOT / './docs/mod.md').read_text()\n"
+        "    root = tmp_path\n"
+        "    _read_other(root / 'x')\n"
+        "def test_shadowed_anchor_and_helper(tmp_path: Path) -> None:\n"
+        "    ROOT = tmp_path\n"
+        "    (ROOT / 'local.md').read_text()\n"
+        "    _read('docs/still_repo.md')\n"
+        "    _read = lambda value: value\n"
+        "    _read('docs/shadow_fn.md')\n",
+        encoding="utf-8",
+    )
+
+    reads = repository_reads(tmp_path)
+
+    expected = {
+        "docs",
+        "docs/mod.md",
+        "docs/skill.md",
+        "docs/typed.md",
+        "docs/a.md",
+        "docs/b.md",
+        "docs/c.md",
+        "docs/d.md",
+        "docs/h.md",
+        "docs/kw.md",
+        "docs/v.md",
+        "docs/l1.md",
+        "docs/l2.md",
+        "docs/s1.md",
+        "docs/s2.md",
+        "docs/comp.md",
+        "docs/sub.md",
+        "docs/still_repo.md",
+        "docs/fixed.md",
+        "docs/caller_rel.md",
+    }
+    assert reads == {path: {"tests/test_extended.py"} for path in expected}
