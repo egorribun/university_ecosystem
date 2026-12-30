@@ -361,3 +361,20 @@ def test_integration_settings_production_validation():
             idempotency_hmac_secret=secrets.token_urlsafe(32),
         )
         assert s.spicedb_preshared_key == "secure-preshared-key"
+
+
+def test_settings_rejects_stray_character_inside_totp_fernet_key() -> None:
+    from cryptography.fernet import Fernet
+    from pydantic import ValidationError
+
+    valid_key = Fernet.generate_key().decode("ascii")
+    corrupted_key = f"{valid_key[:10]}!{valid_key[10:]}"
+
+    with pytest.raises(
+        ValidationError, match="has characters that are not part of its Fernet key"
+    ):
+        Settings(
+            _allow_missing=True,
+            mfa_totp_encryption_keys=f"k1:{corrupted_key}",
+            mfa_totp_active_encryption_key_id="k1",
+        )
