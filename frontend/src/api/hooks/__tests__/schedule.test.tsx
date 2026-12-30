@@ -218,4 +218,36 @@ describe("pageScheduleQueryOptions queryFn execution", () => {
       await i18n.changeLanguage(previousLanguage)
     }
   })
+
+  it.each(["", "   ", "de-DE"])(
+    "normalizes unsupported or empty language %j to fallback Accept-Language",
+    async (rawLanguage) => {
+      const previousLanguage = i18n.language
+      try {
+        await i18n.changeLanguage("en")
+        apiMock.get.mockResolvedValueOnce({ data: LESSONS_STUB })
+
+        const { result } = renderHook(
+          () =>
+            useQuery({
+              ...pageScheduleQueryOptions("group-norm", false, rawLanguage),
+              retry: false,
+            }),
+          { wrapper: makeWrapper(queryClient) }
+        )
+
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+        expect(apiMock.get).toHaveBeenCalledWith(
+          "/schedule/group-norm",
+          expect.objectContaining({
+            signal: expect.any(AbortSignal),
+            headers: { "Accept-Language": "ru" },
+          })
+        )
+      } finally {
+        await i18n.changeLanguage(previousLanguage)
+      }
+    }
+  )
 })

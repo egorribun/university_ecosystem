@@ -27,6 +27,7 @@
 import type { QueryFunctionContext } from "@tanstack/react-query"
 
 import api, { fetchAnonymousGroupSchedule, fetchAnonymousScheduleGroups } from "@/api/client"
+import { resolveAcceptLanguage } from "@/api/interceptors/language"
 import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 import {
   type Lesson,
@@ -118,7 +119,7 @@ export const pageScheduleQueryOptions = (
     }
     const res = await api.get(`/schedule/${groupId}`, {
       signal,
-      headers: { "Accept-Language": language },
+      headers: { "Accept-Language": resolveAcceptLanguage(language) },
     })
     return Array.isArray(res.data) ? (res.data as Lesson[]) : []
   },
