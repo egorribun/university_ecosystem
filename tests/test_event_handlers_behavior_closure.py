@@ -145,6 +145,8 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
     repo.get_message_by_id = AsyncMock(return_value=reply)
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session(db))
 
+    frame = {"type": "new_message", "chat_id": str(chat_id), "message": {}}
+
     with (
         patch(
             "app.repositories.chat_repository.ChatRepository", return_value=repo
@@ -153,7 +155,10 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
             "app.services.chat.notification_service.ChatNotificationService"
         ) as service_class,
     ):
-        service_class.return_value.notify_new_message = AsyncMock()
+        service_class.return_value.prepare_new_message_notifications = AsyncMock(
+            return_value=frame
+        )
+        service_class.return_value.broadcast_new_message = AsyncMock()
         sent = MessageSent(message_id=message_id, chat_id=chat_id)
         await event_handlers.handle_message_sent(sent)
 
@@ -163,17 +168,21 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
     repo.get_message_by_id.assert_awaited_once_with(
         reply_id, user_id=sender_id, chat_id=chat_id
     )
-    service_class.return_value.notify_new_message.assert_awaited_once_with(
+    service_class.return_value.prepare_new_message_notifications.assert_awaited_once_with(
         message=message,
         chat_participants=chat.participants,
         sender=sender,
         replied=reply,
         chat_type="group",
         chat_name="Study",
+    )
+    db.commit.assert_awaited_once()
+    service_class.return_value.broadcast_new_message.assert_awaited_once_with(
+        chat_id,
+        frame,
         propagate_nats_failure=True,
         event_id=sent.event_id,
     )
-    db.commit.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -318,7 +327,10 @@ async def test_message_handlers_set_rls_identity_before_reading_messages(
             new_callable=AsyncMock,
         ),
     ):
-        notification_class.return_value.notify_new_message = AsyncMock()
+        notification_class.return_value.prepare_new_message_notifications = AsyncMock(
+            return_value={}
+        )
+        notification_class.return_value.broadcast_new_message = AsyncMock()
         if kind == "sent":
             await event_handlers.handle_message_sent(
                 MessageSent(message_id=message_id, chat_id=chat_id)
@@ -887,9 +899,17 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
             return sender
         return None
 
+    events: list[str] = []
+
+    async def _record_commit() -> None:
+        events.append("commit")
+
+    async def _record_create(*_args: object, **_kwargs: object) -> None:
+        events.append("create")
+
     handler_db.execute = AsyncMock(side_effect=execute)
     handler_db.get = AsyncMock(side_effect=get)
-    handler_db.commit = AsyncMock()
+    handler_db.commit = AsyncMock(side_effect=_record_commit)
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session(handler_db))
     repo = MagicMock()
     repo.get_by_id = AsyncMock(return_value=chat)
@@ -935,6 +955,7 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
         _subject, _payload, headers=None, msg_id=None, *, strict=False
     ):
         nonlocal nats_failure_raised
+        events.append("broadcast")
         if strict:
             nats_failure_raised = True
             raise ConnectionError("NATS unavailable")
@@ -954,7 +975,7 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
         ),
         patch(
             "app.services.chat.notification_service.create_notifications_for_users",
-            new=AsyncMock(),
+            new=AsyncMock(side_effect=_record_create),
         ) as create,
     ):
         processed = await outbox_module.OutboxWorker(max_retries=3).process_batch()
@@ -966,8 +987,9 @@ async def test_message_sent_nats_failure_keeps_outbox_row_retryable(monkeypatch)
     assert "Durable event handler failed" in stored_event.last_error
     outbox_db.add.assert_not_called()
     outbox_db.commit.assert_awaited_once()
-    create.assert_not_awaited()
-    handler_db.commit.assert_not_awaited()
+    create.assert_awaited_once()
+    handler_db.commit.assert_awaited_once()
+    assert events == ["create", "commit", "broadcast"]
     broker_publish.assert_awaited_once()
     assert nats_failure_raised is True
     assert broker_publish.await_args.kwargs == {
