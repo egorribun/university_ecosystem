@@ -1178,6 +1178,8 @@ describe("private API session isolation", () => {
     "/api/v1/events/1/attachments/2",
     "/api/v1/schedule",
     "/api/v1/news/1/comments",
+    "/api/v1/notes/api/v1/chats/123/attachments/photo.png",
+    "/api/v1/notes/api/v1/events/123/files/doc.pdf",
   ])("keeps legitimate offline responses within one session: %s", async (path) => {
     api.setSessionHash("account-a")
     expect(await (await request(path)).text()).toBe("private A")
