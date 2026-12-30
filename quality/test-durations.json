@@ -186,8 +186,6 @@
     "tests/test_borrowed_postgres.py": 2.652,
     "tests/test_bound_text_columns_migration.py": 2.112,
     "tests/test_bundle_analysis_dependency_contract.py": 2.733,
-    "tests/test_business_gauge_population.py": 0.097,
-    "tests/test_business_gauges.py": 0.127,
     "tests/test_business_metrics.py": 0.23,
     "tests/test_cache.py": 0.068,
     "tests/test_cache_backends_full.py": 2.136,
