@@ -157,6 +157,7 @@ describe("dashboard NewsCard closure paths", () => {
     render(<NewsCard locale="en-US" />)
 
     expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-news-card")).toHaveAttribute("aria-busy", "false")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute(
       "data-count",
       String(state.data.length)
