@@ -3049,3 +3049,393 @@ def test_source_archive_preserves_committed_modes_inside_private_context(
     assert stat.S_IMODE(work.stat().st_mode) == 0o700
     assert stat.S_IMODE((work / "source").stat().st_mode) == 0o700
     assert stat.S_IMODE((work / "generated-private").stat().st_mode) == 0o600
+
+
+def _deployment_fixture(
+    release: str, component: str, ports: list[dict[str, Any]]
+) -> dict[str, Any]:
+    return {
+        "apiVersion": "apps/v1",
+        "kind": "Deployment",
+        "metadata": {"name": f"{release}-{component}"},
+        "spec": {
+            "template": {
+                "metadata": {
+                    "labels": {
+                        "app.kubernetes.io/name": "university-ecosystem",
+                        "app.kubernetes.io/instance": release,
+                        "app.kubernetes.io/component": component,
+                    }
+                },
+                "spec": {
+                    "containers": [
+                        {"name": component, "ports": ports},
+                    ]
+                },
+            }
+        },
+    }
+
+
+def _prometheus_ingress_rule(port: int) -> dict[str, Any]:
+    return {
+        "from": [
+            {
+                "namespaceSelector": {
+                    "matchLabels": {"kubernetes.io/metadata.name": "monitoring"}
+                },
+                "podSelector": {
+                    "matchLabels": {"app.kubernetes.io/name": "prometheus"}
+                },
+            }
+        ],
+        "ports": [{"protocol": "TCP", "port": port}],
+    }
+
+
+def _component_ingress_rule(release: str, component: str, port: int) -> dict[str, Any]:
+    return {
+        "from": [
+            {
+                "podSelector": {
+                    "matchLabels": {
+                        "app.kubernetes.io/name": "university-ecosystem",
+                        "app.kubernetes.io/instance": release,
+                        "app.kubernetes.io/component": component,
+                    }
+                }
+            }
+        ],
+        "ports": [{"protocol": "TCP", "port": port}],
+    }
+
+
+def _rendered_metrics_fixtures(
+    release: str,
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    app = [
+        _deployment_fixture(release, "file-processor", []),
+        _deployment_fixture(
+            release,
+            "backend",
+            [
+                {"name": "http", "containerPort": 8000, "protocol": "TCP"},
+                {"name": "metrics", "containerPort": 9104, "protocol": "TCP"},
+            ],
+        ),
+        _deployment_fixture(release, "ws-hub", []),
+        _deployment_fixture(release, "gateway", []),
+        _deployment_fixture(release, "frontend", []),
+        _deployment_fixture(
+            release,
+            "outbox-worker",
+            [{"name": "metrics", "containerPort": 9105, "protocol": "TCP"}],
+        ),
+        {
+            "apiVersion": "batch/v1",
+            "kind": "CronJob",
+            "metadata": {"name": f"{release}-db-backup"},
+            "spec": {
+                "jobTemplate": {
+                    "spec": {
+                        "template": {
+                            "metadata": {
+                                "labels": {
+                                    "app.kubernetes.io/name": "university-ecosystem",
+                                    "app.kubernetes.io/instance": release,
+                                    "app.kubernetes.io/component": "backup",
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": f"{release}-ws-hub-policy"},
+            "spec": {
+                "ingress": [
+                    {
+                        "from": [
+                            {
+                                "namespaceSelector": {
+                                    "matchLabels": {
+                                        "kubernetes.io/metadata.name": "ingress-nginx"
+                                    }
+                                },
+                                "podSelector": {
+                                    "matchLabels": {
+                                        "app.kubernetes.io/name": "ingress-nginx"
+                                    }
+                                },
+                            }
+                        ],
+                        "ports": [{"protocol": "TCP", "port": 8081}],
+                    },
+                    _prometheus_ingress_rule(9108),
+                ]
+            },
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": f"{release}-backend-policy"},
+            "spec": {
+                "ingress": [
+                    _component_ingress_rule(release, "gateway", 8000),
+                    _component_ingress_rule(release, "file-processor", 8000),
+                    _prometheus_ingress_rule(9104),
+                ]
+            },
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": f"{release}-outbox-worker-policy"},
+            "spec": {"ingress": [_prometheus_ingress_rule(9105)]},
+        },
+        {
+            "apiVersion": "networking.k8s.io/v1",
+            "kind": "NetworkPolicy",
+            "metadata": {"name": f"{release}-backup-policy"},
+            "spec": {
+                "podSelector": {
+                    "matchLabels": {"app.kubernetes.io/component": "backup"}
+                },
+                "egress": [{"ports": [{"protocol": "TCP", "port": 443}]}],
+            },
+        },
+    ]
+    store = [
+        {
+            "apiVersion": "apps/v1",
+            "kind": "StatefulSet",
+            "metadata": {"name": f"{release}-revocation-redis-master"},
+        },
+        {
+            "apiVersion": "v1",
+            "kind": "Service",
+            "metadata": {"name": f"{release}-revocation-redis-master"},
+        },
+    ]
+    return app, store
+
+
+def test_backend_and_outbox_metrics_ports_are_exported() -> None:
+    module = _rows_module()
+    assert module.BACKEND_METRICS_PORT == 9104
+    assert module.OUTBOX_METRICS_PORT == 9105
+
+
+def test_backend_and_outbox_metrics_rows_match_probe_matrix() -> None:
+    module = _rows_module()
+    expected_rows = (
+        ("prometheus", "a-backend-metrics", "http", 9104, True, None, "/metrics"),
+        (
+            "monitoring-other",
+            "a-backend-metrics",
+            "http",
+            9104,
+            False,
+            ("prometheus", "a-backend-metrics", "http", 9104),
+            "/metrics",
+        ),
+        (
+            "unrelated",
+            "a-backend-metrics",
+            "http",
+            9104,
+            False,
+            ("prometheus", "a-backend-metrics", "http", 9104),
+            "/metrics",
+        ),
+        (
+            "ingress",
+            "a-backend-metrics",
+            "http",
+            9104,
+            False,
+            ("prometheus", "a-backend-metrics", "http", 9104),
+            "/metrics",
+        ),
+        ("prometheus", "a-outbox-metrics", "http", 9105, True, None, "/metrics"),
+        (
+            "monitoring-other",
+            "a-outbox-metrics",
+            "http",
+            9105,
+            False,
+            ("prometheus", "a-outbox-metrics", "http", 9105),
+            "/metrics",
+        ),
+        (
+            "unrelated",
+            "a-outbox-metrics",
+            "http",
+            9105,
+            False,
+            ("prometheus", "a-outbox-metrics", "http", 9105),
+            "/metrics",
+        ),
+        (
+            "ingress",
+            "a-outbox-metrics",
+            "http",
+            9105,
+            False,
+            ("prometheus", "a-outbox-metrics", "http", 9105),
+            "/metrics",
+        ),
+        (
+            "prometheus",
+            "a-backend-pod",
+            "tcp",
+            module.BACKEND_PORT,
+            False,
+            ("a-fp", "a-backend-pod", "tcp", module.BACKEND_PORT),
+            "",
+        ),
+    )
+    observed = [
+        (
+            row.source,
+            row.target,
+            row.mode,
+            row.port,
+            row.expect_allow,
+            row.control,
+            row.path,
+        )
+        for row in module.ROWS
+    ]
+    for expected in expected_rows:
+        assert observed.count(expected) == 1, expected
+    metrics_rows = [
+        row
+        for row in module.ROWS
+        if row.target in {"a-backend-metrics", "a-outbox-metrics"}
+    ]
+    assert len(metrics_rows) == 8
+
+
+def test_backend_and_outbox_metrics_assert_rendered_ports_accepts_expected_ports() -> (
+    None
+):
+    probe = _real_runtime_module("networkpolicy_runtime_probe")
+    app, store = _rendered_metrics_fixtures("probe-a")
+    probe.assert_rendered_ports(app, store, "probe-a")
+
+
+@pytest.mark.parametrize(
+    "drift",
+    (
+        "backend-policy-missing-9104",
+        "outbox-policy-missing-9105",
+        "backend-container-missing-9104",
+        "outbox-container-missing-9105",
+    ),
+)
+def test_backend_and_outbox_metrics_assert_rendered_ports_fails_on_drift(
+    drift: str,
+) -> None:
+    probe = _real_runtime_module("networkpolicy_runtime_probe")
+    app, store = _rendered_metrics_fixtures("probe-a")
+    if drift == "backend-policy-missing-9104":
+        policy = probe.find(app, "NetworkPolicy", "probe-a-backend-policy")
+        policy["spec"]["ingress"] = [
+            rule
+            for rule in policy["spec"]["ingress"]
+            if all(port["port"] != 9104 for port in rule.get("ports", []))
+        ]
+    elif drift == "outbox-policy-missing-9105":
+        policy = probe.find(app, "NetworkPolicy", "probe-a-outbox-worker-policy")
+        policy["spec"]["ingress"] = []
+    elif drift == "backend-container-missing-9104":
+        backend = probe.find(app, "Deployment", "probe-a-backend")
+        container = backend["spec"]["template"]["spec"]["containers"][0]
+        container["ports"] = [
+            port for port in container["ports"] if port["containerPort"] != 9104
+        ]
+    else:
+        outbox = probe.find(app, "Deployment", "probe-a-outbox-worker")
+        container = outbox["spec"]["template"]["spec"]["containers"][0]
+        container["ports"] = [
+            port for port in container["ports"] if port["containerPort"] != 9105
+        ]
+    with pytest.raises(SystemExit):
+        probe.assert_rendered_ports(app, store, "probe-a")
+
+
+def test_backend_and_outbox_metrics_standin_objects_listen_on_metrics_ports() -> None:
+    probe = _real_runtime_module("networkpolicy_runtime_probe")
+    rendered = {
+        release: _rendered_metrics_fixtures(release)
+        for release in ("probe-a", "probe-b")
+    }
+    objects, specs = probe.standin_objects(rendered, "python:fixture")
+    pods_by_name = {
+        (obj["metadata"]["namespace"], obj["metadata"]["name"]): obj
+        for obj in objects
+        if obj.get("kind") == "Pod"
+    }
+
+    def listen_ports(namespace: str, name: str) -> set[str]:
+        env = pods_by_name[(namespace, name)]["spec"]["containers"][0]["env"]
+        value = next(
+            (item["value"] for item in env if item["name"] == "LISTEN_TCP"),
+            "",
+        )
+        return {part for part in value.split(",") if part}
+
+    for release in ("probe-a", "probe-b"):
+        assert {"8000", "9104"} <= listen_ports(release, f"{release}-backend")
+    assert "9105" in listen_ports("probe-a", "probe-a-outbox-worker-stand-in")
+    assert (specs["a-backend"].namespace, specs["a-backend"].name) == (
+        "probe-a",
+        "probe-a-backend",
+    )
+    assert (specs["a-outbox"].namespace, specs["a-outbox"].name) == (
+        "probe-a",
+        "probe-a-outbox-worker-stand-in",
+    )
+
+
+def test_backend_and_outbox_metrics_build_targets_maps_metrics_endpoints() -> None:
+    from unittest.mock import patch
+
+    probe = _real_runtime_module("networkpolicy_runtime_probe")
+    pod_type = probe.Pod
+    pods = {
+        "a-backend": pod_type("probe-a", "probe-a-backend", ip="192.0.2.10"),
+        "b-backend": pod_type("probe-b", "probe-b-backend", ip="192.0.2.11"),
+        "a-outbox": pod_type(
+            "probe-a", "probe-a-outbox-worker-stand-in", ip="192.0.2.12"
+        ),
+        "a-redis": pod_type("probe-a", "probe-a-redis", ip="192.0.2.13"),
+        "b-redis": pod_type("probe-b", "probe-b-redis", ip="192.0.2.14"),
+        "a-ws": pod_type("probe-a", "probe-a-ws-hub", ip="192.0.2.15"),
+        "a-temporal": pod_type("probe-a", "temporal-0", ip="192.0.2.16"),
+        "a-nats": pod_type("probe-a", "nats-0", ip="192.0.2.17"),
+        "decoy-temporal": pod_type(
+            "probe-unrelated", "decoy-temporal-0", ip="192.0.2.18"
+        ),
+        "decoy-nats": pod_type("probe-unrelated", "decoy-nats-0", ip="192.0.2.19"),
+        "decoy": pod_type("probe-unrelated", "decoy-listener", ip="192.0.2.20"),
+    }
+    service_ips = {
+        ("probe-a", "probe-a-revocation-redis-master"): "198.51.100.1",
+        ("probe-b", "probe-b-revocation-redis-master"): "198.51.100.2",
+        ("probe-a", "a-backend-svc"): "198.51.100.3",
+        ("probe-unrelated", "decoy-443-svc"): "198.51.100.4",
+    }
+    with patch.object(
+        probe,
+        "cluster_ip",
+        side_effect=lambda namespace, name: service_ips[(namespace, name)],
+    ):
+        targets = probe.build_targets(pods, "198.51.100.53")
+    assert targets["a-backend-pod"] == ("192.0.2.10", 8000)
+    assert targets["a-backend-metrics"] == ("192.0.2.10", 9104)
+    assert targets["a-outbox-metrics"] == ("192.0.2.12", 9105)
