@@ -379,8 +379,8 @@ class CheckovHelmCoverageContracts(unittest.TestCase):
                 _get_path(revocation, "redis.metrics.passwordFileInitImage.digest"),
                 digests["backend"],
             )
-            self.assertEqual(
-                _get_path(revocation, "redis.metrics.passwordFileInitImage.tag"), ""
+            self.assertNotIn(
+                "tag", _get_path(revocation, "redis.metrics.passwordFileInitImage")
             )
             self.assertEqual(
                 _get_path(revocation, "redis.metrics.passwordFileInitImage.pullPolicy"),

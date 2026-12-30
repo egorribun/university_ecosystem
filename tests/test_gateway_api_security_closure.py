@@ -61,7 +61,10 @@ def test_rendered_http_redirects_preserve_request_method_for_each_origin() -> No
         ], "all HTTP paths must redirect without changing their host, path or method"
 
 
-def _render_gateway_api_template(*overrides: str) -> subprocess.CompletedProcess[str]:
+def _render_gateway_api_template(
+    *overrides: str,
+    release_name: str = "gateway-security-contract",
+) -> subprocess.CompletedProcess[str]:
     assert HELM is not None, "Helm-dependent tests must be marked at collection"
 
     with tempfile.TemporaryDirectory(prefix="gateway-api-security-contract-") as temp:
@@ -80,7 +83,7 @@ def _render_gateway_api_template(*overrides: str) -> subprocess.CompletedProcess
         command = [
             HELM,
             "template",
-            "gateway-security-contract",
+            release_name,
             str(test_chart),
             "--namespace",
             "university-ecosystem",
@@ -113,11 +116,7 @@ def _render_gateway_api_template(*overrides: str) -> subprocess.CompletedProcess
 def test_rendered_gateway_api_route_names_remain_unique_at_max_fullname_length() -> (
     None
 ):
-    long_fullname = "a" * 63
-    result = _render_gateway_api_template(
-        "--set-string",
-        f"fullnameOverride={long_fullname}",
-    )
+    result = _render_gateway_api_template(release_name="a" * 53)
 
     assert result.returncode == 0, result.stderr
     resources = [

@@ -592,7 +592,6 @@ def prepare(
             "repository"
         ],
         "redis.metrics.passwordFileInitImage.digest": backend_digest,
-        "redis.metrics.passwordFileInitImage.tag": "",
         "redis.metrics.passwordFileInitImage.pullPolicy": "Always",
     }
     redis_compat = {"global.backendImageDigest": backend_digest}
