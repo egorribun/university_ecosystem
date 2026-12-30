@@ -8,12 +8,15 @@ from uuid import uuid4
 import pytest
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import String, UniqueConstraint
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_password_hash_sync
-from app.models.chat import Chat, Message
+from app.models.chat import Chat, Message, dm_key_for
 from app.models.enums import UserRole
 from app.models.schedule import Group
 from app.models.users import EducationPath, User, UserProfile
+from app.repositories.chat_repository import ChatRepository
 from app.schemas.chat import ChatResponse
 from app.schemas.dtos.chat import ChatDTO
 from app.schemas.dtos.schedule import GroupDTO
@@ -396,6 +399,7 @@ async def test_demo_dm_uses_ownership_key_and_reuses_exact_members() -> None:
 
     assert chat.demo_seed_key == seed_demo_data.DEMO_DM_SEED_KEY
     assert chat.chat_type == "dm"
+    assert chat.dm_key == dm_key_for(owner.id, peer.id)
     assert chat.name is None
     assert chat.created_by is None
     assert {participant.id for participant in chat.participants} == {
@@ -409,6 +413,22 @@ async def test_demo_dm_uses_ownership_key_and_reuses_exact_members() -> None:
     assert reused is chat
     assert database.flush_count == prior_flush_count
     assert len(database.chats) == 1
+
+
+@pytest.mark.asyncio
+async def test_demo_dm_sets_dm_key_and_prevents_duplicate_dm_chat(
+    db_session: AsyncSession, user_factory
+) -> None:
+    owner = await user_factory(is_active=True)
+    peer = await user_factory(is_active=True)
+
+    seeded = await seed_demo_data.seed_demo_dm(db_session, owner, peer)
+    await db_session.commit()
+
+    assert seeded.dm_key == dm_key_for(owner.id, peer.id)
+    with pytest.raises(IntegrityError):
+        await ChatRepository(db_session).create_chat([owner, peer])
+    await db_session.rollback()
 
 
 @pytest.mark.asyncio
