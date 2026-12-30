@@ -23,6 +23,7 @@ const apiMock = vi.hoisted(() => ({
 vi.mock("@/api/client", () => ({ default: apiMock }))
 
 import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
+import i18n from "@/i18n/config"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 const makeWrapper = (queryClient: QueryClient) => {
@@ -188,4 +189,65 @@ describe("pageScheduleQueryOptions queryFn execution", () => {
       "none",
     ])
   })
+
+  it("sends Accept-Language matching the query language when global i18n differs", async () => {
+    const previousLanguage = i18n.language
+    try {
+      await i18n.changeLanguage("ru")
+      expect(i18n.language).toBe("ru")
+      apiMock.get.mockResolvedValueOnce({ data: LESSONS_STUB })
+
+      const { result } = renderHook(
+        () => {
+          return useQuery({ ...pageScheduleQueryOptions("group-lang", false, "en"), retry: false })
+        },
+        { wrapper: makeWrapper(queryClient) }
+      )
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data).toEqual(LESSONS_STUB)
+      expect(apiMock.get).toHaveBeenCalledWith(
+        "/schedule/group-lang",
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          headers: { "Accept-Language": "en" },
+        })
+      )
+    } finally {
+      await i18n.changeLanguage(previousLanguage)
+    }
+  })
+
+  it.each(["", "   ", "de-DE"])(
+    "normalizes unsupported or empty language %j to fallback Accept-Language",
+    async (rawLanguage) => {
+      const previousLanguage = i18n.language
+      try {
+        await i18n.changeLanguage("en")
+        apiMock.get.mockResolvedValueOnce({ data: LESSONS_STUB })
+
+        const { result } = renderHook(
+          () =>
+            useQuery({
+              ...pageScheduleQueryOptions("group-norm", false, rawLanguage),
+              retry: false,
+            }),
+          { wrapper: makeWrapper(queryClient) }
+        )
+
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+        expect(apiMock.get).toHaveBeenCalledWith(
+          "/schedule/group-norm",
+          expect.objectContaining({
+            signal: expect.any(AbortSignal),
+            headers: { "Accept-Language": "ru" },
+          })
+        )
+      } finally {
+        await i18n.changeLanguage(previousLanguage)
+      }
+    }
+  )
 })

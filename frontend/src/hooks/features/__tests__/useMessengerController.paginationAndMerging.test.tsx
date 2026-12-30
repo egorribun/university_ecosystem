@@ -9,7 +9,7 @@ import enMessenger from "@/i18n/locales/en/messenger.json"
 import type { ChatsListResponse, Message, MessagesListResponse } from "@/api/chat"
 import { chatsQueryKey } from "@/api/hooks/messenger"
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
-import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import {
   createControllerHarness,
@@ -1620,5 +1620,174 @@ describe("useMessengerController — chat pagination, detail fetching, read rece
 
     expect(result.current.confirmDialog?.title).toBe(enMessenger.deleteMessageTitle)
     expect(result.current.confirmDialog?.confirmText).toBe(enCommon.buttons.delete)
+  })
+
+  it("aborts in-flight chat pagination and starts a fresh request after a same-account epoch change", async () => {
+    const queryClient = createQueryClient()
+    mocks.chatApi.getChats.mockResolvedValueOnce({
+      items: [makeChat("chat-1")],
+      has_more: true,
+      next_cursor: "cursor-2",
+    })
+    const { HookWrapper } = createHarness(queryClient)
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.chatsFetching).toBe(false)
+      expect(result.current.hasMoreChats).toBe(true)
+    })
+    mocks.chatApi.getChats.mockClear()
+
+    let firstSignal: AbortSignal | undefined
+    let secondSignal: AbortSignal | undefined
+    let resolveFirstPage!: (value: ChatsListResponse) => void
+    let resolveSecondPage!: (value: ChatsListResponse) => void
+    mocks.chatApi.getChats
+      .mockImplementationOnce((_cursor?: string, _limit?: number, signal?: AbortSignal) => {
+        firstSignal = signal
+        return new Promise<ChatsListResponse>((resolve) => {
+          resolveFirstPage = resolve
+        })
+      })
+      .mockImplementationOnce((_cursor?: string, _limit?: number, signal?: AbortSignal) => {
+        secondSignal = signal
+        return new Promise<ChatsListResponse>((resolve) => {
+          resolveSecondPage = resolve
+        })
+      })
+
+    let firstRequest!: Promise<void>
+    act(() => {
+      firstRequest = result.current.handleLoadMoreChats()
+    })
+    await waitFor(() => expect(resolveFirstPage).toBeTypeOf("function"))
+    expect(firstSignal?.aborted).toBe(false)
+    expect(result.current.isLoadingMoreChats).toBe(true)
+
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+
+    expect(firstSignal?.aborted).toBe(true)
+    expect(result.current.isLoadingMoreChats).toBe(false)
+
+    let secondRequest!: Promise<void>
+    act(() => {
+      secondRequest = result.current.handleLoadMoreChats()
+    })
+    expect(secondRequest).not.toBe(firstRequest)
+    await waitFor(() => expect(resolveSecondPage).toBeTypeOf("function"))
+    expect(mocks.chatApi.getChats).toHaveBeenCalledTimes(2)
+    expect(secondSignal?.aborted).toBe(false)
+
+    await act(async () => {
+      resolveFirstPage({
+        items: [makeChat("chat-stale")],
+        has_more: false,
+        next_cursor: null,
+      })
+      await firstRequest
+    })
+    await act(async () => {
+      resolveSecondPage({
+        items: [makeChat("chat-2")],
+        has_more: false,
+        next_cursor: null,
+      })
+      await secondRequest
+    })
+
+    expect(result.current.contacts.map((chat) => chat.id)).toEqual(["chat-1", "chat-2"])
+    expect(result.current.isLoadingMoreChats).toBe(false)
+  })
+
+  it("aborts in-flight older message loading and starts a fresh request after a same-account epoch change", async () => {
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValueOnce({
+      items: [makeChat("chat-1")],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [makeMessage("m-2", { created_at: "2026-01-01T10:05:00Z" })],
+      has_more: true,
+      next_cursor: "older-cursor",
+    })
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.messages).toHaveLength(1)
+      expect(result.current.hasMoreMessages).toBe(true)
+    })
+    mocks.chatApi.getMessages.mockClear()
+
+    let firstSignal: AbortSignal | undefined
+    let secondSignal: AbortSignal | undefined
+    let resolveFirstPage!: (value: MessagesListResponse) => void
+    let resolveSecondPage!: (value: MessagesListResponse) => void
+    mocks.chatApi.getMessages
+      .mockImplementationOnce(
+        (_chatId: string, _cursor?: string, _limit?: number, signal?: AbortSignal) => {
+          firstSignal = signal
+          return new Promise<MessagesListResponse>((resolve) => {
+            resolveFirstPage = resolve
+          })
+        }
+      )
+      .mockImplementationOnce(
+        (_chatId: string, _cursor?: string, _limit?: number, signal?: AbortSignal) => {
+          secondSignal = signal
+          return new Promise<MessagesListResponse>((resolve) => {
+            resolveSecondPage = resolve
+          })
+        }
+      )
+
+    let firstRequest!: Promise<void>
+    act(() => {
+      firstRequest = result.current.handleLoadOlderMessages()
+    })
+    expect(resolveFirstPage).toBeTypeOf("function")
+    expect(firstSignal?.aborted).toBe(false)
+    expect(result.current.isLoadingOlderMessages).toBe(true)
+
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+
+    expect(firstSignal?.aborted).toBe(true)
+    expect(result.current.isLoadingOlderMessages).toBe(false)
+
+    let secondRequest!: Promise<void>
+    act(() => {
+      secondRequest = result.current.handleLoadOlderMessages()
+    })
+    expect(secondRequest).not.toBe(firstRequest)
+    expect(resolveSecondPage).toBeTypeOf("function")
+    expect(mocks.chatApi.getMessages).toHaveBeenCalledTimes(2)
+    expect(secondSignal?.aborted).toBe(false)
+
+    await act(async () => {
+      resolveFirstPage({
+        items: [makeMessage("m-stale", { created_at: "2026-01-01T09:59:00Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+      await firstRequest
+    })
+    await act(async () => {
+      resolveSecondPage({
+        items: [makeMessage("m-1", { created_at: "2026-01-01T10:00:00Z" })],
+        has_more: false,
+        next_cursor: null,
+      })
+      await secondRequest
+    })
+
+    expect(result.current.messages.map((message) => message.id)).toEqual(["m-1", "m-2"])
+    expect(result.current.isLoadingOlderMessages).toBe(false)
   })
 })

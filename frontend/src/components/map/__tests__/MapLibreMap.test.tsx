@@ -123,7 +123,31 @@ vi.mock("@/components/map/BuildingMarker", () => ({
           onClick: () => invoke(props.onPopupClose),
         },
         "building close"
-      )
+      ),
+      props.isPopupOpen
+        ? createElement(
+            "div",
+            { className: "maplibregl-popup" },
+            createElement(
+              "button",
+              {
+                type: "button",
+                "data-testid": `building-popup-close-${building.letter}`,
+                onClick: () => {
+                  const activeElement = document.activeElement
+                  if (
+                    activeElement instanceof HTMLElement &&
+                    activeElement.closest(".maplibregl-popup") !== null
+                  ) {
+                    activeElement.blur()
+                  }
+                  invoke(props.onPopupClose)
+                },
+              },
+              "close"
+            )
+          )
+        : null
     )
   },
 }))
@@ -1510,6 +1534,57 @@ describe("MapLibreMap", () => {
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
   })
 
+  it("keeps focus inside a building popup on Escape until the parent clears selectedBuilding", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+
+    const captured: { seen: boolean; defaultPrevented: boolean | null } = {
+      seen: false,
+      defaultPrevented: null,
+    }
+    const handleDocumentKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        captured.seen = true
+        captured.defaultPrevented = event.defaultPrevented
+      }
+    }
+    document.addEventListener("keydown", handleDocumentKeyDown)
+    try {
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      })
+      act(() => {
+        popupCloseButton.dispatchEvent(escapeEvent)
+      })
+
+      expect(captured.seen).toBe(true)
+      expect(captured.defaultPrevented).toBe(false)
+      expect(escapeEvent.defaultPrevented).toBe(false)
+      expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+      expect(popupCloseButton).toHaveFocus()
+      expect(document.activeElement).not.toBe(document.body)
+
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />)
+      expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+      expect(buildingTrigger).toHaveFocus()
+    } finally {
+      document.removeEventListener("keydown", handleDocumentKeyDown)
+    }
+  })
+
   it("forwards selection and highlight state only to the matching building", () => {
     const onSelectBuilding = vi.fn()
     render(
@@ -2372,6 +2447,186 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="sports" />)
     rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="all" />)
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("does not focus a detached building trigger after category filtering hides it", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="all" />
+    )
+
+    const originalTrigger = screen.getByTestId("building-open-ГУК")
+    originalTrigger.focus()
+    fireEvent.click(originalTrigger)
+    expect(latestBuilding("ГУК")?.isPopupOpen).toBe(true)
+
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+
+    const detachedFocusSpy = vi.spyOn(originalTrigger, "focus")
+    try {
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      })
+      act(() => {
+        popupCloseButton.dispatchEvent(escapeEvent)
+      })
+      expect(escapeEvent.defaultPrevented).toBe(false)
+      expect(popupCloseButton).toHaveFocus()
+
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="sports" />)
+      expect(originalTrigger.isConnected).toBe(false)
+      expect(detachedFocusSpy).not.toHaveBeenCalled()
+
+      rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} activeCategory="all" />)
+      expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+      expect(screen.getByTestId("building-open-ГУК")).not.toHaveFocus()
+    } finally {
+      detachedFocusSpy.mockRestore()
+    }
+  })
+
+  it("clears pending building Escape focus when switching to another popup", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    const poiTrigger = screen.getAllByTestId("poi-open")[0]!
+    poiTrigger.focus()
+    fireEvent.click(poiTrigger)
+    expect(screen.getByTestId("poi-popup-close")).toBeInTheDocument()
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />)
+    expect(buildingTrigger).not.toHaveFocus()
+  })
+
+  it("clears pending building Escape focus when requestedPlace changes", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    const targetPoi = CAMPUS_POIS[0]!
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding="ГУК"
+        requestedPlace={{ kind: "poi", id: targetPoi.id, coords: targetPoi.coords }}
+      />
+    )
+    fireEvent.click(screen.getByTestId("poi-popup-close"))
+
+    expect(buildingTrigger).not.toHaveFocus()
+  })
+
+  it("does not focus a detached POI trigger on Escape inside its popup", () => {
+    render(<MapLibreMapComponent {...baseProps} mapRef={makeRef(makeMap())} />)
+
+    const poiTrigger = screen.getAllByTestId("poi-open")[0]!
+    poiTrigger.focus()
+    fireEvent.click(poiTrigger)
+    const popupCloseButton = screen.getByTestId("poi-popup-close")
+    popupCloseButton.focus()
+    expect(popupCloseButton).toHaveFocus()
+
+    const detachedFocusSpy = vi.spyOn(poiTrigger, "focus")
+    try {
+      poiTrigger.remove()
+      expect(poiTrigger.isConnected).toBe(false)
+
+      const escapeEvent = new KeyboardEvent("keydown", {
+        key: "Escape",
+        cancelable: true,
+        bubbles: true,
+      })
+      act(() => {
+        popupCloseButton.dispatchEvent(escapeEvent)
+      })
+
+      expect(escapeEvent.defaultPrevented).toBe(true)
+      expect(detachedFocusSpy).not.toHaveBeenCalled()
+      expect(screen.queryByTestId("poi-popup-close")).not.toBeInTheDocument()
+    } finally {
+      detachedFocusSpy.mockRestore()
+    }
+  })
+
+  it("does not yank focus back to the building trigger if focus moved outside the popup before close", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    const mapControl = screen.getByTestId("map-click")
+    mapControl.focus()
+    expect(mapControl).toHaveFocus()
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />)
+    expect(mapControl).toHaveFocus()
+    expect(buildingTrigger).not.toHaveFocus()
+  })
+
+  it("does not restore focus to the previous building trigger when another building is selected", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="А" />)
+    expect(buildingTrigger).not.toHaveFocus()
   })
 
   it("keeps an open building popup when selectedBuilding matches it", () => {

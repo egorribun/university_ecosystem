@@ -36,13 +36,13 @@ const emittedHttpRecords = new Set<string>()
 const emittedRegistrationRecords = new Set<string>()
 const MAX_REGISTRATION_DIAGNOSTIC_RECORDS = 4
 
-const EXPECTED_STATUS: Readonly<Record<AuthHttpOperation, 200 | 400 | 403>> = {
+const EXPECTED_STATUS: Readonly<Record<AuthHttpOperation, 200 | 204 | 400 | 403>> = {
   profile_read: 200,
   profile_identity_read: 200,
   push_topics_read: 200,
   push_subscribe: 200,
-  push_topics_initial: 200,
-  push_topics_optout: 200,
+  push_topics_initial: 204,
+  push_topics_optout: 204,
   push_unsubscribe: 200,
   push_rebind: 200,
   profile_update_enable: 200,

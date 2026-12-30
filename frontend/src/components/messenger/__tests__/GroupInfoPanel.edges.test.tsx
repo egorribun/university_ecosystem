@@ -57,7 +57,6 @@ vi.mock("@/components/media/SmartImage", () => ({
   ),
 }))
 
-import useFocusTrap from "@/hooks/useFocusTrap"
 import { GroupInfoPanel } from "@/components/messenger/GroupInfoPanel"
 
 type PanelProps = ComponentProps<typeof GroupInfoPanel>
@@ -94,23 +93,9 @@ const buildGroupChat = (
   updated_at: "2026-06-01T00:00:00Z",
 })
 
-function OtherModal({ open }: { open: boolean }) {
-  const ref = useFocusTrap<HTMLDivElement>({
-    active: open,
-    returnFocus: true,
-    escapeDeactivates: false,
-  })
-  if (!open) return null
-  return (
-    <div ref={ref} role="dialog" aria-modal="true" aria-label="Other dialog">
-      <button type="button">Other action</button>
-    </div>
-  )
-}
-
 const queryClients: QueryClient[] = []
 
-function renderPanel(overrides: Partial<PanelProps> = {}, initialOtherOpen = false) {
+function renderPanel(overrides: Partial<PanelProps> = {}) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
@@ -131,22 +116,20 @@ function renderPanel(overrides: Partial<PanelProps> = {}, initialOtherOpen = fal
     onRemoveMember,
     ...overrides,
   }
-  const wrap = (props: PanelProps, otherOpen: boolean) => (
+  const wrap = (props: PanelProps) => (
     <I18nextProvider i18n={i18n}>
       <QueryClientProvider client={queryClient}>
         <GroupInfoPanel {...props} />
-        <OtherModal open={otherOpen} />
       </QueryClientProvider>
     </I18nextProvider>
   )
-  const view = render(wrap(baseProps, initialOtherOpen))
+  const view = render(wrap(baseProps))
   return {
     onClose,
     onRename,
     onAddMember,
     onRemoveMember,
-    rerenderPanel: (next: Partial<PanelProps>, otherOpen = initialOtherOpen) =>
-      view.rerender(wrap({ ...baseProps, ...next }, otherOpen)),
+    rerenderPanel: (next: Partial<PanelProps>) => view.rerender(wrap({ ...baseProps, ...next })),
   }
 }
 

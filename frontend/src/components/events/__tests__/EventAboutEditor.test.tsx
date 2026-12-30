@@ -1,6 +1,6 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, it, expect, vi } from "vitest"
+import { afterEach, beforeEach, describe, it, expect, vi } from "vitest"
 
 const { mockGet, mockPatch, mockLogError, mockUseTranslation, mockTranslate } = vi.hoisted(() => ({
   mockGet: vi.fn(),
@@ -29,6 +29,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import { EventAboutEditor } from "@/components/events/EventAboutEditor"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { editConflictError } from "@/tests/helpers/editConflictError"
 import type { Event } from "@/types/Event"
 
@@ -61,6 +62,13 @@ describe("EventAboutEditor", () => {
     mockLogError.mockReset()
     mockUseTranslation.mockClear()
     mockTranslate.mockReset().mockImplementation((key: string) => key)
+  })
+
+  afterEach(() => {
+    cleanup()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+    acceptBrowserSessionGeneration()
+    vi.useRealTimers()
   })
 
   it("renders the heading and the language-aware about text", () => {
@@ -504,6 +512,201 @@ describe("EventAboutEditor", () => {
     })
     expect(screen.getByRole("textbox")).toBeInTheDocument()
   })
+
+  it("closes the editor draft when editing is revoked and does not reopen it", async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<EventAboutEditor {...baseProps} canEdit />)
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const textarea = screen.getByRole("textbox")
+    await user.clear(textarea)
+    await user.type(textarea, "Admin unsaved draft")
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeEnabled()
+
+    rerender(<EventAboutEditor {...baseProps} canEdit={false} />)
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "common:buttons.save" })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText("events:detail.sections.about.editAria")).not.toBeInTheDocument()
+    expect(
+      screen.getByText("A hands-on workshop on React 19 concurrent features.")
+    ).toBeInTheDocument()
+
+    rerender(<EventAboutEditor {...baseProps} canEdit />)
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "common:buttons.save" })).not.toBeInTheDocument()
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    expect(screen.getByRole("textbox")).toHaveValue(
+      "A hands-on workshop on React 19 concurrent features."
+    )
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
+  })
+
+  it("ignores a late save refresh resolution after the session epoch changes", async () => {
+    vi.useFakeTimers()
+    try {
+      mockPatch.mockResolvedValueOnce({ status: 200 })
+      let resolveUpdate!: () => void
+      const refresh = new Promise<void>((resolve) => {
+        resolveUpdate = resolve
+      })
+      const onUpdate = vi.fn(() => refresh)
+      const onError = vi.fn()
+      render(<EventAboutEditor {...baseProps} onUpdate={onUpdate} onError={onError} />)
+
+      fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Updated workshop details" },
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(onUpdate).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        invalidateSessionEpoch()
+        await Promise.resolve()
+      })
+      await act(async () => {
+        resolveUpdate()
+        await refresh
+        await Promise.resolve()
+      })
+      act(() => {
+        vi.runAllTimers()
+      })
+
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+      expect(
+        screen.getByRole("heading", { name: "events:detail.sections.about.title" })
+      ).not.toHaveFocus()
+      expect(onError).not.toHaveBeenCalled()
+      expect(mockLogError).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not focus the heading when the session epoch changes before the timer runs", async () => {
+    vi.useFakeTimers()
+    try {
+      mockPatch.mockResolvedValueOnce({ status: 200 })
+      let resolveUpdate!: () => void
+      const refresh = new Promise<void>((resolve) => {
+        resolveUpdate = resolve
+      })
+      const onUpdate = vi.fn(() => refresh)
+      render(<EventAboutEditor {...baseProps} onUpdate={onUpdate} />)
+
+      fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+      fireEvent.change(screen.getByRole("textbox"), {
+        target: { value: "Updated workshop details" },
+      })
+      await act(async () => {
+        fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(onUpdate).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        resolveUpdate()
+        await refresh
+        await Promise.resolve()
+      })
+      expect(vi.getTimerCount()).toBe(1)
+
+      await act(async () => {
+        invalidateSessionEpoch()
+        await Promise.resolve()
+      })
+      act(() => {
+        vi.runAllTimers()
+      })
+
+      expect(
+        screen.getByRole("heading", { name: "events:detail.sections.about.title" })
+      ).not.toHaveFocus()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("ignores a late save refresh rejection after the session epoch changes", async () => {
+    mockPatch.mockResolvedValueOnce({ status: 200 })
+    let rejectUpdate!: (reason: unknown) => void
+    const refresh = new Promise<void>((_resolve, reject) => {
+      rejectUpdate = reject
+    })
+    const onUpdate = vi.fn(() => refresh)
+    const onError = vi.fn()
+    render(<EventAboutEditor {...baseProps} onUpdate={onUpdate} onError={onError} />)
+
+    fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Updated workshop details" },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(onUpdate).toHaveBeenCalledOnce()
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      rejectUpdate(new Error("late refresh failure"))
+      await refresh.catch(() => undefined)
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(onError).not.toHaveBeenCalled()
+    expect(mockLogError).not.toHaveBeenCalled()
+  })
+
+  it("ignores a late save response after the session epoch changes", async () => {
+    let resolvePatch!: (value: { status: number }) => void
+    const patchPromise = new Promise<{ status: number }>((resolve) => {
+      resolvePatch = resolve
+    })
+    mockPatch.mockReturnValueOnce(patchPromise)
+    const onUpdate = vi.fn(() => Promise.resolve())
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    render(
+      <EventAboutEditor
+        {...baseProps}
+        onUpdate={onUpdate}
+        onSuccess={onSuccess}
+        onError={onError}
+      />
+    )
+
+    fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    fireEvent.change(screen.getByRole("textbox"), {
+      target: { value: "Updated workshop details" },
+    })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    expect(mockPatch).toHaveBeenCalledOnce()
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      resolvePatch({ status: 200 })
+      await patchPromise
+      await Promise.resolve()
+    })
+
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(mockLogError).not.toHaveBeenCalled()
+  })
 })
 
 describe("EventAboutEditor - somebody else saved first", () => {
@@ -753,5 +956,207 @@ describe("EventAboutEditor - somebody else saved first", () => {
       { about: "Новый текст" },
       { headers: { "If-Match": '"v2"' } }
     )
+  })
+
+  it("resets editing, saving, and conflict state when session validity changes via storage event", async () => {
+    const user = userEvent.setup()
+    let resolvePatch!: (value: { status: number; data: { version: string } }) => void
+    mockPatch
+      .mockReset()
+      .mockRejectedValueOnce(editConflictError())
+      .mockImplementationOnce(
+        () =>
+          new Promise<{ status: number; data: { version: string } }>((resolve) => {
+            resolvePatch = resolve
+          })
+      )
+    render(<EventAboutEditor {...baseProps} event={{ ...baseEvent, version: "v1" }} />)
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const textarea = screen.getByRole("textbox")
+    await user.clear(textarea)
+    await user.type(textarea, "Draft before conflict")
+    await user.click(save())
+    expect(await screen.findByRole("button", { name: "editConflict.show" })).toBeInTheDocument()
+
+    await act(async () => {
+      localStorage.setItem("ecosystem.session.generation.v1", "not-json")
+      window.dispatchEvent(new StorageEvent("storage", { key: "ecosystem.session.generation.v1" }))
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "editConflict.show" })).not.toBeInTheDocument()
+
+    await act(async () => {
+      localStorage.removeItem("ecosystem.session.generation.v1")
+      acceptBrowserSessionGeneration()
+      await Promise.resolve()
+    })
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const reopened = screen.getByRole("textbox")
+    await user.clear(reopened)
+    await user.type(reopened, "Draft before session flip")
+    await user.click(save())
+    expect(
+      screen.getByRole("button", { name: "events:detail.sections.about.savePending" })
+    ).toBeDisabled()
+
+    await act(async () => {
+      localStorage.setItem("ecosystem.session.generation.v1", "still-bad")
+      window.dispatchEvent(new StorageEvent("storage", { key: "ecosystem.session.generation.v1" }))
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument()
+
+    await act(async () => {
+      resolvePatch({ status: 200, data: { version: "v2" } })
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      localStorage.removeItem("ecosystem.session.generation.v1")
+      acceptBrowserSessionGeneration()
+      await Promise.resolve()
+    })
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    expect(screen.getByRole("textbox")).toBeEnabled()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
+  })
+
+  it("ignores an in-flight save settlement after canEdit toggles off and back on", async () => {
+    const user = userEvent.setup()
+    let resolvePatch!: (value: { status: number; data: { version: string } }) => void
+    mockPatch.mockReset().mockImplementationOnce(
+      () =>
+        new Promise<{ status: number; data: { version: string } }>((resolve) => {
+          resolvePatch = resolve
+        })
+    )
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const onUpdate = vi.fn(() => Promise.resolve())
+    const { rerender } = render(
+      <EventAboutEditor
+        {...baseProps}
+        event={{ ...baseEvent, version: "v1" }}
+        onSuccess={onSuccess}
+        onError={onError}
+        onUpdate={onUpdate}
+      />
+    )
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const textarea = screen.getByRole("textbox")
+    await user.clear(textarea)
+    await user.type(textarea, "Owner A update")
+    await user.click(save())
+    expect(mockPatch).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        canEdit={false}
+        event={{ ...baseEvent, version: "v1" }}
+        onSuccess={onSuccess}
+        onError={onError}
+        onUpdate={onUpdate}
+      />
+    )
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        canEdit
+        event={{ ...baseEvent, version: "v1" }}
+        onSuccess={onSuccess}
+        onError={onError}
+        onUpdate={onUpdate}
+      />
+    )
+
+    await act(async () => {
+      resolvePatch({ status: 200, data: { version: "v2" } })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onUpdate).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    expect(screen.getByRole("textbox")).toBeEnabled()
+    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeInTheDocument()
+  })
+
+  it("ignores an in-flight save rejection after canEdit toggles off and back on", async () => {
+    const user = userEvent.setup()
+    let rejectPatch!: (reason?: unknown) => void
+    mockPatch.mockReset().mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectPatch = reject
+        })
+    )
+    const onError = vi.fn()
+    const { rerender } = render(
+      <EventAboutEditor {...baseProps} event={{ ...baseEvent, version: "v1" }} onError={onError} />
+    )
+
+    await user.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    const textarea = screen.getByRole("textbox")
+    await user.clear(textarea)
+    await user.type(textarea, "Owner A doomed update")
+    await user.click(save())
+    expect(mockPatch).toHaveBeenCalledTimes(1)
+
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        canEdit={false}
+        event={{ ...baseEvent, version: "v1" }}
+        onError={onError}
+      />
+    )
+    rerender(
+      <EventAboutEditor
+        {...baseProps}
+        canEdit
+        event={{ ...baseEvent, version: "v1" }}
+        onError={onError}
+      />
+    )
+
+    await act(async () => {
+      rejectPatch(new Error("late failure"))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(onError).not.toHaveBeenCalled()
+    expect(mockLogError).not.toHaveBeenCalled()
+  })
+
+  it("cancels the deferred heading focus timeout on unmount", async () => {
+    mockPatch.mockReset().mockResolvedValueOnce({ status: 200 })
+    vi.useFakeTimers()
+    const clearTimeoutSpy = vi.spyOn(globalThis, "clearTimeout")
+    const onUpdate = vi.fn(() => Promise.resolve())
+    const { unmount } = render(<EventAboutEditor {...baseProps} onUpdate={onUpdate} />)
+
+    fireEvent.click(screen.getByLabelText("events:detail.sections.about.editAria"))
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "Focused update" } })
+    await act(async () => {
+      fireEvent.click(save())
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    const clearCallsBeforeUnmount = clearTimeoutSpy.mock.calls.length
+    unmount()
+    expect(clearTimeoutSpy.mock.calls.length).toBeGreaterThan(clearCallsBeforeUnmount)
+    act(() => {
+      vi.runOnlyPendingTimers()
+    })
   })
 })

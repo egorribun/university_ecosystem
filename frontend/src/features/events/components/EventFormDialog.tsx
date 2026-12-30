@@ -11,6 +11,7 @@ import {
   type EventCreateSubmitOptions,
 } from "@/components/events/EventCreateDialog"
 import { logError } from "@/app/logger"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import { awaitUpload } from "@/utils/awaitUpload"
 
@@ -34,6 +35,33 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
       logError("[EventFormDialog] refresh after create failed:", err)
     }
   }
+  const probePublishedEvent = async (
+    targetEventId: string,
+    telemetryContext: ReturnType<typeof captureActiveTelemetryContext>,
+    logPrefix: string,
+    isCurrent: () => boolean
+  ): Promise<"draft" | "published" | "unknown"> => {
+    const { isAxiosError } = await import("axios")
+    try {
+      const { default: api } = await import("@/api/client")
+      await telemetryContext.run(() => api.get(`/events/${targetEventId}`))
+      if (isCurrent()) {
+        publishAttemptedIdsRef.current.delete(targetEventId)
+      }
+      return "published"
+    } catch (probeErr) {
+      if (isAxiosError(probeErr) && probeErr.response?.status === 404) {
+        if (isCurrent()) {
+          publishAttemptedIdsRef.current.delete(targetEventId)
+        }
+        return "draft"
+      }
+      if (isCurrent()) {
+        logError(logPrefix, probeErr)
+      }
+      return "unknown"
+    }
+  }
 
   return (
     <EventCreateDialog
@@ -41,6 +69,7 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
       onClose={onClose}
       onCreated={async (draft, options?: EventCreateSubmitOptions) => {
         const telemetryContext = captureActiveTelemetryContext()
+        const ownsSession = captureSessionEpoch()
 
         const imageFile = options?.imageFile
         const createdInThisSubmit = !options?.createdEventId
@@ -62,6 +91,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
           if (createdInThisSubmit) {
             try {
               const { deleteEventApiV1EventsEventIdDelete } = await import("@/api/generated")
+              if (!ownsSession()) {
+                throw new EventUploadCancelledError()
+              }
               await telemetryContext.run(() =>
                 deleteEventApiV1EventsEventIdDelete({
                   path: { event_id: targetEventId },
@@ -69,6 +101,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
                 })
               )
             } catch (deleteErr) {
+              if (!ownsSession()) {
+                throw new EventUploadCancelledError()
+              }
               logError("[EventFormDialog] rollback delete after cancel failed:", deleteErr)
               throw new EventImageAttachError(targetEventId, deleteErr)
             }
@@ -77,6 +112,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
         }
 
         if (imageFile) {
+          if (!ownsSession()) {
+            throw new EventUploadCancelledError()
+          }
           const signal = options?.signal
           if (signal?.aborted) {
             return await handleCancelledUpload(eventId)
@@ -104,6 +142,9 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
             options?.onUploadPhaseChange?.(false)
           }
 
+          if (!ownsSession()) {
+            throw new EventUploadCancelledError()
+          }
           if (signal?.aborted) {
             return await handleCancelledUpload(eventId)
           }
@@ -125,8 +166,33 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
                 ? api.patch(`/events/${eventId}`, patchBody, { signal })
                 : api.patch(`/events/${eventId}`, patchBody)
             )
+            if (!ownsSession()) {
+              throw new EventUploadCancelledError()
+            }
             publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {
+            if (!ownsSession()) {
+              throw new EventUploadCancelledError()
+            }
+            if (signal?.aborted) {
+              const probeState = await probePublishedEvent(
+                eventId,
+                telemetryContext,
+                "[EventFormDialog] publish probe failed:",
+                ownsSession
+              )
+              if (!ownsSession()) {
+                throw new EventUploadCancelledError()
+              }
+              if (probeState === "draft") {
+                return await handleCancelledUpload(eventId)
+              }
+              if (probeState === "published") {
+                await refreshAfterCreate(telemetryContext)
+                return
+              }
+              throw new EventImageAttachError(eventId, err)
+            }
             logError("[EventFormDialog] event image attach failed:", err)
             throw new EventImageAttachError(eventId, err)
           }
@@ -135,8 +201,14 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
             const { default: api } = await import("@/api/client")
             publishAttemptedIdsRef.current.add(eventId)
             await telemetryContext.run(() => api.patch(`/events/${eventId}`, { is_active: true }))
+            if (!ownsSession()) {
+              throw new EventUploadCancelledError()
+            }
             publishAttemptedIdsRef.current.delete(eventId)
           } catch (err) {
+            if (!ownsSession()) {
+              throw new EventUploadCancelledError()
+            }
             logError("[EventFormDialog] publish event failed:", err)
             throw err
           }
@@ -146,29 +218,23 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
       }}
       onDiscardCreatedEvent={async (targetEventId) => {
         const telemetryContext = captureActiveTelemetryContext()
+        const ownsSession = captureSessionEpoch()
         if (publishAttemptedIdsRef.current.has(targetEventId)) {
-          const { isAxiosError } = await import("axios")
-          let confirmedDraft = false
-          try {
-            const { default: api } = await import("@/api/client")
-            await telemetryContext.run(() => api.get(`/events/${targetEventId}`))
-          } catch (probeErr) {
-            if (isAxiosError(probeErr) && probeErr.response?.status === 404) {
-              confirmedDraft = true
-              publishAttemptedIdsRef.current.delete(targetEventId)
-            } else {
-              logError("[EventFormDialog] discard probe failed:", probeErr)
-              return
-            }
-          }
-          if (!confirmedDraft) {
-            publishAttemptedIdsRef.current.delete(targetEventId)
+          const probeState = await probePublishedEvent(
+            targetEventId,
+            telemetryContext,
+            "[EventFormDialog] discard probe failed:",
+            ownsSession
+          )
+          if (!ownsSession() || probeState === "unknown") return
+          if (probeState === "published") {
             await refreshAfterCreate(telemetryContext)
             return
           }
         }
         try {
           const { deleteEventApiV1EventsEventIdDelete } = await import("@/api/generated")
+          if (!ownsSession()) return
           await telemetryContext.run(() =>
             deleteEventApiV1EventsEventIdDelete({
               path: { event_id: targetEventId },
@@ -176,6 +242,7 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
             })
           )
         } catch (deleteErr) {
+          if (!ownsSession()) return
           logError("[EventFormDialog] discard delete failed:", deleteErr)
         }
       }}

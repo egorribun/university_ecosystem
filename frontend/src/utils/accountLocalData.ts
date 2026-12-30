@@ -144,10 +144,11 @@ export function prunePushTopicsStorage(keepOwner: string | null): boolean {
 
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
- * recent searches, bookmarks, the offline news list snapshots (every language),
- * legacy events snapshots, push education dismissals, event registration flags
- * with their QR tokens, and other accounts' or shared push topics. `keepKey`
- * stays too.
+ * recent searches, bookmarks, retired feature entries (the last Spotify track
+ * and live push pop-up buffers), the offline news list snapshots (every
+ * language), legacy events snapshots, push education dismissals, event
+ * registration flags with their QR tokens, and other accounts' or shared push
+ * topics. `keepKey` stays too.
  * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */

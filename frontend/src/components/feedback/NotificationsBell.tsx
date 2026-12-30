@@ -120,6 +120,10 @@ export default function NotificationsBell() {
   } = useNotifications()
 
   const [isOpen, setIsOpen] = useState(false)
+  const isOpenRef = useRef(isOpen)
+  useEffect(() => {
+    isOpenRef.current = isOpen
+  }, [isOpen])
   // Deleting every notification asks first. While the question is open the panel
   // stays where it is, even though focus and clicks are in the dialog. `null`
   // until the first question: the dialog stays mounted afterwards to close.
@@ -618,11 +622,15 @@ export default function NotificationsBell() {
             confirmText={t("common:buttons.delete")}
             cancelText={t("common:buttons.cancel")}
             variant="danger"
+            fallbackReturnFocus={() =>
+              (isOpenRef.current ? dropdownRef.current : null) ?? buttonRef.current
+            }
             onCancel={() => setConfirmingClear(false)}
             onConfirm={() => {
               setConfirmingClear(false)
               void Promise.resolve(clearAll())
                 .then(() => {
+                  isOpenRef.current = false
                   setIsOpen(false)
                   focusNotificationTrigger(buttonRef.current)
                 })

@@ -14,6 +14,7 @@ import {
   applyReactionChangedFrame,
   calculateReconnectDelay,
 } from "@/hooks/useChatWebSocket"
+import { NOTIFICATIONS_QUERY_KEY } from "@/hooks/useNotifications"
 import {
   chatApi,
   type Chat,
@@ -479,6 +480,9 @@ describe("useChatWebSocket", () => {
         message_id: MSG_ID,
         deleted_at: "2026-01-15T12:30:00Z",
       })
+    })
+    await act(async () => {
+      await Promise.resolve()
     })
     expect(queryClient.getQueryState(["notifications", "list"])?.isInvalidated).toBe(true)
     unmount()
@@ -1333,6 +1337,49 @@ describe("useChatWebSocket outgoing controls and lifecycle edges", () => {
     const afterDuplicate = queryClient.getQueryData<MessagesListResponse>(["messages", CHAT_ID])
     expect(afterDuplicate?.items).toHaveLength(200)
     expect(afterDuplicate?.items.at(-1)?.id).toBe(MSG_ID)
+    unmount()
+  })
+
+  it("coalesces a synchronous burst of notification-affecting frames into one invalidation", async () => {
+    const queryClient = new QueryClient()
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
+    const { socket, unmount } = await mountAndOpen(
+      { enabled: true, currentUserId: USER_A },
+      queryClient
+    )
+    invalidateQueries.mockClear()
+
+    act(() => {
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT_ID,
+        message: makeMessage({ id: MSG_ID, sender_id: USER_B }),
+      })
+      socket.receive({
+        type: "read",
+        chat_id: CHAT_ID,
+        user_id: USER_A,
+        read_at: null,
+      })
+      socket.receive({
+        type: "message_deleted",
+        chat_id: CHAT_ID,
+        message_id: MSG_ID,
+        deleted_at: "2026-01-15T12:30:00Z",
+      })
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    const notificationCalls = invalidateQueries.mock.calls.filter(
+      ([filters]) =>
+        Array.isArray(filters?.queryKey) &&
+        filters.queryKey.length === NOTIFICATIONS_QUERY_KEY.length &&
+        filters.queryKey.every((part, index) => part === NOTIFICATIONS_QUERY_KEY[index])
+    )
+    expect(notificationCalls).toHaveLength(1)
+    expect(notificationCalls[0]?.[0]).toEqual({ queryKey: NOTIFICATIONS_QUERY_KEY })
     unmount()
   })
 })

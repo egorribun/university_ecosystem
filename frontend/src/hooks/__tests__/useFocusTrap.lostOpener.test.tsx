@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 import useFocusTrap from "@/hooks/useFocusTrap"
@@ -26,14 +26,51 @@ vi.mock("focus-trap", async (importOriginal) => {
 /** What happens to the element the dialog was opened from. */
 type Opener = "stays" | "removed" | "disabled" | "never focused"
 
-function TrappedDialog({ onClose }: { onClose: () => void }) {
-  const ref = useFocusTrap<HTMLDivElement>({ active: true, onDeactivate: onClose })
+function TrappedDialog({
+  onClose,
+  fallbackReturnFocus,
+}: {
+  onClose: () => void
+  fallbackReturnFocus?: () => HTMLElement | null
+}) {
+  const ref = useFocusTrap<HTMLDivElement>({
+    active: true,
+    onDeactivate: onClose,
+    fallbackReturnFocus,
+  })
   return (
     <div ref={ref} role="dialog" aria-modal="true" aria-label="Edit">
       <button type="button" onClick={onClose}>
         Close
       </button>
     </div>
+  )
+}
+
+function FallbackPage({ returnFallback }: { returnFallback: boolean }) {
+  const [open, setOpen] = useState(false)
+  const [used, setUsed] = useState(false)
+  const fallbackRef = useRef<HTMLDivElement>(null)
+  return (
+    <main id="main-content" tabIndex={-1}>
+      <div ref={fallbackRef} tabIndex={-1} role="region" aria-label="Fallback panel" />
+      <button
+        type="button"
+        disabled={used}
+        onClick={() => {
+          setOpen(true)
+          setUsed(true)
+        }}
+      >
+        Open
+      </button>
+      {open ? (
+        <TrappedDialog
+          onClose={() => setOpen(false)}
+          fallbackReturnFocus={() => (returnFallback ? fallbackRef.current : null)}
+        />
+      ) : null}
+    </main>
   )
 }
 
@@ -106,4 +143,74 @@ describe("useFocusTrap when the dialog's opener cannot take the focus back", () 
       vi.useRealTimers()
     }
   })
+
+  it("returns to the custom fallback element when the opener is disabled", async () => {
+    const user = userEvent.setup()
+    render(<FallbackPage returnFallback />)
+    await user.click(screen.getByRole("button", { name: "Open" }))
+    const close = screen.getByRole("button", { name: "Close" })
+    await waitFor(() => expect(close).toHaveFocus())
+    await user.click(close)
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    await waitFor(() =>
+      expect(screen.getByRole("region", { name: "Fallback panel" })).toHaveFocus()
+    )
+    expect(screen.getByRole("main")).not.toHaveFocus()
+  })
+
+  it("falls back to the page content when fallbackReturnFocus returns null", async () => {
+    const user = userEvent.setup()
+    render(<FallbackPage returnFallback={false} />)
+    await user.click(screen.getByRole("button", { name: "Open" }))
+    const close = screen.getByRole("button", { name: "Close" })
+    await waitFor(() => expect(close).toHaveFocus())
+    await user.click(close)
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+    await waitFor(() => expect(screen.getByRole("main")).toHaveFocus())
+  })
+
+  it.each(["disabled", "detached", "body"] as const)(
+    "falls back to the page content when fallbackReturnFocus returns a %s element",
+    async (kind) => {
+      const user = userEvent.setup()
+      const detached = document.createElement("button")
+      function InvalidFallbackPage() {
+        const [open, setOpen] = useState(false)
+        const [used, setUsed] = useState(false)
+        const disabledFallbackRef = useRef<HTMLButtonElement>(null)
+        const getFallback = () => {
+          if (kind === "disabled") return disabledFallbackRef.current
+          if (kind === "detached") return detached
+          return document.body
+        }
+        return (
+          <main id="main-content" tabIndex={-1}>
+            <button ref={disabledFallbackRef} type="button" disabled>
+              Disabled fallback
+            </button>
+            <button
+              type="button"
+              disabled={used}
+              onClick={() => {
+                setOpen(true)
+                setUsed(true)
+              }}
+            >
+              Open
+            </button>
+            {open ? (
+              <TrappedDialog onClose={() => setOpen(false)} fallbackReturnFocus={getFallback} />
+            ) : null}
+          </main>
+        )
+      }
+      render(<InvalidFallbackPage />)
+      await user.click(screen.getByRole("button", { name: "Open" }))
+      const close = screen.getByRole("button", { name: "Close" })
+      await waitFor(() => expect(close).toHaveFocus())
+      await user.click(close)
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole("main")).toHaveFocus())
+    }
+  )
 })

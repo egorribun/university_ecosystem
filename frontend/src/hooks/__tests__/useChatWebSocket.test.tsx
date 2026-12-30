@@ -1094,7 +1094,8 @@ describe("useChatWebSocket", () => {
       unread_count: 201,
       last_message: { id: "message-201" },
     })
-    expect(invalidateQueries).toHaveBeenCalledTimes(603)
+    // 201 message invalidations + 201 chat invalidations + 1 coalesced notification invalidation.
+    expect(invalidateQueries).toHaveBeenCalledTimes(403)
     vi.unstubAllGlobals()
   })
 

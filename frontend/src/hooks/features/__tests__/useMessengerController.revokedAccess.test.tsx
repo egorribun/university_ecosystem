@@ -23,7 +23,11 @@ const mocks = vi.hoisted(() => ({
     sendJoin: vi.fn(),
     sendLeave: vi.fn(),
   },
-  user: { id: "current-user", full_name: "Current User", role: "student" },
+  user: { id: "current-user", full_name: "Current User", role: "student" } as {
+    id: string
+    full_name: string
+    role: string
+  } | null,
 }))
 
 vi.mock("@/api/chat", () => ({ chatApi: mocks.chatApi }))
@@ -232,6 +236,43 @@ describe("a chat the server no longer shows to this user", () => {
     expect(removeQueriesSpy).not.toHaveBeenCalled()
     expect(queryClient.getQueryData(["messages", "chat-1"])).toEqual(nextAccountPage)
     expect(queryClient.getQueryData(["chats", "chat-1"])).toEqual(nextAccountChat)
+    unmount()
+  })
+
+  it("ignores a room revocation while signed out even with a selected chat", async () => {
+    queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    })
+    mocks.user = null
+    const restoredAt = Date.now() - 60 * 60_000
+    queryClient.setQueryData(["chats", "chat-1"], cachedChat, { updatedAt: restoredAt })
+    queryClient.setQueryData(["messages", "chat-1"], cachedPage, { updatedAt: restoredAt })
+    mocks.chatApi.getChat.mockResolvedValue(cachedChat)
+    mocks.chatApi.getMessages.mockResolvedValue(cachedPage)
+    mocks.chatApi.getCurrentChat.mockRejectedValue(httpError(404))
+    const Wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+    )
+    const { result, unmount } = renderHook(() => useMessengerController(), { wrapper: Wrapper })
+
+    await waitFor(() => expect(mocks.chatApi.getChat).toHaveBeenCalled())
+    await waitFor(() => expect(mocks.chatApi.getMessages).toHaveBeenCalled())
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0))
+    expect(result.current.selectedChatId).toBe("chat-1")
+    expect(result.current.currentUserId).toBeUndefined()
+
+    act(() => {
+      announceRoomRevocation("chat-1")
+    })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mocks.chatApi.getCurrentChat).not.toHaveBeenCalled()
+    expect(mocks.navigate).not.toHaveBeenCalled()
+    expect(queryClient.getQueryData(["messages", "chat-1"])).toEqual(cachedPage)
+    expect(queryClient.getQueryData(["chats", "chat-1"])).toEqual(cachedChat)
     unmount()
   })
 })

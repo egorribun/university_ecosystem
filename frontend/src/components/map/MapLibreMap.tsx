@@ -120,6 +120,9 @@ const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
  * custom properties. Hex values here are intentional, with token equivalents
  * documented in comments for design system traceability.
  */
+const isPopupOrBodyFocused = (activeEl: Element | null) =>
+  activeEl === null || activeEl === document.body || Boolean(activeEl.closest(".maplibregl-popup"))
+
 const GENERIC_BUILDINGS_LAYER: LayerProps = {
   id: "3d-buildings-generic",
   type: "fill-extrusion" as const,
@@ -270,25 +273,28 @@ export function MapLibreMapComponent({
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
   const popupTriggerRef = useRef<{ id: string; element: HTMLElement } | null>(null)
+  const pendingEscapeFocusRef = useRef<{ id: string; element: HTMLElement } | null>(null)
   const openPopup = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
     popupTriggerRef.current =
       document.activeElement instanceof HTMLElement ? { id, element: document.activeElement } : null
     setActivePopupId(id)
   }, [])
   const closePopup = useCallback(() => {
+    pendingEscapeFocusRef.current = null
     popupTriggerRef.current = null
     setActivePopupId(null)
   }, [])
   const closePopupFromControl = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
     const trigger = popupTriggerRef.current
     popupTriggerRef.current = null
     setActivePopupId(null)
-    const activeEl = document.activeElement
-    const shouldRestore =
-      activeEl === null ||
-      activeEl === document.body ||
-      (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup")))
-    if (shouldRestore && trigger?.id === id && trigger.element.isConnected) {
+    if (
+      isPopupOrBodyFocused(document.activeElement) &&
+      trigger?.id === id &&
+      trigger.element.isConnected
+    ) {
       trigger.element.focus()
     }
   }, [])
@@ -360,7 +366,23 @@ export function MapLibreMapComponent({
 
   useEffect(() => {
     popupTriggerRef.current = null
+    pendingEscapeFocusRef.current = null
   }, [requestedPlace])
+
+  useEffect(() => {
+    if (activePopupId !== null) return
+    popupTriggerRef.current = null
+    const pending = pendingEscapeFocusRef.current
+    pendingEscapeFocusRef.current = null
+    if (
+      selectedBuilding === null &&
+      pending &&
+      pending.element.isConnected &&
+      isPopupOrBodyFocused(document.activeElement)
+    ) {
+      pending.element.focus()
+    }
+  }, [activePopupId, selectedBuilding])
 
   useEffect(() => {
     panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
@@ -372,7 +394,8 @@ export function MapLibreMapComponent({
 
   /* ── Close open popup on Escape ── */
   useEffect(() => {
-    if (activePopupId === null || activePopupId.startsWith("bldg-")) return
+    if (activePopupId === null) return
+    const isBuildingPopup = activePopupId.startsWith("bldg-")
     const handle = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || e.defaultPrevented) return
       const target = e.target
@@ -386,12 +409,19 @@ export function MapLibreMapComponent({
       const fromPopup =
         (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup"))) ||
         (target instanceof Element && Boolean(target.closest(".maplibregl-popup")))
-      e.preventDefault()
       const trigger = popupTriggerRef.current
-      popupTriggerRef.current = null
-      setActivePopupId(null)
-      if (fromPopup && trigger?.id === activePopupId && trigger.element.isConnected) {
-        trigger.element.focus()
+      if (!isBuildingPopup) {
+        e.preventDefault()
+        popupTriggerRef.current = null
+        setActivePopupId(null)
+      }
+      if (fromPopup && trigger?.id === activePopupId) {
+        if (isBuildingPopup) {
+          pendingEscapeFocusRef.current = trigger
+        } else if (trigger.element.isConnected) {
+          popupTriggerRef.current = null
+          trigger.element.focus()
+        }
       }
     }
     const handleWindow = (e: KeyboardEvent) => {

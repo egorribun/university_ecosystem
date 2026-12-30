@@ -1123,4 +1123,39 @@ describe("AdminUsersFeature behavioral contracts", () => {
       })
     }
   })
+
+  it("ignores a duplicate synchronous confirm click while deleting a user", async () => {
+    const pendingDelete = deferred<AxiosResponse<unknown>>()
+    apiDeleteMock
+      .mockReturnValueOnce(pendingDelete.promise)
+      .mockRejectedValueOnce(makeAxiosStatusError(404, "Not found"))
+
+    const { user, queryClient } = renderFeature()
+    const table = await screen.findByRole("table")
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+
+    await user.click(
+      within(getDesktopRow(table, "Alice Student")).getByRole("button", {
+        name: "Delete user Alice Student",
+      })
+    )
+    const dialog = screen.getByRole("alertdialog", { name: "Delete this user?" })
+    const confirmButton = within(dialog).getByRole("button", { name: "Delete" })
+
+    act(() => {
+      fireEvent.click(confirmButton)
+      fireEvent.click(confirmButton)
+    })
+
+    expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-student")
+
+    await act(async () => {
+      pendingDelete.resolve(makeAxiosResponse({ success: true }))
+      await pendingDelete.promise
+    })
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["admin", "users"] })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
 })

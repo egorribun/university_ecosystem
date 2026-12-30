@@ -771,4 +771,142 @@ describe("EventDetail edge cases", () => {
     const reopenedDialog = screen.getByRole("dialog", { name: "Edit event dialog" })
     expect(within(reopenedDialog).getByLabelText("Title")).toHaveValue(baseEvent.title)
   })
+
+  it("closes the ticket dialog when switching to a different account", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.user = { id: "student-2", role: "student" }
+    rerenderWith()
+
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("closes the ticket dialog when unregistered and does not reopen after re-registering", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: false,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "Register" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "My ticket" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("closes the ticket dialog when registration closes and does not reopen if registration reopens", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2020-08-01T10:00:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.queryByRole("button", { name: "My ticket" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "My ticket" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+  })
 })

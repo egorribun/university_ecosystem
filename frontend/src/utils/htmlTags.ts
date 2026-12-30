@@ -283,6 +283,7 @@ const rawTextEnd = (source: string, name: string, start: number): number => {
 
 const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<number> => {
   const angleRegex = /<(?=\/?[a-z]|!--)/gi
+  const commentEnd = /--!?>/g
   const realOpen = new Map<string, number>()
   const wordOpen = new Map<string, number[]>()
   const unclosed = new Set<number>()
@@ -293,8 +294,11 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
     const offset = match.index
     if (source.startsWith("<!--", offset)) {
-      const close = source.indexOf("-->", offset + 4)
-      angleRegex.lastIndex = close === -1 ? source.length : close + 3
+      // "<!-->" and "<!--->" are whole comments already.
+      const abrupt = /^-?>/.exec(source.slice(offset + 4, offset + 6))
+      commentEnd.lastIndex = offset + 4
+      if (abrupt) angleRegex.lastIndex = offset + 4 + abrupt[0].length
+      else angleRegex.lastIndex = commentEnd.test(source) ? commentEnd.lastIndex : source.length
       continue
     }
     const closing = source[offset + 1] === "/"

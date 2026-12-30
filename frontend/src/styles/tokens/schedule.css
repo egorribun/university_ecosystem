@@ -6,8 +6,8 @@
   .schedule-theme {
     /* ── Typography ─────────────────────────────────────── */
     --fs-sched-card-title: clamp(0.9375rem, 1.6vw, 1.125rem);
-    /* Week-grid titles: 169px columns at 1440px leave a 135px line, which
-       holds "Программирование" at 14px but not at the fluid 18px. */
+    /* Week-grid titles: 150px minimum columns leave a 116px line, so use
+       14px rather than the fluid 18px. */
     --fs-sched-grid-title: 0.875rem;
     --fs-sched-time: clamp(0.6875rem, 0.8vw, 0.8125rem);
 
@@ -687,7 +687,7 @@
   text-overflow: ellipsis;
 }
 
-/* Week-grid columns are 169px at 1440px; at the fluid card size
+/* Week-grid columns have a 150px minimum at 1440px; at the fluid card size
    "Математический" and "Программирование" do not fit on a line. */
 .sched-grid-cell .sched-card-title {
   font-size: var(--fs-sched-grid-title);

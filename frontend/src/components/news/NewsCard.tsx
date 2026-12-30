@@ -10,6 +10,8 @@ import { FC, memo, useCallback, useEffect, useMemo, useRef, useState, lazy, Susp
 import { useTranslation } from "react-i18next"
 import api from "@/api/client"
 import { useAuth } from "@/contexts/AuthContext"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { NewsCardSkeleton } from "@/components/ui/NewsCardSkeleton"
 
@@ -63,7 +65,10 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   priority,
 }) => {
   const { user } = useAuth()
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration, sessionCurrent])
   const isAdmin = user?.role === "admin"
+  const adminOwner = user?.role === "admin" ? (user.id ?? null) : null
   const { t } = useTranslation(["news", "common"])
   const { language } = useLanguage()
 
@@ -72,6 +77,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState("")
   const editSourceRequestRef = useRef<AbortController | null>(null)
+  const ownerVersionRef = useRef(0)
 
   const editData = useMemo(
     () => ({
@@ -85,17 +91,33 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     [title, content, title_en, content_en, image_url, version]
   )
 
-  // Another article or language, and unmounting, end the source request.
+  // Another article, language, admin account, or session, and unmounting, end the source request.
   useEffect(
     () => () => {
       editSourceRequestRef.current?.abort()
+      editSourceRequestRef.current = null
     },
-    [id, language]
+    [adminOwner, id, isAdmin, language, sessionKey]
   )
 
+  const prevAdminRef = useRef({ isAdmin, adminOwner })
+  useIsomorphicLayoutEffect(() => {
+    const prev = prevAdminRef.current
+    prevAdminRef.current = { isAdmin, adminOwner }
+    if (prev.isAdmin === isAdmin && prev.adminOwner === adminOwner) return
+    ownerVersionRef.current += 1
+    setEditSession(null)
+    setConfirmDeleteOpen(false)
+    setLoading(false)
+    setError("")
+  }, [adminOwner, isAdmin])
+
+  const prevSessionKeyRef = useRef(sessionKey)
   useEffect(() => {
-    if (!isAdmin && editSession) setEditSession(null)
-  }, [editSession, isAdmin])
+    if (prevSessionKeyRef.current === sessionKey) return
+    prevSessionKeyRef.current = sessionKey
+    setLoading(false)
+  }, [sessionKey])
 
   // Feed cards show counts only; the comment list is requested on the detail page.
   const { interactions, toggleLikeAsync } = useNewsInteraction(id, {
@@ -143,15 +165,22 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   const sanitizedPreview = useNewsPreviewText(localizedContent)
 
   const handleDelete = useCallback(async () => {
+    const startOwnerVersion = ownerVersionRef.current
+    const ownsSession = captureSessionEpoch()
+    const isCurrentOwner = () => ownsSession() && ownerVersionRef.current === startOwnerVersion
     setLoading(true)
     try {
       await api.delete(`/news/${id}`)
+      if (!isCurrentOwner()) return
       onChange?.()
     } catch (_e) {
+      if (!isCurrentOwner()) return
       setError(t("common:errors.generic"))
     } finally {
-      setLoading(false)
-      setConfirmDeleteOpen(false)
+      if (isCurrentOwner()) {
+        setLoading(false)
+        setConfirmDeleteOpen(false)
+      }
     }
   }, [id, onChange, t])
 
@@ -165,12 +194,16 @@ const NewsCardComponent: FC<NewsCardProps> = ({
 
     if (editSourceRequestRef.current && !editSourceRequestRef.current.signal.aborted) return
     const controller = new AbortController()
+    const startOwnerVersion = ownerVersionRef.current
+    const ownsSession = captureSessionEpoch()
+    const isCurrentRequest = () =>
+      ownsSession() && ownerVersionRef.current === startOwnerVersion && !controller.signal.aborted
     editSourceRequestRef.current = controller
     setLoading(true)
     try {
       const response = await fetchNewsItem(id, { language: "ru", signal: controller.signal })
       // Only an aborted request is ever replaced, so this also drops a stale one.
-      if (controller.signal.aborted) return
+      if (!isCurrentRequest()) return
       // A not-modified answer has no body to edit; the catch below reports it.
       if (response.status === 304) throw new Error()
       setEditSession({
@@ -185,7 +218,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
         },
       })
     } catch {
-      if (!controller.signal.aborted) {
+      if (isCurrentRequest()) {
         setError(t("common:errors.generic"))
       }
     } finally {

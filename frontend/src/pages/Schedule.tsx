@@ -103,6 +103,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     getDayLabel,
     getLessonTypeColor,
     applyScheduleUpdate,
+    captureScheduleReceipt,
     currentLesson,
     nextLesson,
     nowTick,
@@ -399,12 +400,13 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     setPendingDeleteId(null)
 
     let removed: { lesson: Lesson; index: number } | undefined
-    const receipt = applyScheduleUpdate((prev) => {
-      const index = prev.findIndex((lesson) => lesson.id === id)
-      if (index < 0) return prev
-      removed = { lesson: prev[index]!, index }
-      return prev.filter((lesson) => lesson.id !== id)
-    })
+    const receipt =
+      applyScheduleUpdate((prev) => {
+        const index = prev.findIndex((lesson) => lesson.id === id)
+        if (index < 0) return prev
+        removed = { lesson: prev[index]!, index }
+        return prev.filter((lesson) => lesson.id !== id)
+      }) ?? captureScheduleReceipt()
     const rollback = () => {
       if (receipt && !receipt.isCurrent()) {
         void receipt.invalidate()
@@ -431,7 +433,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
       showSnackbar(t("schedule:snackbar.deleteError"), "error")
       rollback()
     }
-  }, [applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
+  }, [applyScheduleUpdate, captureScheduleReceipt, isOnline, showSnackbar, t, refresh])
 
   // A failed request with nothing to show must not read as a week without
   // classes: the error banner replaces the lesson views and the "no more
@@ -503,6 +505,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           nowTick={nowTick}
           scheduleUnavailable={
             scheduleUnavailable ||
+            selectedGroup === null ||
             isSchedulePending ||
             timeZone === null ||
             (!isOnline && rawSchedule.length === 0)

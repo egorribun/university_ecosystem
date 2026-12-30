@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
@@ -39,8 +39,8 @@ const checkboxClassName =
  */
 export function AdminNotificationsFeature() {
   const actingUserId = useAuthStore((s) => s.user?.id ?? null)
-  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
-  const ownerScope = `${actingUserId ?? "none"}:${sessionEpoch}:${sessionGeneration}`
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const ownerScope = `${actingUserId ?? "none"}:${sessionEpoch}:${sessionGeneration}:${sessionCurrent}`
   return <AdminNotificationsFeatureContent key={ownerScope} />
 }
 
@@ -54,6 +54,7 @@ function AdminNotificationsFeatureContent() {
   const [topicsMessage, setTopicsMessage] = useState<string | null>(null)
   const [topicsError, setTopicsError] = useState<string | null>(null)
   const [topicsBusy, setTopicsBusy] = useState(false)
+  const inFlightRef = useRef(false)
 
   const buildTopicState = useCallback(
     (allowed: readonly string[], selectedTopics: readonly string[]) => {
@@ -76,12 +77,14 @@ function AdminNotificationsFeatureContent() {
   }
 
   const handleLoadTopics = useCallback(async () => {
+    if (inFlightRef.current) return
     const trimmed = topicsUserIdInput.trim()
     if (!trimmed) {
       setTopicsError(t("admin:notifications.topics.invalidId"))
       setTopicsData(null)
       return
     }
+    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
@@ -98,6 +101,7 @@ function AdminNotificationsFeatureContent() {
       setTopicsData(null)
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.loadError")))
     } finally {
+      inFlightRef.current = false
       setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsUserIdInput])
@@ -111,7 +115,9 @@ function AdminNotificationsFeatureContent() {
   )
 
   const handleSaveTopics = useCallback(async () => {
+    if (inFlightRef.current) return
     const currentTopics = topicsData!
+    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
@@ -125,6 +131,7 @@ function AdminNotificationsFeatureContent() {
     } catch (error) {
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.saveError")))
     } finally {
+      inFlightRef.current = false
       setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsData, topicsState])

@@ -203,7 +203,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
+              className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
               role="presentation"
               onClick={requestClose}
             >
@@ -221,7 +221,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
                 transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-                className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
+                className="flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
                 onClick={(event) => event.stopPropagation()}
               >
                 {/* Header — group identity + rename + close */}

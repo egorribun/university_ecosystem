@@ -293,7 +293,7 @@ function StoryAdminItem({
   const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     setActionError(null)
     const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
       startsAt: story.published_at,
@@ -326,7 +326,7 @@ function StoryAdminItem({
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -341,8 +341,7 @@ function StoryAdminItem({
       }
       const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
       if (!isCurrentSession()) return
-      const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
-      await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
+      await telemetryContext.run(() => updateStory(story.id, { cover_url: uploaded.url }))
       if (!isCurrentSession()) return
       handleCoverReset()
       telemetryContext.run(onRefresh)
@@ -357,7 +356,7 @@ function StoryAdminItem({
   }
 
   const handleUnpublish = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -377,7 +376,7 @@ function StoryAdminItem({
   }
 
   const executeDelete = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -386,7 +385,6 @@ function StoryAdminItem({
       await telemetryContext.run(() => deleteStory(story.id))
       if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
-      setShowDeleteConfirm(false)
     } catch (error: unknown) {
       if (isCurrentSession()) {
         setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
@@ -394,6 +392,7 @@ function StoryAdminItem({
     } finally {
       itemActionRef.current = false
       setDeleting(false)
+      setShowDeleteConfirm(false)
     }
   }
 
@@ -821,7 +820,8 @@ function StoriesAdminSession({
   }
 
   const handleSubmit = async () => {
-    if (submittingRef.current) return
+    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
+    if (submittingRef.current || !isCurrentSession()) return
     setFormError(null)
     setFormSuccess(null)
     const titleRu = formState.titleRu.trim()
@@ -836,7 +836,6 @@ function StoriesAdminSession({
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
-    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
     submittingRef.current = true
     setSubmitting(true)
     try {
@@ -853,7 +852,7 @@ function StoriesAdminSession({
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
         // Leaving the page does not stop the publication, a change of the session does.
         if (!isCurrentSession()) return
-        coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
+        coverUrl = uploaded.url
       }
       await telemetryContext.run(() =>
         createStory({

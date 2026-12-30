@@ -1329,15 +1329,16 @@ describe("StoriesAdmin", () => {
     revokeObjectUrl.mockRestore()
   })
 
-  it("replaces form previews and handles an upload response without a URL", async () => {
+  it("replaces form previews and reports a failed cover upload", async () => {
     const createObjectUrl = vi
       .spyOn(URL, "createObjectURL")
       .mockReturnValueOnce("blob:first-cover")
       .mockReturnValueOnce("blob:second-cover")
     const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    mocks.uploadStoryCover.mockResolvedValueOnce({})
+    const { StoryCoverUploadError } = await import("@/api/stories")
+    mocks.uploadStoryCover.mockRejectedValueOnce(new StoryCoverUploadError())
 
-    renderStoriesAdmin()
+    const { unmount } = renderStoriesAdmin()
     await screen.findByText("stories:list.empty")
     const coverInput = screen.getByLabelText("common:buttons.uploadPhoto")
     const firstFile = pngFile("first.png")
@@ -1358,46 +1359,10 @@ describe("StoriesAdmin", () => {
     })
     fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
 
-    await waitFor(() => expect(mocks.createStory).toHaveBeenCalled())
-    expect(mocks.createStory.mock.calls.at(-1)?.[0]).not.toHaveProperty("cover_url")
+    expect(await screen.findByRole("alert")).toHaveTextContent("stories:errors.createFailed")
+    expect(mocks.createStory).not.toHaveBeenCalled()
+    unmount()
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:second-cover")
-    createObjectUrl.mockRestore()
-    revokeObjectUrl.mockRestore()
-  })
-
-  it("sends an empty cover URL when an item upload has no URL", async () => {
-    const createObjectUrl = vi
-      .spyOn(URL, "createObjectURL")
-      .mockReturnValueOnce("blob:item-first")
-      .mockReturnValueOnce("blob:item-no-url")
-    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
-    mocks.getStories.mockResolvedValue({ data: [story] })
-    mocks.uploadStoryCover.mockResolvedValueOnce({})
-
-    renderStoriesAdmin()
-    expect(await screen.findByText(story.title)).toBeInTheDocument()
-    const coverInput = screen.getAllByLabelText("stories:list.actions.pickCover").at(-1)!
-    fireEvent.change(coverInput, { target: { files: [] } })
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
-    expect(mocks.uploadStoryCover).not.toHaveBeenCalled()
-
-    fireEvent.change(coverInput, {
-      target: { files: [pngFile("item-first.png")] },
-    })
-    expect(await screen.findByAltText("stories:list.coverAlt")).toHaveAttribute(
-      "src",
-      "blob:item-first"
-    )
-    fireEvent.change(coverInput, {
-      target: { files: [pngFile("item-second.png")] },
-    })
-    await waitFor(() => expect(revokeObjectUrl).toHaveBeenCalledWith("blob:item-first"))
-    fireEvent.click(screen.getByRole("button", { name: "stories:list.actions.updateCover" }))
-
-    await waitFor(() => {
-      expect(mocks.updateStory).toHaveBeenCalledWith(story.id, { cover_url: "" })
-    })
-    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:item-no-url")
     createObjectUrl.mockRestore()
     revokeObjectUrl.mockRestore()
   })

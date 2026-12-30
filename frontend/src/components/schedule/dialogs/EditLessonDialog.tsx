@@ -26,6 +26,7 @@ interface EditLessonDialogProps {
   applyScheduleUpdate: (
     updater: (prev: Lesson[]) => Lesson[]
   ) => ScheduleUpdateReceipt | Lesson[] | undefined | void
+  captureScheduleReceipt?: () => Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined
   refresh: () => void
 }
 
@@ -198,6 +199,7 @@ export function EditLessonDialog({
   toBackendLessonType,
   toLessonTypeId,
   applyScheduleUpdate,
+  captureScheduleReceipt,
   refresh,
 }: EditLessonDialogProps) {
   const { t } = useTranslation(["schedule", "common"])
@@ -269,8 +271,9 @@ export function EditLessonDialog({
       previousLesson = previous.find((current) => current.id === optimisticId)
       return createOptimisticLessonUpdater(optimisticId, updatedLesson)(previous)
     })
-    const receipt = updateResult && !Array.isArray(updateResult) ? updateResult : undefined
-    const optimisticSchedule = Array.isArray(updateResult) ? updateResult : receipt?.schedule
+    const updateReceipt = updateResult && !Array.isArray(updateResult) ? updateResult : undefined
+    const receipt = updateReceipt ?? captureScheduleReceipt?.()
+    const optimisticSchedule = Array.isArray(updateResult) ? updateResult : updateReceipt?.schedule
     const optimisticCacheLesson = Array.isArray(optimisticSchedule)
       ? optimisticSchedule.find((current) => current.id === optimisticId)
       : undefined

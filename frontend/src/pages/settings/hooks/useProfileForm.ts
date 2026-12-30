@@ -98,6 +98,8 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   const [department, setDepartment] = useState(initial.profile_detail.department)
   const [position, setPosition] = useState(initial.profile_detail.position)
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const saveOpRef = useRef(0)
   const editSessionRef = useRef(0)
   const initializedEditorUserIdRef = useRef(user?.id ?? null)
 
@@ -137,6 +139,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   }, [user, edit, initEditFields])
 
   useEffect(() => {
+    saveOpRef.current += 1
+    editSessionRef.current += 1
+    savingRef.current = false
     setSaving(false)
     setSnackbar(null)
   }, [captureOperation])
@@ -153,7 +158,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
 
   const handleSave = async () => {
     const isCurrent = captureOperation()
-    if (!isCurrent()) return
+    if (!isCurrent() || savingRef.current) return
+    savingRef.current = true
+    const op = ++saveOpRef.current
     const saveSession = editSessionRef.current
     setSaving(true)
     try {
@@ -204,7 +211,10 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
       }
       setSnackbar({ key: messageKey, message: messageText, severity: "error" })
     } finally {
-      if (isCurrent()) setSaving(false)
+      if (saveOpRef.current === op) {
+        savingRef.current = false
+        if (isCurrent()) setSaving(false)
+      }
     }
   }
 
@@ -229,7 +239,10 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   return {
     user,
     edit,
-    startEditing: () => setEdit(true),
+    startEditing: () => {
+      editSessionRef.current += 1
+      setEdit(true)
+    },
     cancelEditing: finishEditing,
     handleSave,
     saving,
