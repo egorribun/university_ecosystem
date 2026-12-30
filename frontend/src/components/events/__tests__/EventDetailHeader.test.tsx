@@ -133,14 +133,21 @@ describe("EventDetailHeader", () => {
     for (const props of [
       { isRegistered: false },
       { isRegistered: true, isEnded: true },
+      { isRegistered: true, isEnded: true, registrationClosed: false },
       { isRegistered: true, isAdmin: true },
     ]) {
       rerender(<EventDetailHeader {...baseProps} {...props} onTicketOpen={onTicketOpen} />)
       expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: "events:card.actions.unregister" })
+      ).not.toBeInTheDocument()
     }
 
     rerender(<EventDetailHeader {...baseProps} isRegistered />)
     expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("button", { name: "events:card.actions.unregister" })
+    ).toBeInTheDocument()
   })
 
   it("disables the register action while registration is pending", () => {
