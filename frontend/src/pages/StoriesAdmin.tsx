@@ -26,6 +26,7 @@ import type { StoryItem } from "@/types/Story"
 import {
   createStory,
   deleteStory,
+  extractStoryCoverUrl,
   StoryCoverUploadError,
   updateStory,
   uploadStoryCover,
@@ -341,7 +342,7 @@ function StoryAdminItem({
       }
       const uploaded = await telemetryContext.run(() => uploadStoryCover(coverToUpload))
       if (!isCurrentSession()) return
-      const url = ((uploaded as Record<string, unknown>).url as string | undefined) ?? ""
+      const url = extractStoryCoverUrl(uploaded)
       await telemetryContext.run(() => updateStory(story.id, { cover_url: url }))
       if (!isCurrentSession()) return
       handleCoverReset()
@@ -853,7 +854,7 @@ function StoriesAdminSession({
         const uploaded = await telemetryContext.run(() => uploadStoryCover(selectedCover))
         // Leaving the page does not stop the publication, a change of the session does.
         if (!isCurrentSession()) return
-        coverUrl = ((uploaded as Record<string, unknown>).url as string | undefined) ?? null
+        coverUrl = extractStoryCoverUrl(uploaded)
       }
       await telemetryContext.run(() =>
         createStory({

@@ -71,6 +71,19 @@ describe("stories API wrappers", () => {
     })
   })
 
+  it.each([
+    { label: "an empty url", data: { url: "" } },
+    { label: "a whitespace-only url", data: { url: "   " } },
+    { label: "a missing url", data: {} },
+  ])("rejects a cover upload response with $label", async ({ data }) => {
+    const file = new File(["cover"], "cover.png", { type: "image/png" })
+    generated.uploadStoryCoverApiV1StoriesUploadCoverPost.mockResolvedValueOnce({ data })
+
+    await expect(uploadStoryCover(file)).rejects.toMatchObject({
+      name: "StoryCoverUploadError",
+    })
+  })
+
   it("preserves a rejected server error from cover upload", async () => {
     const file = new File(["cover"], "cover.png", { type: "image/png" })
     const serverError = { isAxiosError: true, response: { data: { detail: "cover rejected" } } }
