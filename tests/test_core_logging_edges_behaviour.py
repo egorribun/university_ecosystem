@@ -280,6 +280,8 @@ def test_configure_logging_wires_stdlib_logger_factory(json_output: bool) -> Non
         if json_output
         else "test.configure.factory.console"
     )
+    # Start from default PrintLoggerFactory so configure_logging must replace it.
+    structlog.reset_defaults()
     with configured(level=logging.INFO, json_output=json_output) as stdout_stream:
         config = structlog.get_config()
         assert isinstance(config["logger_factory"], structlog.stdlib.LoggerFactory)
