@@ -906,6 +906,50 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     )
   })
 
+  it("reuses the uploaded image when saving anyway after a conflict", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      mocks.uploadEventImage.mockResolvedValue("https://cdn.example/mine.png")
+      mocks.get.mockResolvedValue({
+        data: { ...theirs, image_url: "https://cdn.example/theirs.png" },
+      })
+      renderDialog({
+        ...baseProps,
+        event: { ...baseEvent, version: "v1" },
+        onClose,
+      })
+
+      fireEvent.change(title(), { target: { value: "My title" } })
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, new File([PNG_BYTES], "mine.png", { type: "image/png" }))
+      await waitFor(() =>
+        expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:mine")
+      )
+      await user.click(save())
+      await screen.findByRole("button", { name: "editConflict.show" })
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      expect(await screen.findByText("Dr. Petrova")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+      expect(mocks.patch).toHaveBeenCalledTimes(2)
+      expect(mocks.patch).toHaveBeenLastCalledWith(
+        "/events/evt-1",
+        { title_en: "My title", image_url: "https://cdn.example/mine.png" },
+        { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
+      )
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it("takes the new version into the form when asked to", async () => {
     const { user } = await refuseSave()
 

@@ -51,6 +51,8 @@ async def create_admin_user(
     requested_role = UserRole(data.role)
     if requested_role in UNASSIGNABLE_ROLES:
         raise BusinessRuleViolation("errors.users.role_not_assignable")
+    if requested_role == UserRole.ADMIN:
+        raise BusinessRuleViolation("errors.users.admin_role_change_forbidden")
 
     # Resolve tenant and release the lookup transaction before slow HIBP/Argon2id
     # work so queued admin creations never pin DB pool connections or row locks.

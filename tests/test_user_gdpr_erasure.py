@@ -97,6 +97,39 @@ async def test_anonymize_user_data_clears_email_verification_and_bumps_mfa_epoch
 
 
 @pytest.mark.asyncio
+async def test_anonymize_user_data_clears_dnd_schedule_and_group_id() -> None:
+    user = SimpleNamespace(
+        id=uuid4(),
+        email="charlie@example.com",
+        pending_email=None,
+        email_verified_at=None,
+        email_mfa_enabled_at=None,
+        is_active=True,
+        mfa_required=False,
+        mfa_default_method=None,
+        mfa_last_verified_at=None,
+        mfa_epoch=1,
+        group_id=uuid4(),
+        profile=None,
+        education_path=None,
+        preferences=SimpleNamespace(
+            dnd_enabled=True,
+            dnd_start="22:00",
+            dnd_end="07:00",
+            timezone="UTC",
+        ),
+    )
+
+    await anonymize_user_data(user)
+
+    assert user.preferences.dnd_enabled is False
+    assert user.preferences.dnd_start is None
+    assert user.preferences.dnd_end is None
+    assert user.preferences.timezone is None
+    assert user.group_id is None
+
+
+@pytest.mark.asyncio
 async def test_delete_sensitive_data_erases_all_thirteen_pii_tables(
     db_session, user_factory
 ) -> None:

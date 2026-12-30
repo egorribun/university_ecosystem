@@ -42,6 +42,7 @@ from app.services.story_service import (
     StoryCoverNotUploaded,
     StoryService,
 )
+from app.utils.files import make_quarantine_handler, validate_image_upload
 
 router = APIRouter(prefix="/stories", tags=["stories"])
 
@@ -209,7 +210,17 @@ async def upload_story_cover(
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
     locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="story_covers",
+            prefix="stories",
+        ),
+    )
     url = await save_upload(file, "story_covers", "stories", locale=locale)
     return {"url": url}
 

@@ -19,7 +19,7 @@ import { changedFields } from "@/utils/changedFields"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 interface EventDetailEditDialogProps {
   open: boolean
@@ -65,6 +65,7 @@ export function EventDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   // Create/revoke ObjectURL preview when user picks a new image
   useEffect(() => {
@@ -123,16 +124,24 @@ export function EventDetailEditDialog({
       // Upload image if changed
       let imageUrl = values.image_url
       if (newImage) {
-        setImageLoading(true)
-        await awaitUpload(
-          uploadEventImage(newImage, event.id, uploadSignal),
-          uploadSignal,
-          (url) => {
-            imageUrl = url
-          }
-        )
-        if (uploadSignal.aborted) return
-        setImageLoading(false)
+        const cachedImageUrl = uploadedImageCache.get(newImage)
+        if (cachedImageUrl !== undefined) {
+          imageUrl = cachedImageUrl
+        } else {
+          setImageLoading(true)
+          let uploadedUrl = ""
+          await awaitUpload(
+            uploadEventImage(newImage, event.id, uploadSignal),
+            uploadSignal,
+            (url) => {
+              uploadedUrl = url
+            }
+          )
+          if (uploadSignal.aborted) return
+          imageUrl = uploadedUrl
+          uploadedImageCache.set(newImage, uploadedUrl)
+          setImageLoading(false)
+        }
       }
 
       const next = {

@@ -1017,8 +1017,8 @@ def finish(ctx: RunContext) -> dict[str, list[str]]:
             *docker_outcome["leftovers"],
         ],
     }
-    if not outcome["leftovers"]:
-        ctx.registry.forget_state()
+    if not outcome["leftovers"] and not ctx.registry.forget_state():
+        outcome["leftovers"].append("file state.json: could not be removed")
     return outcome
 
 
@@ -1419,8 +1419,8 @@ def command_cleanup(args: Any, environ: Mapping[str, str], runners: Runners) -> 
             (state_path.parent / filename).unlink(missing_ok=True)
         except OSError:
             outcome["leftovers"].append(f"file {filename}: could not be removed")
-    if not outcome["leftovers"]:
-        registry.forget_state()
+    if not outcome["leftovers"] and not registry.forget_state():
+        outcome["leftovers"].append("file state.json: could not be removed")
     _emit(
         vault,
         f"Cleanup of run {args.run_id}: removed {len(outcome['removed'])}, "

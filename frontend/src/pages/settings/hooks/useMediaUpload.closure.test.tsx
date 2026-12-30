@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   fetchCurrentUser: vi.fn(),
   cancelQueries: vi.fn(),
   fetchQuery: vi.fn(),
+  invalidateQueries: vi.fn(),
   setUser: vi.fn(),
   useAuth: vi.fn(),
   t: vi.fn((key: string) => key),
@@ -24,6 +25,7 @@ vi.mock("@tanstack/react-query", () => ({
   useQueryClient: () => ({
     cancelQueries: mocks.cancelQueries,
     fetchQuery: mocks.fetchQuery,
+    invalidateQueries: mocks.invalidateQueries,
   }),
 }))
 vi.mock("react-i18next", () => ({

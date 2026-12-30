@@ -71,7 +71,7 @@ export function EventDetailHeader({
         year: "numeric",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
       },
       i18n.language === "ru" ? "ru-RU" : "en-US",
       timeZone

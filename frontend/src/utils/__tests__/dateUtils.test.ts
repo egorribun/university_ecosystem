@@ -74,7 +74,7 @@ describe("date utilities", () => {
       expect(presets.chatTime).toEqual({
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
       })
     })
 
@@ -90,7 +90,7 @@ describe("date utilities", () => {
         hour: "2-digit",
         minute: "2-digit",
         second: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
       })
       expect(presets.auditTime).not.toHaveProperty("timeZone")
     })

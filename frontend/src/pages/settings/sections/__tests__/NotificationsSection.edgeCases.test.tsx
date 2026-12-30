@@ -1,6 +1,15 @@
 // Behavioral mutation tests for NotificationsSection.tsx.
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react"
 import { createLazyI18n, SUSPENDING_LAZY_I18N } from "@/tests/helpers/lazyI18n"
+import { createHookWrapper, deferred } from "@/tests/helpers/testHarness"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -10,6 +19,7 @@ import enSettings from "@/i18n/locales/en/settings.json"
 import type { UsePushPreferencesOptions } from "@/hooks/usePushPreferences"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
+import type { PushTopicsResponse } from "@/types/notifications"
 
 const pushMocks = vi.hoisted(() => ({
   pushSupported: true,
@@ -29,6 +39,26 @@ const pushMocks = vi.hoisted(() => ({
   refetchTopics: vi.fn(),
   handleTopicToggle: vi.fn(() => vi.fn()),
 }))
+
+const realPushMocks = vi.hoisted(() => ({
+  fetchPushTopics: vi.fn<() => Promise<PushTopicsResponse>>(),
+  isPushSupported: vi.fn<() => boolean>(),
+  getOwnedPushSubscription: vi.fn<(userId: string | null) => Promise<PushSubscription | null>>(),
+}))
+
+vi.mock("@/api/notifications", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/api/notifications")>()
+  return { ...actual, fetchPushTopics: realPushMocks.fetchPushTopics }
+})
+
+vi.mock("@/push/subscribe", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/push/subscribe")>()
+  return {
+    ...actual,
+    isPushSupported: realPushMocks.isPushSupported,
+    getOwnedPushSubscription: realPushMocks.getOwnedPushSubscription,
+  }
+})
 
 vi.mock("@/hooks/usePushPreferences", () => ({
   usePushPreferences: (options?: UsePushPreferencesOptions) => ({
@@ -98,6 +128,9 @@ describe("NotificationsSection edge cases", () => {
     pushMocks.disableNotifications.mockReset()
     pushMocks.refetchTopics.mockReset().mockResolvedValue(undefined)
     pushMocks.handleTopicToggle.mockReset().mockReturnValue(vi.fn())
+    realPushMocks.fetchPushTopics.mockReset()
+    realPushMocks.isPushSupported.mockReset()
+    realPushMocks.getOwnedPushSubscription.mockReset()
   })
 
   afterEach(() => {
@@ -213,4 +246,224 @@ describe("NotificationsSection edge cases", () => {
       expect(failedNamespaces).toEqual([])
     }
   )
+
+  it("turns push off when refetched device_fingerprints no longer include this subscription", async () => {
+    const endpoint = "https://push.example.test/sub-1"
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
+    const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    )
+      .join("")
+      .slice(0, 12)
+    const subscription = { endpoint } as unknown as PushSubscription
+    const ownedSubscription = deferred<PushSubscription | null>()
+    const topicsPayload = (deviceFingerprints: string[]): PushTopicsResponse => ({
+      allowed: ["news.published"],
+      topics: [],
+      has_preferences: false,
+      updated_at: null,
+      device_fingerprints: deviceFingerprints,
+    })
+
+    realPushMocks.isPushSupported.mockReturnValue(true)
+    realPushMocks.getOwnedPushSubscription.mockReturnValue(ownedSubscription.promise)
+    realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload([fingerprint]))
+
+    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
+      typeof import("@/hooks/usePushPreferences")
+    >("@/hooks/usePushPreferences")
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        notifications: enNotifications,
+        common: enCommon,
+      },
+      SUSPENDING_LAZY_I18N
+    )
+    const { queryClient, wrapper } = createHookWrapper(instance)
+    try {
+      const { result } = renderHook(() => useRealPushPreferences(), { wrapper })
+
+      await waitFor(() => {
+        expect(result.current.topicsReady).toBe(true)
+        expect(result.current.topicsFetching).toBe(false)
+        expect(realPushMocks.fetchPushTopics).toHaveBeenCalledTimes(1)
+      })
+
+      await act(async () => {
+        ownedSubscription.resolve(subscription)
+        await ownedSubscription.promise
+      })
+
+      await waitFor(() => {
+        expect(result.current.pushInitializing).toBe(false)
+        expect(result.current.notificationsEnabled).toBe(true)
+        expect(realPushMocks.fetchPushTopics.mock.calls.length).toBeGreaterThanOrEqual(2)
+        expect(result.current.topicsFetching).toBe(false)
+      })
+
+      const callsBeforeReplacement = realPushMocks.fetchPushTopics.mock.calls.length
+      realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload(["other-device"]))
+
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: ["notifications", "push-topics"] })
+      })
+
+      expect(realPushMocks.fetchPushTopics.mock.calls.length).toBeGreaterThan(
+        callsBeforeReplacement
+      )
+      await waitFor(() => {
+        expect(result.current.notificationsEnabled).toBe(false)
+      })
+    } finally {
+      queryClient.clear()
+    }
+  })
+
+  it("keeps a detected subscription when cached device_fingerprints are stale until refetch resolves", async () => {
+    const endpoint = "https://push.example.test/sub-stale"
+    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
+    const fingerprint = Array.from(new Uint8Array(digest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    )
+      .join("")
+      .slice(0, 12)
+    const subscription = { endpoint } as unknown as PushSubscription
+    const ownedSubscription = deferred<PushSubscription | null>()
+    const freshRefetch = deferred<PushTopicsResponse>()
+    const topicsPayload = (deviceFingerprints: string[]): PushTopicsResponse => ({
+      allowed: ["news.published"],
+      topics: [],
+      has_preferences: false,
+      updated_at: null,
+      device_fingerprints: deviceFingerprints,
+    })
+
+    realPushMocks.isPushSupported.mockReturnValue(true)
+    realPushMocks.getOwnedPushSubscription.mockReturnValue(ownedSubscription.promise)
+    realPushMocks.fetchPushTopics
+      .mockResolvedValueOnce(topicsPayload(["other-device"]))
+      .mockImplementationOnce(() => freshRefetch.promise)
+
+    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
+      typeof import("@/hooks/usePushPreferences")
+    >("@/hooks/usePushPreferences")
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        notifications: enNotifications,
+        common: enCommon,
+      },
+      SUSPENDING_LAZY_I18N
+    )
+    const { queryClient, wrapper } = createHookWrapper(instance)
+    try {
+      const { result } = renderHook(() => useRealPushPreferences(), { wrapper })
+
+      await waitFor(() => {
+        expect(result.current.topicsReady).toBe(true)
+        expect(result.current.topicsFetching).toBe(false)
+        expect(realPushMocks.fetchPushTopics).toHaveBeenCalledTimes(1)
+      })
+
+      await act(async () => {
+        ownedSubscription.resolve(subscription)
+        await ownedSubscription.promise
+      })
+
+      await waitFor(() => {
+        expect(realPushMocks.fetchPushTopics).toHaveBeenCalledTimes(2)
+        expect(result.current.notificationsEnabled).toBe(true)
+      })
+
+      await act(async () => {
+        freshRefetch.resolve(topicsPayload([fingerprint]))
+        await freshRefetch.promise
+      })
+
+      await waitFor(() => {
+        expect(result.current.topicsFetching).toBe(false)
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      queryClient.clear()
+    }
+  })
+
+  it("keeps push enabled and handles endpoint fingerprint errors during reactive replacement checks", async () => {
+    const endpoint = "https://push.example.test/sub-hash-error"
+    const initialDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(endpoint))
+    const fingerprint = Array.from(new Uint8Array(initialDigest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    )
+      .join("")
+      .slice(0, 12)
+    const subscription = { endpoint } as unknown as PushSubscription
+    const topicsPayload = (deviceFingerprints: string[]): PushTopicsResponse => ({
+      allowed: ["news.published"],
+      topics: [],
+      has_preferences: false,
+      updated_at: null,
+      device_fingerprints: deviceFingerprints,
+    })
+
+    const ownedSubscription = deferred<PushSubscription | null>()
+    realPushMocks.isPushSupported.mockReturnValue(true)
+    realPushMocks.getOwnedPushSubscription.mockReturnValue(ownedSubscription.promise)
+    realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload([fingerprint]))
+
+    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
+      typeof import("@/hooks/usePushPreferences")
+    >("@/hooks/usePushPreferences")
+    const instance = createLazyI18n(
+      {
+        settings: enSettings,
+        notifications: enNotifications,
+        common: enCommon,
+      },
+      SUSPENDING_LAZY_I18N
+    )
+    const { queryClient, wrapper } = createHookWrapper(instance)
+    const digestSpy = vi.spyOn(crypto.subtle, "digest")
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {})
+    try {
+      const { result } = renderHook(() => useRealPushPreferences(), { wrapper })
+
+      await waitFor(() => {
+        expect(result.current.topicsReady).toBe(true)
+        expect(result.current.topicsFetching).toBe(false)
+        expect(realPushMocks.fetchPushTopics).toHaveBeenCalledTimes(1)
+      })
+
+      await act(async () => {
+        ownedSubscription.resolve(subscription)
+        await ownedSubscription.promise
+      })
+
+      await waitFor(() => {
+        expect(result.current.pushInitializing).toBe(false)
+        expect(result.current.notificationsEnabled).toBe(true)
+        expect(realPushMocks.fetchPushTopics.mock.calls.length).toBeGreaterThanOrEqual(2)
+        expect(result.current.topicsFetching).toBe(false)
+      })
+
+      digestSpy.mockRejectedValueOnce(new Error("digest unavailable"))
+      realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload(["other-device"]))
+
+      await act(async () => {
+        await queryClient.refetchQueries({ queryKey: ["notifications", "push-topics"] })
+      })
+
+      await waitFor(() => {
+        expect(digestSpy).toHaveBeenCalled()
+        expect(warnSpy).toHaveBeenCalled()
+        expect(result.current.topicsFetching).toBe(false)
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+    } finally {
+      warnSpy.mockRestore()
+      digestSpy.mockRestore()
+      queryClient.clear()
+    }
+  })
 })

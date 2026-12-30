@@ -383,8 +383,7 @@ export default function NotificationsBell() {
                           : t("system:notificationsBell.clear")
                     const targetLabel =
                       failure.operation === "mark-read"
-                        ? (data.find((item) => item.id === failure.notificationId)?.title ??
-                          failure.notificationId)
+                        ? (data.find((item) => item.id === failure.notificationId)?.title ?? null)
                         : null
                     const actionDetail = targetLabel
                       ? `${actionLabel}: ${targetLabel}`
@@ -520,16 +519,16 @@ export default function NotificationsBell() {
                                 )}
                               </div>
 
-                              <div className="flex-1 space-y-1">
+                              <div className="flex-1 min-w-0 space-y-1">
                                 <p
                                   className={cn(
-                                    "text-sm font-medium leading-tight",
+                                    "break-words text-sm font-medium leading-tight",
                                     !n.read ? "text-text-primary" : "text-(--text-secondary)"
                                   )}
                                 >
                                   {n.title}
                                 </p>
-                                <p className="text-xs text-(--text-secondary) leading-relaxed text-pretty">
+                                <p className="break-words text-xs text-(--text-secondary) leading-relaxed text-pretty">
                                   {n.body}
                                 </p>
                                 <NotificationTimestamp

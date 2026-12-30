@@ -1211,6 +1211,195 @@ describe("read receipts and edit timestamp ordering", () => {
       edited_at: stamp,
     })
   })
+
+  it("clears unread_count and invalidates notifications on a self-echo read frame without marking peer messages read", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const peerMessage = makeMessage({
+      id: "peer-1",
+      chat_id: "chat-1",
+      sender_id: "peer",
+      read_status: false,
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: "chat-1", chat_type: "dm", unread_count: 3 }),
+        makeChat({ id: OTHER_CHAT, chat_type: "dm", unread_count: 5 }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", "chat-1"], {
+      items: [peerMessage],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+    queryClient.setQueryData(["unrelated-cache"], { ok: true })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-08-25T12:05:00.000Z",
+      })
+    )
+
+    const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
+    expect(chats.find((chat) => chat.id === "chat-1")?.unread_count).toBe(0)
+    expect(chats.find((chat) => chat.id === OTHER_CHAT)?.unread_count).toBe(5)
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])?.items[0]
+    ).toMatchObject({ id: "peer-1", read_status: false })
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
+  })
+
+  it("invalidates notifications on a non-self new_message frame but not on a self-authored one", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+    queryClient.setQueryData(["unrelated-cache"], { ok: true })
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "self-msg-1",
+          chat_id: CHAT,
+          sender_id: "me",
+          created_at: "2026-08-25T12:00:00.000Z",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "peer-msg-1",
+          chat_id: CHAT,
+          sender_id: "peer",
+          created_at: "2026-08-25T12:00:01.000Z",
+        }),
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+    ).toStrictEqual(["self-msg-1", "peer-msg-1"])
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
+  })
+
+  it("keeps unread_count on a delayed self-echo read older than last_message and zeroes it once caught up", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const latestMessage = makeMessage({
+      id: "peer-newer",
+      chat_id: "chat-1",
+      sender_id: "peer",
+      created_at: "2026-12-01T12:00:00.123600Z",
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: "chat-1", chat_type: "dm", unread_count: 2, last_message: latestMessage }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123400Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123600Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(0)
+  })
+
+  it("orders message_edited frames by microseconds within the same millisecond", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const initialMessage = makeMessage({
+      id: "m-micro",
+      content: "initial",
+      edited_at: "2026-12-01T12:00:00.123400Z",
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [initialMessage],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [makeChat({ id: CHAT, last_message: initialMessage })],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-micro",
+        content: "newer",
+        edited_at: "2026-12-01T12:00:00.123600Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+    expect(
+      queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.last_message
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-micro",
+        content: "stale",
+        edited_at: "2026-12-01T12:00:00.123200Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+    expect(
+      queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.last_message
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+  })
 })
 
 describe("room admission render gating and lifecycle", () => {

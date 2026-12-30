@@ -184,5 +184,6 @@ export const invalidateAllAdminUsers = async (queryClient: QueryClient) => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
     queryClient.invalidateQueries({ queryKey: ["schedule", "teacher-accounts"] }),
+    queryClient.invalidateQueries({ queryKey: ["schedule", "unlinked-teachers"] }),
   ])
 }

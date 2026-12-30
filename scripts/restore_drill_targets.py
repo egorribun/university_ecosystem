@@ -394,8 +394,12 @@ class ResourceRegistry:
         except OSError:
             pass
 
-    def forget_state(self) -> None:
-        self._state_path.unlink(missing_ok=True)
+    def forget_state(self) -> bool:
+        try:
+            self._state_path.unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
 
     @classmethod
     def load(cls, state_path: Path, run_id: str) -> ResourceRegistry:
@@ -870,6 +874,20 @@ def allocate_loopback_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _extract_bootstrap_sqlstate(stderr: str, scratch_dir: str) -> str:
+    """Return the last structured psql SQLSTATE emitted from scratch_dir."""
+    pattern = re.compile(
+        rf"^psql:{re.escape(scratch_dir)}/[^:\r\n]+\.sql:\d+: "
+        r"(?:ERROR|FATAL):  ([A-Z0-9]{5})$"
+    )
+    sqlstate = "UNKNOWN"
+    for line in stderr.splitlines():
+        match = pattern.fullmatch(line)
+        if match is not None:
+            sqlstate = match.group(1)
+    return sqlstate
+
+
 def run_role_bootstrap(
     cli: DockerCli,
     endpoint: DatabaseEndpoint,
@@ -947,9 +965,10 @@ def run_role_bootstrap(
             timeout=300,
         )
         if result.returncode != 0:
-            tail = cli.redact(result.stderr).strip()[-400:]
+            sqlstate = _extract_bootstrap_sqlstate(result.stderr, scratch_dir)
             raise DrillError(
-                f"role bootstrap failed with exit code {result.returncode}: {tail}"
+                f"role bootstrap failed with exit code {result.returncode} "
+                f"(sqlstate={sqlstate})"
             )
     finally:
         cli.run(["exec", endpoint.container, "rm", "-rf", scratch_dir], check=False)

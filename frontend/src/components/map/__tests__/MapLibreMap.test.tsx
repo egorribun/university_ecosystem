@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest"
-import { StrictMode, createElement, type ReactNode } from "react"
+import { StrictMode, createElement, useState, type ReactNode } from "react"
 import type { MapRef } from "react-map-gl/maplibre"
 import {
   CAMPUS_AREA_BOUNDS,
@@ -8,7 +8,7 @@ import {
   CAMPUS_DETAIL_ZOOM,
   CAMPUS_MIN_ZOOM,
 } from "@/constants/campus"
-import { getCampusBuildings } from "@/data/campusBuildings"
+import { getCampusBuildings, type BuildingId } from "@/data/campusBuildings"
 import { CAMPUS_POIS } from "@/data/campusPOI"
 import type { MapPlace } from "@/features/map/place"
 
@@ -2134,6 +2134,73 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
   })
 
+  it("closes open POI and event popups when selectedBuilding changes", () => {
+    const ref = makeRef(makeMap())
+    const mapEvents = [
+      {
+        id: "event-1",
+        title: "Open Lecture",
+        startsAt: "2026-05-15T10:00:00Z",
+        endsAt: "2026-05-15T12:00:00Z",
+        buildingId: "ГУК" as const,
+        location: "ГУК-305",
+        geoCoords: [55.71405, 37.81165] as [number, number],
+      },
+    ]
+    const { rerender } = render(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding={null}
+        mapEvents={mapEvents}
+      />
+    )
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding="ГУК"
+        mapEvents={mapEvents}
+      />
+    )
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+
+    fireEvent.click(screen.getByTestId("event-open"))
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding="ПА"
+        mapEvents={mapEvents}
+      />
+    )
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
+  })
+
+  it("still opens a newly requested POI popup when selectedBuilding changes in the same render", () => {
+    const ref = makeRef(makeMap())
+    const poi = CAMPUS_POIS[1]!
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    rerender(
+      <MapLibreMapComponent
+        {...baseProps}
+        mapRef={ref}
+        selectedBuilding={null}
+        requestedPlace={{ kind: "poi", id: poi.id, coords: poi.coords }}
+      />
+    )
+    expect(latestPoi(poi.id)?.isPopupOpen).toBe(true)
+  })
+
   it("closes an open building popup when its category is hidden and shown again", () => {
     const ref = makeRef(makeMap())
     const { rerender } = render(
@@ -2224,6 +2291,55 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     fireEvent.click(screen.getByTestId("building-open-ГУК"))
     expect(latestEvent("event-1")?.isPopupOpen).toBe(false)
     expect(latestBuilding("ГУК")?.isPopupOpen).toBe(false)
+  })
+
+  it("keeps a newly opened POI or event popup open when deselecting the current building", () => {
+    const ref = makeRef(makeMap())
+    const mapEvents = [
+      {
+        id: "event-1",
+        title: "Open Lecture",
+        startsAt: "2026-05-15T10:00:00Z",
+        endsAt: "2026-05-15T12:00:00Z",
+        buildingId: "ГУК" as const,
+        location: "ГУК-305",
+        geoCoords: [55.71405, 37.81165] as [number, number],
+      },
+    ]
+
+    function StatefulMap() {
+      const [selectedBuilding, setSelectedBuilding] = useState<BuildingId | null>("ГУК")
+      return (
+        <>
+          <output data-testid="selected-building">{selectedBuilding ?? ""}</output>
+          <button type="button" onClick={() => setSelectedBuilding("ГУК")}>
+            Select GUK
+          </button>
+          <MapLibreMapComponent
+            {...baseProps}
+            mapRef={ref}
+            selectedBuilding={selectedBuilding}
+            onSelectBuilding={setSelectedBuilding}
+            onDeselectBuilding={() => setSelectedBuilding(null)}
+            mapEvents={mapEvents}
+          />
+        </>
+      )
+    }
+
+    render(<StatefulMap />)
+
+    fireEvent.click(screen.getAllByTestId("poi-open")[0]!)
+    expect(screen.getByTestId("selected-building").textContent).toBe("")
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(true)
+
+    fireEvent.click(screen.getByRole("button", { name: "Select GUK" }))
+    expect(screen.getByTestId("selected-building").textContent).toBe("ГУК")
+    expect(latestPoi("metro-vykhino")?.isPopupOpen).toBe(false)
+
+    fireEvent.click(screen.getByTestId("event-open"))
+    expect(screen.getByTestId("selected-building").textContent).toBe("")
+    expect(latestEvent("event-1")?.isPopupOpen).toBe(true)
   })
 
   it("passes mapReady to MapControls once the map becomes ready", () => {

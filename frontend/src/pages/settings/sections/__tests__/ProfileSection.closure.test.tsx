@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
@@ -54,7 +55,11 @@ const studentUser = {
   education_path: { course: "2", institute: "Engines" },
 }
 
+const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+let queryClient = createQueryClient()
+
 beforeEach(() => {
+  queryClient = createQueryClient()
   rotateBrowserSession()
   vi.clearAllMocks()
   profileState.avatarInputRef.current = null
@@ -68,9 +73,11 @@ afterEach(() => {
 })
 
 const view = (props: { editRequested?: boolean; onEditEnd?: () => void } = {}) => (
-  <LazyMotion features={domAnimation}>
-    <ProfileSection setSnackbar={vi.fn()} {...props} />
-  </LazyMotion>
+  <QueryClientProvider client={queryClient}>
+    <LazyMotion features={domAnimation}>
+      <ProfileSection setSnackbar={vi.fn()} {...props} />
+    </LazyMotion>
+  </QueryClientProvider>
 )
 
 const openPicker = () => {

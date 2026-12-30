@@ -48,9 +48,25 @@ vi.mock("@/components/layout/PageLayout", () => ({
   PageLayout: ({ children }: { children: ReactNode }) => <div>{children}</div>,
 }))
 vi.mock("@/components/ui/SEO", () => ({ SEO: () => null }))
-vi.mock("framer-motion", async () =>
-  (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
-)
+const motionControl = vi.hoisted(() => ({ holdConfirmExit: false }))
+
+vi.mock("framer-motion", async () => {
+  const mock = (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
+  const { isValidElement, useState } = await import("react")
+  function ControlledAnimatePresence({ children }: { children?: ReactNode }) {
+    const [heldExitChild, setHeldExitChild] = useState<ReactNode>(null)
+    if (
+      motionControl.holdConfirmExit &&
+      isValidElement(children) &&
+      children.key === "confirm-dialog" &&
+      heldExitChild === null
+    ) {
+      setHeldExitChild(children)
+    }
+    return motionControl.holdConfirmExit ? children || heldExitChild : children
+  }
+  return { ...mock, AnimatePresence: ControlledAnimatePresence }
+})
 
 function makeLesson(
   id: string,
@@ -154,6 +170,7 @@ describe("Schedule delete rollback", () => {
     }
     apiMock.get.mockReset()
     apiMock.delete.mockReset()
+    motionControl.holdConfirmExit = false
     onlineMock.value = true
     auth.value = {
       user: { id: TEACHER_ID, role: "teacher", group_id: null } as UserState,
@@ -168,6 +185,7 @@ describe("Schedule delete rollback", () => {
 
   afterEach(() => {
     cleanup()
+    motionControl.holdConfirmExit = false
     activeClient?.clear()
     activeClient = null
     vi.useRealTimers()
@@ -502,5 +520,46 @@ describe("Schedule delete rollback", () => {
         .getQueryData<Lesson[]>(pageScheduleQueryOptions(GROUP_1.id, false, "en").queryKey)
         ?.map((lesson) => lesson.id)
     ).toEqual(["lesson-1", "lesson-3"])
+  })
+
+  it("ignores a second confirm click while the delete confirmation dialog is exiting", async () => {
+    motionControl.holdConfirmExit = true
+    let deleteCalls = 0
+    apiMock.delete.mockImplementation((url: string) => {
+      deleteCalls += 1
+      if (url === "/schedule/null") {
+        return Promise.reject(new Error("422 Unprocessable Entity"))
+      }
+      if (deleteCalls > 1) {
+        return Promise.reject(new Error("404 Not Found"))
+      }
+      return Promise.resolve({})
+    })
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/groups") return Promise.resolve({ data: [GROUP_1] })
+      if (url === "/schedule/group-1") return Promise.resolve({ data: [] })
+      return Promise.resolve({ data: [] })
+    })
+
+    renderSchedule({ [GROUP_1.id]: [lesson1] })
+    const dialog = openDeleteDialog("lesson-1")
+    const confirmButton = within(dialog).getByRole("button", {
+      name: enSchedule.confirm.deleteConfirm,
+    })
+
+    fireEvent.click(confirmButton)
+    fireEvent.click(confirmButton)
+
+    expect(apiMock.delete).toHaveBeenCalledTimes(1)
+    expect(apiMock.delete).toHaveBeenCalledWith("/schedule/lesson-1")
+    expect(apiMock.delete).not.toHaveBeenCalledWith("/schedule/null")
+    await waitFor(() => {
+      expect(
+        screen
+          .getAllByRole("status")
+          .some((el) => el.textContent?.includes(enSchedule.snackbar.deleted))
+      ).toBe(true)
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })

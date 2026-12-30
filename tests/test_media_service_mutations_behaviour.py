@@ -23,7 +23,13 @@ def _make_upload() -> UploadFile:
 
 def _make_uow(db_user: object, dto: object) -> tuple[MagicMock, MagicMock]:
     repo = MagicMock()
-    repo.db = SimpleNamespace(execute=AsyncMock())
+    repo.db = SimpleNamespace(
+        execute=AsyncMock(
+            return_value=SimpleNamespace(
+                scalars=lambda: SimpleNamespace(first=lambda: None)
+            )
+        )
+    )
     repo.get_orm_for_update_with_relations = AsyncMock(return_value=db_user)
     repo.add = MagicMock()
     repo._to_dto = MagicMock(return_value=dto)

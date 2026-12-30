@@ -23,8 +23,12 @@ vi.mock("react-i18next", () => ({
 vi.mock("@/components/media/SmartImage", () => ({
   default: ({
     srcRaw,
+    responsiveWidths: _responsiveWidths,
     ...props
-  }: { srcRaw?: string } & React.ImgHTMLAttributes<HTMLImageElement>) => {
+  }: {
+    srcRaw?: string
+    responsiveWidths?: number[]
+  } & React.ImgHTMLAttributes<HTMLImageElement>) => {
     return <img src={srcRaw ?? ""} alt={props.alt ?? ""} {...props} />
   },
 }))

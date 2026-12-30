@@ -282,9 +282,11 @@ export function MapLibreMapComponent({
   const [prevSelectedBuilding, setPrevSelectedBuilding] = useState(selectedBuilding)
   if (selectedBuilding !== prevSelectedBuilding) {
     setPrevSelectedBuilding(selectedBuilding)
+    const selectedPopupId = selectedBuilding ? `bldg-${selectedBuilding}` : null
     if (
-      activePopupId?.startsWith("bldg-") &&
-      activePopupId !== (selectedBuilding ? `bldg-${selectedBuilding}` : null)
+      activePopupId !== null &&
+      activePopupId !== selectedPopupId &&
+      (selectedPopupId !== null || activePopupId.startsWith("bldg-"))
     ) {
       setActivePopupId(null)
     }

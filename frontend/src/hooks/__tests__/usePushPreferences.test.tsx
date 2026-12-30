@@ -245,7 +245,8 @@ describe("usePushPreferences", () => {
       await act(async () => {
         answer({ ...serverTopics(false), device_fingerprints: [] })
       })
-      await deviceCheckRan(digest)
+      await answerArrived(result)
+      expect(digest).not.toHaveBeenCalled()
       await act(async () => {
         await result.current.handleTopicToggle("news.published")(unusedEvent, false)
       })
@@ -255,6 +256,69 @@ describe("usePushPreferences", () => {
     } finally {
       digest.mockRestore()
     }
+  })
+
+  it("keeps replacement detection active when an older pre-enable response finishes after a newer response", async () => {
+    installNotification("granted")
+    let resolveFirst: (value: PushTopicsResponse) => void = () => {}
+    let resolveSecond: (value: PushTopicsResponse) => void = () => {}
+    let calls = 0
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    client.setQueryData(["notifications", "push-topics", "7"], serverTopics(false))
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) {
+        return new Promise<PushTopicsResponse>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      if (calls === 2) {
+        return new Promise<PushTopicsResponse>((resolve) => {
+          resolveSecond = resolve
+        })
+      }
+      return Promise.resolve(serverTopics(false))
+    })
+
+    const { result } = renderHook(() => usePushPreferences(), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    })
+    await waitFor(() => expect(calls).toBe(1))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    const renewed = { endpoint: "https://push.example/renewed" }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue(renewed)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    await waitFor(() => expect(calls).toBe(2))
+
+    await act(async () => {
+      resolveSecond(serverTopics(false))
+    })
+    await answerArrived(result)
+
+    await act(async () => {
+      resolveFirst(serverTopics(false))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      client.setQueryData(["notifications", "push-topics", "7"], {
+        ...serverTopics(false),
+        device_fingerprints: [],
+      })
+    })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(false))
   })
 
   it("keeps push on when the server cannot be asked", async () => {

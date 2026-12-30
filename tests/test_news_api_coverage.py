@@ -1,4 +1,6 @@
+import struct
 import uuid
+import zlib
 from collections.abc import Awaitable, Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -11,6 +13,23 @@ import app.models as models
 from app.main import app
 from app.schemas import schemas
 from tests.conftest import install_dishka_override
+
+
+def _valid_png_bytes() -> bytes:
+    """Return a minimal valid 1x1 RGB PNG image."""
+
+    def chunk(chunk_type: bytes, data: bytes) -> bytes:
+        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
+        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    idat = zlib.compress(b"\x00\xff\x00\x00")
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", ihdr)
+        + chunk(b"IDAT", idat)
+        + chunk(b"IEND", b"")
+    )
 
 
 @pytest.fixture
@@ -209,7 +228,7 @@ async def test_upload_news_image(async_client: AsyncClient):
             "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
         )
 
-        files = {"file": ("test.jpg", b"image data", "image/jpeg")}
+        files = {"file": ("test.png", _valid_png_bytes(), "image/png")}
         resp = await async_client.post("/news/upload_image", files=files)
 
         assert resp.status_code == 200

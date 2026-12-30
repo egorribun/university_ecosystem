@@ -20,7 +20,7 @@ import { EditConflictNotice, type ConflictField } from "@/components/feedback/Ed
 import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 export interface NewsEditData {
   title: string
@@ -92,6 +92,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
   const openSessionRef = useRef(0)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -236,34 +237,40 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
 
       if (data.image instanceof File) {
         const image = data.image
-        const controller = new AbortController()
-        uploadAbortRef.current = controller
-        setImageLoading(true)
-        try {
-          const formData = new FormData()
-          formData.append("file", image)
-          await awaitUpload(
-            telemetryContext.run(() =>
-              api.post<{ url: string }>(`/news/upload_image`, formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-                signal: controller.signal,
-              })
-            ),
-            controller.signal,
-            (res) => {
-              imgUrl = res.data.url
-            }
-          )
-        } catch (error) {
-          if (openSessionRef.current !== session) return
-          setSubmissionError("upload")
-          logError(error)
-          return
-        } finally {
-          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          setImageLoading(false)
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          imgUrl = cachedImageUrl
+        } else {
+          const controller = new AbortController()
+          uploadAbortRef.current = controller
+          setImageLoading(true)
+          try {
+            const formData = new FormData()
+            formData.append("file", image)
+            await awaitUpload(
+              telemetryContext.run(() =>
+                api.post<{ url: string }>(`/news/upload_image`, formData, {
+                  headers: { "Content-Type": "multipart/form-data" },
+                  signal: controller.signal,
+                })
+              ),
+              controller.signal,
+              (res) => {
+                imgUrl = res.data.url
+              }
+            )
+          } catch (error) {
+            if (openSessionRef.current !== session) return
+            setSubmissionError("upload")
+            logError(error)
+            return
+          } finally {
+            if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+            setImageLoading(false)
+          }
+          if (controller.signal.aborted) return
+          uploadedImageCache.set(image, imgUrl)
         }
-        if (controller.signal.aborted) return
       }
 
       // Cleared translations must be sent as explicit null: the backend uses

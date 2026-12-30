@@ -555,6 +555,28 @@ def test_state_round_trips_and_forgets(tmp_path: Path) -> None:
         targets.ResourceRegistry.load(state, registry.identity.run_id)
 
 
+def test_forget_state_reports_success_and_catches_os_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _fake, registry = _provisioned(tmp_path)
+    state = tmp_path / f"run-{registry.identity.run_id}" / "state.json"
+    real_unlink = Path.unlink
+
+    def failing_unlink(path: Path, missing_ok: bool = False) -> None:
+        if path == state:
+            raise OSError("permission denied")
+        real_unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, "unlink", failing_unlink)
+    assert registry.forget_state() is False
+    assert state.is_file()
+
+    monkeypatch.setattr(Path, "unlink", real_unlink)
+    assert registry.forget_state() is True
+    assert not state.exists()
+    assert registry.forget_state() is True
+
+
 def test_state_that_does_not_describe_the_run_is_refused(tmp_path: Path) -> None:
     _, registry = _provisioned(tmp_path)
     state = tmp_path / f"run-{registry.identity.run_id}" / "state.json"
@@ -1019,8 +1041,70 @@ def test_role_bootstrap_cleans_up_and_redacts_when_psql_fails() -> None:
             role_passwords=passwords,
         )
 
-    assert secret not in str(caught.value)
-    assert "***" in str(caught.value)
+    message = str(caught.value)
+    assert message == "role bootstrap failed with exit code 2 (sqlstate=UNKNOWN)"
+    assert secret not in message
+    assert "failed for" not in message
+    assert "***" not in message
+    mkdir_cmd = next(c for c in fake.commands if c[0] == "exec" and "mkdir" in c)
+    scratch = mkdir_cmd[4]
+    assert fake.commands[-1] == ["exec", endpoint.container, "rm", "-rf", scratch]
+
+
+@pytest.mark.parametrize(
+    ("stderr_template", "expected_sqlstate"),
+    [
+        ("psql:{scratch}/entry.sql:12: ERROR:  42501\n", "42501"),
+        ("psql:{scratch}/bootstrap-app-roles.sql:7: FATAL:  28P01\n", "28P01"),
+        (
+            "psql:{scratch}/entry.sql:3: ERROR:  42501\n"
+            "psql:{scratch}/bootstrap-narrow-grants.sql:19: FATAL:  28P01\n"
+            "DETAIL:  {secret}\n",
+            "28P01",
+        ),
+        ("psql:{scratch}/entry.sql:12: ERROR:  4250\n", "UNKNOWN"),
+        ("psql:{scratch}/entry.sql:12: ERROR:  425010\n", "UNKNOWN"),
+        ("psql:{scratch}/entry.sql:12: ERROR:  28p01\n", "UNKNOWN"),
+        ("psql:/tmp/other/entry.sql:12: ERROR:  42501\n", "UNKNOWN"),
+        ("psql:{scratch}/entry.sql:12: WARNING:  42501\n", "UNKNOWN"),
+    ],
+)
+def test_role_bootstrap_extracts_valid_sqlstate_from_psql_stderr(
+    stderr_template: str,
+    expected_sqlstate: str,
+) -> None:
+    fake = FakeDocker()
+    endpoint = _target_endpoint()
+    passwords = _role_passwords()
+    secret = passwords["app"]
+
+    def failing_exec(argv: list[str]) -> Any:
+        if "psql" in argv:
+            scratch_dir = argv[argv.index("-f") + 1].removesuffix("/entry.sql")
+            return completed(
+                3,
+                stderr=stderr_template.format(scratch=scratch_dir, secret=secret),
+            )
+        return completed(0)
+
+    fake.exec_handler = failing_exec
+    cli = _cli(fake, tuple(passwords.values()))
+
+    with pytest.raises(targets.DrillError) as caught:
+        targets.run_role_bootstrap(
+            cli,
+            endpoint,
+            database=endpoint.database,
+            bootstrap_dir=ROOT / "infrastructure" / "postgres-roles",
+            role_passwords=passwords,
+        )
+
+    message = str(caught.value)
+    assert message == (
+        f"role bootstrap failed with exit code 3 (sqlstate={expected_sqlstate})"
+    )
+    assert secret not in message
+    assert "***" not in message
     mkdir_cmd = next(c for c in fake.commands if c[0] == "exec" and "mkdir" in c)
     scratch = mkdir_cmd[4]
     assert fake.commands[-1] == ["exec", endpoint.container, "rm", "-rf", scratch]

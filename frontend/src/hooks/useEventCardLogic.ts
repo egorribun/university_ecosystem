@@ -14,7 +14,7 @@ import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { eventDateErrorTranslationKey, resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { changedFields } from "@/utils/changedFields"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 
 // dayjs extensions removed
 
@@ -74,6 +74,7 @@ export function useEventCardLogic({
   const [newImage, setNewImage] = useState<File | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   // -- Edit Form State --
   // The form stays null until the user edits it, so it always reflects the card's
@@ -218,25 +219,33 @@ export function useEventCardLogic({
       let imgUrl = values.image_url
       const image = newImage
       if (image) {
-        setImageLoading(true)
-        const data = new FormData()
-        data.append("file", image)
-        data.append("event_id", id)
-        const uploadPromise = telemetryContext.run(() =>
-          uploadSignal
-            ? api.post<{ url: string }>(`/events/upload_image`, data, { signal: uploadSignal })
-            : api.post<{ url: string }>(`/events/upload_image`, data)
-        )
-        if (uploadSignal) {
-          await awaitUpload(uploadPromise, uploadSignal, (uploadRes) => {
-            imgUrl = uploadRes.data.url
-          })
-          if (uploadSignal.aborted) return
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          imgUrl = cachedImageUrl
         } else {
-          const uploadRes = await uploadPromise
-          imgUrl = uploadRes.data.url
+          setImageLoading(true)
+          const data = new FormData()
+          data.append("file", image)
+          data.append("event_id", id)
+          const uploadPromise = telemetryContext.run(() =>
+            uploadSignal
+              ? api.post<{ url: string }>(`/events/upload_image`, data, { signal: uploadSignal })
+              : api.post<{ url: string }>(`/events/upload_image`, data)
+          )
+          let uploadedUrl = ""
+          if (uploadSignal) {
+            await awaitUpload(uploadPromise, uploadSignal, (uploadRes) => {
+              uploadedUrl = uploadRes.data.url
+            })
+            if (uploadSignal.aborted) return
+          } else {
+            const uploadRes = await uploadPromise
+            uploadedUrl = uploadRes.data.url
+          }
+          imgUrl = uploadedUrl
+          uploadedImageCache.set(image, uploadedUrl)
+          setImageLoading(false)
         }
-        setImageLoading(false)
       }
       const next = {
         ...values,

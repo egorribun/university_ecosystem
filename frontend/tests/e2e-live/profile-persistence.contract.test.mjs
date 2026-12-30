@@ -276,9 +276,17 @@ test("the live save proves an in-place update without a reload or profile refetc
   assert.ok(start >= 0)
   const render = spec.slice(start)
 
-  // The save reuses the PUT body: the auth cache is replaced, nothing is refetched.
-  assert.match(profileForm, /setUser\(response\.data\)\n\s*finishEditing\(\)/u)
-  assert.doesNotMatch(profileForm, /invalidateQueries|refetchQueries|refetch\(|resetQueries/u)
+  // The save reuses the PUT body: the auth cache is replaced and the profile is not refetched.
+  // Only the lists that show the name or picture of the person are read again.
+  assert.match(
+    profileForm,
+    /setUser\(response\.data\)\n\s*for \(const queryKey of PROFILE_DEPENDENT_QUERY_KEYS\) \{\n\s*void queryClient\.invalidateQueries\(\{ queryKey \}\)\n\s*\}\n\s*finishEditing\(\)/u
+  )
+  assert.equal(profileForm.split("invalidateQueries").length, 2)
+  assert.doesNotMatch(profileForm, /refetchQueries|refetch\(|resetQueries/u)
+  const dependentKeys = profileForm.match(/PROFILE_DEPENDENT_QUERY_KEYS = \[([\s\S]*?)\n\]/u)
+  assert.ok(dependentKeys, "the lists that depend on the profile are named in one place")
+  assert.doesNotMatch(dependentKeys[1], /"(?:me|profile|auth)"|\["users"\]/u)
   // Leaving edit mode is a same-route replace navigation, not a document load.
   assert.match(
     settingsPage,

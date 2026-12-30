@@ -3655,7 +3655,10 @@ describe("subscribe", () => {
       it("logs a failed revocation of another account's endpoint", async () => {
         const foreign = {
           ...makeSub(),
-          unsubscribe: vi.fn().mockRejectedValue(new Error("push service unavailable")),
+          unsubscribe: vi
+            .fn()
+            .mockRejectedValueOnce(new Error("push service unavailable"))
+            .mockResolvedValueOnce(true),
         }
         mockSWContainer.getRegistration.mockResolvedValue(makeReg(foreign))
         localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
@@ -3666,7 +3669,28 @@ describe("subscribe", () => {
           "Failed to retire another account's push subscription",
           () => expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
         )
+        expect(storedOwner()).toBe(JSON.stringify("owner-a"))
+
+        await expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
+        expect(foreign.unsubscribe).toHaveBeenCalledTimes(2)
         expect(storedOwner()).toBeNull()
+      })
+
+      it("keeps another account's marker and logs when unsubscribe resolves false", async () => {
+        const foreign = {
+          ...makeSub(),
+          unsubscribe: vi.fn().mockResolvedValue(false),
+        }
+        mockSWContainer.getRegistration.mockResolvedValue(makeReg(foreign))
+        localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
+        setIdentity("owner-b")
+
+        await withExpectedConsole(
+          "warn",
+          "Failed to retire another account's push subscription",
+          () => expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
+        )
+        expect(storedOwner()).toBe(JSON.stringify("owner-a"))
       })
 
       it("leaves the browser alone when no account enabled push here", async () => {

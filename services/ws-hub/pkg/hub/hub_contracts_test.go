@@ -698,6 +698,101 @@ func TestEnqueueChatDelivery_RecordsSeqAndNakOnlyWhenRequired(t *testing.T) {
 	})
 }
 
+func TestEnqueueChatDelivery_UnsequencedOversizedChat(t *testing.T) {
+	oldAck, oldTerm, oldMarshal := jetStreamAckFunc, jetStreamTermFunc, hubJSONMarshalFunc
+	t.Cleanup(func() {
+		jetStreamAckFunc = oldAck
+		jetStreamTermFunc = oldTerm
+		hubJSONMarshalFunc = oldMarshal
+	})
+
+	oversizedPayload := json.RawMessage(
+		fmt.Sprintf(`{"type":"new_message","chat_id":"room-contract","content":"%s"}`, strings.Repeat("a", maxBroadcastBytes)),
+	)
+
+	t.Run("replaces oversized payload with replay checkpoint", func(t *testing.T) {
+		var acks, terms int
+		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
+		jetStreamTermFunc = func(*nats.Msg) error { terms++; return nil }
+		hubJSONMarshalFunc = json.Marshal
+
+		h := setupTestHub()
+		h.Broadcast = make(chan *Message, 1)
+
+		wsMsg := &Message{
+			Type:    "new_message",
+			Room:    "room-contract",
+			Payload: oversizedPayload,
+		}
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(60), wsMsg, "", false, nil)
+
+		assert.Equal(t, 1, acks)
+		assert.Zero(t, terms)
+		assert.Zero(t, h.effectiveLastChatSeq())
+		require.Len(t, h.Broadcast, 1)
+		got := <-h.Broadcast
+		assert.Equal(t, "new_message", got.Type)
+		assert.Equal(t, "room-contract", got.Room)
+		assert.Nil(t, got.MessageReplayMetadata)
+		assert.NotEmpty(t, got.marshaledData)
+		assert.LessOrEqual(t, len(got.marshaledData), maxBroadcastBytes)
+
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(got.Payload, &payload))
+		assert.Equal(t, map[string]any{
+			"type":             "replay_checkpoint",
+			"chat_id":          "room-contract",
+			"refresh_required": true,
+		}, payload)
+	})
+
+	t.Run("checkpoint marshal failure drops and resynchronizes room without terminating", func(t *testing.T) {
+		baseline := testutil.ToFloat64(ActiveConnections)
+		t.Cleanup(func() { ActiveConnections.Set(baseline) })
+		beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
+
+		var acks, terms int
+		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
+		jetStreamTermFunc = func(*nats.Msg) error { terms++; return nil }
+
+		h := setupTestHub()
+		t.Cleanup(h.Stop)
+		h.Broadcast = make(chan *Message, 1)
+
+		sess := newBlockingCloseSession()
+		sess.release()
+		client := newStalledTestClient(t, h, "unseq-oversized-fail", "user-unseq-fail", 1, sess)
+		h.handleRegister(t.Context(), client)
+		client.JoinRoom("room-contract")
+
+		calls := 0
+		hubJSONMarshalFunc = func(value any) ([]byte, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("checkpoint error")
+			}
+			return json.Marshal(value)
+		}
+
+		wsMsg := &Message{
+			Type:    "new_message",
+			Room:    "room-contract",
+			Payload: oversizedPayload,
+		}
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(61), wsMsg, "", false, nil)
+		h.clientEvictionWG.Wait()
+
+		assert.Equal(t, 2, calls)
+		assert.Equal(t, beforeDrops+1, testutil.ToFloat64(BroadcastDropsTotal))
+		assert.Equal(t, websocket.CloseTryAgainLater, sess.closeCode())
+		assert.Equal(t, "room resynchronization required", sess.closeReason())
+		assert.Zero(t, terms)
+		assert.Zero(t, acks)
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, h.effectiveLastChatSeq())
+	})
+}
+
 func TestSignedByBackend_ReturnsExactVerdictForAllFailureModes(t *testing.T) {
 	oldMarshal, oldHMACWrite := hubJSONMarshalFunc, hmacWriteFunc
 	t.Cleanup(func() {

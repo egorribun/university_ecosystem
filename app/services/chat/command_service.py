@@ -1766,7 +1766,10 @@ class ChatMaintenanceService:
         from app.services.ws_hub_client import invalidate_ws_hub_cache
 
         await asyncio.gather(
-            *(invalidate_ws_hub_cache(str(_pid), str(chat_id)) for _pid in p_ids),
+            *(
+                invalidate_ws_hub_cache(str(_pid), str(chat_id), evict_room=True)
+                for _pid in p_ids
+            ),
             return_exceptions=True,  # one failure must not abort the rest
         )
 

@@ -119,10 +119,10 @@ const pickNewerTimestamp = (
 ): string | null | undefined => {
   if (!liveValue) return fetchedValue
   if (!fetchedValue) return liveValue
-  const liveTime = Date.parse(liveValue)
-  const fetchedTime = Date.parse(fetchedValue)
-  if (!Number.isFinite(liveTime)) return Number.isFinite(fetchedTime) ? fetchedValue : liveValue
-  if (!Number.isFinite(fetchedTime)) return liveValue
+  const liveTime = messageEpochMicroseconds(liveValue)
+  const fetchedTime = messageEpochMicroseconds(fetchedValue)
+  if (liveTime === null) return fetchedTime !== null ? fetchedValue : liveValue
+  if (fetchedTime === null) return liveValue
   return fetchedTime > liveTime ? fetchedValue : liveValue
 }
 
@@ -164,11 +164,10 @@ const mergeMessageVersions = (
     return { ...merged, deleted_at: deletedAt, content: "", attachments: [] }
   }
 
-  const liveEditTime = live.edited_at ? Date.parse(live.edited_at) : Number.NaN
-  const fetchedEditTime = fetched.edited_at ? Date.parse(fetched.edited_at) : Number.NaN
+  const liveEditTime = live.edited_at ? messageEpochMicroseconds(live.edited_at) : null
+  const fetchedEditTime = fetched.edited_at ? messageEpochMicroseconds(fetched.edited_at) : null
   const fetchedHasNewerEdit =
-    Number.isFinite(fetchedEditTime) &&
-    (!live.edited_at || !Number.isFinite(liveEditTime) || fetchedEditTime > liveEditTime)
+    fetchedEditTime !== null && (liveEditTime === null || fetchedEditTime > liveEditTime)
 
   return fetchedHasNewerEdit
     ? { ...merged, content: fetched.content, edited_at: fetched.edited_at }
@@ -991,7 +990,9 @@ export const useMessengerController = () => {
         seenByCount = others.filter((p) => {
           const receipt = activeChat.read_receipts?.find((r) => r.user_id === p.id)
           if (!receipt) return false
-          return new Date(receipt.last_read_at).getTime() >= new Date(m.created_at).getTime()
+          const receiptTime = messageEpochMicroseconds(receipt.last_read_at)
+          const createdAtTime = messageEpochMicroseconds(m.created_at)
+          return receiptTime !== null && createdAtTime !== null && receiptTime >= createdAtTime
         }).length
       }
       const isRead = seenByCount !== undefined ? seenByCount > 0 : m.read_status

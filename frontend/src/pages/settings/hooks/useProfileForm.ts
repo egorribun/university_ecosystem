@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import api from "@/api/client"
@@ -57,6 +58,15 @@ const profileChanges = (
   }
 }
 
+export const PROFILE_DEPENDENT_QUERY_KEYS = [
+  ["chats"],
+  ["messages"],
+  ["admin", "users"],
+  ["users", "search"],
+  ["schedule", "teacher-accounts"],
+  ["news"],
+] as const
+
 /**
  * Inline profile editing for the Settings Account tab: the draft fields, the
  * `/users/me` save and the copy-contact actions, each bound to the session
@@ -64,6 +74,7 @@ const profileChanges = (
  */
 export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileFormOptions = {}) {
   const { user, setUser } = useAuth()
+  const queryClient = useQueryClient()
   const captureOperation = useProfileSessionGuard()
   const [snackbar, setSnackbar] = useState<SnackbarState | null>(null)
   const [edit, setEdit] = useState(editRequested)
@@ -159,6 +170,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
       const response = await api.put<User>("/users/me", changes)
       if (!isCurrent() || response.data.id !== user?.id) return
       setUser(response.data)
+      for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
       finishEditing()
       setSnackbar({ key: "profileUpdated", severity: "success" })
     } catch (error: unknown) {

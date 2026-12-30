@@ -287,7 +287,7 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
     expect(screen.queryByRole("button", { name: /Try again/ })).not.toBeInTheDocument()
   })
 
-  it("wraps a failed mark-read alert when it falls back to the notification id", async () => {
+  it("wraps a failed mark-read alert without exposing the raw notification id when its item leaves the list", async () => {
     const fallbackId = "018f10c0-0000-7000-8000-000000000001"
     const baseResponse = createListResponse()
     const itemResponse = {
@@ -322,9 +322,11 @@ describe("NotificationsBell mutation failure feedback and retry", () => {
       await queryClient.invalidateQueries({ queryKey: ["notifications"] })
     })
 
-    const expectedMessage = `Something went wrong: Mark as read: ${fallbackId}`
-    const expectedRetryLabel = `Try again: Mark as read: ${fallbackId}`
-    await waitFor(() => expect(alert).toHaveTextContent(expectedMessage))
+    const expectedMessage = "Something went wrong: Mark as read"
+    const expectedRetryLabel = "Try again: Mark as read"
+    await waitFor(() => expect(alert).not.toHaveTextContent("Welcome"))
+    expect(alert).toHaveTextContent(expectedMessage)
+    expect(alert).not.toHaveTextContent(fallbackId)
 
     expect(alert).toHaveClass("flex-wrap")
     const message = within(alert).getByText(expectedMessage)

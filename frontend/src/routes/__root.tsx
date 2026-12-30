@@ -60,7 +60,6 @@ const getThemeInitScriptSrc = (): string => {
 // the initial paint background + visibility behavior matches previous.
 const INITIAL_PAINT_CSS = `:root {
   --initial-bg: #fafaf9;
-  --z-debug: 999999;
 }
 
 .dark {
@@ -446,25 +445,6 @@ function RootShell({ children }: { children: React.ReactNode }) {
         injected attributes.
       */}
         <body suppressHydrationWarning>
-          <div
-            id="lhci-marker"
-            style={{
-              position: "fixed",
-              top: 0,
-              left: 0,
-              width: "100%",
-              height: "100%",
-              background: "white",
-              color: "black",
-              display: "none",
-              alignItems: "center",
-              justifyContent: "center",
-              fontSize: "1.5rem",
-              zIndex: "var(--z-debug)" as unknown as number,
-            }}
-          >
-            LHCI RENDER START
-          </div>
           <div id="root" data-ssr-auth={ssrAuthMarker}>
             {children}
           </div>
