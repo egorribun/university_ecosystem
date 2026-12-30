@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 import re
 import shlex
 import shutil
@@ -1847,7 +1848,9 @@ def test_full_nats_credentials_use_literal_safe_config_rendering() -> None:
     assert "$NATS_PASSWORD" not in template
 
 
-def test_base_nats_credentials_use_literal_safe_config_rendering() -> None:
+def test_base_nats_credentials_use_literal_safe_config_rendering(
+    tmp_path: Path,
+) -> None:
     nats = _compose("docker-compose.yml")["services"]["nats"]
     entrypoint = nats["entrypoint"]
     assert entrypoint[0] == "sh"
@@ -1885,6 +1888,128 @@ def test_base_nats_credentials_use_literal_safe_config_rendering() -> None:
     assert "$$NATS_AUTH_TOKEN" not in renderer
     assert "sed " not in renderer
     assert "envsubst" not in renderer
+
+    sh_candidate = shutil.which("sh")
+    sh_path = (
+        Path(sh_candidate)
+        if sh_candidate is not None
+        else Path(r"C:\Program Files\Git\bin\sh.exe")
+    )
+    assert sh_path.is_file(), f"POSIX sh not found at {sh_path}"
+
+    default_conf_path = "/".join(("", "tmp", "nats.conf"))
+    script_lines = renderer.replace("$$", "$").splitlines()
+    assert script_lines
+    assert script_lines[-1] == f"exec nats-server --config {default_conf_path}"
+    script_template = "\n".join(script_lines[:-1]) + "\n"
+    assert script_template.count(f"> {default_conf_path}") == 1
+
+    async def run_renderer(conf_path: Path, auth_token: str) -> tuple[int | None, str]:
+        script = script_template.replace(
+            f"> {default_conf_path}", f"> {shlex.quote(conf_path.as_posix())}"
+        )
+        assert default_conf_path not in script
+        script_path = conf_path.with_suffix(".sh")
+        script_path.write_text(script, encoding="utf-8", newline="\n")
+        process = await asyncio.create_subprocess_exec(
+            str(sh_path),
+            "-e",
+            script_path.as_posix(),
+            env={**os.environ, "NATS_AUTH_TOKEN": auth_token},
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        try:
+            _, stderr = await asyncio.wait_for(process.communicate(), timeout=20)
+        except TimeoutError:
+            process.kill()
+            await process.wait()
+            raise
+        return process.returncode, stderr.decode("utf-8", errors="replace")
+
+    def decode_nats_quoted_string(quoted: str) -> str:
+        assert len(quoted) >= 2 and quoted.startswith('"') and quoted.endswith('"')
+        inner = quoted[1:-1]
+        simple_escapes = {
+            "\\": "\\",
+            '"': '"',
+            "n": "\n",
+            "r": "\r",
+            "t": "\t",
+        }
+        chars: list[str] = []
+        idx = 0
+        while idx < len(inner):
+            ch = inner[idx]
+            if ch != "\\":
+                chars.append(ch)
+                idx += 1
+                continue
+            assert idx + 1 < len(inner), "trailing backslash in quoted NATS string"
+            nxt = inner[idx + 1]
+            if nxt in simple_escapes:
+                chars.append(simple_escapes[nxt])
+                idx += 2
+            elif nxt == "x":
+                assert idx + 3 < len(inner), "truncated hex escape in NATS string"
+                hex_digits = inner[idx + 2 : idx + 4]
+                chars.append(chr(int(hex_digits, 16)))
+                idx += 4
+            else:
+                raise AssertionError(f"unexpected escape sequence: \\{nxt}")
+        return "".join(chars)
+
+    token = "".join(
+        [
+            "alpha",
+            '"',
+            "beta",
+            "\\",
+            "gamma",
+            "$",
+            "(echo injected)",
+            "&",
+            "delta",
+            "\t",
+            "eps",
+            "\r",
+            "zeta",
+            "\x07",
+            "\n",
+            'authorization { user: "injected" }',
+        ]
+    )
+    target_conf = tmp_path / "nats.conf"
+    returncode, stderr = asyncio.run(run_renderer(target_conf, token))
+    assert returncode == 0, f"renderer failed: {stderr}"
+    assert stderr == "", stderr
+    assert target_conf.exists()
+
+    rendered_lines = target_conf.read_text(encoding="utf-8").splitlines()
+    auth_block_lines = [
+        line for line in rendered_lines if line.strip().startswith("authorization {")
+    ]
+    assert len(auth_block_lines) == 1
+    assert all(not line.strip().startswith("user:") for line in rendered_lines)
+    assert not any(
+        "authorization { user:" in line
+        for line in rendered_lines
+        if not line.strip().startswith("token:")
+    )
+
+    token_lines = [line for line in rendered_lines if line.strip().startswith("token:")]
+    assert len(token_lines) == 1
+    token_match = re.fullmatch(r'\s*token:\s*(".*")\s*', token_lines[0])
+    assert token_match is not None
+    assert decode_nats_quoted_string(token_match.group(1)).encode("utf-8") == (
+        token.encode("utf-8")
+    )
+
+    empty_conf = tmp_path / "empty.conf"
+    empty_returncode, empty_stderr = asyncio.run(run_renderer(empty_conf, ""))
+    assert empty_returncode != 0, f"expected failure for empty token: {empty_stderr}"
+    # POSIX shell creates the redirect target before awk validates the token.
+    assert not empty_conf.exists() or empty_conf.read_bytes() == b""
 
 
 def test_base_python_services_keep_nats_token_out_of_the_url() -> None:
