@@ -739,6 +739,7 @@ async def test_cancelled_registration_is_withdrawn_everywhere(
     repo.delete_attendance.return_value = True
     data = schemas.EventAttendanceCreate(event_id=uuid4())
     user_id = uuid4()
+    repo.get_for_registration.return_value = _event(data.event_id)
 
     assert await service.unregister_attendance(data, user_id) == {"ok": True}
 

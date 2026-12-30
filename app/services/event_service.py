@@ -1,5 +1,4 @@
 import base64
-import datetime as dt_module
 import hashlib
 import json
 import re
@@ -674,9 +673,9 @@ class EventService:
             raise EntityNotFound("Event", data.event_id)
         now_utc = datetime.now(UTC)
         ends_at = event_locked.ends_at
-        if ends_at is not None and ends_at.tzinfo is None:
+        if ends_at.tzinfo is None:
             ends_at = ends_at.replace(tzinfo=UTC)
-        if not event_locked.is_active or (ends_at is not None and ends_at <= now_utc):
+        if not event_locked.is_active or ends_at <= now_utc:
             raise ValueError("registration_closed")
 
         # Use repository to find existing attendance
@@ -771,14 +770,10 @@ class EventService:
         event_locked = await self.repo.get_for_registration(data.event_id)
         if event_locked is not None:
             ends_at = event_locked.ends_at
-            if isinstance(ends_at, dt_module.datetime):
-                now_utc = datetime.now(UTC)
-                if ends_at.tzinfo is None:
-                    ends_at = ends_at.replace(tzinfo=UTC)
-                else:
-                    ends_at = ends_at.astimezone(UTC)
-                if ends_at <= now_utc:
-                    raise ValueError("unregister_closed")
+            if ends_at.tzinfo is None:
+                ends_at = ends_at.replace(tzinfo=UTC)
+            if ends_at <= datetime.now(UTC):
+                raise ValueError("unregister_closed")
 
         ok = await self.repo.delete_attendance(data.event_id, user_id)
         if ok:

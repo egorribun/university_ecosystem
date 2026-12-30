@@ -358,8 +358,8 @@ async def test_unregister_attendance(event_service, mock_uow, mock_repo):
     data = schemas.EventAttendanceCreate(event_id=uuid4())
     user_id = uuid4()
 
-    mock_record = MagicMock(spec=models.EventAttendance)
-    mock_repo.get_attendance.return_value = mock_record
+    mock_repo.get_for_registration.return_value = create_mock_event(data.event_id)
+    mock_repo.get_attendance.return_value = MagicMock(spec=models.EventAttendance)
     mock_repo.delete_attendance.return_value = True
 
     res = await event_service.unregister_attendance(data, user_id)
@@ -468,7 +468,7 @@ async def test_get_event_detail_with_attendance(event_service, mock_repo):
 
 @pytest.mark.asyncio
 async def test_unregister_attendance_not_found(event_service, mock_repo):
-    mock_repo.get_attendance.return_value = None
+    mock_repo.get_for_registration.return_value = None
     mock_repo.delete_attendance.return_value = False
     res = await event_service.unregister_attendance(MagicMock(), uuid4())
     assert res == {"ok": False}
