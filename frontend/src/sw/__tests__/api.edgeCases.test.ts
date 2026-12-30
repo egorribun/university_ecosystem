@@ -655,6 +655,18 @@ describe("service-worker precaching and route bypass", () => {
       })
     ).toBe(true)
 
+    const apiPrefixSpaUrl = new URL("https://app.test/api-docs")
+    const apiPrefixSpaRequest = createNavigateRequest(apiPrefixSpaUrl.href)
+    const apiPrefixSpaEvent = createFetchEvent(apiPrefixSpaRequest).event
+    expect(
+      navRoute.match({
+        url: apiPrefixSpaUrl,
+        request: apiPrefixSpaRequest,
+        event: apiPrefixSpaEvent,
+        sameOrigin: true,
+      })
+    ).toBe(true)
+
     const apiFileUrl = new URL("https://app.test/api/v1/events/123/files/report.pdf")
     const apiFileRequest = createNavigateRequest(apiFileUrl.href)
     const apiFileEvent = createFetchEvent(apiFileRequest).event

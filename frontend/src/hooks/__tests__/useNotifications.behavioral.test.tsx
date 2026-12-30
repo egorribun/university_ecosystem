@@ -1330,16 +1330,19 @@ describe("useNotifications — cross-tab sync, stale failure pruning, and markRe
     await waitFor(() => expect(tabA.result.current.isLoading).toBe(false))
     await waitFor(() => expect(tabB.result.current.isLoading).toBe(false))
 
-    vi.spyOn(clientB, "invalidateQueries").mockRejectedValueOnce(syncError)
+    const invalidateSpy = vi.spyOn(clientB, "invalidateQueries").mockRejectedValueOnce(syncError)
+    try {
+      await act(async () => {
+        await tabA.result.current.markRead("1")
+      })
 
-    await act(async () => {
-      await tabA.result.current.markRead("1")
-    })
-
-    await waitFor(() => {
-      expect(logWarning).toHaveBeenCalledTimes(1)
-      expect(logWarning).toHaveBeenCalledWith(expect.any(String), syncError)
-    })
+      await waitFor(() => {
+        expect(logWarning).toHaveBeenCalledTimes(1)
+        expect(logWarning).toHaveBeenCalledWith(expect.stringMatching(/\S/), syncError)
+      })
+    } finally {
+      invalidateSpy.mockRestore()
+    }
   })
 
   it("completes mutations and refetches when BroadcastChannel is unavailable", async () => {
