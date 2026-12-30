@@ -381,6 +381,9 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             models.NewsComment.news_id == news_id
         )
 
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+
         # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
         if limit > 0:

@@ -133,7 +133,10 @@ def test_migration_resets_timeouts_when_validate_fails(
     with pytest.raises(RuntimeError, match="validate boom"):
         getattr(migration, direction)()
 
-    assert executed[-2:] == [
+    assert executed[-5:] == [
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '60s'",
+        "ALTER TABLE public.schedule VALIDATE CONSTRAINT ck_schedule_weekday_valid",
         "SET lock_timeout = DEFAULT",
         "SET statement_timeout = DEFAULT",
     ]

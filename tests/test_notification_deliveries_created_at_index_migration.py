@@ -249,8 +249,27 @@ def test_downgrade_drops_parent_index_with_bounded_timeouts(
     ]
 
 
-def test_sqlite_database_fixture_declares_notification_created_at_index() -> None:
-    fixture_source = (
-        ROOT / "tests" / "fixtures" / "database" / "database.py"
-    ).read_text(encoding="utf-8")
-    assert INDEX_NAME in fixture_source
+@pytest.mark.asyncio
+async def test_sqlite_database_fixture_declares_notification_created_at_index() -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from tests.fixtures.database.database import create_sqlite_schema
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        await create_sqlite_schema(engine)
+        async with engine.connect() as conn:
+            index_rows = (
+                await conn.exec_driver_sql(
+                    "PRAGMA index_list('notification_deliveries')"
+                )
+            ).all()
+            index_names = {row[1] for row in index_rows}
+            assert INDEX_NAME in index_names
+
+            info_rows = (
+                await conn.exec_driver_sql(f"PRAGMA index_info('{INDEX_NAME}')")
+            ).all()
+            assert [row[2] for row in info_rows] == ["notification_created_at"]
+    finally:
+        await engine.dispose()

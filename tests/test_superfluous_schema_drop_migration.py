@@ -714,10 +714,26 @@ def test_dropped_partitioned_indexes_are_covered_by_retained_prefix_indexes() ->
         assert [col.name for col in retained_index.columns] == expected_columns
 
 
-def test_sqlite_database_fixture_omits_duplicate_notif_channel_index() -> None:
+@pytest.mark.asyncio
+async def test_sqlite_database_fixture_omits_duplicate_notif_channel_index() -> None:
+    from sqlalchemy.ext.asyncio import create_async_engine
+
+    from tests.fixtures.database.database import create_sqlite_schema
+
     fixture_source = (
         ROOT / "tests" / "fixtures" / "database" / "database.py"
     ).read_text(encoding="utf-8")
     assert "ix_notification_deliveries_notif_channel" not in fixture_source
-    assert "ix_events_starts_at_is_active" in fixture_source
     assert 'for idx in ("starts_at", ' not in fixture_source
+
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+    try:
+        await create_sqlite_schema(engine)
+        async with engine.connect() as conn:
+            index_rows = (
+                await conn.exec_driver_sql("PRAGMA index_list('events')")
+            ).all()
+            index_names = {row[1] for row in index_rows}
+            assert "ix_events_starts_at_is_active" in index_names
+    finally:
+        await engine.dispose()

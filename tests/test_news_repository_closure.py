@@ -167,6 +167,16 @@ async def test_get_interactions_limit_zero_skips_comments_query():
 
 
 @pytest.mark.asyncio
+async def test_get_interactions_negative_limit_raises_value_error():
+    repo, db = _repo()
+
+    with pytest.raises(ValueError, match="limit must be non-negative"):
+        await repo.get_interactions(uuid.uuid4(), uuid.uuid4(), limit=-1, offset=0)
+
+    db.execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
 async def test_claim_news_media_asset_preserves_an_existing_other_news_claim():
     repo, db = _repo()
     owner_id = uuid.uuid4()
