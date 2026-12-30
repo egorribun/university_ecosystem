@@ -1001,7 +1001,7 @@ def actual_ws_phase(
         )
         if json.loads(result.stdout).get("result") != "ready":
             raise ValueError("NATS stream fixture unavailable")
-        # The real processor phase has already created this backend Service.
+        # The real processor phase has already created the probe-a-backend Service referenced by BACKEND_INTERNAL_URL.
         stage = "deployment"
         service_account = find(
             app,

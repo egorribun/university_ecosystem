@@ -12,7 +12,7 @@ Definitions used by the drill:
 * ``last write present``: the newest write found in the restored database.
 * RPO (observed): the time between those two writes.
 * RTO: the sum of the recovery stages the drill counts, from the first
-  recovery action to the first successful read of the restored service.
+  recovery action to a working application (/health/ready 200).
 """
 
 from __future__ import annotations

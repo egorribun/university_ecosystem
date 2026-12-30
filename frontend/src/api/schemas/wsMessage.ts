@@ -248,14 +248,14 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
   }
   const parsed = parseResult.value
   // Ws-hub fans out the `{type, room, payload}` envelope
-  // (services/ws-hub hub.go:323 marshals the whole Message struct), where
+  // (services/ws-hub broadcastMessage marshals the whole Message struct), where
   // `payload` is the flat frame the backend published to chat.{chat_id}.
   // Unwrap it before validation so the existing discriminated-union schema
   // keeps validating the flat frames unchanged. ws-hub ALSO sends flat control
   // frames straight to the client socket ({type:"error",code}, {type:
   // "rate_limit_exceeded"}) — those have no `payload`, so we validate them
-  // as-is. Key off `payload` PRESENCE (not the outer `type`) so ws-hub's
-  // notifications-sub re-typing (hub.go:501) doesn't matter here.
+  // as-is. Key off `payload` PRESENCE (not the outer `type`) so envelope
+  // re-typing cannot break flat frame validation.
   // Box the parsed value for envelope inspection. `Object(null)` and
   // `Object(undefined)` produce empty objects, while JSON primitives become
   // safe boxed values; this keeps the `in` check total without a compound
