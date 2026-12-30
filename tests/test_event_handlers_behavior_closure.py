@@ -154,11 +154,14 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         patch(
             "app.services.chat.notification_service.ChatNotificationService"
         ) as service_class,
+        patch(
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
+            new_callable=AsyncMock,
+        ) as broadcast,
     ):
         service_class.return_value.prepare_new_message_notifications = AsyncMock(
             return_value=frame
         )
-        service_class.return_value.broadcast_new_message = AsyncMock()
         sent = MessageSent(message_id=message_id, chat_id=chat_id)
         await event_handlers.handle_message_sent(sent)
 
@@ -177,7 +180,7 @@ async def test_message_handler_successfully_notifies_with_reply(monkeypatch):
         chat_name="Study",
     )
     db.commit.assert_awaited_once()
-    service_class.return_value.broadcast_new_message.assert_awaited_once_with(
+    broadcast.assert_awaited_once_with(
         chat_id,
         frame,
         propagate_nats_failure=True,
@@ -330,7 +333,6 @@ async def test_message_handlers_set_rls_identity_before_reading_messages(
         notification_class.return_value.prepare_new_message_notifications = AsyncMock(
             return_value={}
         )
-        notification_class.return_value.broadcast_new_message = AsyncMock()
         if kind == "sent":
             await event_handlers.handle_message_sent(
                 MessageSent(message_id=message_id, chat_id=chat_id)

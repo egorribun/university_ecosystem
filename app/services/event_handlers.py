@@ -299,11 +299,10 @@ async def handle_message_sent(event: MessageSent) -> None:
         # Commit notifications before broadcasting so bell refetches see them.
         await db.commit()
 
-    await service.broadcast_new_message(
-        event.chat_id,
-        frame,
-        propagate_nats_failure=True,
-        event_id=event.event_id,
+    from app.api.ws.connection_manager import manager as ws_manager
+
+    await ws_manager.broadcast_to_chat(
+        event.chat_id, frame, propagate_nats_failure=True, event_id=event.event_id
     )
 
 

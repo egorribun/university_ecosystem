@@ -1,20 +1,17 @@
 """Chat notification service — fan-out for new-message events.
 
-Two delivery channels are initiated for every new message:
-
-1. Durable notification via ``create_notifications_for_users`` — every
-   non-sender participant gets an in-app entry, with Web Push queued in the
-   transactional outbox for delivery after commit. UUIDs in
-   ``payload_data`` are stringified because UUID is not natively
-   JSON-serialisable. when the message replies to another
-   user, that quoted author is *superseded* off the generic
-   ``chat.message`` onto a specific ``chat.reply`` entry (see
-   ``prepare_new_message_notifications``); no double-notify.
-2. WebSocket broadcast via ``ws_manager.broadcast_to_chat`` — ws-hub
-   delivers the serialised message to every connected participant in real
-   time. Durable outbox callers commit between
-   ``prepare_new_message_notifications`` and ``broadcast_new_message`` so
-   refetches triggered by the live frame always see committed notifications.
+Prepares durable notifications via ``create_notifications_for_users`` —
+every non-sender participant gets an in-app entry, with Web Push queued
+in the transactional outbox for delivery after commit. UUIDs in
+``payload_data`` are stringified because UUID is not natively
+JSON-serialisable. When the message replies to another user, that quoted
+author is *superseded* off the generic ``chat.message`` onto a specific
+``chat.reply`` entry (see ``prepare_new_message_notifications``); no
+double-notify. Returns the serialized ``new_message`` live frame so the
+event handler (``handle_message_sent``) commits the transaction and
+broadcasts the live frame via ``ws_manager.broadcast_to_chat``;
+refetches triggered by the live frame therefore always see committed
+notifications.
 
 The body preview is truncated at 100 chars + "..." to keep push payloads
 under platform-imposed size limits.
@@ -35,7 +32,6 @@ if TYPE_CHECKING:
     from app.models.chat import Message
     from app.schemas.dtos import ChatParticipantDTO
 
-from app.api.ws.connection_manager import manager as ws_manager
 from app.api.ws.presence import build_presence_map
 from app.api.ws.serializers import serialize_message
 from app.core.chat_notification_keys import (
@@ -64,7 +60,7 @@ async def _already_notified(
 
 
 class ChatNotificationService:
-    """Handles real-time and push notifications for chat events."""
+    """Prepares durable notifications and live frames for chat events."""
 
     def __init__(self, session: AsyncDatabaseSession) -> None:
         self.session = session
@@ -82,7 +78,7 @@ class ChatNotificationService:
 
         The frame is serialized before locks or commits so loaded ORM relations
         remain available. Durable outbox callers commit the session before
-        passing the returned frame to ``broadcast_new_message``.
+        broadcasting the returned frame via ``ws_manager.broadcast_to_chat``.
 
         ``replied`` is the replied-to message (a MessageDTO, loaded by
         handle_message_sent) or None; it is passed to serialize_message so the
@@ -244,55 +240,3 @@ class ChatNotificationService:
                 )
 
         return frame
-
-    @staticmethod
-    async def broadcast_new_message(
-        chat_id: uuid.UUID,
-        frame: dict[str, Any],
-        *,
-        propagate_nats_failure: bool = False,
-        db_session: AsyncDatabaseSession | None = None,
-        event_id: str | None = None,
-    ) -> None:
-        """Broadcast a serialized new_message frame after notification rows commit."""
-        await ws_manager.broadcast_to_chat(
-            chat_id,
-            frame,
-            propagate_nats_failure=propagate_nats_failure,
-            db_session=db_session,
-            event_id=event_id,
-        )
-
-    async def notify_new_message(
-        self,
-        message: Message,
-        chat_participants: Sequence[User | ChatParticipantDTO],
-        sender: User,
-        replied: Any = None,
-        chat_type: str | None = None,
-        chat_name: str | None = None,
-        *,
-        propagate_nats_failure: bool = False,
-        event_id: str | None = None,
-    ) -> None:
-        """Persist message notifications and then broadcast the live frame.
-
-        Durable outbox callers should call ``prepare_new_message_notifications``,
-        commit the database session, and then call ``broadcast_new_message``.
-        Other callers retain best-effort broadcasting by default.
-        """
-        frame = await self.prepare_new_message_notifications(
-            message=message,
-            chat_participants=chat_participants,
-            sender=sender,
-            replied=replied,
-            chat_type=chat_type,
-            chat_name=chat_name,
-        )
-        await self.broadcast_new_message(
-            message.chat_id,
-            frame,
-            propagate_nats_failure=propagate_nats_failure,
-            db_session=self.session,
-            event_id=event_id,
-        )

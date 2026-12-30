@@ -1,4 +1,4 @@
-"""Behavioural unit tests for ChatNotificationService event IDs and translations."""
+"""Behavioural unit tests for ChatNotificationService frames and translations."""
 
 from __future__ import annotations
 
@@ -57,8 +57,7 @@ async def _notify(
     replied: Any = None,
     chat_type: str | None = None,
     chat_name: str | None = None,
-    event_id: str | None = None,
-) -> tuple[MagicMock, AsyncMock, AsyncMock]:
+) -> tuple[SimpleNamespace, dict[str, Any], AsyncMock]:
     message = _msg(chat_id=uuid.uuid4(), sender_id=sender.id, content=content)
     session = _notification_session()
     service = ChatNotificationService(session)
@@ -69,42 +68,38 @@ async def _notify(
             f"{_MODULE}.serialize_message",
             return_value={"id": str(message.id), "content": content},
         ),
-        patch(f"{_MODULE}.ws_manager.broadcast_to_chat", new=AsyncMock()) as broadcast,
         patch(
             f"{_MODULE}.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message,
             participants,
             sender,
             replied=replied,
             chat_type=chat_type,
             chat_name=chat_name,
-            event_id=event_id,
         )
 
-    return session, broadcast, create
+    return message, frame, create
 
 
 @pytest.mark.asyncio
-async def test_notify_new_message_forwards_event_id_to_broadcast() -> None:
+async def test_prepare_new_message_notifications_returns_live_frame() -> None:
     sender = _user(uuid.uuid4(), full_name="Alice")
     other = _user(uuid.uuid4())
 
-    session, broadcast, _ = await _notify(
+    message, frame, _ = await _notify(
         sender=sender,
         participants=[sender, other],
         content="hello",
-        event_id="event-42",
     )
 
-    broadcast.assert_awaited_once()
-    assert broadcast.await_args.kwargs == {
-        "propagate_nats_failure": False,
-        "db_session": session,
-        "event_id": "event-42",
+    assert frame == {
+        "type": "new_message",
+        "chat_id": str(message.chat_id),
+        "message": {"id": str(message.id), "content": "hello"},
     }
 
 
@@ -342,9 +337,8 @@ async def _notify_with_db(
             f"{_MODULE}.serialize_message",
             return_value={"id": str(message.id), "content": content},
         ),
-        patch(f"{_MODULE}.ws_manager.broadcast_to_chat", new=AsyncMock()),
     ):
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message,
             participants,
             sender,
@@ -352,6 +346,12 @@ async def _notify_with_db(
             chat_type=chat_type,
             chat_name=chat_name,
         )
+
+    assert frame == {
+        "type": "new_message",
+        "chat_id": str(message.chat_id),
+        "message": {"id": str(message.id), "content": content},
+    }
 
     rows = (
         await db_session.execute(

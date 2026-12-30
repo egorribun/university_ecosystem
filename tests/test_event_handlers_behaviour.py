@@ -335,9 +335,12 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     monkeypatch.setattr(chat_repository, "ChatRepository", lambda _db: repo)
     notify_cls = MagicMock()
     notify_cls.return_value.prepare_new_message_notifications = AsyncMock()
-    notify_cls.return_value.broadcast_new_message = AsyncMock()
+    broadcast = AsyncMock()
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", notify_cls
+    )
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat", broadcast
     )
 
     with captured_log_events(event_handlers) as events:
@@ -353,7 +356,7 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     assert payload.get("reason") == expected_reason
     assert payload.get("message_ref") == log_reference("chat-message", message_id)
     notify_cls.return_value.prepare_new_message_notifications.assert_not_awaited()
-    notify_cls.return_value.broadcast_new_message.assert_not_awaited()
+    broadcast.assert_not_awaited()
     db.commit.assert_not_awaited()
 
 
@@ -738,15 +741,19 @@ async def test_group_notification_gets_the_sender_with_their_profile(
 
     service = SimpleNamespace(
         prepare_new_message_notifications=notify,
-        broadcast_new_message=AsyncMock(),
     )
+    broadcast = AsyncMock()
     monkeypatch.setattr(event_handlers, "async_session", factory)
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", lambda _db: service
+    )
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat", broadcast
     )
 
     await event_handlers.handle_message_sent(
         MessageSent(message_id=ids[0], chat_id=ids[1])
     )
 
+    broadcast.assert_awaited_once()
     assert names == ["Alice Sender"]
