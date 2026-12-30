@@ -184,6 +184,8 @@ directory preparation/save.
 | `OUTBOX_POLL_INTERVAL_SECONDS` | Polling interval (seconds) for the active embedded worker | `5.0` |
 | `OUTBOX_MAX_RETRIES` | Dispatch attempts before DLQ | `5` |
 | `EMBEDDED_OUTBOX_WORKER_ENABLED` | Enable the embedded polling outbox worker | `true` |
+| `OUTBOX_WORKER_METRICS_HOST` | Bind host (`str`) for the outbox worker dedicated metrics listener; set to `0.0.0.0` in Kubernetes by the chart | `127.0.0.1` |
+| `OUTBOX_WORKER_METRICS_PORT` | Port (`int`, `0..65535`; `0` disables) for the outbox worker dedicated metrics listener | `0` |
 
 ---
 
@@ -250,6 +252,8 @@ and are not part of this inventory.
 | `APP_PROCESS_ROLE` | The deployment manifests set these explicitly for background workers. API/migration processes retain the secure defaults and therefore cannot start with the revocation capability silently disabled. Defined in `app/core/config/app_gen.py`. | `api` |
 | `ATTENDANCE_TOKEN_SECRET` | Attendance token secret. Defined in `app/core/config/app_gen.py`. | Empty |
 | `ATTENDANCE_TOKEN_TTL_SECONDS` | Attendance token TTL (seconds). Defined in `app/core/config/app_gen.py`. | `300` |
+| `BACKEND_METRICS_HOST` | Bind host (`str`) for the backend dedicated scrape-only metrics listener; set to `0.0.0.0` in Kubernetes by the chart. Defined in `app/core/config/app_gen.py`. | `127.0.0.1` |
+| `BACKEND_METRICS_PORT` | Port (`int`, `0..65535`; `0` disables) for the backend dedicated scrape-only metrics listener, separate from the public API port and never routed through Ingress/Gateway. Defined in `app/core/config/app_gen.py`. | `0` |
 | `CAMPUS_TIMEZONE` | Campus timezone. Defined in `app/core/config/app_gen.py`. Production deployments set `Europe/Moscow` (`docker-compose.prod.yml`, and `backend.config.campusTimezone` from `.github/scripts/deploy-helm.sh`); development, CI and staging keep the default. | `UTC` |
 | `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES` | Email change cleanup retention (minutes). Defined in `app/core/config/app_gen.py`. | `45` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |

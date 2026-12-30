@@ -22,17 +22,23 @@ Ecosystem". They are read-only in the UI: change the JSON here.
 
 ## What the panels can show
 
-- The chart annotates the gateway, ws-hub and notifications worker (deployed by
-  default, with `file-processor` and the Temporal server also annotated when
-  enabled) for scraping. It does not enable the backend `/metrics` endpoint, so
-  backend panels stay empty in Kubernetes unless the operator adds it.
-- The backend runs several worker processes without Prometheus multiprocess
-  mode. One scrape reads the counters of one process.
+- The chart annotates the backend (`9104`), outbox worker (`9105`), gateway,
+  ws-hub and notifications worker (deployed by default, with `file-processor`
+  and the Temporal server also annotated when enabled) for scraping. In
+  Kubernetes, Prometheus scrapes the backend on its dedicated scrape-only
+  listener (`9104`, exposing `db_pool_*` and backend metrics without exposing
+  `/metrics` publicly); Docker Compose keeps its existing setup.
+- In Kubernetes, the backend runs a single worker process per pod so scraped
+  metrics represent the whole pod. In Docker Compose, the backend runs several
+  worker processes without Prometheus multiprocess mode, so one scrape reads the
+  counters of one process.
 - The notifications worker exports its scheduler and audit-chain metrics only. Notification
   delivery counters come from the backend process alone.
-- The outbox worker has no metrics listener: nothing scrapes its
-  `outbox_events_processed_total`, `outbox_event_processing_duration_seconds` and
-  `outbox_dlq_events_total`.
+- In Kubernetes, Prometheus scrapes the outbox worker on its dedicated listener
+  (`9105`, exposing `outbox_pending_events_total`). In Docker Compose, the
+  outbox worker keeps its existing setup with no metrics listener: nothing
+  scrapes its `outbox_events_processed_total`,
+  `outbox_event_processing_duration_seconds` and `outbox_dlq_events_total`.
 - A counter with labels has no series before its first event, so its panel
   starts empty.
 
