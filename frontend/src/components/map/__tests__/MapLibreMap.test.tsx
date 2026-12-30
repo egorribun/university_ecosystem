@@ -2613,6 +2613,55 @@ describe("MapLibreMapComponent popup lifecycle", () => {
     }
   })
 
+  it("does not yank focus back to the building trigger if focus moved outside the popup before close", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    const mapControl = screen.getByTestId("map-click")
+    mapControl.focus()
+    expect(mapControl).toHaveFocus()
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding={null} />)
+    expect(mapControl).toHaveFocus()
+    expect(buildingTrigger).not.toHaveFocus()
+  })
+
+  it("does not restore focus to the previous building trigger when another building is selected", () => {
+    const ref = makeRef(makeMap())
+    const { rerender } = render(
+      <MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="ГУК" />
+    )
+
+    const buildingTrigger = screen.getByTestId("building-open-ГУК")
+    buildingTrigger.focus()
+    fireEvent.click(buildingTrigger)
+    const popupCloseButton = screen.getByTestId("building-popup-close-ГУК")
+    popupCloseButton.focus()
+
+    act(() => {
+      popupCloseButton.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true })
+      )
+    })
+
+    rerender(<MapLibreMapComponent {...baseProps} mapRef={ref} selectedBuilding="А" />)
+    expect(buildingTrigger).not.toHaveFocus()
+  })
+
   it("keeps an open building popup when selectedBuilding matches it", () => {
     const ref = makeRef(makeMap())
     const { rerender } = render(

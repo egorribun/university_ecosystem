@@ -120,6 +120,9 @@ const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
  * custom properties. Hex values here are intentional, with token equivalents
  * documented in comments for design system traceability.
  */
+const isPopupOrBodyFocused = (activeEl: Element | null) =>
+  activeEl === null || activeEl === document.body || Boolean(activeEl.closest(".maplibregl-popup"))
+
 const GENERIC_BUILDINGS_LAYER: LayerProps = {
   id: "3d-buildings-generic",
   type: "fill-extrusion" as const,
@@ -287,12 +290,11 @@ export function MapLibreMapComponent({
     const trigger = popupTriggerRef.current
     popupTriggerRef.current = null
     setActivePopupId(null)
-    const activeEl = document.activeElement
-    const shouldRestore =
-      activeEl === null ||
-      activeEl === document.body ||
-      (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup")))
-    if (shouldRestore && trigger?.id === id && trigger.element.isConnected) {
+    if (
+      isPopupOrBodyFocused(document.activeElement) &&
+      trigger?.id === id &&
+      trigger.element.isConnected
+    ) {
       trigger.element.focus()
     }
   }, [])
@@ -368,15 +370,19 @@ export function MapLibreMapComponent({
   }, [requestedPlace])
 
   useEffect(() => {
-    if (activePopupId === null) {
-      popupTriggerRef.current = null
-      const pending = pendingEscapeFocusRef.current
-      pendingEscapeFocusRef.current = null
-      if (pending && pending.element.isConnected) {
-        pending.element.focus()
-      }
+    if (activePopupId !== null) return
+    popupTriggerRef.current = null
+    const pending = pendingEscapeFocusRef.current
+    pendingEscapeFocusRef.current = null
+    if (
+      selectedBuilding === null &&
+      pending &&
+      pending.element.isConnected &&
+      isPopupOrBodyFocused(document.activeElement)
+    ) {
+      pending.element.focus()
     }
-  }, [activePopupId])
+  }, [activePopupId, selectedBuilding])
 
   useEffect(() => {
     panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
