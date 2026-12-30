@@ -211,10 +211,25 @@ export function EventEditDialog({
     if (!matched) return
     if (pendingSaveAction.kind === "save" && canSubmit) {
       onSave(startUpload())
-    } else if (pendingSaveAction.kind === "saveAnyway" && conflict) {
+    } else if (
+      pendingSaveAction.kind === "saveAnyway" &&
+      validation.valid &&
+      !saving &&
+      conflict?.state.status === "shown"
+    ) {
       conflict.onSaveAnyway(pendingSaveAction.latest, startUpload())
     }
-  }, [open, pendingSaveAction, newImage, canSubmit, onSave, startUpload, conflict])
+  }, [
+    open,
+    pendingSaveAction,
+    newImage,
+    canSubmit,
+    onSave,
+    startUpload,
+    conflict,
+    validation.valid,
+    saving,
+  ])
 
   const awaitPendingCheck = (
     pendingCheck: Promise<File | null>,
