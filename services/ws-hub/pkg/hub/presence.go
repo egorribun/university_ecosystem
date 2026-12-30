@@ -81,10 +81,11 @@ type presenceTracker struct {
 	pending map[string]map[string]struct{} // user ID to session IDs
 	wake    chan struct{}
 
-	lifeMu sync.Mutex
-	quit   chan struct{}
-	done   chan struct{}
-	closed bool
+	lifeMu       sync.Mutex
+	quit         chan struct{}
+	done         chan struct{}
+	workerCancel context.CancelFunc
+	closed       bool
 
 	// Owned by the writer: the worker, then close once the worker has ended.
 	redisDown  bool
@@ -173,9 +174,12 @@ func (p *presenceTracker) start(ctx context.Context) {
 		return
 	}
 	quit, done := make(chan struct{}), make(chan struct{})
-	p.quit, p.done = quit, done
-	workerCtx := context.WithoutCancel(ctx)
-	startTrackedGoroutine(func() { p.run(workerCtx, quit) }, func() { close(done) })
+	workerCtx, workerCancel := context.WithCancel(context.WithoutCancel(ctx))
+	p.quit, p.done, p.workerCancel = quit, done, workerCancel
+	startTrackedGoroutine(func() {
+		defer workerCancel()
+		p.run(workerCtx, quit)
+	}, func() { close(done) })
 }
 
 // close stops the worker and writes what the closing connections left behind,
@@ -194,6 +198,8 @@ func (p *presenceTracker) close(ctx context.Context) {
 		return
 	}
 	close(p.quit)
+	p.workerCancel()
+	p.workerCancel = nil
 	<-p.done
 	flushCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), presenceShutdownTimeout)
 	defer cancel()
