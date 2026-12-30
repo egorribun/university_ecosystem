@@ -892,10 +892,13 @@ func TestMarkStopping_ClosesAdmissionBeforeStop(t *testing.T) {
 	h := setupTestHub()
 	t.Cleanup(h.Stop)
 	require.False(t, h.AdmissionClosed())
+	require.False(t, h.IsStopping())
 
 	h.MarkStopping()
 
 	assert.True(t, h.AdmissionClosed())
+	assert.True(t, h.IsStopping())
+	assert.False(t, (*Hub)(nil).IsStopping())
 }
 
 func TestDrainSubscriptions_IgnoresNilSubscription(t *testing.T) {

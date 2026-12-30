@@ -35,7 +35,7 @@ func TestJWKSHTTPClientUsesConfiguredBackendTLS(t *testing.T) {
 
 	var configured JWTMiddleware
 	configured.SetJWKSTLSConfig(&tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, ClientSessionCache: tls.NewLRUClientSessionCache(1)})
-	original := configured.jwksTLSConfig
+	original := configured.JWKSTLSConfig()
 	require.NotNil(t, original)
 
 	client := configured.newJWKSHTTPClient()
@@ -62,7 +62,7 @@ func TestJWKSHTTPClientUsesConfiguredBackendTLS(t *testing.T) {
 	assert.Zero(t, redirected.Load(), "internal JWKS must not downgrade or follow another origin")
 
 	var defaults JWTMiddleware
-	assert.Nil(t, defaults.jwksTLSConfig)
+	assert.Nil(t, defaults.JWKSTLSConfig())
 	assert.Nil(t, defaults.newJWKSHTTPClient().Transport)
 	rejected, err := defaults.newJWKSHTTPClient().Get(server.URL)
 	if rejected != nil {

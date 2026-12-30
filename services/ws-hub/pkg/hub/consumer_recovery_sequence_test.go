@@ -1985,3 +1985,18 @@ func TestResubscribeChatNonGapPreservesHandledAndPendingSeqsOnCommit(
 	assert.True(t, hasS1, "NAK recorded by fresh consumer must be committed")
 	assert.False(t, hasS2, "ACK recorded by fresh consumer must not be pending")
 }
+
+func TestActivateChatSeqTrackerKeepsItsUndeliveredMessagesOnAFreshHub(t *testing.T) {
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+	h.pendingChatSeqs = nil
+	tracker := h.newChatSeqTracker(true)
+	tracker.maxSeq = 12
+	tracker.pending = map[uint64]struct{}{11: {}}
+
+	h.activateChatSeqTracker(tracker)
+
+	assert.Equal(t, uint64(12), h.lastChatSeq.Load())
+	assert.Equal(t, uint64(10), h.effectiveLastChatSeq())
+	assert.Equal(t, map[uint64]struct{}{11: {}}, h.pendingChatSeqs)
+}
