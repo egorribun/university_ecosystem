@@ -503,6 +503,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           nowTick={nowTick}
           scheduleUnavailable={
             scheduleUnavailable ||
+            selectedGroup === null ||
             isSchedulePending ||
             timeZone === null ||
             (!isOnline && rawSchedule.length === 0)

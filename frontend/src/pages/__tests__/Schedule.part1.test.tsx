@@ -976,4 +976,27 @@ describe("Schedule page orchestration and filtering", () => {
 
     expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
   })
+
+  it("hides the empty-day summary when no group is selected", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher", group_id: null }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      selectedGroup: null,
+      isOwnGroupSelected: false,
+      isLoading: false,
+      online: true,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.getByText(enSchedule.empty.selectGroup)).toBeInTheDocument()
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+  })
 })
