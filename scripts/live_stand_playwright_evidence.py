@@ -89,7 +89,6 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/story-viewer-reduced-motion.live.spec.ts",
     "tests/e2e-live/totp-recovery.live.spec.ts",
     "tests/e2e-live/zzz-prehydration-caddy-log.live.spec.ts",
-    "tests/e2e/sw-offline-replay.spec.ts",
     "tests/e2e/rate-limit-ux.spec.ts",
 )
 _PLAYWRIGHT_FAILURE_SOURCES = {
