@@ -38,20 +38,27 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
   const probePublishedEvent = async (
     targetEventId: string,
     telemetryContext: ReturnType<typeof captureActiveTelemetryContext>,
-    logPrefix: string
+    logPrefix: string,
+    isCurrent: () => boolean = () => true
   ): Promise<"draft" | "published" | "unknown"> => {
     const { isAxiosError } = await import("axios")
     try {
       const { default: api } = await import("@/api/client")
       await telemetryContext.run(() => api.get(`/events/${targetEventId}`))
-      publishAttemptedIdsRef.current.delete(targetEventId)
+      if (isCurrent()) {
+        publishAttemptedIdsRef.current.delete(targetEventId)
+      }
       return "published"
     } catch (probeErr) {
       if (isAxiosError(probeErr) && probeErr.response?.status === 404) {
-        publishAttemptedIdsRef.current.delete(targetEventId)
+        if (isCurrent()) {
+          publishAttemptedIdsRef.current.delete(targetEventId)
+        }
         return "draft"
       }
-      logError(logPrefix, probeErr)
+      if (isCurrent()) {
+        logError(logPrefix, probeErr)
+      }
       return "unknown"
     }
   }
@@ -163,8 +170,12 @@ export const EventFormDialog = ({ open, onClose, onSuccess, language }: EventFor
               const probeState = await probePublishedEvent(
                 eventId,
                 telemetryContext,
-                "[EventFormDialog] publish probe failed:"
+                "[EventFormDialog] publish probe failed:",
+                ownsSession
               )
+              if (!ownsSession()) {
+                throw new EventUploadCancelledError()
+              }
               if (probeState === "draft") {
                 return await handleCancelledUpload(eventId)
               }

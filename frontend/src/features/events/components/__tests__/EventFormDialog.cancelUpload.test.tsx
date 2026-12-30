@@ -1238,4 +1238,179 @@ describe("EventFormDialog upload cancellation", () => {
     expect(mocks.deleteEvent).not.toHaveBeenCalled()
     expect(onSuccess).not.toHaveBeenCalled()
   })
+
+  it("does not roll back or log when the session changes while a publish abort probe returns 404", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const probeStarted = createDeferred<void>()
+    const pendingProbe = createDeferred<{ data: { id: string } }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    const requestConfig = { headers: new AxiosHeaders() }
+    const notFoundError = new AxiosError(
+      "Not found",
+      AxiosError.ERR_BAD_REQUEST,
+      requestConfig,
+      undefined,
+      {
+        data: {},
+        status: 404,
+        statusText: "Not Found",
+        headers: {},
+        config: requestConfig,
+      }
+    )
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-session-probe-404" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-session-probe-404.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockImplementationOnce(() => {
+      probeStarted.resolve()
+      return pendingProbe.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+    await probeStarted.promise
+    invalidateSessionEpoch()
+    pendingProbe.reject(notFoundError)
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-session-probe-404")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("does not refresh or log when the session changes while a publish abort probe returns 200", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const probeStarted = createDeferred<void>()
+    const pendingProbe = createDeferred<{ data: { id: string } }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-session-probe-200" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-session-probe-200.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockImplementationOnce(() => {
+      probeStarted.resolve()
+      return pendingProbe.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+    await probeStarted.promise
+    invalidateSessionEpoch()
+    pendingProbe.resolve({ data: { id: "evt-session-probe-200" } })
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-session-probe-200")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("does not log an attach error when the session changes while a publish abort probe returns 500", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const probeStarted = createDeferred<void>()
+    const pendingProbe = createDeferred<{ data: { id: string } }>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const file = new File([PNG_BYTES], "cover.png", { type: "image/png" })
+    const requestConfig = { headers: new AxiosHeaders() }
+    const serverError = new AxiosError(
+      "Server error",
+      AxiosError.ERR_BAD_RESPONSE,
+      requestConfig,
+      undefined,
+      {
+        data: {},
+        status: 500,
+        statusText: "Internal Server Error",
+        headers: {},
+        config: requestConfig,
+      }
+    )
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-session-probe-500" })
+    mocks.uploadEventImage.mockResolvedValueOnce("https://cdn.example/evt-session-probe-500.png")
+    mocks.apiPatch.mockImplementationOnce((_url, _data, config) => {
+      patchStarted.resolve()
+      config?.signal?.addEventListener(
+        "abort",
+        () => pendingPatch.reject(new DOMException("Aborted", "AbortError")),
+        { once: true }
+      )
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockImplementationOnce(() => {
+      probeStarted.resolve()
+      return pendingProbe.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: file,
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await patchStarted.promise
+    controller.abort()
+    await probeStarted.promise
+    invalidateSessionEpoch()
+    pendingProbe.reject(serverError)
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.apiGet).toHaveBeenCalledOnce()
+    expect(mocks.apiGet).toHaveBeenCalledWith("/events/evt-session-probe-500")
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
 })
