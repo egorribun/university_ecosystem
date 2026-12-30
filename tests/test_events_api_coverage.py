@@ -17,6 +17,7 @@ from app.api.events import (
 from app.schemas import schemas
 from tests.conftest import call_injected
 from tests.helpers.images import png_upload, valid_png_bytes
+from tests.helpers.issued_token import read_issued_token
 
 
 @pytest.fixture
@@ -352,7 +353,6 @@ async def test_all_events_cache_misses_after_short_ttl_window(
     from fastapi import Response
 
     from app.deps.cache import MemoryCache, set_cache_backend
-    from app.services import attendance_tokens
 
     user, attendance, events_service, clock, calls = _make_all_events_fixture(
         monkeypatch
@@ -371,7 +371,5 @@ async def test_all_events_cache_misses_after_short_ttl_window(
     assert calls["count"] == 2
     assert isinstance(second, Response)
     second_token = json.loads(second.body)["items"][0]["my_qr_token"]
-    verified = attendance_tokens.verify_token(
-        second_token, attendance, now=datetime.fromtimestamp(330.0, UTC)
-    )
+    verified = read_issued_token(second_token, attendance)
     assert (verified.issued_at, verified.expires_at) == (300, 600)

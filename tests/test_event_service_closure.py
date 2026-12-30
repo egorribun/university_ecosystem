@@ -26,6 +26,7 @@ from app.schemas.dtos.event import (
 )
 from app.services import attendance_tokens, event_service
 from app.services.event_service import EventService, MyEventsPaginationRequired
+from tests.helpers.issued_token import read_issued_token
 from tests.helpers.log_events import captured_log_events
 from tests.helpers.token_clock import set_token_clock
 
@@ -363,10 +364,9 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
     await db_session.refresh(persisted)
     assert persisted.qr_secret == badge_material
     assert persisted.qr_hmac == attendance_tokens.compute_secret_hmac(badge_material)
-    payload = attendance_tokens.verify_token(
+    payload = read_issued_token(
         ticket.qr_token,
         persisted,
-        now=frozen_moment,
     )
     assert str(payload.event_id) == str(event.id)
     assert str(payload.user_id) == str(student.id)
