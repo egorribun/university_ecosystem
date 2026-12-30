@@ -762,6 +762,77 @@ describe("useMessengerController — older history pagination abort guards", () 
     expect(result.current.messages).toEqual([])
     expect(result.current.hasMoreMessages).toBe(false)
   })
+
+  it.each(["resolve", "reject"] as const)(
+    "clears loading state and ignores a stale older-message %s when session epoch advances on the same account and chat",
+    async (outcome) => {
+      const chat1 = makeChat("chat-1")
+      mocks.paramsRef.current = { chatId: "chat-1" }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [chat1],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      let resolveOlder!: (value: MessagesListResponse) => void
+      let rejectOlder!: (reason: Error) => void
+
+      mocks.chatApi.getMessages.mockImplementation((chatId: string, cursor?: string) => {
+        if (chatId === "chat-1" && cursor === "cursor-epoch") {
+          return new Promise<MessagesListResponse>((resolve, reject) => {
+            resolveOlder = resolve
+            rejectOlder = reject
+          })
+        }
+        return Promise.resolve({
+          items: [makeMessage("c1-latest", { chat_id: "chat-1" })],
+          has_more: true,
+          next_cursor: "cursor-epoch",
+        })
+      })
+
+      const { queryClient, HookWrapper } = createHarness()
+      const { result } = renderHook(() => useMessengerController(), {
+        wrapper: HookWrapper,
+      })
+
+      await waitFor(() => expect(result.current.messages[0]?.id).toBe("c1-latest"))
+
+      let olderRequest!: Promise<void>
+      act(() => {
+        olderRequest = result.current.handleLoadOlderMessages()
+      })
+      await waitFor(() => expect(resolveOlder).toBeTypeOf("function"))
+      expect(result.current.isLoadingOlderMessages).toBe(true)
+
+      act(() => {
+        invalidateSessionEpoch()
+      })
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolveOlder({
+            items: [
+              makeMessage("c1-stale-epoch", {
+                chat_id: "chat-1",
+                created_at: "2026-01-01T08:00:00Z",
+              }),
+            ],
+            has_more: true,
+            next_cursor: "cursor-stale-next",
+          })
+        } else {
+          rejectOlder(new Error("stale epoch failure"))
+        }
+        await olderRequest
+      })
+
+      expect(result.current.isLoadingOlderMessages).toBe(false)
+      const cached = queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])
+      expect(cached?.items.map((message) => message.id) ?? []).not.toContain("c1-stale-epoch")
+      expect(result.current.olderMessagesError).toBe(false)
+    }
+  )
 })
 
 describe("useMessengerController — active chat matching and message formatting", () => {
