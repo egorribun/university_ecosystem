@@ -272,7 +272,9 @@ describe("InstallPrompt mutation contracts", () => {
     render(<InstallPrompt />)
     const installVariants = await waitFor(() => {
       const call = findMotionCall((entry) =>
-        String(entry.className).includes("fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)]")
+        String(entry.className).includes(
+          "fixed bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]"
+        )
       )
       if (!call) throw new Error("install motion call not captured")
       return call
@@ -314,7 +316,9 @@ describe("InstallPrompt mutation contracts", () => {
       render(<InstallPrompt />)
       const installCall = await waitFor(() => {
         const call = findMotionCall((entry) =>
-          String(entry.className).includes("fixed bottom-[calc(env(safe-area-inset-bottom)+5rem)]")
+          String(entry.className).includes(
+            "fixed bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]"
+          )
         )
         if (!call) throw new Error("install motion call not captured")
         return call

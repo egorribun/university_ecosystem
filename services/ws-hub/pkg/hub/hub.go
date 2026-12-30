@@ -19,8 +19,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	lru "github.com/hashicorp/golang-lru/v2"
-	"github.com/lestrrat-go/httprc/v3"
-	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -36,9 +34,8 @@ import (
 
 // MessageReplayMetadata carries optional sequencing data for replayable messages.
 type MessageReplayMetadata struct {
-	Seq         uint64 `json:"seq,omitempty"`
-	ResumeToken string `json:"resume_token,omitempty"`
-	Stream      string `json:"-"`
+	Seq    uint64 `json:"seq,omitempty"`
+	Stream string `json:"-"`
 }
 
 // Message represents a WebSocket message.
@@ -47,7 +44,8 @@ type Message struct {
 	Room    string          `json:"room,omitempty"`
 	Payload json.RawMessage `json:"payload"`
 	From    string          `json:"from,omitempty"`
-	To      string          `json:"to,omitempty"`
+	// Kept off the wire so the pinned benchmark overlay continues to compile.
+	To string `json:"-"`
 	// audience metadata is parsed only at the trusted NATS ingress. It is
 	// intentionally private so client input cannot set it and JSON output cannot
 	// expose the recipient list.
@@ -252,15 +250,7 @@ type Hub struct {
 	// sent. Owned by the single presence subscription callback.
 	presenceStamps map[string]time.Time
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
-	UpgradeLimiter  *WSUpgradeRateLimiter
-	jwksCache       *jwk.Cache
-	jwksCacheCancel context.CancelFunc
-	jwksURL         string
-	jwksRefreshID   uint64 // guarded by jwksMu
-	// Refresh cleanup releases this lock without taking jwksMu.
-	jwksRefreshMu sync.Mutex
-	// jwksRefreshCancels is guarded by jwksRefreshMu.
-	jwksRefreshCancels map[uint64]context.CancelFunc
+	UpgradeLimiter *WSUpgradeRateLimiter
 	// maxClients caps the number of concurrently connected WebSocket clients.
 	maxClients int
 	// maxConnectionsPerUser caps concurrently connected clients for one user.
@@ -313,11 +303,12 @@ type Hub struct {
 	// still route a revocation event.
 	sessionRevocationWG         sync.WaitGroup
 	sessionRevocationGeneration uint64
-	// admissionWatchCancel and admissionWatchWG track watcher goroutines
-	// (revocation catch-up and auth-cache admission) so Hub.Stop joins them
-	// before draining NATS subscriptions or closing Redis/NATS clients.
-	admissionWatchCancel context.CancelFunc
-	admissionWatchWG     sync.WaitGroup
+	// admissionWatchNextID, admissionWatchCancels, and admissionWatchWG track
+	// watcher goroutines (revocation catch-up and auth-cache admission) so
+	// Hub.Stop cancels and joins them before draining NATS or closing clients.
+	admissionWatchNextID  uint64
+	admissionWatchCancels map[uint64]context.CancelFunc
+	admissionWatchWG      sync.WaitGroup
 	// authCacheStartupResetTimeout bounds the first authorization-cache reset;
 	// non-positive means the default.
 	authCacheStartupResetTimeout time.Duration
@@ -331,7 +322,6 @@ type Hub struct {
 	// Without this guard, a late subscription could outlive the Hub because
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
-	jwksMu  sync.Mutex
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -361,6 +351,9 @@ type Hub struct {
 	chatSeqMu                     sync.Mutex
 	pendingChatSeqs               map[uint64]struct{}
 	lastChatSeq                   atomic.Uint64
+	chatSubGenSeq                 uint64
+	activeChatSubGen              uint64
+	pendingChatReconnect          atomic.Bool
 	// revocationCatchingUp is set while the cache.revoke replay window is still
 	// draining. Admission and readiness fail closed until it clears.
 	revocationCatchingUp atomic.Bool
@@ -394,7 +387,6 @@ type Hub struct {
 	invalidationSub *nats.Subscription
 	revocationSub   *nats.Subscription
 	chatSub         *nats.Subscription
-	notifSub        *nats.Subscription
 	// staleConsumers holds the consumers known to be lost and not yet recreated.
 	// Admission and readiness stay closed while it is non-zero. consumerProbeInterval
 	// is how often the recovery loop verifies the live consumers still exist.
@@ -417,21 +409,9 @@ type resumeTokenClaims struct {
 	ExpiresAt   int64  `json:"exp"`
 }
 
-const (
-	jwksCacheShutdownTimeout = 5 * time.Second
-	jwksRefreshTimeout       = 5 * time.Second
-)
-
 var (
 	newDedupLRUFunc = func(size int) (*lru.Cache[string, time.Time], error) {
 		return lru.New[string, time.Time](size)
-	}
-	newJWKSCacheFunc = jwk.NewCache
-	registerJWKSFunc = func(ctx context.Context, cache *jwk.Cache, url string, options ...jwk.RegisterOption) error {
-		return cache.Register(ctx, url, options...)
-	}
-	shutdownJWKSCacheFunc = func(ctx context.Context, cache *jwk.Cache) error {
-		return cache.Shutdown(ctx)
 	}
 	jetStreamAckFunc      = func(msg *nats.Msg) error { return msg.Ack() }
 	jetStreamNakFunc      = func(msg *nats.Msg, delay time.Duration) error { return msg.NakWithDelay(delay) }
@@ -442,6 +422,7 @@ var (
 	hmacWriteFunc         = func(dst hash.Hash, data []byte) (int, error) { return dst.Write(data) }
 	broadcastMessageFunc  = func(h *Hub, ctx context.Context, msg *Message) { h.broadcastMessage(ctx, msg) }
 	queueDepthInterval    = 5 * time.Second
+	natsDrainTimeout      = 10 * time.Second
 	resumeTokenNowFunc    = time.Now
 	coreNATSSubscribeFunc = func(nc *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
 		return nc.Subscribe(subject, handler)
@@ -490,10 +471,20 @@ func (h *Hub) runNATSCallbackWithPanicRecovery(
 	callback string,
 	body func(),
 ) {
+	h.runNATSCallbackWithPanicRecoveryFor(ctx, msg, callback, nil, body)
+}
+
+func (h *Hub) runNATSCallbackWithPanicRecoveryFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+	body func(),
+) {
 	completed := false
 	defer func() {
 		if recovered := recover(); !completed || recovered != nil {
-			h.handleNATSCallbackPanic(ctx, msg, callback)
+			h.handleNATSCallbackPanicFor(ctx, msg, callback, tracker)
 		}
 	}()
 
@@ -505,18 +496,23 @@ func natsCallbackLogIdentity(callback string) (string, string) {
 	switch callback {
 	case "chat":
 		return "chat", "chat.*"
-	case "notifications":
-		return "notifications", "notifications.*"
 	case "cache.invalidate":
 		return "cache.invalidate", "cache.invalidate"
 	case "control":
 		return "control", "ws_hub.control"
+	case "presence":
+		return "presence", presenceSubject
 	default:
 		return "unknown", ""
 	}
 }
 
-func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callback string) {
+func (h *Hub) handleNATSCallbackPanicFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	callback string,
+	tracker *chatSeqTracker,
+) {
 	callbackName, subject := natsCallbackLogIdentity(callback)
 	if h.Logger != nil {
 		h.Logger.ErrorContext(ctx, "Recovered panic in NATS callback",
@@ -533,12 +529,12 @@ func (h *Hub) handleNATSCallbackPanic(ctx context.Context, msg *nats.Msg, callba
 		}
 		safeNakWithDelay(msg, 5*time.Second)
 		if callback == "chat" {
-			h.recordChatStreamSeqNakFromMsg(msg)
+			h.recordChatStreamSeqNakFromMsgFor(msg, tracker)
 		}
 		return
 	}
 	if callback == "chat" {
-		h.recordChatStreamSeqFromMsg(msg)
+		h.recordChatStreamSeqFromMsgFor(msg, tracker)
 	}
 }
 
@@ -780,7 +776,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		Logger:                            logger,
 		authClient:                        authClient,
 		UpgradeLimiter:                    NewWSUpgradeRateLimiter(wsUpgradeRatePerMinute(cfg), 60),
-		jwksCache:                         nil, // Initialised via SetupJWKS()
 		maxClients:                        maxC,
 		maxConnectionsPerUser:             maxPerUser,
 		broadcastWorkers:                  workers,
@@ -805,138 +800,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 	hub.revocationWatchdogInterval = time.Second
 	hub.consumerProbeInterval = defaultConsumerProbeInterval
 	return hub, nil
-}
-
-// SetupJWKS initialises the JWKS cache for RS256 token verification.
-func (h *Hub) SetupJWKS(ctx context.Context, jwksURL string) error {
-	if jwksURL == "" {
-		return nil
-	}
-
-	h.jwksMu.Lock()
-	h.closeJWKSCacheLocked(ctx)
-
-	jwksCtx, cancel := context.WithCancel(ctx)
-	jwksHTTPClient := jwk.WrapHTTPClientDefaults(h.newJWKSHTTPClient(jwksURL))
-	cache, err := newJWKSCacheFunc(
-		jwksCtx,
-		httprc.NewClient(
-			httprc.WithHTTPClient(jwksHTTPClient),
-			httprc.WithWhitelist(jwk.NewMapWhitelist().Add(jwksURL)),
-		),
-	)
-	if err != nil {
-		cancel()
-		h.jwksMu.Unlock()
-		return fmt.Errorf("failed to initialise JWKS cache: %w", err)
-	}
-	h.jwksCache = cache
-	h.jwksCacheCancel = cancel
-
-	// Keep registration non-blocking, matching the prior cache behavior. The
-	// explicit refresh below performs the initial fetch and leaves startup
-	// available if the trusted JWKS endpoint is temporarily unreachable.
-	err = registerJWKSFunc(
-		jwksCtx,
-		h.jwksCache,
-		jwksURL,
-		// Register sets an explicit per-resource HTTP client; otherwise jwk.Cache
-		// overrides httprc's worker client with its package default.
-		jwk.WithHTTPClient(jwksHTTPClient),
-		jwk.WithMinInterval(time.Hour),
-		jwk.WithWaitReady(false),
-	)
-	if err != nil {
-		h.closeJWKSCacheLocked(ctx)
-		h.jwksMu.Unlock()
-		return fmt.Errorf("failed to register JWKS URL %s: %w", jwksURL, err)
-	}
-	h.jwksURL = jwksURL
-	h.jwksMu.Unlock()
-
-	// Refresh outside jwksMu: Stop must be able to cancel this operation before
-	// waiting for the cache workers to finish.
-	if err := h.refreshJWKS(ctx); err != nil && h.Logger != nil {
-		h.Logger.WarnContext(ctx, "Initial JWKS fetch failed; will retry in background", "err", err)
-	}
-
-	if h.Logger != nil {
-		h.Logger.InfoContext(ctx, "JWKS cache initialised", "url", jwksURL)
-	}
-	return nil
-}
-
-// refreshJWKS snapshots the cache under jwksMu, then refreshes without holding
-// the lock. The caller context bounds this wait, and the hub tracks the derived
-// cancel function so cache shutdown also cancels every active HTTP refresh.
-func (h *Hub) refreshJWKS(ctx context.Context) error {
-	h.jwksMu.Lock()
-	cache := h.jwksCache
-	jwksURL := h.jwksURL
-	if cache == nil || jwksURL == "" {
-		h.jwksMu.Unlock()
-		return nil
-	}
-
-	refreshCtx, cancel := context.WithTimeout(ctx, jwksRefreshTimeout)
-	refreshID := h.jwksRefreshID
-	h.jwksRefreshID++
-	h.jwksRefreshMu.Lock()
-	if h.jwksRefreshCancels == nil {
-		h.jwksRefreshCancels = make(map[uint64]context.CancelFunc)
-	}
-	h.jwksRefreshCancels[refreshID] = cancel
-	h.jwksRefreshMu.Unlock()
-	h.jwksMu.Unlock()
-
-	defer func() {
-		cancel()
-		h.jwksRefreshMu.Lock()
-		delete(h.jwksRefreshCancels, refreshID)
-		h.jwksRefreshMu.Unlock()
-	}()
-
-	_, err := cache.Refresh(refreshCtx, jwksURL)
-	return err
-}
-
-// jwksURLSnapshot returns the configured URL while respecting cache lifecycle
-// updates protected by jwksMu.
-func (h *Hub) jwksURLSnapshot() string {
-	h.jwksMu.Lock()
-	defer h.jwksMu.Unlock()
-	return h.jwksURL
-}
-
-// closeJWKSCacheLocked shuts down the v3 JWKS cache and its httprc workers.
-// The caller must hold jwksMu. Cancel first so refresh callers and HTTP fetches
-// stop before the bounded worker join begins.
-func (h *Hub) closeJWKSCacheLocked(ctx context.Context) {
-	h.jwksRefreshMu.Lock()
-	for _, cancel := range h.jwksRefreshCancels {
-		cancel()
-	}
-	h.jwksRefreshCancels = nil
-	h.jwksRefreshMu.Unlock()
-	if h.jwksCacheCancel != nil {
-		h.jwksCacheCancel()
-		h.jwksCacheCancel = nil
-	}
-	h.jwksURL = ""
-	cache := h.jwksCache
-	h.jwksCache = nil
-	if cache == nil {
-		return
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx), jwksCacheShutdownTimeout,
-	)
-	err := shutdownJWKSCacheFunc(shutdownCtx, cache)
-	cancel()
-	if err != nil && h.Logger != nil {
-		h.Logger.WarnContext(ctx, "JWKS cache shutdown error", "err", err)
-	}
 }
 
 // registerClient transfers a newly upgraded client to Run without allowing a
@@ -1288,6 +1151,7 @@ func (h *Hub) rejectRegistration(runCtx context.Context, client *Client, closeCo
 }
 
 func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
+	AuthFailuresTotal.WithLabelValues("max_clients").Inc()
 	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
 		h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
 			"id", client.ID,
@@ -1445,60 +1309,29 @@ func (h *Hub) handleUnregister(ctx context.Context, client *Client) {
 	}
 }
 
-type recipient struct {
-	client      *Client
-	evictOnFull bool
-}
-
-// collectRecipients gathers target clients under a read-lock.
-// Collect recipients under read-lock,
-// then fan-out writes lock-free. Go 1.24 range-over-map is stable for sets.
-func (h *Hub) collectRecipients(msg *Message, span trace.Span) []recipient {
+// collectRecipients gathers room target clients under a read-lock so fan-out
+// writes run lock-free.
+func (h *Hub) collectRecipients(msg *Message, span trace.Span) []*Client {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
-	switch {
-	case msg.Type == "notification":
-		return h.collectNotificationRecipientsLocked(msg, span)
-	case msg.Room != "":
-		return h.collectRoomRecipientsLocked(msg, span)
-	case msg.To != "":
-		c, ok := h.Clients[msg.To]
-		if !ok {
-			return nil
-		}
-		if span != nil && span.IsRecording() {
-			span.SetAttributes(attribute.Int("recipient.count", 1))
-		}
-		return []recipient{{client: c}}
-	default:
-		if span != nil && span.IsRecording() {
-			span.SetAttributes(attribute.Int("recipient.count", len(h.Clients)))
-		}
-		recipients := make([]recipient, len(h.Clients))
-		i := 0
-		for _, c := range h.Clients {
-			recipients[i] = recipient{client: c, evictOnFull: true}
-			i++
-		}
-		return recipients
-	}
+	return h.collectRoomRecipientsLocked(msg, span)
 }
 
 // collectRoomRecipientsLocked requires Hub.mu to be held for reading.
-func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []recipient {
+func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []*Client {
 	clients, ok := h.Rooms[msg.Room]
 	if !ok {
 		return nil
 	}
 	if msg.audiencePresent {
-		recipients := make([]recipient, 0, min(len(clients), len(msg.audienceUserIDs)))
+		recipients := make([]*Client, 0, min(len(clients), len(msg.audienceUserIDs)))
 		for client := range clients {
 			if client == nil {
 				continue
 			}
 			if _, allowed := msg.audienceUserIDs[client.UserID]; allowed {
-				recipients = append(recipients, recipient{client: client})
+				recipients = append(recipients, client)
 			}
 		}
 		if span != nil && span.IsRecording() {
@@ -1509,45 +1342,32 @@ func (h *Hub) collectRoomRecipientsLocked(msg *Message, span trace.Span) []recip
 	if span != nil && span.IsRecording() {
 		span.SetAttributes(attribute.Int("recipient.count", len(clients)))
 	}
-	recipients := make([]recipient, len(clients))
+	recipients := make([]*Client, len(clients))
 	i := 0
 	for client := range clients {
-		recipients[i] = recipient{client: client}
+		recipients[i] = client
 		i++
-	}
-	return recipients
-}
-
-// collectNotificationRecipientsLocked requires Hub.mu to be held for reading.
-func (h *Hub) collectNotificationRecipientsLocked(msg *Message, span trace.Span) []recipient {
-	// Notifications target authenticated users, not connection IDs. Never let a
-	// missing target fall through to the generic all-client broadcast.
-	if msg.To == "" || msg.Room != "" {
-		return nil
-	}
-	var recipients []recipient
-	if h.indexedClients == len(h.Clients) {
-		set := h.clientsByUserID[msg.To]
-		recipients = make([]recipient, 0, len(set))
-		for client := range set {
-			recipients = append(recipients, recipient{client: client})
-		}
-	} else {
-		recipients = make([]recipient, 0)
-		for _, client := range h.Clients {
-			if client != nil && client.UserID == msg.To {
-				recipients = append(recipients, recipient{client: client})
-			}
-		}
-	}
-	if span != nil && span.IsRecording() {
-		span.SetAttributes(attribute.Int("recipient.count", len(recipients)))
 	}
 	return recipients
 }
 
 // maxBroadcastBytes bounds one fanned-out frame (AGENTS.md section 3.2).
 const maxBroadcastBytes = 60 * 1024 // 60 KB
+
+func (h *Hub) missingBroadcastRoom(bctx context.Context, msg *Message, span trace.Span) bool {
+	if msg.Room != "" {
+		return false
+	}
+	if h.Logger != nil && h.Logger.Enabled(bctx, slog.LevelWarn) {
+		h.Logger.WarnContext(bctx, "Broadcast message missing room, dropping",
+			"type", msg.Type)
+	}
+	BroadcastDropsTotal.Inc()
+	if span != nil && span.IsRecording() {
+		span.SetAttributes(attribute.Bool("dropped.missing_room", true))
+	}
+	return true
+}
 
 func (h *Hub) isOversized(bctx context.Context, msg *Message, data []byte, span trace.Span) bool {
 	if len(data) <= maxBroadcastBytes {
@@ -1575,10 +1395,13 @@ func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 		trace.WithAttributes(
 			attribute.String("msg.type", msg.Type),
 			attribute.String("msg.room", msg.Room),
-			attribute.String("msg.to", msg.To),
 		),
 	)
 	defer span.End()
+
+	if h.missingBroadcastRoom(bctx, msg, span) {
+		return
+	}
 
 	data := msg.marshaledData
 	if len(data) == 0 {
@@ -1597,22 +1420,20 @@ func (h *Hub) broadcastMessage(parentCtx context.Context, msg *Message) {
 	}
 
 	recipients := h.collectRecipients(msg, span)
-	for _, r := range recipients {
-		h.deliverBroadcastRecipient(bctx, msg, data, r)
+	for _, client := range recipients {
+		h.deliverBroadcastRecipient(msg, data, client)
 	}
 }
 
-func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data []byte, recipient recipient) {
+func (h *Hub) deliverBroadcastRecipient(msg *Message, data []byte, client *Client) {
 	enqueueResult, deliver := func() (roomEnqueueResult, bool) {
-		if msg != nil && msg.Room != "" {
-			lock := h.roomMembershipLock(recipient.client.UserID, msg.Room)
-			lock.Lock()
-			defer lock.Unlock()
-			if !h.isRoomMember(msg.Room, recipient.client) {
-				return roomEnqueueDelivered, false
-			}
+		lock := h.roomMembershipLock(client.UserID, msg.Room)
+		lock.Lock()
+		defer lock.Unlock()
+		if !h.isRoomMember(msg.Room, client) {
+			return roomEnqueueDelivered, false
 		}
-		return recipient.client.enqueueRoomBroadcast(msg, data), true
+		return client.enqueueRoomBroadcast(msg, data), true
 	}()
 	if !deliver {
 		return
@@ -1627,16 +1448,8 @@ func (h *Hub) deliverBroadcastRecipient(ctx context.Context, msg *Message, data 
 	}
 	if enqueueResult == roomEnqueueReplayFatal ||
 		(msg.replaySequence() > 0 && enqueueResult == roomEnqueueBackpressured) {
-		h.scheduleClientEviction(recipient.client)
-		return
+		h.scheduleClientEviction(client)
 	}
-	if !recipient.evictOnFull {
-		return
-	}
-	if h.Logger != nil && h.Logger.Enabled(ctx, slog.LevelWarn) {
-		h.Logger.WarnContext(ctx, "Client buffer full or closed, evicting", "id", recipient.client.ID)
-	}
-	h.scheduleClientEviction(recipient.client)
 }
 func (h *Hub) isRoomMember(room string, client *Client) bool {
 	h.mu.RLock()
@@ -1685,9 +1498,9 @@ func (h *Hub) scheduleClientEviction(client *Client) {
 // subjects at any depth under "chat." (e.g. chat.admin, chat.audit.*.raw),
 // which could deliver internal or future subjects to client WebSockets
 // unintentionally.  "chat.*" matches exactly one additional token, restricting
-// delivery to the current chat.{room_id} pattern.  Same tightening applied to
-// "notifications.*".  Both are intentional breaking changes if any internal
-// service currently publishes multi-level subjects under these prefixes.
+// delivery to the current chat.{room_id} pattern.  This is an intentional
+// breaking change if any internal service currently publishes multi-level
+// subjects under this prefix.
 func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 	// the admission barrier starts closed. Only the cache.revoke replay
 	// watcher opens it, so every failure path below leaves admission refused.
@@ -1706,12 +1519,13 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 
 	h.chatReplayAvailable.Store(false)
 	h.chatReplayPermanentlyDisabled.Store(false)
+	h.pendingChatReconnect.Store(false)
 	h.setChatStreamIncarnation("")
 	h.resetChatStreamSeq(0)
 	if err := h.ensureJetStreamContext(); err != nil {
 		return err
 	}
-	if err := h.subscribeChatAndNotifications(appCtx); err != nil {
+	if err := h.subscribeChat(appCtx); err != nil {
 		return err
 	}
 	invSub, err := h.subscribeCacheInvalidation(appCtx)
@@ -1726,14 +1540,13 @@ func (h *Hub) SubscribeToNATS(appCtx context.Context) error {
 	if err := h.subscribeControl(appCtx); err != nil {
 		return err
 	}
-	h.subscribeKeyRotation(appCtx)
 	h.subscribePresence(appCtx)
 	h.recordRevocationSubscription(revocationSub)
 	h.watchRevocationCatchUp(appCtx, revocationSub)
 	h.startAuthCacheAdmission(appCtx)
 
 	if h.chatReplayAvailable.Load() {
-		h.Logger.InfoContext(appCtx, "Subscribed to NATS JetStream streams (CHAT_EVENTS, NOTIFICATIONS_EVENTS)")
+		h.Logger.InfoContext(appCtx, "Subscribed to NATS JetStream stream (CHAT_EVENTS)")
 	} else {
 		h.Logger.InfoContext(appCtx, "Subscribed to NATS topics")
 	}
@@ -1761,23 +1574,22 @@ func (h *Hub) log() *slog.Logger {
 	return h.Logger
 }
 
-// subscribeChatAndNotifications binds the chat and notification subjects. The
-// JetStream path is used only when enabled; the Core NATS fallback delivers the
-// same subjects without replay.
-func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
-	var chatSub, notifSub *nats.Subscription
+// subscribeChat binds the chat subject. The JetStream path is used only when
+// enabled; the Core NATS fallback delivers the same subject without replay.
+func (h *Hub) subscribeChat(appCtx context.Context) error {
+	var chatSub *nats.Subscription
 	var err error
 	if h.enableJetStream {
-		chatSub, notifSub, err = h.subscribeJetStreamChatAndNotifications(appCtx)
+		chatSub, err = h.subscribeJetStreamChat(appCtx)
 	} else {
-		chatSub, notifSub, err = h.subscribeCoreChatAndNotifications(appCtx)
+		chatSub, err = h.subscribeCoreChat(appCtx)
 	}
 	if err != nil {
 		return err
 	}
 	h.subsMu.Lock()
-	h.subs = append(h.subs, chatSub, notifSub)
-	h.chatSub, h.notifSub = chatSub, notifSub
+	h.subs = append(h.subs, chatSub)
+	h.chatSub = chatSub
 	h.subsMu.Unlock()
 	return nil
 }
@@ -1785,64 +1597,55 @@ func (h *Hub) subscribeChatAndNotifications(appCtx context.Context) error {
 func (h *Hub) subscribeJetStreamChatConsumers(
 	appCtx context.Context,
 	chatStartOpt nats.SubOpt,
-) (*nats.Subscription, *nats.Subscription, error) {
-	// Chat and notification consumers are ephemeral. Each replica must receive
-	// every live event for its own sockets, so no shared durable name is used:
+	tracker *chatSeqTracker,
+) (*nats.Subscription, error) {
+	// The chat consumer is ephemeral. Each replica must receive every live
+	// event for its own sockets, so no shared durable name is used:
 	// nats.go rejects a second non-queue subscriber on one push consumer.
-	chatSub, err := h.js.Subscribe("chat.*", h.handleChat(appCtx),
+	chatSub, err := h.js.Subscribe("chat.*",
+		h.handleChatDeliveryFor(appCtx, h.enableJetStream, tracker),
 		chatStartOpt,
 		nats.AckExplicit(),
 		nats.ManualAck(),
 	)
 	if err != nil {
-		return nil, nil, fmt.Errorf("subscribe to JetStream chat events: %w", err)
+		return nil, fmt.Errorf("subscribe to JetStream chat events: %w", err)
 	}
-	notifSub, err := h.js.Subscribe("notifications.*", h.handleNotifications(appCtx),
-		nats.DeliverNew(),
-		nats.AckExplicit(),
-		nats.ManualAck(),
-	)
-	if err != nil {
-		cleanupErr := chatSub.Unsubscribe()
-		return nil, nil, fmt.Errorf("subscribe to JetStream notification events: %w", errors.Join(err, cleanupErr))
-	}
-	return chatSub, notifSub, nil
+	return chatSub, nil
 }
 
-func (h *Hub) subscribeJetStreamChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
+func (h *Hub) subscribeJetStreamChat(appCtx context.Context) (*nats.Subscription, error) {
 	if h.internalSecret == "" {
-		return nil, nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
+		return nil, fmt.Errorf("secure chat replay requires a non-empty signing secret")
 	}
 	streamInfo, err := h.js.StreamInfo(h.streamChat)
 	if err != nil {
-		return nil, nil, fmt.Errorf("load chat stream metadata: %w", err)
+		return nil, fmt.Errorf("load chat stream metadata: %w", err)
 	}
 	if streamInfo == nil || streamInfo.Created.IsZero() {
-		return nil, nil, fmt.Errorf("chat stream incarnation is unavailable")
+		return nil, fmt.Errorf("chat stream incarnation is unavailable")
 	}
 	incarnation := streamInfo.Created.UTC().Format(time.RFC3339Nano)
-	chatSub, notifSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew())
+	tracker := h.newChatSeqTracker(false)
+	defer h.abortChatSeqTracker(tracker)
+	chatSub, err := h.subscribeJetStreamChatConsumers(appCtx, nats.DeliverNew(), tracker)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
+	h.activateChatSeqTracker(tracker)
 	h.setChatStreamIncarnation(incarnation)
 	h.recordChatStreamSeq(streamInfo.State.LastSeq)
 	h.chatReplayAvailable.Store(true)
-	return chatSub, notifSub, nil
+	return chatSub, nil
 }
 
-func (h *Hub) subscribeCoreChatAndNotifications(appCtx context.Context) (*nats.Subscription, *nats.Subscription, error) {
+func (h *Hub) subscribeCoreChat(appCtx context.Context) (*nats.Subscription, error) {
 	chatSub, err := coreNATSSubscribeFunc(h.Nats, "chat.*", h.handleCoreChat(appCtx))
 	if err != nil {
 		h.Logger.ErrorContext(appCtx, "NATS chat subscription failed — hub cannot deliver messages", "err", err)
-		return nil, nil, err
+		return nil, err
 	}
-	notifSub, err := coreNATSSubscribeFunc(h.Nats, "notifications.*", h.handleNotifications(appCtx))
-	if err != nil {
-		h.Logger.ErrorContext(appCtx, "NATS notifications subscription failed — hub cannot deliver messages", "err", err)
-		return nil, nil, err
-	}
-	return chatSub, notifSub, nil
+	return chatSub, nil
 }
 
 // subscribeCacheInvalidation binds pure authorization-cache invalidations.
@@ -1963,19 +1766,23 @@ func (h *Hub) startAdmissionWatcher(appCtx context.Context, fn func(context.Cont
 		return
 	}
 	watchCtx, watchCancel := context.WithCancel(appCtx)
-	prevCancel := h.admissionWatchCancel
-	h.admissionWatchCancel = func() {
-		watchCancel()
-		if prevCancel != nil {
-			prevCancel()
-		}
+	if h.admissionWatchCancels == nil {
+		h.admissionWatchCancels = make(map[uint64]context.CancelFunc)
 	}
+	watchID := h.admissionWatchNextID
+	h.admissionWatchNextID++
+	h.admissionWatchCancels[watchID] = watchCancel
 	h.admissionWatchWG.Add(1)
 	h.lifecycleMu.Unlock()
 
 	StartTrackedGoroutine(func() {
 		defer h.admissionWatchWG.Done()
-		defer watchCancel()
+		defer func() {
+			watchCancel()
+			h.lifecycleMu.Lock()
+			delete(h.admissionWatchCancels, watchID)
+			h.lifecycleMu.Unlock()
+		}()
 		fn(watchCtx)
 	})
 }
@@ -1989,6 +1796,14 @@ func (h *Hub) watchRevocationCatchUp(appCtx context.Context, sub *nats.Subscript
 	h.startAdmissionWatcher(appCtx, func(watchCtx context.Context) {
 		h.awaitRevocationCatchUp(watchCtx, sub)
 	})
+}
+
+// isCurrentRevocationSub reports whether sub is the active cache.revoke
+// subscription, or whether no subscription is registered yet.
+func (h *Hub) isCurrentRevocationSub(sub *nats.Subscription) bool {
+	h.subsMu.Lock()
+	defer h.subsMu.Unlock()
+	return h.revocationSub == nil || h.revocationSub == sub
 }
 
 // awaitRevocationCatchUp ties the admission barrier to the cache.revoke consumer for
@@ -2008,8 +1823,11 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 			return
 		case <-timer.C:
 		}
+		if !h.isCurrentRevocationSub(sub) {
+			return
+		}
 		if !sub.IsValid() {
-			h.closeRevocationAdmission(ctx, &lastReason, "the cache.revoke subscription is closed", nil)
+			h.closeRevocationAdmissionIfCurrent(ctx, sub, &lastReason, "the cache.revoke subscription is closed", nil)
 			return
 		}
 		timer.Reset(h.checkRevocationCatchUp(ctx, sub, &lastReason))
@@ -2020,27 +1838,40 @@ func (h *Hub) awaitRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 // before the next evaluation.
 func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription, lastReason *string) time.Duration {
 	if !h.natsConnectionUp() {
-		h.closeRevocationAdmission(ctx, lastReason, "the NATS connection is down", nil)
+		h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the NATS connection is down", nil)
 		return revocationCatchUpPollInterval
 	}
 	reconnects := h.natsReconnects()
+	h.subsMu.Lock()
+	if h.revocationSub != nil && h.revocationSub != sub {
+		h.subsMu.Unlock()
+		return h.revocationWatchdogInterval
+	}
 	if h.revocationDrainedReconnects.Load() != reconnects {
 		h.revocationCatchingUp.Store(true)
 	}
+	h.subsMu.Unlock()
 	info, err := revocationConsumerInfoFunc(sub)
 	if err != nil {
-		h.closeRevocationAdmission(ctx, lastReason, "the cache.revoke consumer position is unavailable", err)
+		h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the cache.revoke consumer position is unavailable", err)
 		return revocationCatchUpPollInterval
 	}
 	// A position requested in an earlier session cannot certify the new session.
 	if !h.natsConnectionUp() || h.natsReconnects() != reconnects {
-		h.closeRevocationAdmission(ctx, lastReason, "the NATS session changed during the cache.revoke consumer position check", nil)
+		h.closeRevocationAdmissionIfCurrent(ctx, sub, lastReason, "the NATS session changed during the cache.revoke consumer position check", nil)
 		return revocationCatchUpPollInterval
 	}
 	if info.NumPending == 0 && info.NumAckPending == 0 {
+		h.subsMu.Lock()
+		if h.revocationSub != nil && h.revocationSub != sub {
+			h.subsMu.Unlock()
+			return h.revocationWatchdogInterval
+		}
 		h.revocationDrainedReconnects.Store(reconnects)
+		opened := h.revocationCatchingUp.Swap(false)
+		h.subsMu.Unlock()
 		*lastReason = ""
-		if h.revocationCatchingUp.Swap(false) {
+		if opened {
 			h.Logger.InfoContext(ctx, "Room revocation replay caught up; WebSocket admission enabled")
 		}
 		return h.revocationWatchdogInterval
@@ -2053,10 +1884,17 @@ func (h *Hub) checkRevocationCatchUp(ctx context.Context, sub *nats.Subscription
 	return h.revocationWatchdogInterval
 }
 
-// closeRevocationAdmission closes the admission barrier. The loss is logged when it
+// closeRevocationAdmissionIfCurrent closes the admission barrier only when sub
+// is still the active cache.revoke subscription. The loss is logged when it
 // starts and whenever its reason changes, not on every poll.
-func (h *Hub) closeRevocationAdmission(ctx context.Context, lastReason *string, reason string, err error) {
+func (h *Hub) closeRevocationAdmissionIfCurrent(ctx context.Context, sub *nats.Subscription, lastReason *string, reason string, err error) {
+	h.subsMu.Lock()
+	if h.revocationSub != nil && h.revocationSub != sub {
+		h.subsMu.Unlock()
+		return
+	}
 	h.revocationCatchingUp.Store(true)
+	h.subsMu.Unlock()
 	if *lastReason == reason {
 		return
 	}
@@ -2091,39 +1929,28 @@ func (h *Hub) subscribeControl(appCtx context.Context) error {
 	return nil
 }
 
-// subscribeKeyRotation pre-warms the JWKS cache on key rotation. Failure
-// is not fatal: the hub falls back to on-demand JWKS refresh.
-func (h *Hub) subscribeKeyRotation(appCtx context.Context) {
-	jwksSub, err := coreNATSSubscribeFunc(h.Nats, "keys.rotated", func(msg *nats.Msg) {
-		h.Logger.InfoContext(appCtx, "JWKS rotation event received — pre-warming cache")
-		h.tryForceRefreshJWKS(appCtx)
-	})
-	if err != nil {
-		h.Logger.WarnContext(appCtx, "NATS keys.rotated subscription failed — falling back to on-demand refresh", "err", err)
-		return
-	}
-	h.subsMu.Lock()
-	h.subs = append(h.subs, jwksSub)
-	h.subsMu.Unlock()
-}
-
-func (h *Hub) handleChat(appCtx context.Context) nats.MsgHandler {
-	return h.handleChatDelivery(appCtx, h.enableJetStream)
-}
-
 func (h *Hub) handleCoreChat(appCtx context.Context) nats.MsgHandler {
-	return h.handleChatDelivery(appCtx, false)
+	return h.handleChatDeliveryFor(appCtx, false, nil)
 }
 
-func (h *Hub) handleChatDelivery(appCtx context.Context, requireSequence bool) nats.MsgHandler {
+func (h *Hub) handleChatDeliveryFor(
+	appCtx context.Context,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) nats.MsgHandler {
 	return func(msg *nats.Msg) {
-		h.runNATSCallbackWithPanicRecovery(appCtx, msg, "chat", func() {
-			h.handleChatDeliveryCallback(appCtx, msg, requireSequence)
+		h.runNATSCallbackWithPanicRecoveryFor(appCtx, msg, "chat", tracker, func() {
+			h.handleChatDeliveryCallbackFor(appCtx, msg, requireSequence, tracker)
 		})
 	}
 }
 
-func (h *Hub) handleChatDeliveryCallback(appCtx context.Context, msg *nats.Msg, requireSequence bool) {
+func (h *Hub) handleChatDeliveryCallbackFor(
+	appCtx context.Context,
+	msg *nats.Msg,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) {
 	if h.stopped.Load() {
 		return
 	}
@@ -2145,15 +1972,20 @@ func (h *Hub) handleChatDeliveryCallback(appCtx context.Context, msg *nats.Msg, 
 		),
 	)
 	defer span.End()
-	h.processChatDelivery(msgCtx, msg, requireSequence)
+	h.processChatDeliveryFor(msgCtx, msg, requireSequence, tracker)
 }
 
-func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSequence bool) {
+func (h *Hub) processChatDeliveryFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) {
 	msgID := natsMessageID(msg)
 	if h.isDuplicateChatMessage(msgID) {
 		JetStreamDedupHitsTotal.Inc()
 		if requireSequence {
-			h.recordChatStreamSeqFromMsg(msg)
+			h.recordChatStreamSeqFromMsgFor(msg, tracker)
 		}
 		safeAck(msg)
 		return
@@ -2168,17 +2000,17 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat message dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
 		if requireSequence {
-			h.recordChatStreamSeqFromMsg(msg)
+			h.recordChatStreamSeqFromMsgFor(msg, tracker)
 		}
 		safeAck(msg)
 		return
 	}
 	if !validateLiveChatBinding(msg.Subject, &wsMsg) {
 		h.Logger.WarnContext(ctx, "ws-hub: chat subject/envelope/payload room mismatch")
-		h.terminateChatMessage(ctx, msg, "room binding mismatch")
+		h.terminateChatMessageFor(ctx, msg, "room binding mismatch", tracker)
 		return
 	}
-	if !h.applyChatSequence(ctx, msg, &wsMsg, requireSequence) {
+	if !h.applyChatSequenceFor(ctx, msg, &wsMsg, requireSequence, tracker) {
 		return
 	}
 	audienceUserIDs, audiencePresent, audienceErr := decodeChatAudience(msg.Data)
@@ -2186,7 +2018,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 		h.Logger.WarnContext(ctx, "ws-hub: malformed NATS chat audience dropped",
 			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", audienceErr))
 		if requireSequence {
-			h.rejectUndeliverableSequencedChat(ctx, msg, &wsMsg, "invalid audience")
+			h.rejectUndeliverableSequencedChatFor(ctx, msg, &wsMsg, "invalid audience", tracker)
 		} else {
 			safeAck(msg)
 		}
@@ -2208,9 +2040,9 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 		checkpointPayload, err := hubJSONMarshalFunc(checkpointFields)
 		if err != nil {
 			h.Logger.WarnContext(ctx, "ws-hub: failed to build missing-audience checkpoint",
-				"subject", msg.Subject, "room", wsMsg.Room, "err", err)
+				"error_type", fmt.Sprintf("%T", err))
 			if requireSequence {
-				h.rejectUndeliverableSequencedChat(ctx, msg, &wsMsg, "checkpoint marshal failed")
+				h.rejectUndeliverableSequencedChatFor(ctx, msg, &wsMsg, "checkpoint marshal failed", tracker)
 			} else {
 				safeAck(msg)
 			}
@@ -2224,7 +2056,7 @@ func (h *Hub) processChatDelivery(ctx context.Context, msg *nats.Msg, requireSeq
 	}
 	wsMsg.audienceUserIDs = audienceUserIDs
 	wsMsg.audiencePresent = audiencePresent
-	h.enqueueChatDelivery(ctx, msg, &wsMsg, msgID, requireSequence)
+	h.enqueueChatDeliveryFor(ctx, msg, &wsMsg, msgID, requireSequence, tracker)
 }
 
 func (h *Hub) isDuplicateChatMessage(msgID string) bool {
@@ -2235,7 +2067,26 @@ func (h *Hub) isDuplicateChatMessage(msgID string) bool {
 	return found
 }
 
-func (h *Hub) applyChatSequence(ctx context.Context, msg *nats.Msg, wsMsg *Message, requireSequence bool) bool {
+// chatSeqTracker isolates sequence and pending-NAK updates for a single
+// JetStream chat subscription across recovery and replacement. All fields are
+// guarded by Hub.chatSeqMu.
+type chatSeqTracker struct {
+	gen       uint64
+	active    bool
+	committed bool
+	aborted   bool
+	maxSeq    uint64
+	handled   map[uint64]struct{}
+	pending   map[uint64]struct{}
+}
+
+func (h *Hub) applyChatSequenceFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	wsMsg *Message,
+	requireSequence bool,
+	tracker *chatSeqTracker,
+) bool {
 	// Replay metadata is server-owned. Core NATS fallback has no trusted stream
 	// sequence and must not retain client- or publisher-supplied JSON fields.
 	wsMsg.MessageReplayMetadata = nil
@@ -2252,11 +2103,16 @@ func (h *Hub) applyChatSequence(ctx context.Context, msg *nats.Msg, wsMsg *Messa
 	}
 	h.Logger.WarnContext(ctx, "ws-hub: unsequenced JetStream chat message rejected",
 		"error_type", fmt.Sprintf("%T", err))
-	h.terminateChatMessage(ctx, msg, "missing JetStream sequence")
+	h.terminateChatMessageFor(ctx, msg, "missing JetStream sequence", tracker)
 	return false
 }
 
-func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason string) {
+func (h *Hub) terminateChatMessageFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	reason string,
+	tracker *chatSeqTracker,
+) {
 	if err := safeTerm(msg); err != nil {
 		if errors.Is(err, nats.ErrMsgNotBound) || errors.Is(err, nats.ErrNotJSMessage) {
 			return
@@ -2264,19 +2120,45 @@ func (h *Hub) terminateChatMessage(ctx context.Context, msg *nats.Msg, reason st
 		h.Logger.WarnContext(ctx, "Failed to terminate rejected NATS chat message",
 			"reason", reason, "error_type", fmt.Sprintf("%T", err))
 		safeNakWithDelay(msg, 5*time.Second)
-		h.recordChatStreamSeqNakFromMsg(msg)
+		h.recordChatStreamSeqNakFromMsgFor(msg, tracker)
 		return
 	}
-	h.recordChatStreamSeqFromMsg(msg)
+	h.recordChatStreamSeqFromMsgFor(msg, tracker)
 }
 
 // recordChatStreamSeq advances the highest terminally handled chat stream
 // sequence without ever regressing it and clears any pending NAK for it.
 func (h *Hub) recordChatStreamSeq(seq uint64) {
+	h.recordChatStreamSeqFor(seq, nil)
+}
+
+func (h *Hub) recordChatStreamSeqFor(seq uint64, tracker *chatSeqTracker) {
 	if seq == 0 {
 		return
 	}
 	h.chatSeqMu.Lock()
+	if tracker != nil {
+		if tracker.aborted {
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.active {
+			delete(tracker.pending, seq)
+			if tracker.handled == nil {
+				tracker.handled = make(map[uint64]struct{})
+			}
+			tracker.handled[seq] = struct{}{}
+			if seq > tracker.maxSeq {
+				tracker.maxSeq = seq
+			}
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.gen < h.activeChatSubGen {
+			h.chatSeqMu.Unlock()
+			return
+		}
+	}
 	delete(h.pendingChatSeqs, seq)
 	if seq > h.lastChatSeq.Load() {
 		h.lastChatSeq.Store(seq)
@@ -2284,12 +2166,30 @@ func (h *Hub) recordChatStreamSeq(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// recordChatStreamSeqNak marks seq as unhandled so recovery does not skip it.
-func (h *Hub) recordChatStreamSeqNak(seq uint64) {
+// recordChatStreamSeqNakFor marks seq as unhandled so recovery does not skip it.
+func (h *Hub) recordChatStreamSeqNakFor(seq uint64, tracker *chatSeqTracker) {
 	if seq == 0 {
 		return
 	}
 	h.chatSeqMu.Lock()
+	if tracker != nil {
+		if tracker.aborted {
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.active {
+			if tracker.pending == nil {
+				tracker.pending = make(map[uint64]struct{})
+			}
+			tracker.pending[seq] = struct{}{}
+			h.chatSeqMu.Unlock()
+			return
+		}
+		if tracker.gen < h.activeChatSubGen {
+			h.chatSeqMu.Unlock()
+			return
+		}
+	}
 	if h.pendingChatSeqs == nil {
 		h.pendingChatSeqs = make(map[uint64]struct{})
 	}
@@ -2297,9 +2197,9 @@ func (h *Hub) recordChatStreamSeqNak(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// recordChatStreamSeqNakFromMsg marks the JetStream sequence from msg as
+// recordChatStreamSeqNakFromMsgFor marks the JetStream sequence from msg as
 // unhandled when metadata is present.
-func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
+func (h *Hub) recordChatStreamSeqNakFromMsgFor(msg *nats.Msg, tracker *chatSeqTracker) {
 	if msg == nil {
 		return
 	}
@@ -2307,7 +2207,7 @@ func (h *Hub) recordChatStreamSeqNakFromMsg(msg *nats.Msg) {
 	if err != nil || metadata.Sequence.Stream == 0 {
 		return
 	}
-	h.recordChatStreamSeqNak(metadata.Sequence.Stream)
+	h.recordChatStreamSeqNakFor(metadata.Sequence.Stream, tracker)
 }
 
 // resetChatStreamSeq clears pending NAKs and sets lastChatSeq to seq.
@@ -2318,13 +2218,89 @@ func (h *Hub) resetChatStreamSeq(seq uint64) {
 	h.chatSeqMu.Unlock()
 }
 
-// advanceChatStreamSeqPastGap clears pending NAKs behind a purged gap and
-// advances lastChatSeq to seq when seq is higher.
-func (h *Hub) advanceChatStreamSeqPastGap(seq uint64) {
+// newChatSeqTracker allocates a generation-scoped tracker for one chat
+// subscription. When recoveryWindow is true, updates buffer inside the tracker
+// until activateChatSeqTracker or finishChatRecovery commits them.
+func (h *Hub) newChatSeqTracker(recoveryWindow bool) *chatSeqTracker {
 	h.chatSeqMu.Lock()
+	h.chatSubGenSeq++
+	tracker := &chatSeqTracker{
+		gen:    h.chatSubGenSeq,
+		active: recoveryWindow,
+	}
+	h.chatSeqMu.Unlock()
+	return tracker
+}
+
+// abortChatSeqTracker discards buffered updates from an uncommitted chat
+// subscription so late callbacks cannot mutate hub sequence state.
+func (h *Hub) abortChatSeqTracker(tracker *chatSeqTracker) {
+	h.chatSeqMu.Lock()
+	if !tracker.committed {
+		tracker.active = false
+		tracker.aborted = true
+		tracker.handled = nil
+		tracker.pending = nil
+	}
+	h.chatSeqMu.Unlock()
+}
+
+// activateChatSeqTracker promotes tracker as the active chat subscription
+// generation and merges buffered sequence updates without resetting prior
+// unredelivered NAKs.
+func (h *Hub) activateChatSeqTracker(tracker *chatSeqTracker) {
+	h.chatSeqMu.Lock()
+	tracker.committed = true
+	tracker.active = false
+	h.activeChatSubGen = max(h.activeChatSubGen, tracker.gen)
+	if tracker.maxSeq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(tracker.maxSeq)
+	}
+	for handled := range tracker.handled {
+		delete(h.pendingChatSeqs, handled)
+	}
+	if len(tracker.pending) > 0 && h.pendingChatSeqs == nil {
+		h.pendingChatSeqs = make(map[uint64]struct{})
+	}
+	for pending := range tracker.pending {
+		h.pendingChatSeqs[pending] = struct{}{}
+	}
+	tracker.handled = nil
+	tracker.pending = nil
+	h.chatSeqMu.Unlock()
+}
+
+// finishChatRecovery promotes tracker and reconciles lastChatSeq and pending
+// NAKs after a gap or stream recreation while keeping newer arrivals and NAKs
+// observed on the replacement subscription.
+func (h *Hub) finishChatRecovery(tracker *chatSeqTracker, seq uint64, resetLast bool) {
+	h.chatSeqMu.Lock()
+	var windowMax uint64
+	if tracker != nil {
+		tracker.committed = true
+		tracker.active = false
+		if tracker.gen > h.activeChatSubGen {
+			h.activeChatSubGen = tracker.gen
+		}
+		windowMax = tracker.maxSeq
+	}
+	if resetLast {
+		h.lastChatSeq.Store(max(seq, windowMax))
+	} else if nextSeq := max(seq, windowMax); nextSeq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(nextSeq)
+	}
 	clear(h.pendingChatSeqs)
-	if seq > h.lastChatSeq.Load() {
-		h.lastChatSeq.Store(seq)
+	if tracker != nil {
+		if len(tracker.pending) > 0 && h.pendingChatSeqs == nil {
+			h.pendingChatSeqs = make(map[uint64]struct{})
+		}
+		for pending := range tracker.pending {
+			if pending > seq {
+				h.pendingChatSeqs[pending] = struct{}{}
+			}
+		}
+		tracker.handled = nil
+		tracker.pending = nil
 	}
 	h.chatSeqMu.Unlock()
 }
@@ -2347,9 +2323,9 @@ func (h *Hub) effectiveLastChatSeq() uint64 {
 	return last
 }
 
-// recordChatStreamSeqFromMsg records the JetStream stream sequence from msg
+// recordChatStreamSeqFromMsgFor records the JetStream stream sequence from msg
 // when metadata is present.
-func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
+func (h *Hub) recordChatStreamSeqFromMsgFor(msg *nats.Msg, tracker *chatSeqTracker) {
 	if msg == nil {
 		return
 	}
@@ -2357,7 +2333,7 @@ func (h *Hub) recordChatStreamSeqFromMsg(msg *nats.Msg) {
 	if err != nil || metadata.Sequence.Stream == 0 {
 		return
 	}
-	h.recordChatStreamSeq(metadata.Sequence.Stream)
+	h.recordChatStreamSeqFor(metadata.Sequence.Stream, tracker)
 }
 
 // sequencedChatUndeliverableReason reports why a sequenced chat message cannot
@@ -2391,37 +2367,50 @@ func replaceOversizedChatPayload(wsMsg *Message) string {
 	return sequencedChatUndeliverableReason(wsMsg)
 }
 
-// rejectUndeliverableSequencedChat terminates the message instead of
+// rejectUndeliverableSequencedChatFor terminates the message instead of
 // acknowledging it, then resynchronizes the room: connected clients reconnect
 // and resume from their last delivered sequence instead of continuing past the
 // gap. Termination stops JetStream from redelivering a poison message forever.
-func (h *Hub) rejectUndeliverableSequencedChat(ctx context.Context, msg *nats.Msg, wsMsg *Message, reason string) {
+func (h *Hub) rejectUndeliverableSequencedChatFor(
+	ctx context.Context,
+	msg *nats.Msg,
+	wsMsg *Message,
+	reason string,
+	tracker *chatSeqTracker,
+) {
 	BroadcastDropsTotal.Inc()
 	h.Logger.WarnContext(ctx, "ws-hub: sequenced chat message cannot be broadcast; resynchronizing room",
 		"sequence", wsMsg.replaySequence(), "reason", reason)
 	h.scheduleFailRoomClients(wsMsg.Room)
-	h.terminateChatMessage(ctx, msg, reason)
+	h.terminateChatMessageFor(ctx, msg, reason, tracker)
 }
 
-func (h *Hub) enqueueChatDelivery(
+func (h *Hub) enqueueChatDeliveryFor(
 	ctx context.Context,
 	msg *nats.Msg,
 	wsMsg *Message,
 	msgID string,
 	requireSequence bool,
+	tracker *chatSeqTracker,
 ) {
 	if h.stopped.Load() {
 		return
 	}
-	if requireSequence && wsMsg.replaySequence() > 0 {
-		reason := sequencedChatUndeliverableReason(wsMsg)
-		if reason == "oversized" {
-			reason = replaceOversizedChatPayload(wsMsg)
-		}
-		if reason != "" {
-			h.rejectUndeliverableSequencedChat(ctx, msg, wsMsg, reason)
+	sequenced := requireSequence && wsMsg.replaySequence() > 0
+	reason := sequencedChatUndeliverableReason(wsMsg)
+	if reason == "oversized" {
+		reason = replaceOversizedChatPayload(wsMsg)
+	}
+	if reason != "" {
+		if sequenced {
+			h.rejectUndeliverableSequencedChatFor(ctx, msg, wsMsg, reason, tracker)
 			return
 		}
+		BroadcastDropsTotal.Inc()
+		h.Logger.WarnContext(ctx, "ws-hub: unsequenced chat message cannot be broadcast; resynchronizing room",
+			"reason", reason)
+		h.scheduleFailRoomClients(wsMsg.Room)
+		return
 	}
 	select {
 	case h.Broadcast <- wsMsg:
@@ -2429,110 +2418,19 @@ func (h *Hub) enqueueChatDelivery(
 			h.dedupCache.Add(msgID, time.Now())
 		}
 		if requireSequence {
-			h.recordChatStreamSeq(wsMsg.replaySequence())
+			h.recordChatStreamSeqFor(wsMsg.replaySequence(), tracker)
 		}
 		safeAck(msg)
 	default:
 		BroadcastDropsTotal.Inc()
 		if requireSequence && wsMsg.replaySequence() > 0 {
-			h.recordChatStreamSeqNak(wsMsg.replaySequence())
+			h.recordChatStreamSeqNakFor(wsMsg.replaySequence(), tracker)
 			h.scheduleFailRoomClients(wsMsg.Room)
 		}
 		h.Logger.WarnContext(ctx, "Broadcast channel full, dropping NATS chat message",
 			"queue_capacity", cap(h.Broadcast))
 		safeNakWithDelay(msg, 5*time.Second)
 	}
-}
-
-func notificationUserIDFromSubject(subject string) (string, bool) {
-	userID, ok := strings.CutPrefix(subject, "notifications.")
-	if !ok || userID == "" || strings.ContainsAny(userID, ".*> \t\r\n") {
-		return "", false
-	}
-	return userID, true
-}
-
-func (h *Hub) handleNotifications(appCtx context.Context) nats.MsgHandler {
-	return func(msg *nats.Msg) {
-		h.runNATSCallbackWithPanicRecovery(appCtx, msg, "notifications", func() {
-			h.handleNotificationsCallback(appCtx, msg)
-		})
-	}
-}
-
-func (h *Hub) handleNotificationsCallback(appCtx context.Context, msg *nats.Msg) {
-	if h.stopped.Load() {
-		return
-	}
-	const natsCallbackTimeout = 30 * time.Second
-	select {
-	case <-appCtx.Done():
-		return
-	default:
-	}
-
-	msgCtx, cancel := context.WithTimeout(appCtx, natsCallbackTimeout)
-	defer cancel()
-	msgCtx = otel.GetTextMapPropagator().Extract(msgCtx, propagation.HeaderCarrier(msg.Header))
-	_, span := otel.Tracer("hub").Start(msgCtx, "NATS.Subscribe.Notifications",
-		trace.WithAttributes(
-			semconv.MessagingSystemKey.String("nats"),
-			semconv.MessagingOperationTypeKey.String("receive"),
-			semconv.MessagingDestinationNameKey.String("notifications.*"),
-		),
-	)
-	defer span.End()
-
-	msgID := ""
-	if msg.Header != nil {
-		msgID = msg.Header.Get("Nats-Msg-Id")
-	}
-	if msgID != "" && h.dedupCache != nil {
-		if _, ok := h.dedupCache.Get(msgID); ok {
-			JetStreamDedupHitsTotal.Inc()
-			safeAck(msg)
-			return
-		}
-	}
-
-	wsMsg, valid := h.decodeNotification(msgCtx, msg)
-	if !valid {
-		return
-	}
-	select {
-	case h.Broadcast <- wsMsg:
-		if msgID != "" && h.dedupCache != nil {
-			h.dedupCache.Add(msgID, time.Now())
-		}
-		safeAck(msg)
-	default:
-		BroadcastDropsTotal.Inc()
-		h.Logger.WarnContext(msgCtx, "Broadcast channel full, dropping NATS notification")
-		safeNakWithDelay(msg, 5*time.Second)
-	}
-}
-
-func (h *Hub) decodeNotification(msgCtx context.Context, msg *nats.Msg) (*Message, bool) {
-	var wsMsg Message
-	err := hubJSONUnmarshalFunc(msg.Data, &wsMsg)
-	if h.stopped.Load() {
-		return nil, false
-	}
-	if err != nil {
-		h.Logger.WarnContext(msgCtx, "ws-hub: malformed NATS notification dropped",
-			"size", len(msg.Data), "error_type", fmt.Sprintf("%T", err))
-		safeAck(msg)
-		return nil, false
-	}
-	subjectUserID, validSubject := notificationUserIDFromSubject(msg.Subject)
-	if !validSubject || wsMsg.To == "" || wsMsg.To != subjectUserID || wsMsg.Room != "" {
-		h.Logger.WarnContext(msgCtx, "ws-hub: NATS notification destination rejected",
-			"valid_subject", validSubject, "has_to", wsMsg.To != "", "has_room", wsMsg.Room != "")
-		safeAck(msg)
-		return nil, false
-	}
-	wsMsg.Type = "notification"
-	return &wsMsg, true
 }
 
 type cacheInvalidationPayload struct {
@@ -2708,12 +2606,27 @@ func (h *Hub) applyCacheInvalidation(
 		}
 		CacheInvalidationsTotal.Inc()
 	} else if h.authClient != nil {
+		var invalidationErr error
 		if !runAuthorizationCallback(func() {
+			if invalidator, ok := h.authClient.(RoomAuthCacheInvalidator); ok {
+				invalidationErr = invalidator.InvalidateRoomAuthorization(ctx, payload.Data.UserID, payload.Data.RoomID)
+				return
+			}
 			h.authClient.Invalidate(payload.Data.UserID, payload.Data.RoomID)
 		}) {
 			err := errors.New("authorization cache invalidation panicked")
 			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "err", err)
 			span.RecordError(err)
+			safeNakWithDelay(msg, 5*time.Second)
+			return false
+		}
+		if invalidationErr != nil {
+			errorType := fmt.Sprintf("%T", invalidationErr)
+			h.Logger.ErrorContext(ctx, "Cache invalidation failed; retrying", "error_type", errorType)
+			span.AddEvent(semconv.ExceptionEventName, trace.WithAttributes(
+				semconv.ExceptionType(errorType),
+				semconv.ExceptionMessage("authorization cache invalidation failed"),
+			))
 			safeNakWithDelay(msg, 5*time.Second)
 			return false
 		}
@@ -3180,13 +3093,54 @@ func (h *Hub) targetsForJTILocked(jti string) []*Client {
 	return targets
 }
 
-func fenceClientsForDisconnect(targets []*Client, closeCode int, reason string) {
+func disconnectClients(targets []*Client, closeCode int, reason string) {
+	closeCh := make(chan *Client, len(targets))
+	var closeWG sync.WaitGroup
+	closeWorkers := min(len(targets), maxParallelClientCloses)
+	for range closeWorkers {
+		closeWG.Add(1)
+		startTrackedGoroutine(func() {
+			for client := range closeCh {
+				client.closeTransportWithControlFrame(closeCode, reason)
+			}
+		}, closeWG.Done)
+	}
+	var contended []*Client
 	for _, client := range targets {
 		client.reserveControlFrameClose(closeCode, reason)
-		client.sessionGate.Lock()
-		client.sessionRevoked.Store(true)
-		client.sessionGate.Unlock()
+		client.cancelConnection()
+		client.cancelAllRoomReplays()
+		if client.sessionGate.TryLock() {
+			client.sessionRevoked.Store(true)
+			client.sessionGate.Unlock()
+			closeCh <- client
+		} else {
+			contended = append(contended, client)
+		}
 	}
+	if len(contended) > 0 {
+		fenceCh := make(chan *Client, len(contended))
+		for _, client := range contended {
+			fenceCh <- client
+		}
+		close(fenceCh)
+		var fenceWG sync.WaitGroup
+		fenceWorkers := min(len(contended), maxParallelClientCloses)
+		for range fenceWorkers {
+			fenceWG.Add(1)
+			startTrackedGoroutine(func() {
+				for client := range fenceCh {
+					client.sessionGate.Lock()
+					client.sessionRevoked.Store(true)
+					client.sessionGate.Unlock()
+					closeCh <- client
+				}
+			}, fenceWG.Done)
+		}
+		fenceWG.Wait()
+	}
+	close(closeCh)
+	closeWG.Wait()
 }
 
 // DisconnectUser finds active client(s) for the given userID under a read lock (Hub.mu.RLock),
@@ -3209,12 +3163,7 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	h.Logger.InfoContext(context.Background(), "Disconnecting active user sessions",
 		"count", len(targets), "code", closeCode, "reason", reason)
 
-	fenceClientsForDisconnect(targets, closeCode, reason)
-	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
-		client.closeTransportWithControlFrame(closeCode, reason)
-	}, func() {
-		cancelClientWork(targets)
-	})
+	disconnectClients(targets, closeCode, reason)
 	for _, client := range targets {
 		h.unregisterClient(client.ctx, client)
 	}
@@ -3242,12 +3191,7 @@ func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCod
 	}
 	// Reserve the event close before publishing revocation to concurrent pumps.
 	// Close each action gate before transport teardown can block on a write mutex.
-	fenceClientsForDisconnect(targets, closeCode, reason)
-	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
-		client.closeTransportWithControlFrame(closeCode, reason)
-	}, func() {
-		cancelClientWork(targets)
-	})
+	disconnectClients(targets, closeCode, reason)
 	for _, client := range targets {
 		h.unregisterClient(ctx, client)
 	}
@@ -3318,6 +3262,17 @@ func (h *Hub) StartLimiterCleanup(ctx context.Context) {
 	})
 }
 
+// MarkStopping marks the hub as shutting down synchronously so readiness and
+// WebSocket admission fail closed before asynchronous Stop work begins.
+func (h *Hub) MarkStopping() {
+	h.stopped.Store(true)
+}
+
+// IsStopping reports whether the hub has begun shutting down.
+func (h *Hub) IsStopping() bool {
+	return h != nil && h.stopped.Load()
+}
+
 // Stop drains all NATS subscriptions (flushing in-flight messages).
 func (h *Hub) Stop() {
 	//nolint:contextcheck // Stop is a context-free lifecycle API; its shutdown cannot be canceled by callers.
@@ -3339,9 +3294,9 @@ func (h *Hub) stop(ctx context.Context) {
 			h.sessionRevocationCancel()
 			h.sessionRevocationCancel = nil
 		}
-		if h.admissionWatchCancel != nil {
-			h.admissionWatchCancel()
-			h.admissionWatchCancel = nil
+		for id, cancel := range h.admissionWatchCancels {
+			cancel()
+			delete(h.admissionWatchCancels, id)
 		}
 		h.lifecycleMu.Unlock()
 		h.limiterCleanupWG.Wait()
@@ -3361,18 +3316,45 @@ func (h *Hub) stop(ctx context.Context) {
 		h.subsMu.Lock()
 		subs := append([]*nats.Subscription(nil), h.subs...)
 		h.subsMu.Unlock()
-		for _, sub := range subs {
-			if err := sub.Drain(); err != nil {
-				h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
-			}
-		}
+		h.drainSubscriptions(ctx, subs)
 		if h.UpgradeLimiter != nil {
 			h.UpgradeLimiter.Stop()
 		}
-		h.jwksMu.Lock()
-		h.closeJWKSCacheLocked(ctx)
-		h.jwksMu.Unlock()
 	})
+}
+
+func (h *Hub) drainSubscriptions(ctx context.Context, subs []*nats.Subscription) {
+	drainCtx, cancel := context.WithTimeout(ctx, natsDrainTimeout)
+	defer cancel()
+	closedChans := make([]<-chan nats.SubStatus, 0, len(subs))
+	for _, sub := range subs {
+		if sub == nil {
+			continue
+		}
+		closed := sub.StatusChanged(nats.SubscriptionClosed)
+		if err := sub.Drain(); err != nil {
+			h.Logger.WarnContext(ctx, "NATS subscription drain error", "err", err)
+			continue
+		}
+		closedChans = append(closedChans, closed)
+	}
+	// nats.go counts a message as pending until its callback has returned and
+	// closes a draining subscription only then, so this also waits for the
+	// callbacks that are running.
+	if !h.waitForSubscriptionsClosed(drainCtx, closedChans) {
+		h.Logger.WarnContext(ctx, "NATS subscription drain timed out", "timeout", natsDrainTimeout)
+	}
+}
+
+func (h *Hub) waitForSubscriptionsClosed(ctx context.Context, closedChans []<-chan nats.SubStatus) bool {
+	for _, closed := range closedChans {
+		select {
+		case <-closed:
+		case <-ctx.Done():
+			return false
+		}
+	}
+	return true
 }
 
 func (h *Hub) closeActiveClients(ctx context.Context) {
@@ -3463,14 +3445,6 @@ func closeClientTransportsInParallelCore(
 		afterDispatch()
 	}
 	workers.Wait()
-}
-
-// HasJWKSCache reports whether the JWKS cache has been initialised.
-// Used by the readiness health endpoint to detect degraded state.
-func (h *Hub) HasJWKSCache() bool {
-	h.jwksMu.Lock()
-	defer h.jwksMu.Unlock()
-	return h.jwksCache != nil
 }
 
 // authorizeRoomJoinStatus performs external authorization without holding the

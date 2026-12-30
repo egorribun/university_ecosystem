@@ -107,18 +107,15 @@ func TestReadinessRedisPingCacheDoesNotCacheCanceledCallerError(t *testing.T) {
 	oldConfigured := healthRedisConfiguredFunc
 	oldPing := healthRedisPingFunc
 	oldNATSConnected := healthNATSConnectedFunc
-	oldJWKSReady := healthJWKSReadyFunc
 	oldRevocationCatchingUp := healthRevocationCatchingUpFunc
 	t.Cleanup(func() {
 		healthRedisConfiguredFunc = oldConfigured
 		healthRedisPingFunc = oldPing
 		healthNATSConnectedFunc = oldNATSConnected
-		healthJWKSReadyFunc = oldJWKSReady
 		healthRevocationCatchingUpFunc = oldRevocationCatchingUp
 	})
 	healthRedisConfiguredFunc = func(*goredis.Client) bool { return true }
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 	healthRevocationCatchingUpFunc = func(*hub.Hub) bool { return false }
 
 	var calls int

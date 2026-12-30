@@ -429,8 +429,9 @@ async def test_email_change_request_locks_and_retires_only_that_accounts_tokens(
         user.id, "next@example.com", _h("fresh"), _NOW + _HOUR
     )
 
-    # The first statement takes the row locks that serialise a second request.
-    assert len(session.first_rows) == len(mine)
+    # The first statement locks the account's row, which serialises a second
+    # request even while no link exists yet.
+    assert [row[0] for row in session.first_rows] == [user.id]
     assert [token.used for token in mine] == [True, True]
     model = models.EmailChangeToken
     unused = await db_session.scalars(select(model.id).where(model.used.is_(False)))

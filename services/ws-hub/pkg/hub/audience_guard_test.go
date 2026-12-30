@@ -124,7 +124,7 @@ func TestChatAudienceLiveFilterIntersectsCurrentRoomMembership(t *testing.T) {
 		externalID,
 	))
 	message := &nats.Msg{Subject: "chat.room", Data: data}
-	h.processChatDelivery(context.Background(), message, false)
+	h.processChatDeliveryFor(context.Background(), message, false, nil)
 
 	var delivered *Message
 	select {
@@ -138,9 +138,9 @@ func TestChatAudienceLiveFilterIntersectsCurrentRoomMembership(t *testing.T) {
 
 	recipients := h.collectRecipients(delivered, nil)
 	require.Len(t, recipients, 1)
-	assert.Same(t, allowed, recipients[0].client)
-	assert.NotContains(t, recipients, recipient{client: stale})
-	assert.NotContains(t, recipients, recipient{client: outsideRoom}, "audience cannot create a room membership")
+	assert.Same(t, allowed, recipients[0])
+	assert.NotContains(t, recipients, stale)
+	assert.NotContains(t, recipients, outsideRoom, "audience cannot create a room membership")
 
 	encoded, err := json.Marshal(delivered)
 	require.NoError(t, err)
@@ -155,10 +155,10 @@ func TestChatAudienceExplicitEmptyDropsLiveMessageAndClientCannotSetPolicy(t *te
 	h.Rooms["room"] = map[*Client]bool{client: true}
 	h.mu.Unlock()
 
-	h.processChatDelivery(context.Background(), &nats.Msg{
+	h.processChatDeliveryFor(context.Background(), &nats.Msg{
 		Subject: "chat.room",
 		Data:    []byte(`{"type":"new_message","room":"room","payload":{"chat_id":"room"},"audience":[]}`),
-	}, false)
+	}, false, nil)
 	var delivered *Message
 	select {
 	case delivered = <-h.Broadcast:
@@ -182,10 +182,10 @@ func TestChatAudienceExplicitEmptyDropsLiveMessageAndClientCannotSetPolicy(t *te
 
 func TestChatAudienceMalformedLiveMessageDoesNotFallBackToRoomBroadcast(t *testing.T) {
 	h := setupTestHub()
-	h.processChatDelivery(context.Background(), &nats.Msg{
+	h.processChatDeliveryFor(context.Background(), &nats.Msg{
 		Subject: "chat.room",
 		Data:    []byte(`{"type":"new_message","room":"room","payload":{"chat_id":"room"},"audience":null}`),
-	}, false)
+	}, false, nil)
 	assert.Empty(t, h.Broadcast)
 }
 
@@ -234,7 +234,7 @@ func TestChatAudienceMissingLiveEmitsPayloadFreeCheckpoint(t *testing.T) {
 					`{"type":"new_message","room":"room","seq":999,"resume_token":"publisher-token","payload":{"type":"new_message","chat_id":"room","secret_content":"must-not-reach-browsers"}}`,
 				),
 			}
-			h.processChatDelivery(context.Background(), message, test.requireSequence)
+			h.processChatDeliveryFor(context.Background(), message, test.requireSequence, nil)
 			require.Equal(t, 1, ackCount, "the original NATS row is acknowledged after enqueue")
 
 			var queued *Message
@@ -315,10 +315,10 @@ func TestChatAudienceMissingLiveCheckpointRefreshesPersistedTypes(t *testing.T) 
 				},
 			})
 			require.NoError(t, err)
-			h.processChatDelivery(context.Background(), &nats.Msg{
+			h.processChatDeliveryFor(context.Background(), &nats.Msg{
 				Subject: "chat.room",
 				Data:    messageData,
-			}, false)
+			}, false, nil)
 
 			var queued *Message
 			select {
@@ -362,7 +362,7 @@ func TestChatAudienceMissingLiveCheckpointOmitsRefreshForEphemeralAndUnknownType
 			require.NoError(t, err)
 			message := &nats.Msg{Subject: "chat.room", Data: messageData}
 
-			h.processChatDelivery(context.Background(), message, false)
+			h.processChatDeliveryFor(context.Background(), message, false, nil)
 			var queued *Message
 			select {
 			case queued = <-h.Broadcast:
@@ -398,7 +398,7 @@ func TestChatAudienceDeliveryStillRechecksCurrentRoomMembership(t *testing.T) {
 	h.mu.Lock()
 	delete(h.Rooms["room"], client)
 	h.mu.Unlock()
-	h.deliverBroadcastRecipient(context.Background(), message, []byte(`{"room":"room"}`), recipients[0])
+	h.deliverBroadcastRecipient(message, []byte(`{"room":"room"}`), recipients[0])
 	assert.Empty(t, client.Send, "membership lost after recipient collection must still block delivery")
 }
 
@@ -417,9 +417,8 @@ func TestChatAudienceReplayFiltersExcludedRowsAndStripsAllowedAudience(t *testin
 		`{"type":"new_message","room":"room","payload":{"chat_id":"room","n":42},"audience":[%q]}`,
 		allowedID,
 	))
-	foundLastMsgID := true
 	maxSequence := uint64(41)
-	require.True(t, excluded.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{excludedMessage}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, excluded.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{excludedMessage}, &maxSequence))
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-excluded.Send, &checkpoint))
 	assert.Equal(t, "replay_checkpoint", checkpoint["type"])
@@ -437,9 +436,8 @@ func TestChatAudienceReplayFiltersExcludedRowsAndStripsAllowedAudience(t *testin
 		`{"type":"new_message","room":"room","payload":{"chat_id":"room","n":43},"audience":[%q]}`,
 		allowedID,
 	))
-	foundLastMsgID = true
 	maxSequence = 42
-	require.True(t, allowed.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{allowedMessage}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, allowed.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{allowedMessage}, &maxSequence))
 	var replayed map[string]any
 	require.NoError(t, json.Unmarshal(<-allowed.Send, &replayed))
 	assert.Equal(t, float64(43), replayed["seq"])
@@ -458,9 +456,8 @@ func TestChatAudienceMissingReplayUsesCheckpointAndAcksWithoutContent(t *testing
 	ackCount, termCount := 0, 0
 	ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
 	termOfflineMessageFunc = func(*nats.Msg) error { termCount++; return nil }
-	foundLastMsgID := true
 	maxSequence := uint64(43)
-	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
 	assert.Equal(t, "replay_checkpoint", checkpoint["type"])
@@ -500,11 +497,10 @@ func TestChatAudienceMissingReplayCheckpointRefreshesPersistedTypes(t *testing.T
 			t.Cleanup(func() { ackOfflineMessageFunc = oldAck })
 			ackCount := 0
 			ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
-			foundLastMsgID := true
 			maxSequence := sequence - 1
 
 			require.True(t, client.deliverOfflineMessageBatch(
-				context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence,
+				context.Background(), "room", []*nats.Msg{message}, &maxSequence,
 			))
 			var checkpoint map[string]any
 			require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
@@ -532,10 +528,9 @@ func TestChatAudienceMalformedReplayIsCheckpointedWithoutEventContent(t *testing
 	t.Cleanup(func() { termOfflineMessageFunc = oldTerm })
 	termCount := 0
 	termOfflineMessageFunc = func(*nats.Msg) error { termCount++; return nil }
-	foundLastMsgID := true
 	maxSequence := uint64(44)
 
-	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+	require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 	require.Equal(t, 1, termCount)
 	var checkpoint map[string]any
 	require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
@@ -572,10 +567,9 @@ func TestChatAudienceMissingReplayCheckpointOmitsRefreshForEphemeralAndUnknownTy
 			t.Cleanup(func() { ackOfflineMessageFunc = oldAck })
 			ackCount := 0
 			ackOfflineMessageFunc = func(*nats.Msg) error { ackCount++; return nil }
-			foundLastMsgID := true
 			maxSequence := uint64(49 + index)
 
-			require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, "", &foundLastMsgID, &maxSequence))
+			require.True(t, client.deliverOfflineMessageBatch(context.Background(), "room", []*nats.Msg{message}, &maxSequence))
 			var checkpoint map[string]any
 			require.NoError(t, json.Unmarshal(<-client.Send, &checkpoint))
 			payload, ok := checkpoint["payload"].(map[string]any)

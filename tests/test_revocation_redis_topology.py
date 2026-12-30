@@ -235,7 +235,7 @@ def test_helm_declares_isolated_first_party_durable_revocation_chart() -> None:
     }
     init_image = revocation["metrics"]["passwordFileInitImage"]
     assert init_image["repository"] == "university-backend"
-    assert init_image["tag"] == ""
+    assert "tag" not in init_image
     assert init_image["digest"] == "REQUIRED_SHA256_DIGEST"
     assert init_image["pullPolicy"] == "Always"
     helpers = (REPO_ROOT / "charts/revocation-store/templates/_helpers.tpl").read_text(

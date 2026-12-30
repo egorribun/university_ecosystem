@@ -21,7 +21,6 @@ from app.auth.mfa.challenge import (
     _extract_attempt_limit,
     _lock_challenge,
     describe_challenge_attempts,
-    get_challenge,
 )
 from app.auth.mfa.challenge import (
     consume_challenge as _consume_challenge_runtime,
@@ -31,7 +30,7 @@ from app.auth.mfa.lifecycle import (
     record_mfa_success,
 )
 from app.auth.mfa.totp import (
-    _ct_verify_totp,
+    _ct_match_totp_timecode,
 )
 from app.auth.mfa.totp import (
     verify_totp_for_user as _verify_totp_for_user_runtime,
@@ -147,8 +146,8 @@ async def test_trusted_device_extra_coverage(db_session: AsyncSession, user_fact
     ) is None
 
 
-def test_ct_verify_totp_length():
-    assert _ct_verify_totp("some-secret", "12345") is False
+def test_ct_match_totp_length():
+    assert _ct_match_totp_timecode("some-secret", "12345") is None
 
 
 @pytest.mark.asyncio
@@ -291,9 +290,7 @@ async def test_verify_totp_success_without_challenge(
 @pytest.mark.asyncio
 async def test_challenge_ensure_not_locked_and_lock():
     assert (
-        await _ensure_challenge_not_locked(
-            None, None, method="totp", limit=None, locale="en"
-        )
+        await _ensure_challenge_not_locked(None, None, limit=None, locale="en")
     ) is None
 
 
@@ -474,20 +471,6 @@ async def test_verify_totp_challenge_session_mismatch(
 
 
 @pytest.mark.asyncio
-async def test_get_challenge_unreachable_value_error(db_session: AsyncSession):
-    # Mock raise_http_error to do nothing, letting get_challenge reach the unreachable raise ValueError("Invalid challenge") (line 327 covered)
-    with patch("app.auth.mfa.challenge.raise_http_error"):
-        with pytest.raises(ValueError) as exc:
-            await get_challenge(
-                db_session,
-                token="nonexistent-token",
-                challenge_type="totp",
-                locale="en",
-            )
-        assert "Invalid challenge" in str(exc.value)
-
-
-@pytest.mark.asyncio
 async def test_consume_challenge_revoked_session(
     db_session: AsyncSession, user_factory
 ):
@@ -580,9 +563,7 @@ async def test_lock_challenge_direct(db_session: AsyncSession, user_factory):
     c = await _create_challenge(db_session, user)
     # Direct lock call (lines 119-135 covered)
     with pytest.raises(HTTPException) as exc:
-        await _lock_challenge(
-            db_session, challenge=c, method="totp", limit=5, locale="en"
-        )
+        await _lock_challenge(db_session, challenge=c, limit=5, locale="en")
     assert exc.value.status_code == 429
     assert c.consumed_at is not None
 
@@ -599,7 +580,7 @@ async def test_ensure_challenge_not_locked_trigger(
     # Trigger lock (line 151 covered)
     with pytest.raises(HTTPException) as exc:
         await _ensure_challenge_not_locked(
-            db_session, challenge=c, method="totp", limit=5, locale="en"
+            db_session, challenge=c, limit=5, locale="en"
         )
     assert exc.value.status_code == 429
     assert c.consumed_at is not None
@@ -677,3 +658,51 @@ def test_an_empty_entry_does_not_end_the_trusted_device_keyring(monkeypatch):
         {"first": first, "second": second},
         "second",
     )
+
+
+@pytest.mark.asyncio
+async def test_generate_recovery_codes_respects_raised_step_up_ttl(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.auth.mfa import recovery
+
+    user = await user_factory()
+    monkeypatch.setattr(settings, "mfa_step_up_ttl_seconds", 600)
+    monkeypatch.setattr(
+        recovery, "get_password_hash", AsyncMock(return_value="hashed-recovery-value")
+    )
+    verified_at = datetime.now(UTC) - timedelta(seconds=450)
+
+    codes = await recovery.generate_recovery_codes(
+        db_session,
+        user=user,
+        fresh_mfa_verified_at=verified_at,
+    )
+
+    assert len(codes) == 10
+    assert all(isinstance(code, str) and code for code in codes)
+
+
+@pytest.mark.asyncio
+async def test_generate_recovery_codes_respects_lowered_step_up_ttl(
+    db_session: AsyncSession,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.auth.mfa import recovery
+
+    user = await user_factory()
+    monkeypatch.setattr(settings, "mfa_step_up_ttl_seconds", 60)
+    monkeypatch.setattr(
+        recovery, "get_password_hash", AsyncMock(return_value="hashed-recovery-value")
+    )
+    verified_at = datetime.now(UTC) - timedelta(seconds=120)
+
+    with pytest.raises(PermissionError, match="fresh MFA verification required"):
+        await recovery.generate_recovery_codes(
+            db_session,
+            user=user,
+            fresh_mfa_verified_at=verified_at,
+        )

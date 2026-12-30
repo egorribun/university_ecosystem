@@ -157,7 +157,7 @@ export function useEventRegistration({
   useEffect(() => {
     if (!userId) return
     if (!isRegistered && restoringScopeRef.current === stateScope) return
-    if (isRegistered) restoringScopeRef.current = null
+    restoringScopeRef.current = null
     try {
       if (isRegistered) {
         localStorage.setItem(regKey(eventId, userId), "1")

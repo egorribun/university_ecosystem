@@ -41,6 +41,7 @@ vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
 import { editConflictError } from "@/tests/helpers/editConflictError"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const emptyJpeg = () => new File([], "empty.jpg", { type: "image/jpeg" })
@@ -385,10 +386,14 @@ describe("NewsCardEditDialog", () => {
     fireEvent.change(fileInput as HTMLInputElement, {
       target: { files: [new File([PNG_BYTES], "image.png", { type: "image/png" })] },
     })
-    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    const saveButton = screen.getByRole("button", { name: "common:buttons.save" })
+    await user.click(saveButton)
 
     await waitFor(() => expect(screen.getByText("common:statuses.uploading")).toBeInTheDocument())
-    expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
+    expect(saveButton).toHaveFocus()
+    expect(saveButton).toBeEnabled()
+    expect(saveButton).toHaveAttribute("aria-disabled", "true")
+    expect(saveButton).toHaveAttribute("aria-busy", "true")
 
     resolveUpload({ data: { url: "https://example.test/uploaded.png" } })
     await waitFor(() => expect(apiMocks.patch).toHaveBeenCalled())
@@ -423,6 +428,176 @@ describe("NewsCardEditDialog", () => {
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "common:buttons.save" })).toBeDisabled()
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
+  })
+
+  it("does not preview an invalid image file and keeps the existing cover image", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:invalid")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, {
+        target: { files: [new File(["not-an-image"], "notes.txt", { type: "text/plain" })] },
+      })
+
+      expect(await screen.findByText("news:form.validation.imageFormats")).toBeInTheDocument()
+      expect(createObjectURL).not.toHaveBeenCalled()
+      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+        "src",
+        initialData.image_url
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
+  it("revokes a valid preview URL and reverts to the existing cover when an invalid image is chosen", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:valid")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, {
+        target: { files: [new File([PNG_BYTES], "cover.png", { type: "image/png" })] },
+      })
+
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:valid"
+        )
+      )
+
+      fireEvent.change(fileInput, {
+        target: { files: [new File(["not-an-image"], "notes.txt", { type: "text/plain" })] },
+      })
+
+      expect(await screen.findByText("news:form.validation.imageFormats")).toBeInTheDocument()
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:valid")
+      expect(createObjectURL).toHaveBeenCalledTimes(1)
+      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+        "src",
+        initialData.image_url
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
+  it("does not create a preview URL when unmounted before image validation settles", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:late")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+      vi.spyOn(image, "slice").mockReturnValue({
+        arrayBuffer: () => pendingBuffer,
+      } as Blob)
+
+      const view = render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, { target: { files: [image] } })
+      view.unmount()
+
+      await act(async () => {
+        resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await pendingBuffer
+        for (let i = 0; i < 10; i += 1) await Promise.resolve()
+      })
+
+      expect(createObjectURL).not.toHaveBeenCalled()
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
+  it("does not create a preview URL when closed before image validation settles", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:closed-late")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const image = new File([PNG_BYTES], "slow.png", { type: "image/png" })
+      vi.spyOn(image, "slice").mockReturnValue({
+        arrayBuffer: () => pendingBuffer,
+      } as Blob)
+
+      const view = render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, { target: { files: [image] } })
+      view.rerender(<NewsCardEditDialog {...baseProps} open={false} />)
+
+      await act(async () => {
+        resolveBuffer(PNG_BYTES.buffer.slice(0))
+        await pendingBuffer
+        for (let i = 0; i < 10; i += 1) await Promise.resolve()
+      })
+
+      expect(createObjectURL).not.toHaveBeenCalled()
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
+  it("keeps the previous preview URL alive until a replacement image passes validation", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:first")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      let resolveBuffer!: (buffer: ArrayBuffer) => void
+      const pendingBuffer = new Promise<ArrayBuffer>((resolve) => {
+        resolveBuffer = resolve
+      })
+      const firstFile = new File([PNG_BYTES], "first.png", { type: "image/png" })
+      const secondFile = new File([PNG_BYTES], "second.png", { type: "image/png" })
+      vi.spyOn(secondFile, "slice").mockReturnValue({
+        arrayBuffer: () => pendingBuffer,
+      } as Blob)
+
+      render(<NewsCardEditDialog {...baseProps} />)
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      fireEvent.change(fileInput, { target: { files: [firstFile] } })
+
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:first"
+        )
+      )
+
+      createObjectURL.mockReturnValue("blob:second")
+      fireEvent.change(fileInput, { target: { files: [secondFile] } })
+
+      await act(async () => {
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+      expect(revokeObjectURL).not.toHaveBeenCalledWith("blob:first")
+      expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+        "src",
+        "blob:first"
+      )
+
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+
+      await waitFor(() =>
+        expect(screen.getByRole("img", { name: "news:alt.preview" })).toHaveAttribute(
+          "src",
+          "blob:second"
+        )
+      )
+      expect(revokeObjectURL).toHaveBeenCalledWith("blob:first")
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
   })
 
   it("logs API failures and still clears image-loading state after upload failure", async () => {
@@ -860,6 +1035,98 @@ describe("NewsCardEditDialog", () => {
       revokeObjectURL.mockRestore()
     }
   })
+
+  it.each(["resolve", "reject"] as const)(
+    "ignores a pending save %s after the session epoch changes",
+    async (outcome) => {
+      let resolvePatch!: (value: { data: Record<string, never> }) => void
+      let rejectPatch!: (reason?: unknown) => void
+      apiMocks.patch.mockImplementationOnce(
+        () =>
+          new Promise<{ data: Record<string, never> }>((resolve, reject) => {
+            resolvePatch = resolve
+            rejectPatch = reject
+          })
+      )
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      render(<NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />)
+
+      const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+      fireEvent.submit(form)
+      await waitFor(() => expect(apiMocks.patch).toHaveBeenCalledOnce())
+
+      act(() => {
+        invalidateSessionEpoch()
+      })
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolvePatch({ data: {} })
+        } else {
+          rejectPatch(new Error("save failed"))
+        }
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+      expect(apiMocks.logError).not.toHaveBeenCalled()
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    }
+  )
+
+  it.each(["resolve", "reject"] as const)(
+    "ignores a pending image upload %s after the session epoch changes",
+    async (outcome) => {
+      const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:stale-epoch")
+      const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+      try {
+        let resolvePost!: (value: { data: { url: string } }) => void
+        let rejectPost!: (reason?: unknown) => void
+        apiMocks.post.mockImplementationOnce(
+          () =>
+            new Promise<{ data: { url: string } }>((resolve, reject) => {
+              resolvePost = resolve
+              rejectPost = reject
+            })
+        )
+        const onClose = vi.fn()
+        const onSuccess = vi.fn()
+        render(<NewsCardEditDialog {...baseProps} onClose={onClose} onSuccess={onSuccess} />)
+
+        const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+        fireEvent.change(fileInput, {
+          target: { files: [new File([PNG_BYTES], "epoch.png", { type: "image/png" })] },
+        })
+        const form = document.getElementById("news-edit-form-news-1") as HTMLFormElement
+        fireEvent.submit(form)
+        await waitFor(() => expect(apiMocks.post).toHaveBeenCalledOnce())
+
+        act(() => {
+          invalidateSessionEpoch()
+        })
+
+        await act(async () => {
+          if (outcome === "resolve") {
+            resolvePost({ data: { url: "https://example.test/epoch.png" } })
+          } else {
+            rejectPost(new Error("upload failed"))
+          }
+          for (let i = 0; i < 6; i += 1) await Promise.resolve()
+        })
+
+        expect(apiMocks.patch).not.toHaveBeenCalled()
+        expect(onSuccess).not.toHaveBeenCalled()
+        expect(onClose).not.toHaveBeenCalled()
+        expect(apiMocks.logError).not.toHaveBeenCalled()
+        expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+      } finally {
+        createObjectURL.mockRestore()
+        revokeObjectURL.mockRestore()
+      }
+    }
+  )
 })
 
 describe("NewsCardEditDialog - somebody else saved first", () => {
@@ -965,6 +1232,33 @@ describe("NewsCardEditDialog - somebody else saved first", () => {
       expect.objectContaining({ image_url: "https://example.test/mine.png" }),
       { headers: { "If-Match": '"v2"' } }
     )
+  })
+
+  it("reuses the uploaded picture when saving anyway after a conflict", async () => {
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const picture = new File([PNG_BYTES], "mine.png", { type: "image/png" })
+      const { user, onClose, onSuccess } = await refuseSave((events) =>
+        events.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, picture)
+      )
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(onClose).toHaveBeenCalledOnce()
+      expect(apiMocks.post).toHaveBeenCalledTimes(1)
+      expect(apiMocks.patch).toHaveBeenCalledTimes(2)
+      expect(apiMocks.patch).toHaveBeenLastCalledWith(
+        "/news/news-1",
+        expect.objectContaining({ image_url: "https://example.test/mine.png" }),
+        { headers: { "If-Match": '"v2"' } }
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
   })
 
   it("replaces the form with the new version when asked to", async () => {

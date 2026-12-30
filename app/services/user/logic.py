@@ -183,9 +183,12 @@ async def anonymize_user_data(user: models.User) -> str:
     user.mfa_last_verified_at = None
     user.mfa_epoch = (user.mfa_epoch or 0) + 1
     user.notification_language = None
+    user.group_id = None
 
     if user.preferences:
         user.preferences.dnd_enabled = False
+        user.preferences.dnd_start = None
+        user.preferences.dnd_end = None
         user.preferences.timezone = None
 
     user.education_path = None

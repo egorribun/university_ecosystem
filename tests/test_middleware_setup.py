@@ -282,6 +282,80 @@ class TestConfigureCorsMiddleware:
         # Verify middleware was registered (settings are passed to constructor)
         assert len(app.user_middleware) >= 1
 
+    @pytest.mark.asyncio
+    async def test_default_cors_headers_roundtrip_on_preflight_and_get(self):
+        """Default CORS header lists allow conditional/CSRF headers and expose rate/ETag headers."""
+        app = FastAPI()
+
+        @app.get("/api/v1/items")
+        async def _list_items():
+            return {"items": []}
+
+        @app.post("/api/v1/items")
+        async def _create_item():
+            return {"ok": True}
+
+        from app.core.config.mixins.cors_settings import CorsSettingsMixin
+
+        cors_defaults = CorsSettingsMixin()
+        settings = _make_settings(
+            cors_allow_origins_list=["http://localhost:5173"],
+            cors_allow_credentials_effective=True,
+            cors_allow_methods_list=["GET", "POST", "OPTIONS"],
+            cors_allow_headers_list=cors_defaults.cors_allow_headers_list,
+            cors_expose_headers_list=cors_defaults.cors_expose_headers_list,
+        )
+        _configure_cors_middleware(app, settings)
+
+        async with httpx.AsyncClient(
+            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            preflight = await client.options(
+                "/api/v1/items",
+                headers={
+                    "Origin": "http://localhost:5173",
+                    "Access-Control-Request-Method": "POST",
+                    "Access-Control-Request-Headers": (
+                        "X-CSRF-Token, If-None-Match, Idempotency-Key, Cache-Control"
+                    ),
+                },
+            )
+            response = await client.get(
+                "/api/v1/items",
+                headers={"Origin": "http://localhost:5173"},
+            )
+
+        assert preflight.status_code == status.HTTP_200_OK
+        allowed_headers = {
+            header.strip().lower()
+            for header in preflight.headers.get(
+                "access-control-allow-headers", ""
+            ).split(",")
+            if header.strip()
+        }
+        assert {
+            "x-csrf-token",
+            "if-none-match",
+            "idempotency-key",
+            "cache-control",
+        }.issubset(allowed_headers)
+
+        assert response.status_code == status.HTTP_200_OK
+        exposed_headers = {
+            header.strip().lower()
+            for header in response.headers.get(
+                "access-control-expose-headers", ""
+            ).split(",")
+            if header.strip()
+        }
+        assert {
+            "etag",
+            "retry-after",
+            "x-ratelimit-limit",
+            "x-ratelimit-remaining",
+            "x-ratelimit-reset",
+        }.issubset(exposed_headers)
+
 
 # ---------------------------------------------------------------------------
 # _configure_csrf_middleware

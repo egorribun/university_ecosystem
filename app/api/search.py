@@ -59,7 +59,7 @@ async def unified_search(
     """
     # The answer names the caller's own chats: no cache may keep it.
     response.headers["Cache-Control"] = "private, no-store"
-    english = resolve_locale(request=request, user=_user) == "en"
+    english = resolve_locale(request=request) == "en"
     results: dict[str, list[dict[str, Any]]] = {}
     search_types = [type] if type != "all" else ["news", "events", "chats"]
 

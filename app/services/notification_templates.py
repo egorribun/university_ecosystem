@@ -386,15 +386,11 @@ def _build_news(
     url = context.get_url("url", "link", default="/news")
     identifier = context.get_identifier("id", "slug", "news_id", "newsId")
 
-    detail_parts: list[str] = []
-    if author:
-        detail_parts.append(author)
-
     lines: list[str] = []
     if summary:
         lines.append(summary)
-    if detail_parts:
-        lines.append(" · ".join(detail_parts))
+    if author:
+        lines.append(author)
     if not lines:
         lines.append(translate("notifications.news.no_summary", locale=locale))
 
@@ -537,11 +533,7 @@ def _build_system(
     url = context.get_url("url", "link", default="/")
     identifier = context.get_identifier("id", "message_id", "messageId", "slug")
 
-    lines: list[str] = []
-    if message:
-        lines.append(message)
-    if not lines:
-        lines.append(translate("notifications.system.no_details", locale=locale))
+    body = message or translate("notifications.system.no_details", locale=locale)
 
     title = subject or translate("notifications.system.title", locale=locale)
     tag = f"system-message:{identifier}" if identifier else "system-message"
@@ -557,7 +549,7 @@ def _build_system(
 
     return {
         "title": title,
-        "body": "\n".join(lines),
+        "body": body,
         "icon": _SYSTEM_ICON,
         "badge": _DEFAULT_BADGE,
         "tag": tag,

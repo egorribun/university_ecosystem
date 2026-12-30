@@ -11,7 +11,6 @@ import { PasswordSection } from "../PasswordSection"
 
 function createProps() {
   return {
-    setSnackbar: vi.fn(),
     currentPasswordValue: "",
     newPasswordValue: "",
     confirmPasswordValue: "",

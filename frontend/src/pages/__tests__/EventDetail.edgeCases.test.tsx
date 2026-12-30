@@ -131,10 +131,30 @@ vi.mock("@/components/events/EventDetailSkeleton", () => ({
   EventDetailSkeleton: () => <div role="status" aria-label="Loading event" />,
 }))
 
-vi.mock("@/components/events/EventDetailEditDialog", () => ({
-  EventDetailEditDialog: ({ open }: { open: boolean }) =>
-    open ? <div role="dialog" aria-label="Edit event dialog" /> : null,
-}))
+vi.mock("@/components/events/EventDetailEditDialog", async () => {
+  const { useState } = await import("react")
+  return {
+    EventDetailEditDialog: ({ open, event }: { open: boolean; event: Event }) => {
+      const [draftTitle, setDraftTitle] = useState(event.title ?? "")
+      const [wasOpen, setWasOpen] = useState(open)
+      if (open !== wasOpen) {
+        setWasOpen(open)
+        setDraftTitle(event.title ?? "")
+      }
+      return open ? (
+        <div role="dialog" aria-label="Edit event dialog">
+          <label>
+            Title
+            <input
+              value={draftTitle}
+              onChange={(changeEvent) => setDraftTitle(changeEvent.target.value)}
+            />
+          </label>
+        </div>
+      ) : null
+    },
+  }
+})
 
 vi.mock("@/components/events/EventTicketDialog", () => ({
   EventTicketDialog: ({
@@ -397,7 +417,7 @@ describe("EventDetail edge cases", () => {
     ).toBeInTheDocument()
   })
 
-  it("hides attendee registration and ticket actions for teachers", () => {
+  it("hides new registration for teachers while keeping ticket and unregister actions for registered teachers", async () => {
     mocks.user = { id: "teacher-1", role: "teacher" }
     mocks.detail = {
       data: {
@@ -430,8 +450,12 @@ describe("EventDetail edge cases", () => {
     }
     rerenderWith()
 
-    expect(screen.queryByRole("button", { name: "My ticket" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("button", { name: "Cancel registration" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Register" })).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Cancel registration" })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
   })
 
   it("invalidates the latest QueryClient when the provider client changes", async () => {
@@ -687,6 +711,202 @@ describe("EventDetail edge cases", () => {
     expect(screen.queryByRole("img", { name: enEvents.alt.image })).not.toBeInTheDocument()
     expect(
       screen.queryByRole("button", { name: enEvents.detail.actions.zoom })
+    ).not.toBeInTheDocument()
+  })
+
+  it("closes the delete confirmation dialog when switching from manager to student", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete" }))
+    expect(
+      screen.getByRole("alertdialog", { name: enEvents.card.dialogs.delete.title })
+    ).toBeInTheDocument()
+
+    mocks.user = { id: "student-1", role: "student" }
+    rerenderWith()
+
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("closes the edit dialog and discards its draft when switching from one manager to another", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const dialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    const titleInput = within(dialog).getByLabelText("Title")
+    fireEvent.change(titleInput, { target: { value: "Manager draft title" } })
+    expect(titleInput).toHaveValue("Manager draft title")
+
+    mocks.user = { id: "admin-2", role: "admin" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Manager draft title")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const reopenedDialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    expect(within(reopenedDialog).getByLabelText("Title")).toHaveValue(baseEvent.title)
+  })
+
+  it("closes the edit dialog and discards its draft when switching from manager to student", () => {
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const dialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    const titleInput = within(dialog).getByLabelText("Title")
+    fireEvent.change(titleInput, { target: { value: "Manager draft title" } })
+    expect(titleInput).toHaveValue("Manager draft title")
+
+    mocks.user = { id: "student-1", role: "student" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Manager draft title")).not.toBeInTheDocument()
+
+    mocks.user = { id: "admin-1", role: "admin" }
+    rerenderWith()
+
+    expect(screen.queryByRole("dialog", { name: "Edit event dialog" })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: enCommon.buttons.edit }))
+    const reopenedDialog = screen.getByRole("dialog", { name: "Edit event dialog" })
+    expect(within(reopenedDialog).getByLabelText("Title")).toHaveValue(baseEvent.title)
+  })
+
+  it("closes the ticket dialog when switching to a different account", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.user = { id: "student-2", role: "student" }
+    rerenderWith()
+
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("closes the ticket dialog when unregistered and does not reopen after re-registering", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: false,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "Register" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "My ticket" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+  })
+
+  it("closes the ticket dialog when registration closes and does not reopen if registration reopens", async () => {
+    mocks.user = { id: "student-1", role: "student" }
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+
+    const { rerenderWith } = renderEventDetail()
+
+    fireEvent.click(screen.getByRole("button", { name: "My ticket" }))
+    expect(
+      await screen.findByRole("dialog", { name: "Event ticket Open lecture" })
+    ).toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2020-08-01T10:00:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.queryByRole("button", { name: "My ticket" })).not.toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
+    ).not.toBeInTheDocument()
+
+    mocks.detail = {
+      data: {
+        ...baseEvent,
+        is_registered: true,
+        ends_at: "2099-08-01T12:30:00.000Z",
+      },
+      isLoading: false,
+      isPending: false,
+      error: null,
+    }
+    rerenderWith()
+
+    expect(screen.getByRole("button", { name: "My ticket" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("dialog", { name: "Event ticket Open lecture" })
     ).not.toBeInTheDocument()
   })
 })

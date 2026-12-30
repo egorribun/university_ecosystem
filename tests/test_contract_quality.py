@@ -375,7 +375,8 @@ class _RevocationProbe:
         self.lose_owner_on_close = False
         self.replace_server_on_ack = False
         self.replace_server_on_close = False
-        self.registration_count = 0
+        self.seeded_keys: list[str] = []
+        self.expired_keys: list[tuple[str, int]] = []
         self.revocation_count = 0
         self.jti = ""
         self.closed = False
@@ -395,14 +396,19 @@ class _RevocationProbe:
             raise OSError("server identity unavailable")
         return {"run_id": self.server_id}
 
-    async def register_session(self, *, jti: str, **_kwargs: Any) -> None:
-        self.registration_count += 1
-        self.jti = jti
+    async def hset(self, key: str, mapping: dict[str, str] | None = None) -> int:
+        self.seeded_keys.append(key)
+        if key.startswith("session:v2:"):
+            self.jti = key.removeprefix("session:v2:")
+        return len(mapping or {})
+
+    async def expire(self, key: str, ttl: int) -> bool:
+        self.expired_keys.append((key, ttl))
+        return True
 
     async def revoke_session(self, jti: str) -> None:
         self.revocation_count += 1
-        if jti != self.jti:
-            raise RuntimeError("The revoked session differs from the registered one")
+        self.jti = jti
 
     def pubsub(self) -> _RevocationProbe:
         return self
@@ -482,10 +488,12 @@ def test_revocation_contract_rejects_missing_or_wrong_payload(
         asyncio.run(_revocation_contract(cache, redis, redis))
 
     assert redis.closed
-    assert redis.registration_count == 1
+    assert cache.seeded_keys == [f"session:v2:{cache.jti}"]
+    assert cache.expired_keys == [(f"session:v2:{cache.jti}", 3600)]
     assert redis.revocation_count == 1
-    assert cache.deleted == [f"session:{redis.jti}"]
-    assert redis.deleted == [f"revoked:jti:{redis.jti}"]
+    assert redis.jti == cache.jti
+    assert cache.deleted == [f"session:v2:{cache.jti}"]
+    assert redis.deleted == [f"revoked:jti:{cache.jti}"]
 
 
 @pytest.mark.parametrize("notification", ["bytes", "string"])
@@ -499,10 +507,12 @@ def test_revocation_contract_accepts_exact_payload_and_cleans_owned_keys(
     asyncio.run(_revocation_contract(cache, redis, redis))
 
     assert redis.closed
-    assert redis.registration_count == 1
+    assert cache.seeded_keys == [f"session:v2:{cache.jti}"]
+    assert cache.expired_keys == [(f"session:v2:{cache.jti}", 3600)]
     assert redis.revocation_count == 1
-    assert cache.deleted == [f"session:{redis.jti}"]
-    assert redis.deleted == [f"revoked:jti:{redis.jti}"]
+    assert redis.jti == cache.jti
+    assert cache.deleted == [f"session:v2:{cache.jti}"]
+    assert redis.deleted == [f"revoked:jti:{cache.jti}"]
 
 
 @pytest.mark.parametrize(
@@ -562,7 +572,8 @@ def test_revocation_probe_refuses_unowned_or_nonindependent_stores(
     with pytest.raises((AssertionError, OSError)):
         asyncio.run(_revocation_contract(cache, redis, redis))
 
-    assert redis.registration_count == 0
+    assert cache.seeded_keys == []
+    assert cache.expired_keys == []
     assert redis.revocation_count == 0
     assert cache.deleted == []
     assert redis.deleted == []
@@ -580,7 +591,7 @@ def test_revocation_probe_does_not_touch_store_after_ownership_is_lost(
         asyncio.run(_revocation_contract(cache, redis, redis))
 
     assert redis.closed
-    assert cache.deleted == [f"session:{redis.jti}"]
+    assert cache.deleted == [f"session:v2:{cache.jti}"]
     assert redis.deleted == []
 
 
@@ -598,9 +609,10 @@ def test_revocation_probe_refuses_replacement_even_with_copied_marker(
         asyncio.run(_revocation_contract(cache, redis, redis))
 
     assert redis.closed
-    assert cache.deleted == [f"session:{redis.jti}"]
+    assert cache.deleted == [f"session:v2:{cache.jti}"]
     assert redis.deleted == []
     assert redis.revocation_count == (0 if replacement_point == "ack" else 1)
+    assert redis.jti == ("" if replacement_point == "ack" else cache.jti)
 
 
 class _OwnedRedisLauncherTransport:

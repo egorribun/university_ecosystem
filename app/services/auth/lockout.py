@@ -82,13 +82,9 @@ class LockoutService:
         except ArgumentError:
             self._is_postgresql = False
 
-    def _parse_lockout_rules(self) -> list[tuple[int, int]]:
-        """Parse lockout thresholds from settings."""
-        return _parse_rules(app.core.config.settings.security.auth_lockout_thresholds)
-
     def _lockout_rules(self) -> list[tuple[int, int]]:
         """Return lockout rules parsed from settings."""
-        return self._parse_lockout_rules()
+        return _parse_rules(app.core.config.settings.security.auth_lockout_thresholds)
 
     def _max_lockout_threshold(self) -> int:
         rules = self._lockout_rules()

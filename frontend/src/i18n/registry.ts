@@ -147,11 +147,6 @@ export const dynamicTranslationRegistry = {
     "events:filters.thisWeek",
     "events:filters.today",
   ],
-  hintKey: [
-    "events:states.emptyHint.active",
-    "events:states.emptyHint.archive",
-    "events:states.emptyHint.my",
-  ],
   "categories.${cat}": [
     "map:categories.all",
     "map:categories.events",
@@ -203,7 +198,6 @@ export const dynamicTranslationRegistry = {
     "map:poi.categories.campus",
   ],
   titleKey: ["messenger:noChats.title", "messenger:noChats.searchEmpty.title"],
-  descriptionKey: ["messenger:noChats.description", "messenger:noChats.searchEmpty.description"],
   "item.labelKey": ["messenger:attachDocument", "messenger:attachFile", "messenger:attachPhoto"],
   "mfa.otp.methods.${method}": ["auth:mfa.otp.methods.totp", "auth:mfa.otp.methods.email_otp"],
   "mfa.otp.descriptions.${method}": [
@@ -385,7 +379,6 @@ export const dynamicTranslationRegistry = {
   sectionTitleKey: [
     "navigation:menu.activity",
     "navigation:menu.audit",
-    "navigation:menu.featureFlags",
     "navigation:menu.notificationsAdmin",
     "navigation:menu.users",
     "navigation:menu.map",

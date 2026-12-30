@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from starlette.requests import Request
 
@@ -42,10 +40,9 @@ def test_the_key_may_be_passed_by_name_and_is_required():
                 {"type": "http", "headers": [], "query_string": b"lang=ru"}
             )
         },
-        {"user": SimpleNamespace(preferred_locale="ru")},
         {"locale": "ru"},
     ],
-    ids=["request", "user", "explicit"],
+    ids=["request", "explicit"],
 )
 def test_the_language_comes_from_each_source(source):
     assert (

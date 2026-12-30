@@ -22,13 +22,11 @@ test("live audit case selection maps exact files, titles, and projects", () => {
   const selection = selectLiveAuditCases([
     "aud154-realtime",
     "aud454-membership-revocation",
-    "aud375-service-worker",
     "aud321-rate-limit-ux",
   ])
   assert.deepEqual(selection.files, [
     "tests/e2e-live/messenger-realtime.live.spec.ts",
     "tests/e2e-live/messenger-membership-revocation.live.spec.ts",
-    "tests/e2e/sw-offline-replay.spec.ts",
     "tests/e2e/rate-limit-ux.spec.ts",
   ])
   assert.deepEqual(selection.projects, ["desktop"])
@@ -37,7 +35,6 @@ test("live audit case selection maps exact files, titles, and projects", () => {
     [
       "a message is delivered, edited, and tombstoned in the other authenticated session",
       "a removed member loses detail, history, reactor, attachment, send, and live access",
-      "real service-worker replay",
       "Rate limit UX",
     ]
   )
@@ -45,7 +42,6 @@ test("live audit case selection maps exact files, titles, and projects", () => {
     "aud154-realtime",
     "aud154-enter-sent-confirmation",
     "aud454-membership-revocation",
-    "aud375-service-worker",
     "aud321-rate-limit-ux",
     "aud432-login-lockout",
     "aud432-registration",
@@ -130,7 +126,7 @@ test("audit Playwright config discovers only the closed case map's exact files",
   assert.doesNotMatch(config, /\*\*\/e2e-live|\.\*\.live/u)
 })
 
-test("audit Playwright collection binds the eight cases to exact files and projects", async (t) => {
+test("audit Playwright collection binds the seven cases to exact files and projects", async (t) => {
   const frontendRoot = await realpath(fileURLToPath(new URL("../", import.meta.url)))
   const require = createRequire(import.meta.url)
   const cli = path.join(path.dirname(require.resolve("playwright/package.json")), "cli.js")
@@ -152,14 +148,6 @@ test("audit Playwright collection binds the eight cases to exact files and proje
 
   const expectedRows = {
     desktop: [
-      [
-        "e2e/sw-offline-replay.spec.ts",
-        "an abandoned worker's lease blocks its successor until forced expiry, then the successor drains the row",
-      ],
-      [
-        "e2e/sw-offline-replay.spec.ts",
-        "forwards the cookie proof and deletes a terminal 403 while two active workers contend",
-      ],
       [
         "e2e/rate-limit-ux.spec.ts",
         "a persistent 429 shows a load error and manual retry recovers",
@@ -913,10 +901,7 @@ test("live Playwright collection has a closed source inventory", async (t) => {
     const declarations = new Set()
     const reviewed = new Set()
     const auditCaseSources = new Set()
-    const expectedAuditCaseSources = new Set([
-      "tests/e2e/sw-offline-replay.spec.ts",
-      "tests/e2e/rate-limit-ux.spec.ts",
-    ])
+    const expectedAuditCaseSources = new Set(["tests/e2e/rate-limit-ux.spec.ts"])
     for (const line of inventory[1].trimEnd().split("\n")) {
       const entry = line.match(/^ {4}"(tests\/[^"]+)",$/u)
       requireCollection(entry !== null)

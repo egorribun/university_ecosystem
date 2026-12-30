@@ -1,17 +1,14 @@
 """Unit tests for app/utils/uuid_v7.py.
 
-Tests RFC 9562 UUID v7 generation and timestamp extraction
-without any database or HTTP fixtures — pure unit tests.
+Tests RFC 9562 UUID v7 generation without any database or HTTP fixtures.
 """
 
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 
-import pytest
-
-from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
+from app.utils.uuid_v7 import generate_uuid7
 
 
 class TestGenerateUuid7:
@@ -37,58 +34,16 @@ class TestGenerateUuid7:
         """The leading 48 bits should encode the supplied millisecond timestamp."""
         dt = datetime(2025, 6, 15, 10, 0, 0, tzinfo=UTC)
         result = generate_uuid7(dt)
-        extracted = extract_timestamp_from_uuid_v7(result)
-        # Allow ±1 second tolerance (ms-level rounding differences)
-        assert abs((extracted - dt).total_seconds()) < 1.0
+        assert result.int >> 80 == int(dt.timestamp() * 1000)
 
     def test_uuid_without_explicit_dt_is_close_to_now(self) -> None:
-        before = datetime.now(tz=UTC)
+        before_ms = int(datetime.now(tz=UTC).timestamp() * 1000)
         result = generate_uuid7()
-        after = datetime.now(tz=UTC)
-        extracted = extract_timestamp_from_uuid_v7(result)
-        assert (
-            before - timedelta(seconds=1) <= extracted <= after + timedelta(seconds=1)
-        )
+        after_ms = int(datetime.now(tz=UTC).timestamp() * 1000)
+        assert before_ms - 1000 <= (result.int >> 80) <= after_ms + 1000
 
     def test_str_representation_is_valid_uuid(self) -> None:
         result = generate_uuid7()
         # Should not raise
         parsed = uuid.UUID(str(result))
         assert parsed == result
-
-
-class TestExtractTimestampFromUuidV7:
-    """Tests for extract_timestamp_from_uuid_v7()."""
-
-    def test_accepts_uuid_instance(self) -> None:
-        u = generate_uuid7()
-        ts = extract_timestamp_from_uuid_v7(u)
-        assert isinstance(ts, datetime)
-        assert ts.tzinfo is UTC
-
-    def test_accepts_string_input(self) -> None:
-        u = generate_uuid7()
-        ts = extract_timestamp_from_uuid_v7(str(u))
-        assert isinstance(ts, datetime)
-
-    def test_roundtrip_with_explicit_datetime(self) -> None:
-        dt = datetime(2024, 1, 1, 0, 0, 0, tzinfo=UTC)
-        u = generate_uuid7(dt)
-        extracted = extract_timestamp_from_uuid_v7(u)
-        # Allow ±1 second for ms-level rounding
-        assert abs((extracted - dt).total_seconds()) < 1.0
-
-    def test_raises_for_invalid_string(self) -> None:
-        with pytest.raises(ValueError):
-            extract_timestamp_from_uuid_v7("not-a-uuid")
-
-    def test_returns_utc_timezone(self) -> None:
-        u = generate_uuid7()
-        ts = extract_timestamp_from_uuid_v7(u)
-        assert ts.tzinfo == UTC
-
-    def test_historical_datetime_roundtrip(self) -> None:
-        dt = datetime(2000, 1, 1, 0, 0, 0, tzinfo=UTC)
-        u = generate_uuid7(dt)
-        extracted = extract_timestamp_from_uuid_v7(u)
-        assert abs((extracted - dt).total_seconds()) < 1.0

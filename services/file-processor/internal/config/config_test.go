@@ -136,7 +136,6 @@ func TestLoad_MissingCredentials(t *testing.T) {
 
 func TestLoad_MissingJWTSecretAndRSAPublicKey(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "")
 	_, err := Load()
@@ -168,7 +167,6 @@ func TestValidateConfig_AllowsJWKSOnlyReleaseTrustRoot(t *testing.T) {
 
 func TestLoad_JWKSOnlyIsAcceptedAsRS256TrustRoot(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "https://issuer.example/.well-known/jwks.json")
 
@@ -267,19 +265,8 @@ func TestValidateConfigRejectsUnknownEnvironment(t *testing.T) {
 	assert.EqualError(t, err, "FP_ENVIRONMENT must be one of: development, test, testing, staging, production")
 }
 
-func TestLoad_RSAPublicKeySetOnly(t *testing.T) {
-	t.Setenv("FP_JWT_SECRET", "")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "dummy-rsa-key-pem")
-	cfg, err := Load()
-	assert.NoError(t, err)
-	assert.NotNil(t, cfg)
-	assert.Equal(t, "dummy-rsa-key-pem", cfg.RSAPublicKeyPEM)
-	assert.Empty(t, cfg.JWTSecret)
-}
-
 func TestLoad_RSAPublicKeyFileSetOnly(t *testing.T) {
 	t.Setenv("FP_JWT_SECRET", "")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "/run/secrets/jwt_rs256.pub.pem")
 
 	cfg, err := Load()

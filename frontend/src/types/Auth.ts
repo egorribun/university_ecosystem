@@ -39,7 +39,6 @@ export type AuthContextType = {
   requireMfa: () => Promise<PendingMfaState | null>
   /** Signs this browser out after the server answered that the session has ended. */
   endExpiredSession: () => void
-  resetEtagCache: () => void
 }
 
 export class ChallengeLockedError extends Error {

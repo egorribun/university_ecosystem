@@ -210,7 +210,13 @@ beforeEach(async () => {
   })
 
   mocks.chatApi.getChats.mockResolvedValue({ items: [], has_more: false, next_cursor: null })
-  mocks.chatApi.getChat.mockResolvedValue(null)
+  // Real GET /chats/{id} returns a Chat object; null is reserved by
+  // chatQueryOptions for HTTP 403/404 denials.
+  mocks.chatApi.getChat.mockImplementation(async (chatId: string) => ({
+    id: chatId,
+    participants: [{ id: "current-user-id" }, { id: "peer-a" }],
+    unread_count: 0,
+  }))
   mocks.chatApi.getCurrentChat.mockResolvedValue({
     participants: [{ id: "current-user-id" }, { id: "peer-a" }],
   })
@@ -645,7 +651,7 @@ describe("useMessengerController — branch top-up", () => {
       const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
       await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
       const remove = vi.spyOn(queryClient, "removeQueries")
-      mocks.chatApi.getChat.mockRejectedValue(answer(404))
+      mocks.chatApi.getCurrentChat.mockRejectedValue(answer(404))
 
       act(() => announceRoomRevocation("group-1"))
 
@@ -662,7 +668,7 @@ describe("useMessengerController — branch top-up", () => {
       seedGroup()
       const { result } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
-      mocks.chatApi.getChat.mockImplementation(respond)
+      mocks.chatApi.getCurrentChat.mockImplementation(respond)
 
       await act(async () => announceRoomRevocation("group-1"))
 
@@ -676,7 +682,9 @@ describe("useMessengerController — branch top-up", () => {
       await act(async () => announceRoomRevocation("another-chat"))
 
       // The open chat may still be loading; the other one is never asked about.
-      expect(mocks.chatApi.getChat.mock.calls.map(([id]) => id)).not.toContain("another-chat")
+      expect(mocks.chatApi.getCurrentChat.mock.calls.map(([id]) => id)).not.toContain(
+        "another-chat"
+      )
     })
 
     it("does not act on an answer that arrives after the reader moved on", async () => {
@@ -684,7 +692,7 @@ describe("useMessengerController — branch top-up", () => {
       let fail: (error: unknown) => void = () => {}
       const { result, unmount } = renderHook(() => useMessengerController(), { wrapper })
       await waitFor(() => expect(result.current.selectedChatId).toBe("group-1"))
-      mocks.chatApi.getChat.mockImplementation(
+      mocks.chatApi.getCurrentChat.mockImplementation(
         () =>
           new Promise((_resolve, reject) => {
             fail = reject

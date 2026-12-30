@@ -38,9 +38,7 @@ describe("settings layout primitives", () => {
         </SectionCard>
         <SectionCard data-testid="default-card">default card</SectionCard>
         <SectionTitle data-testid="default-title">Default heading</SectionTitle>
-        <SectionTitle variant="subtitle1" data-testid="subtitle1">
-          Subtitle heading
-        </SectionTitle>
+        <SectionTitle data-testid="subtitle1">Subtitle heading</SectionTitle>
         <SectionSubtitle data-testid="default-subtitle">Default subtitle</SectionSubtitle>
         <SessionItem data-testid="active-session">Active</SessionItem>
         <SessionItem revoked data-testid="revoked-session">
@@ -79,9 +77,7 @@ describe("settings layout primitives", () => {
     render(
       <>
         <SectionSubtitle data-testid="implicit">Implicit body</SectionSubtitle>
-        <SectionSubtitle variant="body2" data-testid="body2">
-          Body two
-        </SectionSubtitle>
+        <SectionSubtitle data-testid="body2">Body two</SectionSubtitle>
       </>
     )
 

@@ -143,7 +143,7 @@ def _template_command(*extra: str, skip_schema_validation: bool = False) -> list
     command = [
         _helm(),
         "template",
-        "revocation-security-contract",
+        "revocation-sec-contract",
         str(CHART),
         "--dependency-update=false",
     ]
@@ -155,7 +155,7 @@ def _template_command(*extra: str, skip_schema_validation: bool = False) -> list
             "university-ecosystem",
             "--values",
             str(VALUES),
-            *_resolved_args("revocation-security-contract"),
+            *_resolved_args("revocation-sec-contract"),
             *extra,
         ]
     )
@@ -228,7 +228,6 @@ def test_values_and_schema_lock_durability_and_metrics_ingress() -> None:
     assert metrics_schema["properties"]["port"] == {"const": 9121}
     assert password_file_image_schema["required"] == [
         "repository",
-        "tag",
         "digest",
         "pullPolicy",
     ]
@@ -644,7 +643,7 @@ def test_revocation_store_render_preserves_durability_and_monitoring_only_metric
         for resource in resources
         if resource.get("kind") == "ConfigMap"
         and resource["metadata"]["name"]
-        == "revocation-security-contract-revocation-redis-master-configuration"
+        == "revocation-sec-contract-revocation-redis-master-configuration"
     )
     network_policy = next(
         resource for resource in resources if resource.get("kind") == "NetworkPolicy"
@@ -652,16 +651,16 @@ def test_revocation_store_render_preserves_durability_and_monitoring_only_metric
 
     assert (
         statefulset["metadata"]["name"]
-        == "revocation-security-contract-revocation-redis-master"
+        == "revocation-sec-contract-revocation-redis-master"
     )
     legacy_selector = {
-        "app.kubernetes.io/instance": "revocation-security-contract",
+        "app.kubernetes.io/instance": "revocation-sec-contract",
         "app.kubernetes.io/name": "revocation-redis",
         "app.kubernetes.io/component": "master",
     }
     assert statefulset["spec"]["selector"]["matchLabels"] == legacy_selector
     assert statefulset["spec"]["serviceName"] == (
-        "revocation-security-contract-revocation-redis-headless"
+        "revocation-sec-contract-revocation-redis-headless"
     )
     assert statefulset["spec"]["persistentVolumeClaimRetentionPolicy"] == {
         "whenDeleted": "Retain",
@@ -675,7 +674,7 @@ def test_revocation_store_render_preserves_durability_and_monitoring_only_metric
         if "podSelector" in source
     ]
     assert {
-        "revocation-security-contract-revocation-redis-client": "true"
+        "revocation-sec-contract-revocation-redis-client": "true"
     } in client_selectors
     claim_template = statefulset["spec"]["volumeClaimTemplates"][0]
     assert claim_template["apiVersion"] == "v1"
@@ -692,7 +691,7 @@ def test_revocation_store_render_preserves_durability_and_monitoring_only_metric
         for resource in resources
         if resource.get("kind") == "Service"
         and resource["metadata"]["name"]
-        == "revocation-security-contract-revocation-redis-master"
+        == "revocation-sec-contract-revocation-redis-master"
     )
     assert master_service["spec"]["selector"] == legacy_selector
     pdb = next(
@@ -700,7 +699,7 @@ def test_revocation_store_render_preserves_durability_and_monitoring_only_metric
         for resource in resources
         if resource.get("kind") == "PodDisruptionBudget"
         and resource["metadata"]["name"]
-        == "revocation-security-contract-revocation-redis-master"
+        == "revocation-sec-contract-revocation-redis-master"
     )
     assert pdb["spec"]["selector"]["matchLabels"] == legacy_selector
     assert (
@@ -791,10 +790,10 @@ def test_deployment_contract_validates_when_rendered_alone(
     contract = resources[0]
     assert contract["kind"] == "ConfigMap"
     assert contract["metadata"]["name"] == (
-        "revocation-security-contract-deployment-contract"
+        "revocation-sec-contract-deployment-contract"
     )
     assert contract["data"]["master-service-host"] == (
-        "revocation-security-contract-revocation-redis-master"
+        "revocation-sec-contract-revocation-redis-master"
     )
 
     # The valid schema permits another full name; the chart helper rejects it.
@@ -865,12 +864,12 @@ def test_revocation_validation_helper_is_empty_on_success(
         (
             "redis-serviceaccount.yaml",
             "ServiceAccount",
-            "revocation-security-contract-revocation-redis-master",
+            "revocation-sec-contract-revocation-redis-master",
         ),
         (
             "redis-networkpolicy.yaml",
             "NetworkPolicy",
-            "revocation-security-contract-revocation-redis",
+            "revocation-sec-contract-revocation-redis",
         ),
     ),
 )
@@ -889,12 +888,12 @@ def test_revocation_resource_alone_renders_and_validates(
     assert resource["kind"] == kind
     assert resource["metadata"]["name"] == name
     assert resource["metadata"]["labels"] == {
-        "app.kubernetes.io/instance": "revocation-security-contract",
+        "app.kubernetes.io/instance": "revocation-sec-contract",
         "app.kubernetes.io/managed-by": "Helm",
         "app.kubernetes.io/name": "revocation-redis",
         "app.kubernetes.io/version": "7.4.11",
         "helm.sh/chart": "revocation-store-0.2.0",
-        "university-ecosystem.io/revocation-store-for": "revocation-security-contract",
+        "university-ecosystem.io/revocation-store-for": "revocation-sec-contract",
     }
     if kind == "ServiceAccount":
         assert resource["automountServiceAccountToken"] is False
@@ -982,3 +981,124 @@ def test_revocation_store_propagates_global_image_pull_secrets(
     assert pod_spec.get("imagePullSecrets", []) == expected
     if not expected:
         assert "imagePullSecrets" not in pod_spec
+
+
+def _release_template_command(
+    release_name: str, *extra: str, skip_schema_validation: bool = False
+) -> list[str]:
+    command = [
+        _helm(),
+        "template",
+        release_name,
+        str(CHART),
+        "--dependency-update=false",
+    ]
+    if skip_schema_validation:
+        command.append("--skip-schema-validation")
+    command.extend(
+        [
+            "--namespace",
+            "university-ecosystem",
+            "--values",
+            str(VALUES),
+            *_resolved_args(release_name),
+            *extra,
+        ]
+    )
+    return command
+
+
+def test_revocation_store_omits_unused_password_file_init_image_tag(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    values = yaml.safe_load((CHART / "values.yaml").read_text(encoding="utf-8"))
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+
+    init_image_values = values["redis"]["metrics"]["passwordFileInitImage"]
+    assert "tag" not in init_image_values
+
+    init_image_schema = schema["properties"]["redis"]["properties"]["metrics"][
+        "properties"
+    ]["passwordFileInitImage"]
+    assert "tag" not in init_image_schema["required"]
+    assert "tag" not in init_image_schema["properties"]
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command(
+            "rel", "--set-string", "redis.metrics.passwordFileInitImage.tag=unused"
+        ),
+    )
+    with pytest.raises(subprocess.CalledProcessError) as caught:
+        _render()
+    assert caught.value.returncode != 0
+
+
+def test_revocation_store_override_limits_keep_all_rendered_names_within_k8s_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+    assert schema["properties"]["applicationReleaseName"]["maxLength"] == 25
+    assert (
+        schema["properties"]["redis"]["properties"]["fullnameOverride"]["maxLength"]
+        == 42
+    )
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command("a" * 25),
+    )
+    resources = _render()
+    assert resources
+    for resource in resources:
+        assert len(resource["metadata"]["name"]) <= 63
+    config_map = next(
+        resource
+        for resource in resources
+        if resource.get("kind") == "ConfigMap"
+        and resource["metadata"]["name"].endswith("-master-configuration")
+    )
+    assert len(config_map["metadata"]["name"]) == 63
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command("a" * 26),
+    )
+    with pytest.raises(subprocess.CalledProcessError) as over_release:
+        _render()
+    assert over_release.value.returncode != 0
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command(
+            "rel", "--set-string", f"redis.fullnameOverride={'a' * 43}"
+        ),
+    )
+    with pytest.raises(subprocess.CalledProcessError) as over_fullname:
+        _render()
+    assert over_fullname.value.returncode != 0
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command("a" * 26, skip_schema_validation=True),
+    )
+    with pytest.raises(subprocess.CalledProcessError) as over_release_no_schema:
+        _render()
+    assert over_release_no_schema.value.returncode != 0
+
+
+def test_deploy_script_release_name_limit_matches_the_chart() -> None:
+    schema = json.loads(
+        (ROOT / "charts" / "revocation-store" / "values.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    limit = schema["properties"]["applicationReleaseName"]["maxLength"]
+    script = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+
+    assert f'"${{#HELM_RELEASE_NAME}}" -gt {limit} ]]' in script

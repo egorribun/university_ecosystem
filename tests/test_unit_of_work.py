@@ -9,7 +9,6 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
-from app.repositories.notification_repository import NotificationRepository
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
 from app.repositories.story_repository import StoryRepository
 from app.repositories.unit_of_work import UnitOfWork, uow_from_session
@@ -35,7 +34,6 @@ async def test_uow_aenter_aexit():
         assert uow._session == mock_session
         assert isinstance(uow.users, UserRepository)
         assert isinstance(uow.events, EventRepository)
-        assert isinstance(uow.notifications, NotificationRepository)
         assert isinstance(uow.news, NewsRepository)
         assert isinstance(uow.stories, StoryRepository)
         assert isinstance(uow.sessions, ActiveSessionRepository)
@@ -47,7 +45,6 @@ async def test_uow_aenter_aexit():
         # Verify all repositories use the same session
         assert uow.users.db == mock_session
         assert uow.events.db == mock_session
-        assert uow.notifications.db == mock_session
         assert uow.news.db == mock_session
         assert uow.stories.db == mock_session
         assert uow.sessions.db == mock_session

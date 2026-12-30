@@ -28,8 +28,13 @@ const mocks = vi.hoisted(() => ({
   getStories: vi.fn(),
   createStory: vi.fn(),
   updateStory: vi.fn(),
+  fetchCampusTimezone: vi.fn(),
   // A stable translator, as react-i18next provides: the list request depends on it.
   t: (key: string) => key,
+}))
+
+vi.mock("@/api/hooks/campusConfig", () => ({
+  fetchCampusTimezone: mocks.fetchCampusTimezone,
 }))
 
 vi.mock("react-i18next", () => ({
@@ -185,6 +190,8 @@ beforeEach(() => {
   browser = mockBrowserTimeZone(BROWSER_ZONE)
 
   mocks.stories = []
+  mocks.fetchCampusTimezone.mockReset()
+  mocks.fetchCampusTimezone.mockResolvedValue(null)
   mocks.getStories.mockImplementation(async () => ({ data: mocks.stories }))
   mocks.createStory.mockImplementation(async (payload: StoryPayload) => {
     mocks.stories = [storyAt(payload.published_at, payload.expires_at)]
@@ -291,5 +298,286 @@ describe("StoriesAdmin campus wall times", () => {
     const card = await screen.findByRole("article")
     expect(within(card).getByLabelText("stories:form.publishedAt")).toHaveValue(WALL_PUBLISHED)
     expect(within(card).getByText(PUBLISHED_TEXT)).toBeInTheDocument()
+  })
+
+  it("submits a story timer edit in the zone active when it was typed even after the campus zone arrives", async () => {
+    browser.restore()
+    browser = mockBrowserTimeZone("America/New_York")
+    let resolveZone!: (value: string | null) => void
+    mocks.fetchCampusTimezone.mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        resolveZone = resolve
+      })
+    )
+    mocks.stories = [storyAt("2026-08-01T10:00:00.000Z", "2026-08-02T10:00:00.000Z")]
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CampusTimezoneProvider timeZone={null}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      </QueryClientProvider>
+    )
+
+    const card = await screen.findByRole("article")
+    const publishedInput = within(card).getByLabelText("stories:form.publishedAt")
+    const expiresInput = within(card).getByLabelText("stories:form.expiresAt")
+    expect(expiresInput).toHaveValue("2026-08-02T06:00")
+
+    fireEvent.change(publishedInput, { target: { value: "2026-08-01T07:00" } })
+
+    await act(async () => {
+      resolveZone("Europe/Moscow")
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(expiresInput).toHaveValue("2026-08-02T13:00"))
+    await waitFor(() => expect(publishedInput).toHaveValue("2026-08-01T14:00"))
+
+    fireEvent.click(within(card).getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() =>
+      expect(mocks.updateStory).toHaveBeenCalledWith("story-night", {
+        published_at: "2026-08-01T11:00:00.000Z",
+        expires_at: "2026-08-02T10:00:00.000Z",
+      })
+    )
+  })
+
+  it("submits a new story publish time in the zone active when it was typed even after the campus zone arrives", async () => {
+    browser.restore()
+    browser = mockBrowserTimeZone("America/New_York")
+    let resolveZone!: (value: string | null) => void
+    mocks.fetchCampusTimezone.mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        resolveZone = resolve
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CampusTimezoneProvider timeZone={null}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      </QueryClientProvider>
+    )
+
+    await screen.findByText("stories:list.empty")
+    const publishedInput = screen.getByLabelText("stories:form.publishedAt")
+    const expiresInput = screen.getByLabelText("stories:form.expiresAt")
+    expect(expiresInput).toHaveValue("2026-12-02T18:50")
+
+    fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+      target: { value: "Ночная сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "Текст сторис" },
+    })
+    fireEvent.change(publishedInput, {
+      target: { value: "2026-08-01T07:00" },
+    })
+
+    await act(async () => {
+      resolveZone("Europe/Moscow")
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(expiresInput).toHaveValue("2026-12-03T02:50"))
+    await waitFor(() => expect(publishedInput).toHaveValue("2026-08-01T14:00"))
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+    await waitFor(() =>
+      expect(mocks.createStory).toHaveBeenCalledWith(
+        expect.objectContaining({
+          published_at: "2026-08-01T11:00:00.000Z",
+          expires_at: "2026-12-02T23:50:00.000Z",
+        })
+      )
+    )
+  })
+
+  it("rejects an empty expiry after a zone transition without submitting", async () => {
+    browser.restore()
+    browser = mockBrowserTimeZone("America/New_York")
+    let resolveZone!: (value: string | null) => void
+    mocks.fetchCampusTimezone.mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        resolveZone = resolve
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CampusTimezoneProvider timeZone={null}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      </QueryClientProvider>
+    )
+
+    await screen.findByText("stories:list.empty")
+    const expiresInput = screen.getByLabelText("stories:form.expiresAt")
+    expect(expiresInput).toHaveValue("2026-12-02T18:50")
+
+    fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+      target: { value: "Ночная сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "Текст сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+      target: { value: "2026-08-01T07:00" },
+    })
+
+    await act(async () => {
+      resolveZone("Europe/Moscow")
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(expiresInput).toHaveValue("2026-12-03T02:50"))
+
+    fireEvent.change(expiresInput, { target: { value: "" } })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+    expect(screen.getByRole("alert")).toHaveTextContent("stories:errors.invalidDate")
+    expect(mocks.createStory).not.toHaveBeenCalled()
+  })
+
+  it("rejects an expiry that is earlier in UTC when publish and expiry were typed in different zones", async () => {
+    browser.restore()
+    browser = mockBrowserTimeZone("America/New_York")
+    let resolveZone!: (value: string | null) => void
+    mocks.fetchCampusTimezone.mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        resolveZone = resolve
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CampusTimezoneProvider timeZone={null}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      </QueryClientProvider>
+    )
+
+    await screen.findByText("stories:list.empty")
+    const expiresInput = screen.getByLabelText("stories:form.expiresAt")
+    expect(expiresInput).toHaveValue("2026-12-02T18:50")
+
+    fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+      target: { value: "Ночная сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "Текст сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+      target: { value: "2026-08-01T07:00" },
+    })
+
+    await act(async () => {
+      resolveZone("Europe/Moscow")
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(expiresInput).toHaveValue("2026-12-03T02:50"))
+
+    fireEvent.change(expiresInput, { target: { value: "2026-08-01T13:30" } })
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+    expect(screen.getByRole("alert")).toHaveTextContent("stories:errors.expirationAfterPublish")
+    expect(mocks.createStory).not.toHaveBeenCalled()
+  })
+
+  it("keeps a rejected spring-forward gap invalid even after a different campus zone arrives", async () => {
+    browser.restore()
+    browser = mockBrowserTimeZone("America/New_York")
+    let resolveZone!: (value: string | null) => void
+    mocks.fetchCampusTimezone.mockReturnValueOnce(
+      new Promise<string | null>((resolve) => {
+        resolveZone = resolve
+      })
+    )
+
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={queryClient}>
+        <CampusTimezoneProvider timeZone={null}>
+          <StoriesAdmin />
+        </CampusTimezoneProvider>
+      </QueryClientProvider>
+    )
+
+    await screen.findByText("stories:list.empty")
+    const expiresInput = screen.getByLabelText("stories:form.expiresAt")
+    expect(expiresInput).toHaveValue("2026-12-02T18:50")
+
+    fireEvent.change(screen.getByLabelText("stories:form.titleRu"), {
+      target: { value: "Ночная сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.shortTextRu"), {
+      target: { value: "Текст сторис" },
+    })
+    fireEvent.change(screen.getByLabelText("stories:form.publishedAt"), {
+      target: { value: "2026-03-08T02:30" },
+    })
+
+    await act(async () => {
+      resolveZone("Europe/Moscow")
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(expiresInput).toHaveValue("2026-12-03T02:50"))
+
+    fireEvent.click(screen.getByRole("button", { name: "common:buttons.submit" }))
+
+    expect(screen.getByRole("alert")).toHaveTextContent("stories:errors.invalidDate")
+    expect(mocks.createStory).not.toHaveBeenCalled()
+  })
+
+  it("preserves a story's original autumn DST fold published_at when restored after editing", async () => {
+    mocks.updateStory.mockReset().mockResolvedValue(undefined)
+    mocks.stories = [storyAt("2026-11-01T05:30:00.000Z", "2026-11-01T08:00:00.000Z")]
+    renderPage("America/New_York")
+
+    const card = await screen.findByRole("article")
+    const publishedInput = within(card).getByLabelText("stories:form.publishedAt")
+    const expiresInput = within(card).getByLabelText("stories:form.expiresAt")
+    expect(publishedInput).toHaveValue("2026-11-01T01:30")
+    expect(expiresInput).toHaveValue("2026-11-01T03:00")
+
+    fireEvent.change(publishedInput, { target: { value: "2026-11-01T02:00" } })
+    fireEvent.change(publishedInput, { target: { value: "2026-11-01T01:30" } })
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T04:00" } })
+    fireEvent.click(within(card).getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+    expect(mocks.updateStory).toHaveBeenCalledWith("story-night", {
+      published_at: "2026-11-01T05:30:00.000Z",
+      expires_at: "2026-11-01T09:00:00.000Z",
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+  })
+
+  it("preserves a story's original autumn DST fold expires_at when restored after editing", async () => {
+    mocks.updateStory.mockReset().mockResolvedValue(undefined)
+    mocks.stories = [storyAt("2026-11-01T04:00:00.000Z", "2026-11-01T05:30:00.000Z")]
+    renderPage("America/New_York")
+
+    const card = await screen.findByRole("article")
+    const publishedInput = within(card).getByLabelText("stories:form.publishedAt")
+    const expiresInput = within(card).getByLabelText("stories:form.expiresAt")
+    expect(publishedInput).toHaveValue("2026-11-01T00:00")
+    expect(expiresInput).toHaveValue("2026-11-01T01:30")
+
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T02:00" } })
+    fireEvent.change(expiresInput, { target: { value: "2026-11-01T01:30" } })
+    fireEvent.click(within(card).getByRole("button", { name: "stories:list.actions.updateTimer" }))
+
+    await waitFor(() => expect(mocks.updateStory).toHaveBeenCalledOnce())
+    expect(mocks.updateStory).toHaveBeenCalledWith("story-night", {
+      published_at: "2026-11-01T04:00:00.000Z",
+      expires_at: "2026-11-01T05:30:00.000Z",
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
   })
 })

@@ -13,8 +13,10 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import (
     InMemorySpanExporter,
 )
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
+from app.models import User, UserProfile
 from app.models.chat import (
     Attachment,
     Chat,
@@ -280,8 +282,6 @@ async def test_a_message_and_its_reaction_are_addressed_by_every_key(
         )
     ).all()
     assert {tuple(row) for row in left} == set(keys[1:])
-    users = await repo.get_users_by_ids([me.id, peer.id])
-    assert {user.id for user in users} == {me.id, peer.id}
 
 
 @pytest.mark.asyncio
@@ -486,7 +486,7 @@ async def test_a_write_reports_the_rows_it_changed(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("rowcount", "affected"), [(-1, 0), (0, 0), (2, 2)])
+@pytest.mark.parametrize(("rowcount", "affected"), [(-1, 0), (None, 0), (0, 0), (2, 2)])
 async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
     session = MagicMock()
     session.execute = AsyncMock(return_value=MagicMock(rowcount=rowcount))
@@ -496,6 +496,8 @@ async def test_bulk_writes_never_report_a_negative_count(rowcount, affected):
     assert await repo.delete_messages([uuid.uuid4()]) == affected
     _, read = await repo.mark_messages_read(uuid.uuid4(), uuid.uuid4())
     assert read == affected
+    assert await repo.remove_reaction(uuid.uuid4(), uuid.uuid4(), "👍") == affected
+    assert await repo.remove_participant(uuid.uuid4(), uuid.uuid4()) == affected
 
 
 @pytest.mark.asyncio
@@ -593,6 +595,14 @@ async def test_group_read_counts_from_this_members_mark_in_this_chat(
         (chat.id, peer.id): _BASE,
         (other_chat.id, me.id): _BASE,
     }
+    group_flags = (
+        await db_session.execute(
+            select(Message.read_status, Message.read_at).where(
+                Message.chat_id == chat.id
+            )
+        )
+    ).all()
+    assert all(row.read_status is False and row.read_at is None for row in group_flags)
 
 
 @pytest.mark.asyncio
@@ -631,6 +641,8 @@ async def test_the_presence_audience_holds_only_people_sharing_a_chat(
     [
         ("get_send_receipt", ("chat", "user", "digest")),
         ("get_chats_for_user", ("user", None, 5)),
+        ("mark_messages_read", ("chat", "user", "dm")),
+        ("create_send_receipt", ("chat", "user", "digest", "msg")),
     ],
 )
 async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
@@ -639,11 +651,13 @@ async def test_a_postgresql_read_is_bound_to_the_asking_user(method, arguments):
     session.get_bind = MagicMock()
     session.get_bind.return_value.dialect.name = "postgresql"
     session.in_transaction = MagicMock(return_value=True)
-    empty = MagicMock()
+    session.add = MagicMock()
+    session.scalar = AsyncMock(return_value=_BASE)
+    empty = MagicMock(rowcount=0)
     empty.all.return_value = []
     empty.one_or_none.return_value = None
     session.execute = AsyncMock(return_value=empty)
-    values = {"chat": chat_id, "user": user_id, "digest": "d"}
+    values = {"chat": chat_id, "user": user_id, "digest": "d", "msg": uuid.uuid4()}
 
     await getattr(ChatRepository(session), method)(
         *(
@@ -677,3 +691,51 @@ async def test_a_deleted_message_is_not_unread_and_still_dates_its_chat(
     ]
     assert await repo.get_unread_count(direct.id, me.id) == 0
     assert await repo.get_unread_count(group.id, me.id, "group") == 0
+
+
+@pytest.mark.asyncio
+async def test_member_lookups_leave_out_only_erased_accounts(
+    db_session, user_factory, repo
+):
+    with_profile = await user_factory(full_name="Active Member")
+    without_profile = await user_factory()
+    deactivated = await user_factory()
+    erased = await user_factory()
+
+    await db_session.execute(
+        delete(UserProfile).where(UserProfile.user_id == without_profile.id)
+    )
+    await db_session.execute(
+        update(User).where(User.id == deactivated.id).values(is_active=False)
+    )
+    await db_session.execute(
+        update(User)
+        .where(User.id == erased.id)
+        .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+    )
+    await db_session.commit()
+
+    found_with_profile = await repo.get_user_not_erased(with_profile.id)
+    found_without_profile = await repo.get_user_not_erased(without_profile.id)
+    found_deactivated = await repo.get_user_not_erased(deactivated.id)
+    found_erased = await repo.get_user_not_erased(erased.id)
+    found_missing = await repo.get_user_not_erased(uuid.uuid4())
+
+    assert found_with_profile is not None
+    assert found_with_profile.id == with_profile.id
+    assert found_without_profile is not None
+    assert found_without_profile.id == without_profile.id
+    assert found_deactivated is not None
+    assert found_deactivated.id == deactivated.id
+    assert found_erased is None
+    assert found_missing is None
+
+    found = await repo.get_users_not_erased(
+        [with_profile.id, without_profile.id, deactivated.id, erased.id]
+    )
+    assert {user.id for user in found} == {
+        with_profile.id,
+        without_profile.id,
+        deactivated.id,
+    }
+    assert await repo.get_users_not_erased([]) == []

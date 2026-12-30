@@ -918,8 +918,6 @@ _COMPOSE_ROOTS = (
 _COMPOSE_SERVICES = (
     "backend",
     "caddy",
-    "flagd",
-    "flagd-healthprobe",
     "frontend",
     "gateway",
     "mailpit",

@@ -20,7 +20,7 @@ on:
         description: "Minimum Go test coverage percentage"
         required: false
         type: number
-        default: 80
+        default: 100
       coverage-component:
         description: "Canonical quality-contract component for this report"
         required: true
@@ -351,12 +351,12 @@ jobs:
 
       - name: Initialize mutation diagnostic evidence
         env:
-          BASE_REF_NAME: ${{ github.event.pull_request.base.ref || 'main' }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          BASE_REF_NAME: main
+          BASE_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           SERVICE_DIRECTORY: ${{ inputs.service-directory }}
           TESTED_MERGE_SHA: ${{ github.sha }}
-          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          SOURCE_HEAD_SHA: ${{ github.sha }}
           RUN_ID: ${{ github.run_id }}
           RUN_ATTEMPT: ${{ github.run_attempt }}
           WORKFLOW_REPOSITORY: ${{ github.repository }}
@@ -491,8 +491,8 @@ jobs:
         id: go-mutation
         shell: bash
         env:
-          BASE_REF_NAME: ${{ github.event.pull_request.base.ref || 'main' }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          BASE_REF_NAME: main
+          BASE_SHA: ${{ github.sha }}
           EVENT_NAME: ${{ github.event_name }}
           SERVICE_DIRECTORY: ${{ inputs.service-directory }}
           TESTED_MERGE_SHA: ${{ github.sha }}
@@ -665,15 +665,10 @@ jobs:
           }
           trap on_exit EXIT
 
-          if [ "$EVENT_NAME" = "pull_request" ]; then
-            git fetch origin "$BASE_REF_NAME" --depth=1
-            BASE_REF="origin/$BASE_REF_NAME"
-          else
-            git fetch origin main --depth=1
-            BASE_REF="HEAD~1"
-            if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
-              BASE_REF="origin/main"
-            fi
+          git fetch origin main --depth=1
+          BASE_REF="HEAD~1"
+          if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
+            BASE_REF="origin/main"
           fi
           if ! git rev-parse --verify "${BASE_REF}^{commit}" >/dev/null 2>&1; then
             fail_diagnostic "Unable to resolve mutation diagnostic base revision '$BASE_REF'."
@@ -834,9 +829,9 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           SERVICE_DIRECTORY: ${{ inputs.service-directory }}
           TESTED_MERGE_SHA: ${{ github.sha }}
-          SOURCE_HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-          BASE_REF_NAME: ${{ github.event.pull_request.base.ref || 'main' }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.sha }}
+          SOURCE_HEAD_SHA: ${{ github.sha }}
+          BASE_REF_NAME: main
+          BASE_SHA: ${{ github.sha }}
           WORKFLOW_REPOSITORY: ${{ github.repository }}
           WORKFLOW_REF: ${{ github.workflow_ref }}
           WORKFLOW_SHA: ${{ github.workflow_sha }}

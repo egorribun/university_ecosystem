@@ -6,12 +6,10 @@ import { Route as AdminRoute } from "../_admin"
 import { Route as AuthRoute } from "../_auth"
 import { Route as PublicRoute } from "../_public"
 import { Route as AdminAuditRoute } from "../_admin/admin.audit"
-import { Route as AdminFeatureFlagsRoute } from "../_admin/admin.feature-flags"
 import { Route as AdminNotificationsRoute } from "../_admin/admin.notifications"
 import { Route as AdminStoriesRoute } from "../_admin/admin.stories"
 import { Route as AdminUsersRoute } from "../_admin/admin.users"
 import { Route as DashboardRoute } from "../_auth/dashboard"
-import { Route as MessengerChatRoute } from "../_auth/messenger.$chatId"
 import { Route as MessengerRoute } from "../_auth/messenger"
 import { Route as NewsDetailRoute } from "../_auth/news.$id"
 import { Route as ProfileRoute } from "../_auth/profile"
@@ -62,9 +60,6 @@ vi.mock("@tanstack/react-router", async (importOriginal) => {
 })
 
 vi.mock("@/pages/AdminAudit", () => ({ default: () => <div data-testid="route-admin-audit" /> }))
-vi.mock("@/pages/AdminFeatureFlags", () => ({
-  default: () => <div data-testid="route-admin-feature-flags" />,
-}))
 vi.mock("@/pages/AdminNotifications", () => ({
   default: () => <div data-testid="route-admin-notifications" />,
 }))
@@ -88,12 +83,6 @@ type IndexBeforeLoadArgs = NonNullable<
 >
 
 describe("Routes layouts and boilerplate", () => {
-  it("IndexRoute redirect is defined and throws redirect", () => {
-    const beforeLoad = IndexRoute.options.beforeLoad
-    expect(beforeLoad).toBeDefined()
-    expect(() => beforeLoad!({} as any)).toThrow()
-  })
-
   it("IndexRoute sends visitors of the site root to the dashboard", () => {
     const beforeLoad = IndexRoute.options.beforeLoad
     if (!beforeLoad) throw new Error("index route has no beforeLoad")
@@ -106,21 +95,6 @@ describe("Routes layouts and boilerplate", () => {
 
     expect(isRedirect(thrown)).toBe(true)
     expect((thrown as { options: { to?: string } }).options.to).toBe("/dashboard")
-  })
-
-  it("AdminRoute, AuthRoute, PublicRoute beforeLoad coverage", () => {
-    const adminBefore = AdminRoute.options.beforeLoad
-    expect(adminBefore).toBeDefined()
-    // Returns undefined or throws redirect. Let's just invoke.
-    adminBefore!({ context: { auth: { user: { role: "admin" } } } } as any)
-
-    const authBefore = AuthRoute.options.beforeLoad
-    expect(authBefore).toBeDefined()
-    authBefore!({ context: { auth: { user: { role: "student" } } } } as any)
-
-    const publicBefore = PublicRoute.options.beforeLoad
-    expect(publicBefore).toBeDefined()
-    publicBefore!({ context: { auth: { user: null } } } as any)
   })
 
   it("ActivityRoute and MapRoute validateSearch coverage", () => {
@@ -193,23 +167,20 @@ describe("Routes layouts and boilerplate", () => {
     view.unmount()
   })
 
-  it("renders Audit, FeatureFlags, Notifications, Stories, Users route components", async () => {
+  it("renders Audit, Notifications, Stories, Users route components", async () => {
     const AuditComp = AdminAuditRoute.options.component as any
-    const FFComp = AdminFeatureFlagsRoute.options.component as any
     const NotifComp = AdminNotificationsRoute.options.component as any
     const UsersComp = AdminUsersRoute.options.component as any
     const StoriesComp = AdminStoriesRoute.options.component as ComponentType
 
     const views = [
       render(<AuditComp />),
-      render(<FFComp />),
       render(<NotifComp />),
       render(<UsersComp />),
       render(<StoriesComp />),
     ]
     await waitFor(() => {
       expect(screen.getByTestId("route-admin-audit")).toBeInTheDocument()
-      expect(screen.getByTestId("route-admin-feature-flags")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-notifications")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-users")).toBeInTheDocument()
       expect(screen.getByTestId("route-admin-stories")).toBeInTheDocument()
@@ -224,7 +195,6 @@ describe("Routes layouts and boilerplate", () => {
     const eventsParamsSpy = vi
       .spyOn(EventsDetailRoute, "useParams")
       .mockReturnValue({ id: "1" } as ReturnType<typeof EventsDetailRoute.useParams>)
-    const MessengerChatComp = MessengerChatRoute.options.component as any
     const MessengerComp = MessengerRoute.options.component as any
     const NewsDetailComp = NewsDetailRoute.options.component as any
     const ActivityComp = ActivityRoute.options.component as any
@@ -237,7 +207,6 @@ describe("Routes layouts and boilerplate", () => {
 
     try {
       const views = [
-        render(<MessengerChatComp />),
         render(<MessengerComp />),
         render(<NewsDetailComp />),
         render(<ActivityComp />),
@@ -250,7 +219,7 @@ describe("Routes layouts and boilerplate", () => {
       ]
       try {
         await waitFor(() => {
-          expect(screen.getAllByTestId("route-messenger")).toHaveLength(2)
+          expect(screen.getAllByTestId("route-messenger")).toHaveLength(1)
           expect(screen.getByTestId("route-news-detail")).toBeInTheDocument()
           expect(screen.getByTestId("route-activity")).toBeInTheDocument()
           expect(screen.getByTestId("route-event-detail")).toBeInTheDocument()

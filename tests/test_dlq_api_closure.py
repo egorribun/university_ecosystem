@@ -21,7 +21,7 @@ async def test_trigger_dlq_replay_can_run_database_target_only():
 
     with (
         patch.object(dlq, "DeadLetterQueue", return_value=db_dlq),
-        patch.object(dlq, "get_circuit_breaker", return_value=circuit_breaker),
+        patch.object(dlq, "get_dlq_circuit_breaker", return_value=circuit_breaker),
     ):
         response = await call_injected(
             dlq.trigger_dlq_replay,

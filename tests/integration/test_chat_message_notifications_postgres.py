@@ -108,13 +108,13 @@ async def _announce(
             chat_notifications, "build_presence_map", new=AsyncMock(return_value={})
         ),
         patch.object(chat_notifications, "serialize_message", return_value={}),
-        patch.object(
-            chat_notifications.ws_manager, "broadcast_to_chat", new=AsyncMock()
-        ),
     ):
-        await chat_notifications.ChatNotificationService(db_session).notify_new_message(
+        frame = await chat_notifications.ChatNotificationService(
+            db_session
+        ).prepare_new_message_notifications(
             message, members, sender_dto, replied=replied
         )
+    assert frame == {"type": "new_message", "chat_id": str(chat_id), "message": {}}
     await db_session.commit()
 
 
@@ -161,7 +161,6 @@ async def test_soft_delete_removes_every_recipient_entry_of_this_tenant_only(
                 type="event.reminder",
                 url=f"/messenger/{chat_id}",
                 dedupe_key=chat_message_dedupe_key(first_id),
-                _allow_system_managed_assignment=True,
             )
         )
         await db_session.commit()
@@ -174,7 +173,6 @@ async def test_soft_delete_removes_every_recipient_entry_of_this_tenant_only(
                 type="chat.message",
                 url=f"/messenger/{chat_id}",
                 dedupe_key=chat_message_dedupe_key(first_id),
-                _allow_system_managed_assignment=True,
             )
         )
         await db_session.commit()
@@ -251,12 +249,9 @@ async def test_moderator_clear_and_delete_remove_the_chats_entries_only(
         await _bulk_entries(db_session, elsewhere_id, peer_id)
         # A different kind of entry that links to this chat and shares a key.
         await _bulk_entries(db_session, chat_id, peer_id, kind="event.reminder")
-        for target in (
-            "app.services.chat.command_service.invalidate_chat_participants_cache",
-            "app.services.chat.command_service.invalidate_presence_audience_cache",
-            "app.services.ws_hub_client.invalidate_ws_hub_cache",
-        ):
-            monkeypatch.setattr(target, AsyncMock())
+        monkeypatch.setattr(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
+        )
         await db_session.refresh(admin)
 
         service = ChatMaintenanceService(

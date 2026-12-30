@@ -207,6 +207,63 @@ describe("useEventsKeyboardNav", () => {
     expect(result.current.activeIndex).toBe(-1)
   })
 
+  it("ignores keydown when target is inside a [role='alertdialog']", () => {
+    const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+
+    const alertDialog = document.createElement("div")
+    alertDialog.setAttribute("role", "alertdialog")
+    const child = document.createElement("button")
+    child.type = "button"
+    child.textContent = "Cancel"
+    alertDialog.appendChild(child)
+    document.body.appendChild(alertDialog)
+
+    const event = dispatchKey("j", child)
+
+    expect(event.defaultPrevented).toBe(false)
+    expect(result.current.activeIndex).toBe(-1)
+  })
+
+  it.each(["alertdialog", "dialog"] as const)(
+    "does not move, scroll, or navigate from inside a %s when a card is active",
+    (kind) => {
+      const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
+      const first = document.createElement("div")
+      const second = document.createElement("div")
+      const scrollSpy = vi.fn()
+      first.scrollIntoView = scrollSpy
+      second.scrollIntoView = scrollSpy
+
+      act(() => {
+        result.current.registerRef(0, first)
+        result.current.registerRef(1, second)
+      })
+
+      dispatchKey("j")
+      expect(result.current.activeIndex).toBe(0)
+      scrollSpy.mockClear()
+
+      const container = document.createElement(kind === "dialog" ? "dialog" : "div")
+      if (kind === "dialog") {
+        container.setAttribute("open", "")
+      } else {
+        container.setAttribute("role", "alertdialog")
+      }
+      const child = document.createElement("span")
+      container.appendChild(child)
+      document.body.appendChild(container)
+
+      for (const key of ["j", "k", "Enter"]) {
+        const event = dispatchKey(key, child)
+        expect(event.defaultPrevented).toBe(false)
+        expect(result.current.activeIndex).toBe(0)
+      }
+
+      expect(scrollSpy).not.toHaveBeenCalled()
+      expect(mockNavigateFn).not.toHaveBeenCalled()
+    }
+  )
+
   it("ignores keydown when target is contenteditable (line 41)", () => {
     const { result } = renderHook(() => useEventsKeyboardNav(ITEMS))
 

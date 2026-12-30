@@ -149,12 +149,7 @@
   --animate-msg-typing: msg-typing var(--motion-duration-typing, 1.4s) ease-in-out infinite;
 
   /* Easing */
-  --ease-back-out: var(--ease-back-out);
   --ease-premium: var(--ease-premium);
-
-  /* Dashboard Specialized Gradients & Effects */
-
-  /* Dashboard Specialized Gradients & Effects are automatically discovered if they follow --dash-* pattern */
 }
 
 /* Map runtime motion tokens to Tailwind's named duration utility namespace. */

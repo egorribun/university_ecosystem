@@ -36,6 +36,7 @@ async function openMap(page: Page, width: number) {
   await page.goto("/map")
   const search = page.getByRole("combobox", { name: "Поиск по карте кампуса" })
   await expect(search).toBeVisible()
+  await page.waitForFunction(() => window.__APP_HYDRATED === true)
   return search
 }
 
@@ -111,8 +112,11 @@ for (const colorScheme of ["light", "dark"] as const) {
     const search = await openMap(page, 1280)
     // ПА: amber, the lightest building colour.
     await search.fill("ПА")
-    await page.getByRole("option").first().click()
+    const option = page.getByRole("option", { name: /Корпус поточных аудиторий/i }).first()
+    await expect(option).toBeVisible()
+    await option.click()
     const sidebar = page.locator(".map-sidebar-container")
+    await expect(sidebar).toBeVisible()
     await sidebar.getByRole("radiogroup").getByRole("radio").nth(1).click()
     const room = sidebar.getByRole("button", { name: /^ПА-2/ }).first()
     await room.click()

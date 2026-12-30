@@ -93,10 +93,10 @@ async def test_http_grade_correction_rechecks_after_concurrent_update(
         assert events[1].payload["new_score"] == requested_score
         assert events[1].payload["current_state"]["score"] == requested_score
         assert events[1].payload["modified_by"] == str(teacher_id)
-        valid, failed, error = await get_secure_audit_service().verify_chain_integrity(
+        report = await get_secure_audit_service().verify_chains(
             observer, aggregate_type="grade", aggregate_id=grade_id
         )
-        assert valid, (failed, error)
+        assert report.is_valid, (report.chain_failures, report.head_problems)
 
 
 @pytest.mark.parametrize("commit", [False, True])

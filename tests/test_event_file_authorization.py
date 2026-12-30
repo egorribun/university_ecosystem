@@ -93,8 +93,8 @@ async def file_authorization_case(db_session, user_factory, monkeypatch):
         rbac, "_spicedb_breaker", rbac.CircuitBreaker("event-file-authorization-test")
     )
     checker = rbac.PermissionChecker(object())
-    reader = AsyncMock(wraps=EventRepository(db_session).get_event_files)
-    monkeypatch.setattr(EventRepository, "get_event_files", reader)
+    reader = AsyncMock(wraps=EventRepository(db_session).find_event_files_by_filename)
+    monkeypatch.setattr(EventRepository, "find_event_files_by_filename", reader)
     storage = SimpleNamespace(read_file=AsyncMock(return_value=b"private event bytes"))
     monkeypatch.setattr(api, "_get_storage_backend", lambda: storage)
     monkeypatch.setattr(api, "resolve_locale", lambda **_: "en")
@@ -189,6 +189,27 @@ async def test_current_attendance_never_overrides_graph_denial(file_authorizatio
     assert case.permissions == ["view"]
     case.reader.assert_not_awaited()
     case.storage.read_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_event_file_is_read_up_to_the_upload_limit(
+    file_authorization_case, monkeypatch
+):
+    case = file_authorization_case
+    content = case.storage.read_file.return_value
+    monkeypatch.setattr(api.settings, "event_file_max_size_bytes", len(content))
+
+    result = await case.invoke()
+
+    assert result.body == content
+    case.storage.read_file.assert_awaited_once_with(
+        case.attachment.file_url, max_bytes=len(content)
+    )
+
+    monkeypatch.setattr(api.settings, "event_file_max_size_bytes", len(content) - 1)
+    with pytest.raises(HTTPException) as too_large:
+        await case.invoke()
+    assert too_large.value.status_code == 404
 
 
 @pytest.mark.asyncio

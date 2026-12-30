@@ -1,11 +1,12 @@
 import * as v from "valibot"
+import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 /**
  * Schedule route search-param schema — URL-sync.
  *
- * Only `w` (week offset from today) is URL-synced. viewMode / compactMode /
+ * Only `w`, `lesson`, and `group` are URL-synced. compactMode /
  * showPastLessons / hiddenWeekdays stay in Zustand `useScheduleUIStore`
- * because they are user preferences, not shareable view state — +
+ * because they are user preferences, not shareable view state — the store
  * persists them to localStorage for cross-session continuity.
  *
  *   w — signed integer offset from current week (0 = this week, -1 =
@@ -19,15 +20,15 @@ import * as v from "valibot"
  *
  * Accept BOTH number and numeric-string for `w`.
  *
- * Per the Map URL-sync gotcha (`tokens/map.ts schema.ts`),
+ * Per the Map URL-sync gotcha (`features/map/schema.ts`),
  * TanStack Router's `parseSearch` coerces numeric-looking URL params to
  * numbers — so `?w=1` arrives at the route's `validateSearch` as the
  * NUMBER `1`, not the string `"1"`. The previous schema `v.string` then
  * rejected with "Invalid type: Expected string but received 1", crashing
- * the route's SSR with a 500. The `?w=N` URL is reachable from any user
- * who clicks "next week" in `ScheduleWeekNav` (→ useURLState
- * writes `w` as a string via `setParam`, but TanStack Router's serializer
- * + parser round-trip strips the quotes for clean URLs like `?w=1`).
+ * the route's SSR with a 500. The `?w=N` URL is reachable via
+ * `ScheduleSettingsPanel` / `ScheduleMobileView` (updating `useScheduleUIStore`,
+ * which `useScheduleURLSync` syncs via `useURLState.setParam("w", number | "")`;
+ * manually constructed string URLs also need the string branch).
  *
  * Same union pattern as `frontend/src/features/map/schema.ts`
  * `v.union([v.number(), v.pipe(v.string(), v.transform(parseFloat))])`
@@ -40,14 +41,17 @@ export const scheduleSearchSchema = v.object({
   lesson: v.fallback(v.optional(v.string()), undefined),
   w: v.fallback(
     v.optional(
-      v.union([
-        v.pipe(v.number(), v.integer()),
-        v.pipe(
-          v.string(),
-          v.regex(/^-?\d+$/),
-          v.transform((s) => Number.parseInt(s, 10))
-        ),
-      ])
+      v.pipe(
+        v.union([
+          v.pipe(v.number(), v.integer()),
+          v.pipe(
+            v.string(),
+            v.regex(/^-?\d+$/),
+            v.transform((s) => Number.parseInt(s, 10))
+          ),
+        ]),
+        v.check((offset) => isValidWeekOffset(offset))
+      )
     ),
     undefined
   ),

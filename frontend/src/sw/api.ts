@@ -11,6 +11,7 @@ const API_CACHE = "api-cache"
 const API_CACHE_EXPIRATION = { maxEntries: 100, maxAgeSeconds: 60 * 60 }
 const EXPIRATION_DB_NAME = "workbox-expiration"
 const EXPIRATION_STORE_NAME = "cache-entries"
+const LEGACY_OFFLINE_DB_NAME = "notification-interactions"
 const LEGACY_CACHE_NAMES = new Set([
   API_CACHE,
   "api-news-cache",
@@ -238,16 +239,22 @@ export async function purgeLegacyCaches() {
   await sweepExpirationMetadata(isLegacyCacheName)
 }
 
-export function getSessionHash() {
-  return currentSessionHash
-}
-
-export function getSessionCacheScope() {
-  return currentSessionScope
-}
-
-export function isOnline(): boolean {
-  return navigator.onLine
+/**
+ * Deletes the retired offline-queue database once without delaying or failing
+ * service-worker startup, including when another tab holds the database open.
+ */
+export function purgeLegacyOfflineDatabase(): Promise<void> {
+  return new Promise<void>((resolve) => {
+    const finish = () => resolve()
+    try {
+      const request = indexedDB.deleteDatabase(LEGACY_OFFLINE_DB_NAME)
+      request.onsuccess = finish
+      request.onerror = finish
+      request.onblocked = finish
+    } catch {
+      finish()
+    }
+  })
 }
 
 export function allowsStorage(response: Response): boolean {
@@ -257,7 +264,7 @@ export function allowsStorage(response: Response): boolean {
   )
 }
 
-/** Applies to every private response, including events, attendance, attachments
+/** Applies to every private response, including events, attendance
  * and news interactions. Cookies (especially HttpOnly cookies) are not identity. */
 function sessionCachePlugin(
   scope: string,
@@ -298,6 +305,21 @@ function isPublicImageProxy(url: URL, request: Request): boolean {
   )
 }
 
+function isUncachedPrivateApiPath(pathname: string): boolean {
+  return (
+    pathname === "/api/v1/search" ||
+    pathname === "/api/v1/search/" ||
+    pathname === "/api/v1/users" ||
+    pathname.startsWith("/api/v1/users/") ||
+    pathname === "/api/v1/admin" ||
+    pathname.startsWith("/api/v1/admin/") ||
+    pathname === "/api/v1/push/admin" ||
+    pathname.startsWith("/api/v1/push/admin/") ||
+    /^\/api\/v1\/chats\/[^/]+\/attachments\//.test(pathname) ||
+    /^\/api\/v1\/events\/[^/]+\/files\//.test(pathname)
+  )
+}
+
 export function initApiCaching() {
   registerRoute(
     ({ url, request }) =>
@@ -324,17 +346,27 @@ export function initApiCaching() {
       const lineage = sessionLineage
       const scope = currentSessionScope
       // Fail closed until this worker receives a confirmed session identity.
-      // A search answer names the user's own chats and is never stored.
+      // Private searches, admin/user PII routes, and private file downloads are
+      // never cached and bypass the 6s strategy timeout.
       if (
         !confirmed ||
         !scope ||
-        new URL(request.url).pathname === "/api/v1/search" ||
+        isUncachedPrivateApiPath(new URL(request.url).pathname) ||
         request.cache === "no-store" ||
         /\bno-store\b/i.test(String(request.headers.get("Cache-Control")))
       ) {
-        // Bypassing storage must not bypass the session response fence.
+        // Bypassing storage must not bypass the session response fence or stale-cache invalidation.
         const response = await fetch(request)
-        return (await ownsSession(scope, lineage)) ? response : Response.error()
+        if (!(await ownsSession(scope, lineage))) return Response.error()
+        if (confirmed && scope) {
+          if (response.status === 401) {
+            await clearSessionCaches()
+          } else if (!allowsStorage(response)) {
+            const cache = await caches.open(`${API_CACHE}:${scope}`)
+            await cache.delete(request)
+          }
+        }
+        return response
       }
       const cacheName = `${API_CACHE}:${scope}`
       // Storage never waits: a suspended namespace is neither read nor written.

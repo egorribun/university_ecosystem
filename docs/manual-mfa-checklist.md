@@ -14,7 +14,7 @@ the browser must retain the cookie. Obtain the CSRF cookie through
 ## 1. TOTP enrollment
 
 1. Sign in with a test account that has no active MFA factor.
-2. Open **Settings → Security & MFA** and start authenticator-app setup.
+2. Open **Settings → Security → Security & MFA** and start authenticator-app setup.
 3. Scan the displayed QR code (or use the displayed secret) and submit a
    current six-digit code.
 4. Confirm that the enrollment is listed with its timestamp and that the
@@ -31,13 +31,13 @@ cancelled through `DELETE /api/v1/auth/mfa/totp/pending/{enrollment_id}`.
 
 ## 2. Email OTP
 
-1. With an authenticated account, start email MFA enablement from the same
-   security settings screen and complete the fresh-MFA prompt.
+1. Unverified addresses complete email verification first (no fresh-MFA prompt);
+   verified addresses complete the fresh-MFA prompt to enable email MFA.
 2. Verify that the message is sent to the expected address without exposing
    the OTP in the UI, URL, or JSON response.
-3. Enter the valid code and confirm that email MFA is shown as enabled.
-4. Start email verification again, exercise resend/rate-limit messaging, and
-   complete a valid challenge.
+3. Exercise resend/rate-limit on the open challenge before confirming: verifying
+   only marks the email verified; confirming enablement enables email MFA.
+4. Once enabled, disable in step 5 to test a fresh enablement challenge (the UI does not re-run verification once verified).
 5. Disable email MFA only after the fresh-MFA confirmation and verify the
    factor status in the UI.
 

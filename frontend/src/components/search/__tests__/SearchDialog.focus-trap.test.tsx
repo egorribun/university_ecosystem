@@ -139,6 +139,7 @@ describe("SearchDialog focus containment", () => {
   })
 
   it("returns focus to the query after clicking retry on a failed search", async () => {
+    useAuthStore.setState({ user: { id: "reader-1" } as UserState, loading: false })
     const user = userEvent.setup()
     apiGet
       .mockRejectedValueOnce(new Error("boom"))

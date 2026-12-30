@@ -15,8 +15,9 @@ import { changedFields } from "@/utils/changedFields"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { NEWS_CONTENT_MAX_LENGTH, NEWS_TITLE_MAX_LENGTH } from "@/features/news/schema"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
 import { IMAGE_UPLOAD_ACCEPT, checkImageUpload, type ImageUploadRefusal } from "@/constants/uploads"
 
 /* ── Form field helper ── */
@@ -110,6 +111,7 @@ export function NewsDetailEditDialog({
   const imageCheckIdRef = useRef(0)
   const pendingImageCheckRef = useRef<Promise<File | null> | null>(null)
   const savingRef = useRef(false)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   const cancelUpload = useCallback(() => {
     uploadAbortRef.current?.abort()
@@ -255,6 +257,8 @@ export function NewsDetailEditDialog({
     if (savingRef.current) return
     const telemetryContext = captureActiveTelemetryContext()
     const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
+    const isCurrent = () => openingRef.current === opening && ownsSession()
     savingRef.current = true
     setSaving(true)
     try {
@@ -262,43 +266,59 @@ export function NewsDetailEditDialog({
       const pendingImageCheck = pendingImageCheckRef.current
       if (pendingImageCheck) {
         const checkedFile = await pendingImageCheck
-        if (openingRef.current !== opening) return
+        if (!isCurrent()) return
         if (!checkedFile) return
         image = checkedFile
       }
       let finalImageUrl = values.image_url
       if (image) {
-        const controller = new AbortController()
-        uploadAbortRef.current = controller
-        setImageLoading(true)
-        try {
-          await awaitUpload(
-            telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
-            controller.signal,
-            (url) => {
-              finalImageUrl = url
-            }
-          )
-        } finally {
-          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          if (openingRef.current === opening) setImageLoading(false)
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          finalImageUrl = cachedImageUrl
+        } else {
+          const controller = new AbortController()
+          uploadAbortRef.current = controller
+          setImageLoading(true)
+          try {
+            await awaitUpload(
+              telemetryContext.run(() => uploadNewsImage(image, controller.signal)),
+              controller.signal,
+              (url) => {
+                finalImageUrl = url
+              }
+            )
+          } finally {
+            if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+            if (openingRef.current === opening) setImageLoading(false)
+          }
+          if (controller.signal.aborted || !isCurrent()) return
+          uploadedImageCache.set(image, finalImageUrl)
         }
-        if (controller.signal.aborted) return
       }
       const { data } = await telemetryContext.run(() =>
         updateNews(
           newsId,
           {
-            title: values.title,
-            content: values.content,
-            title_en: values.title_en,
-            content_en: values.content_en,
+            title: values.title.trim(),
+            content: values.content.trim(),
+            title_en: values.title_en.trim() || null,
+            content_en: values.content_en.trim() || null,
             image_url: finalImageUrl || null,
           },
           values.version
         )
       )
-      queryClient.setQueryData(["news", newsId, language], data)
+      if (!ownsSession()) return
+      queryClient.setQueryData<NewsItem>(["news", newsId, language], (prev) =>
+        prev
+          ? {
+              ...data,
+              likes_count: prev.likes_count,
+              comments_count: prev.comments_count,
+              is_liked: prev.is_liked,
+            }
+          : data
+      )
       // Not awaited: saved is saved, and a refetch may wait for the connection.
       void telemetryContext.run(() =>
         Promise.all([
@@ -310,6 +330,7 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
+      if (!ownsSession()) return
       // A form opened again meanwhile holds another version than the refused one.
       if (isEditConflict(error) && openingRef.current === opening) {
         dirtyRef.current = true

@@ -98,7 +98,6 @@ async def test_newer_subscriptionless_delivery_does_not_hide_prior_sent_delivery
             subscription_id=subscription_id,
             status="sent",
             attempted_at=older_ts,
-            delivered_at=older_ts,
             status_code=201,
         )
     )
@@ -111,7 +110,6 @@ async def test_newer_subscriptionless_delivery_does_not_hide_prior_sent_delivery
             subscription_id=None,
             status="skipped_no_subscription",
             attempted_at=newer_ts,
-            delivered_at=None,
         )
     )
     await db_session.commit()
@@ -315,7 +313,6 @@ async def test_non_sent_retry_clears_stale_delivered_timestamp(
             subscription_id=subscription_id,
             status="error",
             attempted_at=stale_ts,
-            delivered_at=stale_ts,
             status_code=503,
             detail="stale attempt",
         )
@@ -351,7 +348,6 @@ async def test_non_sent_retry_clears_stale_delivered_timestamp(
     )
     assert len(rows) == 1
     assert rows[0].status == retry_status
-    assert rows[0].delivered_at is None
     assert rows[0].status_code == status_code
     assert rows[0].detail == detail
     assert outcome.sent == 0
@@ -448,7 +444,6 @@ async def test_send_exceptions_accumulate_retryable_failures_without_endpoint(
     assert outcome.already_delivered == 0
     assert len(rows) == 2
     assert all(row.status == "error" for row in rows)
-    assert all(row.delivered_at is None for row in rows)
     assert all(row.detail == "exception:RuntimeError" for row in rows)
     assert all(endpoint not in (row.detail or "") for row in rows)
 
@@ -475,7 +470,6 @@ async def test_retry_rewrites_the_earlier_attempt_in_place(
             subscription_id=uuid.UUID(str(subscription.id)),
             status="error",
             attempted_at=stale_ts,
-            delivered_at=stale_ts,
             status_code=503,
             detail="stale attempt",
         )
@@ -508,15 +502,12 @@ async def test_retry_rewrites_the_earlier_attempt_in_place(
     ).scalars()
     if retry_outcome == "sent":
         assert (row.status, row.status_code, row.detail) == ("sent", 201, None)
-        assert row.delivered_at is not None
-        assert row.delivered_at.replace(tzinfo=None) != stale_ts.replace(tzinfo=None)
     else:
         assert (row.status, row.status_code, row.detail) == (
             "error",
             None,
             "exception:ConnectionError",
         )
-        assert row.delivered_at is None
 
 
 @pytest.mark.asyncio
@@ -632,7 +623,7 @@ async def test_a_send_that_may_have_arrived_is_not_repeated(
             )
         )
     ).scalar_one()
-    assert (row.status, row.delivered_at) == ("error", None)
+    assert row.status == "error"
 
 
 @pytest.mark.asyncio

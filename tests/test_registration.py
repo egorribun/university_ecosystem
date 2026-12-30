@@ -284,14 +284,14 @@ async def test_duplicate_does_not_consume_a_valid_invitation(
     db_session.expire_all()
     saved = await db_session.get(models.InviteCode, invite_id)
     assert saved is not None
-    assert saved.is_active and not saved.is_used and saved.used_by_user_id is None
+    assert saved.is_active and not saved.is_used
 
     new = await async_client.post(
         "/auth/register", json=_payload("free-valid-invite@example.com", **options)
     )
     assert new.status_code == 200
     await db_session.refresh(saved)
-    assert saved.is_used and not saved.is_active and saved.used_by_user_id is not None
+    assert saved.is_used and not saved.is_active
     replay = await async_client.post(
         "/auth/register", json=_payload("replay-valid-invite@example.com", **options)
     )
@@ -324,7 +324,6 @@ async def test_unique_email_race_is_private_and_does_not_consume_invite(
     saved_invite = await db_session.get(models.InviteCode, invite_id)
     assert saved_invite is not None
     assert saved_invite.is_active and not saved_invite.is_used
-    assert saved_invite.used_by_user_id is None
     assert await db_session.scalar(select(func.count()).select_from(models.User)) == 1
 
 

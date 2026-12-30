@@ -165,21 +165,24 @@ test("live Web Push acceptance is selected and stays inside native opt-in and su
     .split("\n")
     .map((line) => line.trimEnd())
     .join("\n")
+  assert.match(unsubscribeSource, /\n {4}caller_id = user\.id\n/u)
   const ownedUnsubscribe = [
-    "    removed_id = (",
-    "        await db.execute(",
-    "            delete(PushSubscription)",
-    "            .where(",
-    "                PushSubscription.endpoint == endpoint,",
-    "                PushSubscription.user_id == user.id,",
-    "            )",
-    "            .returning(PushSubscription.id)",
-    "        )",
-    "    ).scalar_one_or_none()",
-    "    if removed_id is None:",
-    '        return {"ok": True, "removed": False}',
-    "    await db.commit()",
-    '    return {"ok": True, "removed": True}',
+    "            await _lock_subscription_owners(db, {caller_id})",
+    "            # ADR-041: removing a device never changes the user's canonical topics.",
+    "            removed_id = (",
+    "                await db.execute(",
+    "                    delete(PushSubscription)",
+    "                    .where(",
+    "                        PushSubscription.endpoint == endpoint,",
+    "                        PushSubscription.user_id == caller_id,",
+    "                    )",
+    "                    .returning(PushSubscription.id)",
+    "                )",
+    "            ).scalar_one_or_none()",
+    "            if removed_id is None:",
+    '                return {"ok": True, "removed": False}',
+    "            await db.commit()",
+    '            return {"ok": True, "removed": True}',
   ].join("\n")
   assert.ok(
     unsubscribeSource.includes(ownedUnsubscribe),

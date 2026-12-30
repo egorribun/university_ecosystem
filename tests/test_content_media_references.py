@@ -55,12 +55,20 @@ async def test_decorated_reference_to_the_same_file_keeps_the_image(
 async def test_failed_reference_check_keeps_the_image_and_names_the_error(
     backend: StaticFSStorage, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from contextlib import asynccontextmanager
+
     event_id = uuid.uuid4()
     warning = MagicMock()
     monkeypatch.setattr(content_media.logger, "warning", warning)
+
+    @asynccontextmanager
+    async def _begin_nested():
+        yield
+
     session = SimpleNamespace(
         get_bind=lambda: SimpleNamespace(dialect=SimpleNamespace(name="sqlite")),
         scalar=AsyncMock(side_effect=RuntimeError("boom")),
+        begin_nested=_begin_nested,
     )
 
     removed = await content_media.delete_unreferenced_owned_event_image(
@@ -167,3 +175,69 @@ async def test_an_s3_image_that_a_news_item_mentions_under_another_prefix_is_kep
 
     assert deleted is False
     backend.delete_file.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failing_check", ["why_rows_may_be_hidden", "is_referenced"])
+async def test_failed_reference_check_uses_savepoint_and_preserves_outer_tx(
+    backend: StaticFSStorage,
+    monkeypatch: pytest.MonkeyPatch,
+    db_session,
+    user_factory,
+    failing_check: str,
+) -> None:
+    from sqlalchemy import select, text
+    from sqlalchemy.exc import SQLAlchemyError
+
+    owner = await _persist_event(db_session, await user_factory())
+    outer_news = News(title="Outer tx", content="kept across savepoint rollback")
+    db_session.add(outer_news)
+    await db_session.flush()
+    outer_news_id = outer_news.id
+
+    original_begin_nested = db_session.begin_nested
+    nested_entered = 0
+    nested_exits: list[type[BaseException] | None] = []
+
+    class _TrackingNestedTransaction:
+        def __init__(self) -> None:
+            self._nested = original_begin_nested()
+
+        async def __aenter__(self):
+            nonlocal nested_entered
+            nested_entered += 1
+            return await self._nested.__aenter__()
+
+        async def __aexit__(self, exc_type, exc_val, exc_tb):
+            nested_exits.append(exc_type)
+            return await self._nested.__aexit__(exc_type, exc_val, exc_tb)
+
+    monkeypatch.setattr(db_session, "begin_nested", _TrackingNestedTransaction)
+
+    async def fail_inside_savepoint(*_args: object, **_kwargs: object):
+        assert nested_entered == 1
+        raise SQLAlchemyError("reference check failed")
+
+    monkeypatch.setattr(content_media, failing_check, fail_inside_savepoint)
+
+    with captured_log_events(content_media) as events:
+        removed = await delete_unreferenced_owned_event_image(
+            _image_url(owner.id), event_id=owner.id, db_session=db_session
+        )
+
+    assert removed is False
+    backend.delete_file.assert_not_awaited()
+    assert nested_entered == 1
+    assert nested_exits == [SQLAlchemyError]
+    assert events == [
+        {
+            "event": "event_image_reference_check_failed",
+            "log_level": "warning",
+            "error_type": "SQLAlchemyError",
+        }
+    ]
+    assert await db_session.scalar(text("SELECT 1")) == 1
+    assert (
+        await db_session.scalar(select(News.id).where(News.id == outer_news_id))
+        == outer_news_id
+    )

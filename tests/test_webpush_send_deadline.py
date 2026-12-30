@@ -523,3 +523,32 @@ async def test_a_send_under_way_is_waited_for_instead_of_reported_as_failed(
 
     assert result == _sent(device)
     assert waits == [webpush._PUSH_CALL_TIMEOUT_SECONDS] * 2
+
+
+@pytest.mark.parametrize("timeout", [False, True], ids=["false", "true"])
+def test_bool_timeout_falls_back_to_default_deadline(
+    monkeypatch: pytest.MonkeyPatch, timeout: bool
+) -> None:
+    monkeypatch.setattr(webpush, "time", SimpleNamespace(monotonic=lambda: 100.0))
+    seen_timeouts: list[object] = []
+
+    def fake_request(
+        _self: requests.Session,
+        _method: object,
+        _url: object,
+        **kwargs: object,
+    ) -> requests.Response:
+        seen_timeouts.append(kwargs.get("timeout"))
+        response = requests.Response()
+        response.status_code = 201
+        return response
+
+    monkeypatch.setattr(requests.Session, "request", fake_request)
+
+    with webpush._NoRedirectWebPushSession() as session:
+        response = session.post(
+            "https://push.example.test/push", data=b"message", timeout=timeout
+        )
+
+    assert response.status_code == 201
+    assert seen_timeouts == [webpush._PUSH_SEND_DEADLINE_SECONDS]

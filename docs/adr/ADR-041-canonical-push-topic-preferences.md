@@ -116,9 +116,9 @@ by the account that enabled push there (the `push:last_owner` marker):
 - topic toggles stay disabled until there is an answer of the server, fetched
   now or kept from an earlier fetch. While the server cannot be reached, a list
   this browser only remembers is shown but cannot be changed, so neither it nor
-  a placeholder selection is ever written over a stored opt-out. A choice made
-  on a kept, older answer is still sent when push is switched on, also when the
-  preference was changed elsewhere in between.
+  a placeholder selection is ever written over a stored opt-out. Topic changes
+  save immediately with or without a push subscription, and toggling push on
+  later never sends or overwrites topics implicitly (amendment below).
 
 ## Amendment 2026-12-26: a sign-out removes the browser subscription
 
@@ -130,6 +130,20 @@ notifications of the person who left. The price is that push has to be switched
 on again after the next sign-in. The canonical topic preference lives on the
 server and is not affected. Switching push on again needs no reload: the client
 registers the service worker again when it finds the registration removed.
+
+## Amendment 2026-12-29: topic preferences save without a push subscription
+
+The owner decided that users may choose notification topics even when Web
+Push is off, because `UserPushTopic` also governs in-app bell notifications.
+`PATCH /push/subscribe/topics` now accepts an omitted or null `endpoint`,
+persists the caller's canonical preference under the owner lock via
+`synchronize_user_topics` (mirroring it to all of the caller's devices),
+and returns `204 No Content`. Passing an `endpoint` keeps the existing
+behavior, including `404` when the endpoint does not belong to the caller,
+and `200` with `PushSubscriptionOut`. `[]` still opts out of every topic and
+no row still means all topics. The frontend saves every topic toggle
+immediately, removes the memory-only pending topic state, and never sends
+topics when enabling push later.
 
 ## Consequences
 

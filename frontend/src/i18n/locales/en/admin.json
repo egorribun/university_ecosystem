@@ -2,7 +2,7 @@
   "users": {
     "title": "Users",
     "confirmDelete": "Delete this user?",
-    "confirmDeleteDescription": "Are you sure you want to delete this user? This action cannot be undone.",
+    "confirmDeleteDescription": "Are you sure you want to delete {{name}}? This action cannot be undone.",
     "loadError": "Couldn't load users. Refresh the page.",
     "groupsLoadError": "Failed to load groups. Group filtering and assignment are temporarily unavailable.",
     "filters": {
@@ -23,7 +23,7 @@
       "role": "Role",
       "group": "Group",
       "actions": "Actions",
-      "deleteUser": "Delete user",
+      "deleteUserFor": "Delete user {{name}}",
       "groupFor": "Group for {{name}}",
       "groupUnavailable": "Current group (unavailable)"
     }
@@ -137,28 +137,6 @@
       "previous": "Previous",
       "next": "Next",
       "page": "Page {{current}}"
-    }
-  },
-  "featureFlags": {
-    "title": "Feature Flag Diagnostics",
-    "subtitle": "Effective OpenFeature evaluations from the flagd control plane.",
-    "table": {
-      "aria": "Feature flags",
-      "flag": "Feature Flag",
-      "effective": "Effective value",
-      "fallback": "Fallback",
-      "management": "Management"
-    },
-    "values": {
-      "on": "On",
-      "off": "Off"
-    },
-    "management": {
-      "notice": "This page is read-only. Change k8s/flagd/flags.json through the reviewed GitOps workflow; the API never performs runtime mutations."
-    },
-    "empty": {
-      "title": "No flags registered",
-      "description": "Feature flags appear here once a flag is added to k8s/flagd/flags.json together with the code that evaluates it."
     }
   },
   "tableScrollHint": "Scroll the table sideways"

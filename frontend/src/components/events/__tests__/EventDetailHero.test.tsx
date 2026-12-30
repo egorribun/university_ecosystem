@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react"
+import { fireEvent, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { describe, it, expect, vi } from "vitest"
 
@@ -13,6 +13,7 @@ vi.mock("react-i18next", () => ({
 }))
 
 import { EventDetailHero } from "@/components/events/EventDetailHero"
+import { IMAGE_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { expectBaseUtility } from "@/tests/helpers/expectBaseUtility"
 
 const baseProps = { imageUrl: "https://picsum.photos/seed/event-detail/1200/675" }
@@ -37,5 +38,26 @@ describe("EventDetailHero", () => {
     expectBaseUtility(close, "height", "calc(var(--spacing) * 11)")
     await user.click(close)
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("renders the lightbox image through the media proxy with fallback on error", async () => {
+    const user = userEvent.setup()
+    render(<EventDetailHero imageUrl="/media/events/poster.png" />)
+    await user.click(screen.getByRole("button", { name: "events:detail.actions.zoom" }))
+
+    const dialog = screen.getByRole("dialog")
+    const img = within(dialog).getByRole("img")
+    if (!(img instanceof HTMLImageElement)) throw new Error("Expected lightbox image")
+    expect(img.getAttribute("src")).toBeTruthy()
+    expect(new URL(img.src).pathname).toBe("/api/v1/img/media/events/poster.png")
+    expect(img.style.objectFit).toBe("contain")
+    expect(img).not.toHaveAttribute("srcset")
+    expect(img).not.toHaveAttribute("sizes")
+    expect(new URL(img.src).searchParams.has("w")).toBe(false)
+    expect(img).toHaveAttribute("loading", "eager")
+    expect(img).toHaveAttribute("draggable", "false")
+
+    fireEvent.error(img)
+    expect(new URL(img.src).pathname).toBe(IMAGE_PLACEHOLDER_URL)
   })
 })

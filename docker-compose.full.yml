@@ -42,15 +42,11 @@ services:
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
       RATE_LIMIT_STORAGE_BACKEND: redis
       RATE_LIMIT_STORAGE_URI: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/1"
-      MINIO_ENDPOINT: minio:9000
-      MINIO_BUCKET: uploads
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       AUTO_CREATE_SCHEMA: "false"
       NATS_URL: "nats://${NATS_USER}:${NATS_PASSWORD:?NATS_PASSWORD is required - run start-docker.ps1}@nats:4222"
       SPICEDB_ENDPOINT: "spicedb:50051"
       SPICEDB_INSECURE: "true"
-      FLAGD_HOST: "flagd"
-      FLAGD_PORT: "8013"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
       OTEL_SERVICE_NAME: "backend"
       # Authenticate ws-hub's exact room-participant callback with the same
@@ -87,8 +83,6 @@ services:
         condition: service_completed_successfully
       minio-init:
         condition: service_completed_successfully
-      flagd-healthprobe:
-        condition: service_healthy
     # bind to loopback only — backend should only be reached via the gateway
     ports:
       - "127.0.0.1:8000:8000"
@@ -120,77 +114,13 @@ services:
         limits:
           cpus: '0.50'
           # Two idle gunicorn workers and the master used 455 MiB of the former
-          # 512M limit (2026-11-21); 768M matches the Kubernetes memory request.
+          # 512M limit (2026-11-21); 768M matches the Kubernetes memory limit (single-worker request is 384Mi).
           memory: 768M
     logging:
       driver: "json-file"
       options:
         max-size: "10m"
         max-file: "3"
-    restart: unless-stopped
-
-  # OpenFeature evaluation service. The source file is shared with the K8s
-  # kustomization so local Docker and production evaluate identical flags.
-  flagd:
-    image: ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df
-    labels:
-      com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
-    command:
-      - start
-      - --uri
-      - file:/etc/flagd/flags.json
-      - --port
-      - "8013"
-      - --management-port
-      - "8014"
-    volumes:
-      - ./k8s/flagd/flags.json:/etc/flagd/flags.json:ro
-    expose:
-      - "8013"
-      - "8014"
-    networks:
-      - internal
-    read_only: true
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          cpus: "0.20"
-          memory: 128M
-    restart: unless-stopped
-
-  # flagd is distroless and intentionally contains no shell or HTTP client.
-  # Probe its official readiness endpoint from the same network namespace.
-  flagd-healthprobe:
-    image: curlimages/curl:8.22.0@sha256:58adaa4e8dca9c988bae2aba4ab3434a0bb2da16bbe3f92dec39ec7785166777
-    labels:
-      com.university-ecosystem.config-revision: "${DOCKER_CONFIG_REVISION:-unmanaged}"
-    network_mode: "service:flagd"
-    depends_on:
-      flagd:
-        condition: service_started
-    command: ["sleep", "infinity"]
-    healthcheck:
-      test: ["CMD", "curl", "-fsS", "http://localhost:8014/readyz"]
-      interval: 5s
-      timeout: 3s
-      retries: 12
-      start_period: 5s
-    read_only: true
-    tmpfs:
-      - /tmp
-    cap_drop:
-      - ALL
-    security_opt:
-      - no-new-privileges:true
-    deploy:
-      resources:
-        limits:
-          cpus: "0.05"
-          memory: 32M
     restart: unless-stopped
 
   frontend:
@@ -291,7 +221,7 @@ services:
         condition: service_completed_successfully
     # Override Dockerfile HEALTHCHECK — worker listens on :9101, not :8000
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)"]
+      test: ["CMD", "python", "-c", "import json, time, urllib.request; seen = json.load(urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4))['last_success']; raise SystemExit(time.time() - (seen or 0) > 900)"]
       interval: 30s
       timeout: 5s
       start_period: 15s
@@ -386,11 +316,6 @@ services:
       - "127.0.0.1:15433:5432"
     volumes:
       - postgres-data:/var/lib/postgresql/data
-      # Multi-database init. A single postgres container backs TWO logical
-      # databases: `university` (POSTGRES_DB env, auto-created) + `spicedb`
-      # (created via init script). Init scripts run ONLY on first postgres
-      # startup (empty data dir); re-trigger via `docker compose down -v && up`.
-      - ./infrastructure/postgres-init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres}" ]
       interval: 5s
@@ -861,6 +786,7 @@ services:
       # Comma-delimited exact proxy IPs/CIDRs. Empty fails closed and uses the
       # immediate peer; never set this to a broad RFC1918 or cluster range.
       GATEWAY_TRUSTED_PROXIES: "${GATEWAY_TRUSTED_PROXIES:-}"
+      ALLOWED_ORIGINS: "http://localhost,http://localhost:8081,http://localhost:3000,http://localhost:5173"
       BACKEND_URL: http://backend:8000
       REDIS_URL: "redis://:${REDIS_PASSWORD:?REDIS_PASSWORD is required - run start-docker.ps1}@redis:6379/3"
       REVOCATION_REDIS_URL: "redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - run start-docker.ps1}@revocation-redis:6379/0"
@@ -871,8 +797,7 @@ services:
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
       # enable RS256 verification via JWKS hot-reload.
       # Gateway polls backend's /.well-known/jwks.json every JWKS_REFRESH_INTERVAL
-      # seconds; atomic public-key swap on rotation. ws-hub already uses JWKS_URL
-      # default http://backend:8000/.well-known/jwks.json (no compose change needed).
+      # seconds; atomic public-key swap on rotation.
       JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
       JWKS_REFRESH_INTERVAL: "60"
       INTERNAL_HMAC_SECRET: "${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - run start-docker.ps1}"
@@ -971,6 +896,9 @@ services:
   file-processor:
     # Starts only on request: --profile temporal (and FILE_PROCESSING_ENABLED=true).
     profiles: ["temporal"]
+    # Stopping may take 10 s for running gRPC calls and 5 s for the last traces;
+    # the default of 10 s would kill the process before that.
+    stop_grace_period: 20s
     build:
       context: .
       dockerfile: services/file-processor/Dockerfile
@@ -1450,8 +1378,7 @@ services:
         printf '%s' "$$METRICS_BASIC_AUTH_PASSWORD" > /tmp/backend_metrics_password
         exec /bin/prometheus \
           --config.file=/etc/prometheus/prometheus.yml \
-          --storage.tsdb.retention.time=15d \
-          --web.enable-remote-write-receiver
+          --storage.tsdb.retention.time=15d
     environment:
       METRICS_BASIC_AUTH_PASSWORD: ${METRICS_BASIC_AUTH_PASSWORD:?METRICS_BASIC_AUTH_PASSWORD is required - run start-docker.ps1}
     ports:

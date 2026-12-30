@@ -26,7 +26,7 @@ function SettingsAppearance() {
       <QueryClientProvider client={queryClient}>
         <ThemeProvider>
           <LanguageProvider>
-            <AppearanceSection setSnackbar={() => undefined} />
+            <AppearanceSection />
             <ThemeState />
           </LanguageProvider>
         </ThemeProvider>

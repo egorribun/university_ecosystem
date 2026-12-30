@@ -7,19 +7,12 @@ const mocks = vi.hoisted(() => ({
   clearSessionCaches: vi.fn(),
   suspendSessionCaches: vi.fn(),
   purgeLegacyCaches: vi.fn(),
+  purgeLegacyOfflineDatabase: vi.fn(),
   setSessionHash: vi.fn(),
   error: vi.fn(),
   initMediaCaching: vi.fn(),
-  handleMediaRequest: vi.fn(),
-  initOfflineQueue: vi.fn(),
-  processOfflineQueues: vi.fn(),
   initPrecaching: vi.fn(),
   initPushHandlers: vi.fn(),
-  storePendingNavigation: vi.fn(),
-  readPendingNavigations: vi.fn(),
-  storePendingReport: vi.fn(),
-  readPendingReports: vi.fn(),
-  sanitizeReportPayload: vi.fn(),
 }))
 
 vi.mock("workbox-core", () => ({ clientsClaim: mocks.clientsClaim }))
@@ -28,22 +21,11 @@ vi.mock("../sw/api", () => ({
   clearSessionCaches: mocks.clearSessionCaches,
   suspendSessionCaches: mocks.suspendSessionCaches,
   purgeLegacyCaches: mocks.purgeLegacyCaches,
+  purgeLegacyOfflineDatabase: mocks.purgeLegacyOfflineDatabase,
   setSessionHash: mocks.setSessionHash,
 }))
 vi.mock("../sw/logger", () => ({ error: mocks.error }))
-vi.mock("../sw/media", () => ({
-  initMediaCaching: mocks.initMediaCaching,
-  handleMediaRequest: mocks.handleMediaRequest,
-}))
-vi.mock("../sw/offline", () => ({
-  initOfflineQueue: mocks.initOfflineQueue,
-  processOfflineQueues: mocks.processOfflineQueues,
-  storePendingNavigation: mocks.storePendingNavigation,
-  readPendingNavigations: mocks.readPendingNavigations,
-  storePendingReport: mocks.storePendingReport,
-  readPendingReports: mocks.readPendingReports,
-  sanitizeReportPayload: mocks.sanitizeReportPayload,
-}))
+vi.mock("../sw/media", () => ({ initMediaCaching: mocks.initMediaCaching }))
 vi.mock("../sw/precaching", () => ({ initPrecaching: mocks.initPrecaching }))
 vi.mock("../sw/push", () => ({ initPushHandlers: mocks.initPushHandlers }))
 
@@ -53,7 +35,6 @@ type FakeScope = {
   addEventListener: ReturnType<typeof vi.fn>
   skipWaiting: ReturnType<typeof vi.fn>
   location: URL
-  __SW_TESTING__?: unknown
 }
 
 const createScope = () => {
@@ -96,10 +77,9 @@ beforeEach(() => {
 
   vi.stubEnv("MODE", "test")
   vi.stubEnv("DEV", false)
-  mocks.initOfflineQueue.mockResolvedValue(undefined)
-  mocks.processOfflineQueues.mockResolvedValue(undefined)
   mocks.clearSessionCaches.mockResolvedValue(undefined)
   mocks.purgeLegacyCaches.mockResolvedValue(undefined)
+  mocks.purgeLegacyOfflineDatabase.mockResolvedValue(undefined)
 })
 
 afterEach(() => {
@@ -112,51 +92,36 @@ describe("service-worker entrypoint", () => {
   it("registers routes and push listeners before any asynchronous storage work", async () => {
     mocks.clearSessionCaches.mockReturnValue(new Promise(() => undefined))
     mocks.purgeLegacyCaches.mockReturnValue(new Promise(() => undefined))
-    mocks.initOfflineQueue.mockReturnValue(new Promise(() => undefined))
+    mocks.purgeLegacyOfflineDatabase.mockReturnValue(new Promise(() => undefined))
     await import("../sw")
     expect(mocks.initApiCaching).toHaveBeenCalledOnce()
     expect(mocks.initMediaCaching).toHaveBeenCalledOnce()
     expect(mocks.initPushHandlers).toHaveBeenCalledOnce()
     expect(mocks.clearSessionCaches).not.toHaveBeenCalled()
     expect(listeners.has("message")).toBe(true)
-    expect(listeners.has("sync")).toBe(true)
+    expect(listeners.has("sync")).toBe(false)
   })
 
-  it("bootstraps modules and exposes the real queue protocol surface", async () => {
+  it("bootstraps service-worker modules and purges legacy storage", async () => {
     await loadServiceWorker()
-    const offline = await import("../sw/offline")
 
     expect(mocks.clientsClaim).toHaveBeenCalledOnce()
     expect(scope.skipWaiting).not.toHaveBeenCalled()
     expect(mocks.initPrecaching).toHaveBeenCalledOnce()
     expect(mocks.initApiCaching).toHaveBeenCalledOnce()
     expect(mocks.initMediaCaching).toHaveBeenCalledOnce()
-    expect(mocks.initOfflineQueue).toHaveBeenCalledOnce()
+    expect(mocks.purgeLegacyCaches).toHaveBeenCalledOnce()
+    expect(mocks.purgeLegacyOfflineDatabase).toHaveBeenCalledOnce()
     expect(mocks.initPushHandlers).toHaveBeenCalledOnce()
-    expect(mocks.processOfflineQueues).not.toHaveBeenCalled()
-    expect(scope.__SW_TESTING__).toMatchObject({
-      processAllQueues: mocks.processOfflineQueues,
-      handleMediaRequest: mocks.handleMediaRequest,
-    })
-    expect(offline.sanitizeReportPayload).toBe(mocks.sanitizeReportPayload)
   })
 
-  it("runs initial synchronization outside test mode", async () => {
-    vi.stubEnv("MODE", "production")
-
-    await loadServiceWorker()
-
-    expect(mocks.processOfflineQueues).toHaveBeenCalledOnce()
-  })
-
-  it("reports bootstrap failures without registering incomplete helpers", async () => {
+  it("reports bootstrap failures", async () => {
     const failure = new Error("indexeddb unavailable")
-    mocks.initOfflineQueue.mockRejectedValue(failure)
+    mocks.purgeLegacyCaches.mockRejectedValue(failure)
 
     await import("../sw")
 
     await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith("SW bootstrap failed", failure))
-    expect(scope.__SW_TESTING__).toBeUndefined()
   })
 
   it("rejects malformed and untraceable messages before dispatch", async () => {
@@ -256,25 +221,13 @@ describe("service-worker entrypoint", () => {
     listener?.(
       message({ data: { type: SERVICE_WORKER_MESSAGE_TYPES.SUSPEND_API_CACHE }, waitUntil })
     )
-    listener?.(
-      message({
-        data: { type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE },
-        waitUntil,
-      })
-    )
-    listener?.(
-      message({
-        data: { type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_OFFLINE_QUEUES },
-        waitUntil,
-      })
-    )
     listener?.(message())
 
     expect(scope.skipWaiting).toHaveBeenCalledOnce()
     expect(mocks.setSessionHash).toHaveBeenCalledOnce()
     expect(mocks.setSessionHash).toHaveBeenCalledWith("session-a", undefined)
     expect(mocks.suspendSessionCaches).toHaveBeenCalledExactlyOnceWith()
-    expect(waitUntil).toHaveBeenCalledTimes(4)
+    expect(waitUntil).toHaveBeenCalledTimes(2)
     expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
   })
 
@@ -419,23 +372,5 @@ describe("service-worker entrypoint", () => {
       "account-a:live-page-nonce"
     )
     expect(mocks.clearSessionCaches).not.toHaveBeenCalled()
-  })
-
-  it("processes the sync-offline-mutations background-sync tag", async () => {
-    await loadServiceWorker()
-    const waitUntil = vi.fn()
-
-    listeners.get("sync")?.({ tag: "sync-offline-mutations", waitUntil })
-
-    expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise))
-  })
-
-  it("ignores unrelated background-sync tags", async () => {
-    await loadServiceWorker()
-    const waitUntil = vi.fn()
-
-    listeners.get("sync")?.({ tag: "unrelated", waitUntil })
-
-    expect(waitUntil).not.toHaveBeenCalled()
   })
 })

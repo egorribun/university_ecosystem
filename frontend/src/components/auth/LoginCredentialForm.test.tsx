@@ -55,7 +55,6 @@ function useFormStub(overrides: Partial<FormStub> = {}): FormStub {
     submitError: undefined,
     onSubmit,
     pendingMfa: null,
-    savedEmail: "",
     ...overrides,
   } as FormStub
 }

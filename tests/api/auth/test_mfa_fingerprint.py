@@ -84,10 +84,10 @@ class TestMfaFingerprintBinding:
         req.headers = {"user-agent": "TestBrowser/1.0"}
 
         monkeypatch.setattr(fp_module.settings, "secret_key", "symmetric-fp-key-1")
-        monkeypatch.setattr(fp_module.settings, "SECRET_KEY", "rsa-pem-v1")
+        monkeypatch.setattr(fp_module.settings, "jwt_signing_keys", "k1:rsa-pem-v1")
         fp_v1 = extract_request_fingerprint(req)
 
-        monkeypatch.setattr(fp_module.settings, "SECRET_KEY", "rsa-pem-v2")
+        monkeypatch.setattr(fp_module.settings, "jwt_signing_keys", "k1:rsa-pem-v2")
         fp_v2 = extract_request_fingerprint(req)
         assert fp_v1 == fp_v2
 

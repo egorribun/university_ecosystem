@@ -20,6 +20,8 @@ import { Route as SettingsRoute } from "@/routes/_auth/settings"
 import { evaluateAuthGuard } from "@/routes/guards"
 import { NotificationsSection } from "@/pages/settings/sections/NotificationsSection"
 import { getConfirmedUserId } from "@/stores/authIdentity"
+import { acceptBrowserSessionGeneration, rotateBrowserSession } from "@/stores/sessionEpoch"
+import { pushOwnerStorage, pushSubStorage } from "@/utils/storage"
 
 // Motion values are not evaluated by jsdom; retain the real controls while
 // rendering their decorative animated elements as ordinary DOM elements.
@@ -47,13 +49,15 @@ vi.mock("framer-motion", async (importOriginal) => {
 
 // ---- Module mocks (NEVER hit MSW for /api/ paths) ----
 const mockDeleteSubscription = vi.fn(async (..._a: unknown[]) => undefined)
-const mockFetchPushTopics = vi.fn(async (): Promise<PushTopicsResponse> => serverTopics(false))
+const mockFetchPushTopics = vi.fn(async (..._a: unknown[]): Promise<PushTopicsResponse> =>
+  serverTopics(false)
+)
 const mockUpdatePushTopics = vi.fn(async (..._a: unknown[]) => undefined)
 const mockSaveSubscription = vi.fn(async (..._a: unknown[]) => ({ topics: [] }))
 const mockGetVapidPublicKey = vi.fn(async () => "AQID")
 vi.mock("@/api/notifications", () => ({
   deleteSubscription: (...args: unknown[]) => mockDeleteSubscription(...args),
-  fetchPushTopics: () => mockFetchPushTopics(),
+  fetchPushTopics: (...args: unknown[]) => mockFetchPushTopics(...args),
   updatePushTopics: (...args: unknown[]) => mockUpdatePushTopics(...args),
   saveSubscription: (...args: unknown[]) => mockSaveSubscription(...args),
   getVapidPublicKey: () => mockGetVapidPublicKey(),
@@ -243,16 +247,80 @@ describe("usePushPreferences", () => {
       await act(async () => {
         answer({ ...serverTopics(false), device_fingerprints: [] })
       })
-      await deviceCheckRan(digest)
+      await answerArrived(result)
+      expect(digest).not.toHaveBeenCalled()
       await act(async () => {
         await result.current.handleTopicToggle("news.published")(unusedEvent, false)
       })
 
       expect(result.current.notificationsEnabled).toBe(true)
-      expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(renewed.endpoint, expect.anything())
+      expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(expect.anything())
     } finally {
       digest.mockRestore()
     }
+  })
+
+  it("keeps replacement detection active when an older pre-enable response finishes after a newer response", async () => {
+    installNotification("granted")
+    let resolveFirst: (value: PushTopicsResponse) => void = () => {}
+    let resolveSecond: (value: PushTopicsResponse) => void = () => {}
+    let calls = 0
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    client.setQueryData(["notifications", "push-topics", "7"], serverTopics(false))
+    mockGetExistingPushSubscription.mockResolvedValue({ endpoint: THIS_BROWSER })
+    mockFetchPushTopics.mockImplementation(() => {
+      calls += 1
+      if (calls === 1) {
+        return new Promise<PushTopicsResponse>((resolve) => {
+          resolveFirst = resolve
+        })
+      }
+      if (calls === 2) {
+        return new Promise<PushTopicsResponse>((resolve) => {
+          resolveSecond = resolve
+        })
+      }
+      return Promise.resolve(serverTopics(false))
+    })
+
+    const { result } = renderHook(() => usePushPreferences(), {
+      wrapper: ({ children }) => createElement(QueryClientProvider, { client }, children),
+    })
+    await waitFor(() => expect(calls).toBe(1))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    const renewed = { endpoint: "https://push.example/renewed" }
+    mockResolveServiceWorkerRegistration.mockResolvedValue({})
+    mockEnsurePushSubscription.mockResolvedValue(renewed)
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+    await waitFor(() => expect(calls).toBe(2))
+
+    await act(async () => {
+      resolveSecond(serverTopics(false))
+    })
+    await answerArrived(result)
+
+    await act(async () => {
+      resolveFirst(serverTopics(false))
+    })
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    await act(async () => {
+      client.setQueryData(["notifications", "push-topics", "7"], {
+        ...serverTopics(false),
+        device_fingerprints: [],
+      })
+    })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(false))
   })
 
   it("keeps push on when the server cannot be asked", async () => {
@@ -807,6 +875,8 @@ describe("usePushPreferences", () => {
     expect(mockEnsurePushSubscription).toHaveBeenCalledWith({
       registration,
       requestPermission: false,
+      owner: "7",
+      droppedEndpoint: undefined,
       connect: { timeoutMs: PUSH_SUBSCRIBE_TIMEOUT_MS, onRetry: expect.any(Function) },
     })
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
@@ -985,17 +1055,20 @@ describe("usePushPreferences", () => {
     })
   })
 
-  it("sends topics toggled while disabled as an explicit update after binding", async () => {
+  it("sends topics toggled while disabled immediately without re-sending on enable", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
     const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
-    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
 
     await act(async () => {
       await result.current.enableNotifications()
@@ -1005,47 +1078,45 @@ describe("usePushPreferences", () => {
       expect.not.objectContaining({ topics: expect.anything() })
     )
     expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
-      "https://x",
-      ALL_TOPICS.filter((topic) => topic !== "news.published")
-    )
     expect(mockSetPushConsent).toHaveBeenCalledWith(true)
-
-    // The pending choice is consumed once it reached the server.
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
   })
 
-  it("sends an all-off choice made while disabled as an explicit empty update", async () => {
+  it("sends an all-off choice made while disabled immediately as an empty update", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
     const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     for (const topic of ALL_TOPICS) {
       await act(async () => {
-        await result.current.handleTopicToggle(topic)({} as any, false)
+        await result.current.handleTopicToggle(topic)(unusedEvent, false)
       })
     }
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([])
+    const callsBeforeEnable = mockUpdatePushTopics.mock.calls.length
+
     await act(async () => {
       await result.current.enableNotifications()
     })
 
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith("https://x", [])
+    expect(mockUpdatePushTopics).toHaveBeenCalledTimes(callsBeforeEnable)
   })
 
-  it("drops a pending topic choice when another account is confirmed", async () => {
+  it("does not send a topic update when enabling notifications for a newly confirmed account", async () => {
     installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
-    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
+    const { result } = await renderReady()
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
+    mockUpdatePushTopics.mockClear()
 
     act(() => {
       setIdentity(8)
@@ -1057,46 +1128,6 @@ describe("usePushPreferences", () => {
 
     expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
     expect(mockUpdatePushTopics).not.toHaveBeenCalled()
-  })
-
-  it("keeps a pending topic choice when its explicit update fails", async () => {
-    installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as any)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as any)
-    mockUpdatePushTopics.mockRejectedValueOnce(new Error("patch failed"))
-    const onNotify = vi.fn()
-    const { result } = await renderReady({ onNotify })
-    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-    await act(async () => {
-      await result.current.handleTopicToggle("system.release")({} as any, false)
-    })
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-
-    // The endpoint is already bound: push stays on and the topic failure
-    // is reported as such, so the UI never hides active delivery.
-    expect(onNotify).toHaveBeenCalledWith(
-      expect.objectContaining({ text: "notifications:messages.updateFailed", severity: "error" })
-    )
-    expect(onNotify).not.toHaveBeenCalledWith(
-      expect.objectContaining({ text: "notifications:messages.enabled" })
-    )
-    expect(mockSetPushConsent).toHaveBeenCalledWith(true)
-    expect(result.current.notificationsEnabled).toBe(true)
-    expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
-    // The server copy is re-read so the UI shows the preference actually kept.
-    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-    expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2)
-    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith(
-      "https://x",
-      ALL_TOPICS.filter((topic) => topic !== "system.release")
-    )
   })
 
   it("does not grant push consent when subscription persistence fails", async () => {
@@ -1198,17 +1229,54 @@ describe("usePushPreferences", () => {
       endpoint: "",
       unsubscribe: vi.fn(async () => false),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as any)
     const onNotify = vi.fn()
     const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
     expect(mockDeleteSubscription).not.toHaveBeenCalled()
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "notifications:messages.disableFailed",
+        severity: "warning",
+      })
+    )
+  })
+
+  it("disableNotifications: an endpoint-free subscription warns and stays enabled when unsubscribe throws", async () => {
+    const sub = {
+      endpoint: "",
+      unsubscribe: vi.fn(async () => {
+        throw new Error("unsub fail")
+      }),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    const onNotify = vi.fn()
+    const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(mockLogError).toHaveBeenCalledWith("Failed to unsubscribe push", expect.anything())
+    expect(mockDeleteSubscription).not.toHaveBeenCalled()
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
         text: "notifications:messages.disableFailed",
@@ -1246,12 +1314,15 @@ describe("usePushPreferences", () => {
         throw new Error("unsub fail")
       }),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
-    } as any)
+    } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
@@ -1262,6 +1333,8 @@ describe("usePushPreferences", () => {
       "Failed to delete push subscription on server",
       expect.anything()
     )
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
     // unsubscribed=false and delete failed -> disableFailed warning
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -1269,6 +1342,33 @@ describe("usePushPreferences", () => {
         severity: "warning",
       })
     )
+  })
+
+  it("keeps push enabled and consent intact when unsubscribe returns false and server deletion fails", async () => {
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+
+    expect(result.current.notificationsEnabled).toBe(true)
+    expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+    expect(onNotify).toHaveBeenCalledWith({
+      text: "notifications:messages.disableFailed",
+      severity: "warning",
+    })
   })
 
   it("disableNotifications: outer error → disableFailed + logError (267-271)", async () => {
@@ -1289,21 +1389,193 @@ describe("usePushPreferences", () => {
 
   // ---- handleTopicToggle branches (lines 289-332) ----
 
-  it("handleTopicToggle: records the choice locally without any server call while disabled", async () => {
-    const { result } = await renderReady()
+  it("handleTopicToggle: saves immediately without a subscription while disabled", async () => {
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
-      await result.current.handleTopicToggle("news.published")({} as any, false)
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
     })
 
     expect(result.current.topicState["news.published"]).toBe(false)
-    expect(mockUpdatePushTopics).not.toHaveBeenCalled()
-    expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
-    expect(mockSetPersistedTopics).not.toHaveBeenCalledWith(
-      expect.arrayContaining(["schedule.changed"]),
-      expect.anything()
+    expect(mockUpdatePushTopics).toHaveBeenCalledOnce()
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
     )
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({
+        text: "notifications:messages.topicDisabled:notifications:topics.newsPublished",
+        severity: "success",
+      })
+    )
+    expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+  })
+
+  it("handleTopicToggle: failed save while disabled reverts topic and reports error", async () => {
+    const onNotify = vi.fn()
+    const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    mockUpdatePushTopics.mockRejectedValueOnce(new Error("patch boom"))
+    await act(async () => {
+      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenCalledWith(
+      ALL_TOPICS.filter((topic) => topic !== "news.published")
+    )
+    expect(result.current.topicState["news.published"]).toBe(true)
+    expect(onNotify).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "notifications:messages.updateFailed", severity: "error" })
+    )
+    expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.anything())
+  })
+
+  it("handleTopicToggle: serializes two quick toggles while disabled", async () => {
+    const { result } = await renderReady()
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    let resolveFirst: (() => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    try {
+      act(() => {
+        firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+      expect(mockUpdatePushTopics).toHaveBeenNthCalledWith(
+        1,
+        ALL_TOPICS.filter((topic) => topic !== "news.published")
+      )
+
+      act(() => {
+        secondToggle = result.current.handleTopicToggle("schedule.changed")(unusedEvent, false)
+      })
+      await act(async () => {
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveFirst?.()
+        await firstToggle
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(mockUpdatePushTopics).toHaveBeenNthCalledWith(
+        2,
+        ALL_TOPICS.filter((topic) => topic !== "news.published" && topic !== "schedule.changed")
+      )
+
+      await act(async () => {
+        resolveSecond?.()
+        await secondToggle
+      })
+      expect(result.current.topicState).toEqual(
+        topicStateOf(
+          ALL_TOPICS.filter((topic) => topic !== "news.published" && topic !== "schedule.changed")
+        )
+      )
+    } finally {
+      resolveFirst?.()
+      resolveSecond?.()
+    }
+  })
+
+  it("handleTopicToggle: rolls back both topics when two quick toggles both fail", async () => {
+    mockFetchPushTopics.mockImplementation(async () => serverTopics(true, [...ALL_TOPICS]))
+    mockUpdatePushTopics
+      .mockRejectedValueOnce(new Error("first patch failed"))
+      .mockRejectedValueOnce(new Error("second patch failed"))
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(mockFetchPushTopics).toHaveBeenCalledTimes(1)
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    act(() => {
+      firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      secondToggle = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+    })
+    await act(async () => {
+      await Promise.all([firstToggle, secondToggle])
+    })
+    await waitFor(() => expect(result.current.pushBusy).toBe(false))
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+    expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
+
+    mockUpdatePushTopics.mockResolvedValueOnce(undefined)
+    await act(async () => {
+      await result.current.handleTopicToggle("system.release")(unusedEvent, false)
+    })
+
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([
+      "news.published",
+      "schedule.changed",
+      "events.published",
+      "chat.message.created",
+    ])
+  })
+
+  it("handleTopicToggle: keeps a succeeded toggle and rolls back only the failed one in two quick toggles", async () => {
+    const afterFirstWrite = ALL_TOPICS.filter((topic) => topic !== "news.published")
+    mockFetchPushTopics
+      .mockResolvedValueOnce(serverTopics(true, [...ALL_TOPICS]))
+      .mockResolvedValue(serverTopics(true, afterFirstWrite))
+    let resolveFirst: (() => void) | undefined
+    let rejectSecond: ((reason: unknown) => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((_resolve, reject) => {
+      rejectSecond = reject
+    })
+    mockUpdatePushTopics.mockReturnValueOnce(firstWrite).mockReturnValueOnce(secondWrite)
+    const { result } = renderHook(() => usePushPreferences(), { wrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+    let firstToggle!: Promise<void>
+    let secondToggle!: Promise<void>
+    act(() => {
+      firstToggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      secondToggle = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+    })
+    await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      resolveFirst?.()
+      await firstToggle
+    })
+    await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+
+    await act(async () => {
+      rejectSecond?.(new Error("second patch failed"))
+      await secondToggle
+    })
+    await waitFor(() => expect(result.current.pushBusy).toBe(false))
+    expect(result.current.topicState).toEqual(topicStateOf(afterFirstWrite))
+
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(result.current.topicState).toEqual(topicStateOf(afterFirstWrite))
   })
 
   const enableWith = async (
@@ -1333,7 +1605,6 @@ describe("usePushPreferences", () => {
     })
 
     expect(mockUpdatePushTopics).toHaveBeenCalledWith(
-      "https://endpoint",
       ALL_TOPICS.filter((topic) => topic !== "news.published")
     )
     expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
@@ -1351,7 +1622,7 @@ describe("usePushPreferences", () => {
       await result.current.handleTopicToggle("news.published")({} as any, true)
     })
 
-    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith("https://endpoint", [...ALL_TOPICS])
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([...ALL_TOPICS])
     expect(onNotify).toHaveBeenCalledWith(
       expect.objectContaining({
         text: "notifications:messages.topicEnabled:notifications:topics.newsPublished",
@@ -1370,7 +1641,7 @@ describe("usePushPreferences", () => {
       })
     }
 
-    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith("https://x", [])
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([])
     expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
   })
 
@@ -1460,8 +1731,78 @@ describe("usePushPreferences", () => {
     await act(async () => {
       await result.current.handleTopicToggle("system.release")({} as any, false)
     })
-    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith("https://endpoint", [])
+    expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([])
     expect(result.current.topicState).toEqual(topicStateOf([]))
+  })
+
+  it("aborts and ignores a cancelled topics fetch that resolves after a newer fetch", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(["notifications", "push-topics", "7"], serverTopics(false), {
+      updatedAt: 1,
+    })
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+
+    const signals: unknown[] = []
+    let resolveFirst: ((value: PushTopicsResponse) => void) | undefined
+    let resolveSecond: ((value: PushTopicsResponse) => void) | undefined
+    const firstFetch = new Promise<PushTopicsResponse>((resolve) => {
+      resolveFirst = resolve
+    })
+    const secondFetch = new Promise<PushTopicsResponse>((resolve) => {
+      resolveSecond = resolve
+    })
+    mockFetchPushTopics
+      .mockImplementationOnce((signal?: unknown) => {
+        signals.push(signal)
+        return firstFetch
+      })
+      .mockImplementationOnce((signal?: unknown) => {
+        signals.push(signal)
+        return secondFetch
+      })
+
+    const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+    await waitFor(() => expect(result.current.topicsReady).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(1))
+
+    let toggle!: Promise<void>
+    act(() => {
+      toggle = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+    })
+    await act(async () => {
+      await toggle
+    })
+    await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(2))
+
+    const updatedTopics = [
+      "schedule.changed",
+      "events.published",
+      "chat.message.created",
+      "system.release",
+    ]
+    await act(async () => {
+      resolveSecond?.(serverTopics(true, updatedTopics))
+      await secondFetch
+    })
+    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+    expect(mockSetPersistedTopics).toHaveBeenCalledWith(updatedTopics, { userId: "7" })
+
+    mockSetPersistedTopics.mockClear()
+    await act(async () => {
+      resolveFirst?.(serverTopics(false))
+      await firstFetch
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+
+    expect(mockSetPersistedTopics).not.toHaveBeenCalled()
+    const firstSignal = signals[0]
+    expect(firstSignal).toBeInstanceOf(AbortSignal)
+    if (firstSignal instanceof AbortSignal) {
+      expect(firstSignal.aborted).toBe(true)
+    }
   })
 
   it("queues a topic choice made during an in-flight write and sends the latest state last", async () => {
@@ -1495,7 +1836,7 @@ describe("usePushPreferences", () => {
       await newsWrite
       await eventsWrite
     })
-    expect(mockUpdatePushTopics.mock.calls.map((call) => call[1])).toEqual([
+    expect(mockUpdatePushTopics.mock.calls.map((call) => call[0])).toEqual([
       ["events.published", "system.release"],
       ["system.release"],
     ])
@@ -1534,7 +1875,7 @@ describe("usePushPreferences", () => {
       await newsWrite
       await eventsWrite
     })
-    expect(mockUpdatePushTopics.mock.calls.map((call) => call[1])).toEqual([
+    expect(mockUpdatePushTopics.mock.calls.map((call) => call[0])).toEqual([
       ["events.published", "system.release"],
       ["system.release"],
     ])
@@ -1543,6 +1884,131 @@ describe("usePushPreferences", () => {
       expect.objectContaining({ text: "notifications:messages.updateFailed", severity: "error" })
     )
     expect(result.current.pushBusy).toBe(false)
+  })
+
+  it("refreshes saved topics once after two queued writes succeed", async () => {
+    mockFetchPushTopics.mockResolvedValue(
+      serverTopics(true, ["news.published", "events.published", "system.release"])
+    )
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    let resolveFirst: (() => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((resolve) => {
+      resolveFirst = () => resolve(undefined)
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      invalidateSpy.mockClear()
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveFirst?.()
+        await newsWrite
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(invalidateSpy).not.toHaveBeenCalled()
+
+      await act(async () => {
+        resolveSecond?.()
+        await eventsWrite
+      })
+      expect(invalidateSpy).toHaveBeenCalledOnce()
+    } finally {
+      resolveFirst?.()
+      resolveSecond?.()
+      invalidateSpy.mockRestore()
+    }
+  })
+
+  it("refreshes saved topics once after the last write when an earlier queued write fails", async () => {
+    mockFetchPushTopics.mockResolvedValue(
+      serverTopics(true, ["news.published", "events.published", "system.release"])
+    )
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false, gcTime: 0 },
+        mutations: { retry: false },
+      },
+    })
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    const localWrapper = ({ children }: { children: ReactNode }) =>
+      createElement(QueryClientProvider, { client }, children)
+    let rejectFirst: ((reason: Error) => void) | undefined
+    let resolveSecond: (() => void) | undefined
+    const firstWrite = new Promise<undefined>((_resolve, reject) => {
+      rejectFirst = reject
+    })
+    const secondWrite = new Promise<undefined>((resolve) => {
+      resolveSecond = () => resolve(undefined)
+    })
+    mockUpdatePushTopics
+      .mockImplementationOnce(() => firstWrite)
+      .mockImplementationOnce(() => secondWrite)
+
+    try {
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      invalidateSpy.mockClear()
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        rejectFirst?.(new Error("first write failed"))
+        await newsWrite
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+      expect(invalidateSpy).not.toHaveBeenCalled()
+
+      await act(async () => {
+        resolveSecond?.()
+        await eventsWrite
+      })
+      expect(invalidateSpy).toHaveBeenCalledOnce()
+    } finally {
+      resolveSecond?.()
+      invalidateSpy.mockRestore()
+    }
   })
 
   it("lets the server response override the cached placeholder", async () => {
@@ -1579,12 +2045,17 @@ describe("usePushPreferences", () => {
     expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
   })
 
-  it("does not fetch server topics when push is unsupported", async () => {
+  it("fetches server topics even when push is unsupported", async () => {
     mockIsPushSupported.mockReturnValue(false)
+    mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["events.published"]))
     const { result } = renderHook(() => usePushPreferences(), { wrapper })
 
-    await waitFor(() => expect(result.current.pushSupported).toBe(false))
-    expect(mockFetchPushTopics).not.toHaveBeenCalled()
+    await waitFor(() => {
+      expect(result.current.pushSupported).toBe(false)
+      expect(result.current.topicsReady).toBe(true)
+    })
+    expect(mockFetchPushTopics).toHaveBeenCalled()
+    expect(result.current.topicState).toEqual(topicStateOf(["events.published"]))
   })
 
   it("never stores a topic answer for an account that changed during the request", async () => {
@@ -2099,65 +2570,27 @@ describe("usePushPreferences", () => {
     await waitFor(() => expect(result.current.pushInitializing).toBe(false))
   })
 
-  it("keeps pending topic toggles visible across a server refetch while push is off", async () => {
-    installNotification("granted")
-    mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
-    mockEnsurePushSubscription.mockResolvedValue({ endpoint: "https://x" } as PushSubscription)
-    const client = new QueryClient({
-      defaultOptions: {
-        queries: { retry: false, gcTime: 0 },
-        mutations: { retry: false },
-      },
-    })
-    const stableWrapper = ({ children }: { children: ReactNode }) =>
-      createElement(QueryClientProvider, { client }, children)
-    mockFetchPushTopics.mockResolvedValue(
-      serverTopics(true, ["news.published", "schedule.changed"])
-    )
-    const { result, rerender } = renderHook(() => usePushPreferences(), { wrapper: stableWrapper })
-    await waitFor(() => expect(result.current.topicsReady).toBe(true))
-    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
-
-    await act(async () => {
-      await result.current.handleTopicToggle("news.published")(unusedEvent, false)
-    })
-
-    mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["system.release"]))
-    let refetched: Awaited<ReturnType<typeof result.current.refetchTopics>> | undefined
-    await act(async () => {
-      refetched = await result.current.refetchTopics({ cancelRefetch: false })
-    })
-
-    expect(refetched?.data?.topics).toEqual(["system.release"])
-    expect(mockSetPersistedTopics).toHaveBeenLastCalledWith(["system.release"], { userId: "7" })
-    rerender()
-    await waitFor(() => expect(result.current.topicsFetching).toBe(false))
-
-    expect(result.current.topicState).toEqual(topicStateOf(["schedule.changed"]))
-
-    await act(async () => {
-      await result.current.enableNotifications()
-    })
-
-    expect(mockUpdatePushTopics).toHaveBeenCalledWith("https://x", ["schedule.changed"])
-  })
-
   it("warns about a partial disable when deleting the subscription on the server fails", async () => {
     const sub = {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => true),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockRejectedValue(new Error("delete fail"))
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disabledLocal",
       severity: "warning",
@@ -2169,21 +2602,88 @@ describe("usePushPreferences", () => {
       endpoint: "https://endpoint",
       unsubscribe: vi.fn(async () => false),
     }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
     mockResolveServiceWorkerRegistration.mockResolvedValue({
       pushManager: { getSubscription: vi.fn(async () => sub) },
     } as unknown as ServiceWorkerRegistration)
     mockDeleteSubscription.mockResolvedValue(undefined)
     const onNotify = vi.fn()
     const { result } = await renderReady({ onNotify })
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
 
     await act(async () => {
       await result.current.disableNotifications()
     })
 
+    expect(result.current.notificationsEnabled).toBe(false)
+    expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
     expect(onNotify).toHaveBeenCalledWith({
       text: "notifications:messages.disableFailed",
       severity: "warning",
     })
+  })
+
+  it("passes the server-deleted endpoint as droppedEndpoint when re-enabling after unsubscribe returns false", async () => {
+    installNotification("granted")
+    const sub = {
+      endpoint: "https://endpoint",
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockResolvedValue(undefined)
+    mockEnsurePushSubscription.mockResolvedValue({
+      endpoint: "https://push.example/new",
+    } as PushSubscription)
+    const { result } = await renderReady()
+    await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+    await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+    await act(async () => {
+      await result.current.disableNotifications()
+    })
+    await act(async () => {
+      await result.current.enableNotifications()
+    })
+
+    expect(mockDeleteSubscription).toHaveBeenCalledWith("https://endpoint")
+    expect(mockEnsurePushSubscription).toHaveBeenCalledWith(
+      expect.objectContaining({ droppedEndpoint: "https://endpoint" })
+    )
+  })
+
+  it("clears the stored payload while keeping the owner marker when server deletion succeeds after unsubscribe fails", async () => {
+    const endpoint = "https://endpoint"
+    const sub = {
+      endpoint,
+      unsubscribe: vi.fn(async () => false),
+    }
+    mockGetExistingPushSubscription.mockResolvedValue(sub)
+    mockResolveServiceWorkerRegistration.mockResolvedValue({
+      pushManager: { getSubscription: vi.fn(async () => sub) },
+    } as unknown as ServiceWorkerRegistration)
+    mockDeleteSubscription.mockResolvedValue(undefined)
+    pushSubStorage.set({ endpoint })
+    pushOwnerStorage.set("7")
+    try {
+      const { result } = await renderReady()
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.disableNotifications()
+      })
+
+      expect(mockDeleteSubscription).toHaveBeenCalledWith(endpoint)
+      expect(mockSetPushConsent).toHaveBeenCalledWith(false, { explicit: true })
+      expect(pushOwnerStorage.get()).toBe("7")
+      expect(pushSubStorage.get()).toBeNull()
+    } finally {
+      localStorage.clear()
+    }
   })
 
   it("does not carry a replaced endpoint from a previous account whose topics resolve late", async () => {
@@ -2314,12 +2814,19 @@ describe("usePushPreferences", () => {
   })
 
   it("clears the replaced endpoint after enabling notifications succeeds", async () => {
+    const newEndpoint = "https://push.example/new"
+    const newDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(newEndpoint))
+    const newFingerprint = Array.from(new Uint8Array(newDigest), (byte) =>
+      byte.toString(16).padStart(2, "0")
+    )
+      .join("")
+      .slice(0, 12)
     const digest = vi.spyOn(crypto.subtle, "digest")
     try {
       installNotification("granted")
       mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
       mockEnsurePushSubscription.mockResolvedValue({
-        endpoint: "https://push.example/new",
+        endpoint: newEndpoint,
       } as PushSubscription)
       const { result } = await renderOwned(async () => ({
         ...serverTopics(false),
@@ -2327,6 +2834,12 @@ describe("usePushPreferences", () => {
       }))
       await deviceCheckRan(digest)
       expect(result.current.notificationsEnabled).toBe(false)
+
+      // Once enabled, the server lists the newly bound endpoint's fingerprint.
+      mockFetchPushTopics.mockResolvedValue({
+        ...serverTopics(false),
+        device_fingerprints: [newFingerprint],
+      })
 
       await act(async () => {
         await result.current.enableNotifications()
@@ -2347,5 +2860,1252 @@ describe("usePushPreferences", () => {
     } finally {
       digest.mockRestore()
     }
+  })
+
+  describe("account changes while push actions are pending", () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+
+    const createSubscription = (
+      endpoint: string,
+      unsubscribe: () => Promise<boolean> = vi.fn(async () => true)
+    ): PushSubscription => ({
+      endpoint,
+      expirationTime: null,
+      options: { applicationServerKey: null, userVisibleOnly: true },
+      getKey: () => null,
+      toJSON: () => ({ endpoint, expirationTime: null, keys: {} }),
+      unsubscribe,
+    })
+
+    it("does not enable notifications when the account changes during permission prompt", async () => {
+      setIdentity("7")
+      const permissionRequest = deferred<NotificationPermission>()
+      const notification = {
+        permission: "default" as NotificationPermission,
+        requestPermission: vi.fn(() => permissionRequest.promise),
+      }
+      vi.stubGlobal("Notification", notification)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(
+        createSubscription("https://push.example/account-7")
+      )
+      const onNotify = vi.fn()
+      try {
+        const { result } = await renderReady({ onNotify })
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+        let enabling!: Promise<void>
+        act(() => {
+          enabling = result.current.enableNotifications()
+        })
+        expect(notification.requestPermission).toHaveBeenCalledOnce()
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+        notification.permission = "granted"
+        await act(async () => {
+          permissionRequest.resolve("granted")
+          await enabling
+        })
+
+        expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+        expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("does not subscribe or grant consent when the account changes while waiting for the service worker", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      mockEnsurePushSubscription.mockResolvedValue(
+        createSubscription("https://push.example/account-7")
+      )
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.resolve({} as ServiceWorkerRegistration)
+        await enabling
+      })
+
+      expect(mockEnsurePushSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+      expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not clear consent or show a disable toast when the account changes while waiting for the service worker", async () => {
+      setIdentity("7")
+      const unsubscribe = vi.fn(async () => true)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      mockDeleteSubscription.mockResolvedValue(undefined)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.resolve(registration)
+        await disabling
+      })
+
+      expect(unsubscribe).not.toHaveBeenCalled()
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not clear consent or show a disable toast when the account changes while deleting the subscription", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      const deleteRequest = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      mockDeleteSubscription.mockReturnValueOnce(deleteRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockDeleteSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        deleteRequest.resolve(undefined)
+        await disabling
+      })
+
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not send a queued topic update or show a topic toast when the account changes during an in-flight write", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const firstWrite = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(firstWrite.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      let newsWrite!: Promise<void>
+      let eventsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+      })
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        firstWrite.resolve(undefined)
+        await newsWrite
+        await eventsWrite
+      })
+
+      expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not grant consent or notify when the account changes while subscribing", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const subscriptionRequest = deferred<PushSubscription>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockReturnValueOnce(subscriptionRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        subscriptionRequest.resolve(createSubscription("https://push.example/account-7"))
+        await enabling
+      })
+
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+      expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show an enable error when the account changes before subscribing fails", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const subscriptionRequest = deferred<PushSubscription>()
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockReturnValueOnce(subscriptionRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enabling!: Promise<void>
+      act(() => {
+        enabling = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        subscriptionRequest.reject(new Error("subscribe failed"))
+        await enabling
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith("Failed to enable notifications", expect.any(Error))
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not unsubscribe or clear consent when the account changes while reading the browser subscription", async () => {
+      setIdentity("7")
+      const unsubscribe = vi.fn(async () => true)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const browserSubscription = deferred<PushSubscription | null>()
+      const getSubscription = vi.fn(() => browserSubscription.promise)
+      const registration = {
+        pushManager: { getSubscription },
+      } as unknown as ServiceWorkerRegistration
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(getSubscription).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        browserSubscription.resolve(subscription)
+        await disabling
+      })
+
+      expect(unsubscribe).not.toHaveBeenCalled()
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not delete or clear consent when the account changes while unsubscribing", async () => {
+      setIdentity("7")
+      const unsubscribeRequest = deferred<boolean>()
+      const unsubscribe = vi.fn(() => unsubscribeRequest.promise)
+      const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+      const registration = {
+        pushManager: { getSubscription: vi.fn(async () => subscription) },
+      } as unknown as ServiceWorkerRegistration
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce(registration)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(unsubscribe).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        unsubscribeRequest.resolve(true)
+        await disabling
+      })
+
+      expect(mockDeleteSubscription).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not show a disable error when the account changes before disabling fails", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const registrationRequest = deferred<ServiceWorkerRegistration>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disabling!: Promise<void>
+      act(() => {
+        disabling = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        registrationRequest.reject(new Error("sw failed"))
+        await disabling
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith(
+        "Failed to disable notifications",
+        expect.any(Error)
+      )
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("does not revert topics or show an error when the account changes before a topic update fails", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const firstWrite = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockUpdatePushTopics.mockReturnValueOnce(firstWrite.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      let newsWrite!: Promise<void>
+      act(() => {
+        newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+      })
+      await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+      await act(async () => {
+        firstWrite.reject(new Error("patch failed"))
+        await newsWrite
+      })
+
+      expect(mockLogError).toHaveBeenCalledWith("Failed to update topics", expect.any(Error))
+      expect(onNotify).not.toHaveBeenCalled()
+      expect(result.current.pushBusy).toBe(false)
+    })
+
+    it("passes an undefined owner to ensurePushSubscription when no account is confirmed", async () => {
+      setIdentity(null)
+      installNotification("granted")
+      mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValueOnce(null)
+      const { result } = renderHook(() => usePushPreferences(), { wrapper })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+
+      expect(mockEnsurePushSubscription).toHaveBeenCalledOnce()
+      expect(mockEnsurePushSubscription).toHaveBeenCalledWith(
+        expect.objectContaining({ owner: undefined })
+      )
+    })
+
+    it("does not send a topic update when the account changes while cancelling queries", async () => {
+      setIdentity("7")
+      const subscription = createSubscription("https://push.example/account-7")
+      const cancelRequest = deferred<void>()
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const localWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? subscription : null
+      )
+      mockFetchPushTopics.mockResolvedValue(serverTopics(false))
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), {
+        wrapper: localWrapper,
+      })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      const cancelSpy = vi.spyOn(client, "cancelQueries").mockReturnValueOnce(cancelRequest.promise)
+      try {
+        let newsWrite!: Promise<void>
+        act(() => {
+          newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        await waitFor(() => expect(cancelSpy).toHaveBeenCalledOnce())
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+
+        await act(async () => {
+          cancelRequest.resolve(undefined)
+          await newsWrite
+        })
+
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        cancelSpy.mockRestore()
+      }
+    })
+
+    it("resets enable state on account change and ignores the previous account's onRetry and finally", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const account7Sub = deferred<PushSubscription>()
+      const account8Sub = deferred<PushSubscription>()
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription
+        .mockReturnValueOnce(account7Sub.promise)
+        .mockReturnValueOnce(account8Sub.promise)
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enable7!: Promise<void>
+      act(() => {
+        enable7 = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(result.current.pushConnectStatus).toBe("connecting"))
+      const account7OnRetry = (
+        mockEnsurePushSubscription.mock.calls[0]?.[0] as { connect: { onRetry: () => void } }
+      ).connect.onRetry
+
+      act(() => {
+        setIdentity("8")
+      })
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.pushConnectStatus).toBe("idle")
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enable8!: Promise<void>
+      act(() => {
+        enable8 = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(result.current.pushConnectStatus).toBe("connecting"))
+
+      act(() => {
+        account7OnRetry()
+      })
+      expect(result.current.pushConnectStatus).toBe("connecting")
+
+      await act(async () => {
+        account7Sub.resolve(createSubscription("https://push.example/account-7"))
+        await enable7
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.pushBusy).toBe(true)
+      expect(result.current.pushConnectStatus).toBe("connecting")
+
+      await act(async () => {
+        account8Sub.resolve(createSubscription("https://push.example/account-8"))
+        await enable8
+      })
+      expect(result.current.pushBusy).toBe(false)
+      expect(result.current.pushConnectStatus).toBe("idle")
+    })
+
+    it("resets disable state on account change and ignores the previous account's finally", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const account7Sub = createSubscription("https://push.example/account-7")
+      const registration7 = deferred<ServiceWorkerRegistration>()
+      const account8Sub = deferred<PushSubscription>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "7" ? account7Sub : null
+      )
+      mockResolveServiceWorkerRegistration
+        .mockReturnValueOnce(registration7.promise)
+        .mockResolvedValueOnce({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockReturnValueOnce(account8Sub.promise)
+      const { result } = await renderReady()
+      await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let disable7!: Promise<void>
+      act(() => {
+        disable7 = result.current.disableNotifications()
+      })
+      await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledTimes(1))
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushBusy).toBe(true)
+
+      act(() => {
+        setIdentity("8")
+      })
+      expect(result.current.notificationsEnabled).toBe(false)
+      expect(result.current.pushBusy).toBe(false)
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      let enable8!: Promise<void>
+      act(() => {
+        enable8 = result.current.enableNotifications()
+      })
+      await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledTimes(1))
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.pushBusy).toBe(true)
+
+      await act(async () => {
+        registration7.resolve({
+          pushManager: { getSubscription: vi.fn(async () => account7Sub) },
+        } as unknown as ServiceWorkerRegistration)
+        await disable7
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+      expect(result.current.pushBusy).toBe(true)
+
+      await act(async () => {
+        account8Sub.resolve(createSubscription("https://push.example/account-8"))
+        await enable8
+      })
+      expect(result.current.pushBusy).toBe(false)
+    })
+
+    it("resets topic write state on account change, decouples the write tail, and ignores stale finally", async () => {
+      setIdentity("7")
+      const account7Sub = createSubscription("https://push.example/account-7")
+      const account8Sub = createSubscription("https://push.example/account-8")
+      const account7Write = deferred<undefined>()
+      const account8Write = deferred<undefined>()
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "8" ? account8Sub : account7Sub
+      )
+      mockFetchPushTopics.mockImplementation(async () =>
+        getConfirmedUserId(useAuthStore.getState()) === "8"
+          ? serverTopics(true, ["system.release"])
+          : serverTopics(true, ["news.published", "events.published"])
+      )
+      mockUpdatePushTopics
+        .mockReturnValueOnce(account7Write.promise)
+        .mockReturnValueOnce(account8Write.promise)
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+      const localWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      try {
+        const { result } = renderHook(() => usePushPreferences(), { wrapper: localWrapper })
+        await waitFor(() =>
+          expect(result.current.topicState).toEqual(
+            topicStateOf(["news.published", "events.published"])
+          )
+        )
+        await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+        let write7!: Promise<void>
+        act(() => {
+          write7 = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+        expect(result.current.pushBusy).toBe(true)
+
+        act(() => {
+          setIdentity("8")
+        })
+        expect(result.current.pushBusy).toBe(false)
+        await waitFor(() =>
+          expect(result.current.topicState).toEqual(topicStateOf(["system.release"]))
+        )
+        await waitFor(() => expect(result.current.topicsReady).toBe(true))
+        await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+        invalidateSpy.mockClear()
+
+        let write8!: Promise<void>
+        act(() => {
+          write8 = result.current.handleTopicToggle("system.release")(unusedEvent, false)
+        })
+        await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(2))
+        expect(mockUpdatePushTopics).toHaveBeenLastCalledWith([])
+        expect(result.current.pushBusy).toBe(true)
+
+        await act(async () => {
+          account7Write.resolve(undefined)
+          await write7
+        })
+        expect(result.current.pushBusy).toBe(true)
+        expect(invalidateSpy).not.toHaveBeenCalled()
+
+        await act(async () => {
+          account8Write.resolve(undefined)
+          await write8
+        })
+        expect(result.current.pushBusy).toBe(false)
+        expect(invalidateSpy).toHaveBeenCalledOnce()
+      } finally {
+        invalidateSpy.mockRestore()
+      }
+    })
+
+    it("ignores enable completion after the same account rotates its browser session", async () => {
+      let unmountHook: (() => void) | undefined
+      try {
+        setIdentity("7")
+        installNotification("granted")
+        const subscriptionRequest = deferred<PushSubscription>()
+        mockResolveServiceWorkerRegistration.mockResolvedValueOnce({} as ServiceWorkerRegistration)
+        mockEnsurePushSubscription.mockReturnValueOnce(subscriptionRequest.promise)
+        const onNotify = vi.fn()
+        const { result, unmount } = await renderReady({ onNotify })
+        unmountHook = unmount
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+        let enabling!: Promise<void>
+        act(() => {
+          enabling = result.current.enableNotifications()
+        })
+        await waitFor(() => expect(mockEnsurePushSubscription).toHaveBeenCalledOnce())
+
+        await act(async () => {
+          rotateBrowserSession()
+          await Promise.resolve()
+        })
+        expect(getConfirmedUserId(useAuthStore.getState())).toBe("7")
+
+        await act(async () => {
+          subscriptionRequest.resolve(createSubscription("https://push.example/account-7"))
+          await enabling
+        })
+
+        expect(mockSetPushConsent).not.toHaveBeenCalledWith(true)
+        expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        unmountHook?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
+
+    it("ignores disable completion after the same account rotates its browser session", async () => {
+      let unmountHook: (() => void) | undefined
+      try {
+        setIdentity("7")
+        const unsubscribe = vi.fn(async () => true)
+        const subscription = createSubscription("https://push.example/account-7", unsubscribe)
+        const registrationRequest = deferred<ServiceWorkerRegistration>()
+        mockGetExistingPushSubscription.mockResolvedValue(subscription)
+        mockResolveServiceWorkerRegistration.mockReturnValueOnce(registrationRequest.promise)
+        const onNotify = vi.fn()
+        const { result, unmount } = await renderReady({ onNotify })
+        unmountHook = unmount
+        await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+        let disabling!: Promise<void>
+        act(() => {
+          disabling = result.current.disableNotifications()
+        })
+        await waitFor(() => expect(mockResolveServiceWorkerRegistration).toHaveBeenCalledOnce())
+
+        await act(async () => {
+          rotateBrowserSession()
+          await Promise.resolve()
+        })
+        expect(getConfirmedUserId(useAuthStore.getState())).toBe("7")
+
+        await act(async () => {
+          registrationRequest.resolve({
+            pushManager: { getSubscription: vi.fn(async () => subscription) },
+          } as unknown as ServiceWorkerRegistration)
+          await disabling
+        })
+
+        expect(unsubscribe).not.toHaveBeenCalled()
+        expect(mockDeleteSubscription).not.toHaveBeenCalled()
+        expect(mockSetPushConsent).not.toHaveBeenCalledWith(false, { explicit: true })
+        expect(onNotify).not.toHaveBeenCalled()
+      } finally {
+        unmountHook?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
+
+    it("ignores queued topic updates after the same account rotates its browser session", async () => {
+      let unmountHook: (() => void) | undefined
+      try {
+        setIdentity("7")
+        const subscription = createSubscription("https://push.example/account-7")
+        const firstWrite = deferred<undefined>()
+        mockGetExistingPushSubscription.mockResolvedValue(subscription)
+        mockUpdatePushTopics.mockReturnValueOnce(firstWrite.promise)
+        const onNotify = vi.fn()
+        const { result, unmount } = await renderReady({ onNotify })
+        unmountHook = unmount
+        await waitFor(() => expect(result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+        let newsWrite!: Promise<void>
+        let eventsWrite!: Promise<void>
+        act(() => {
+          newsWrite = result.current.handleTopicToggle("news.published")(unusedEvent, false)
+        })
+        await waitFor(() => expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1))
+
+        act(() => {
+          eventsWrite = result.current.handleTopicToggle("events.published")(unusedEvent, false)
+        })
+
+        await act(async () => {
+          rotateBrowserSession()
+          await Promise.resolve()
+        })
+        expect(getConfirmedUserId(useAuthStore.getState())).toBe("7")
+
+        await act(async () => {
+          firstWrite.resolve(undefined)
+          await newsWrite
+          await eventsWrite
+        })
+
+        expect(mockUpdatePushTopics).toHaveBeenCalledTimes(1)
+        expect(onNotify).not.toHaveBeenCalled()
+        expect(result.current.topicState).toEqual(topicStateOf(ALL_TOPICS))
+      } finally {
+        unmountHook?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
+
+    it("ignores a stale enableNotifications callback invoked after switching accounts", async () => {
+      setIdentity("7")
+      const permissionRequest = deferred<NotificationPermission>()
+      const notification = {
+        permission: "default" as NotificationPermission,
+        requestPermission: vi.fn(() => permissionRequest.promise),
+      }
+      vi.stubGlobal("Notification", notification)
+      const onNotify = vi.fn()
+      try {
+        const { result } = await renderReady({ onNotify })
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+        const staleEnable = result.current.enableNotifications
+
+        act(() => {
+          setIdentity("8")
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+        let enabling!: Promise<void>
+        act(() => {
+          enabling = staleEnable()
+        })
+        expect(result.current.pushBusy).toBe(false)
+        expect(result.current.notificationsEnabled).toBe(false)
+        expect(notification.requestPermission).not.toHaveBeenCalled()
+        expect(mockSetPushConsent).not.toHaveBeenCalled()
+        expect(onNotify).not.toHaveBeenCalled()
+
+        await act(async () => {
+          permissionRequest.resolve("default")
+          await enabling
+        })
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    })
+
+    it("ignores a stale disableNotifications callback invoked after switching accounts when push is unsupported", async () => {
+      setIdentity("7")
+      const onNotify = vi.fn()
+      const { result } = await renderReady({ onNotify })
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      const staleDisable = result.current.disableNotifications
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      mockIsPushSupported.mockReturnValue(false)
+      await act(async () => {
+        await staleDisable()
+      })
+
+      expect(result.current.pushBusy).toBe(false)
+      expect(mockSetPushConsent).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("ignores a stale handleTopicToggle callback invoked after switching accounts", async () => {
+      setIdentity("7")
+      mockFetchPushTopics.mockResolvedValue(serverTopics(true, ["news.published"]))
+      const onNotify = vi.fn()
+      const { result } = renderHook(() => usePushPreferences({ onNotify }), { wrapper })
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      const staleToggle = result.current.handleTopicToggle("news.published")
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(result.current.topicsReady).toBe(true))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await staleToggle(unusedEvent, false)
+      })
+
+      expect(result.current.topicState["news.published"]).toBe(true)
+      expect(result.current.pushBusy).toBe(false)
+      expect(mockUpdatePushTopics).not.toHaveBeenCalled()
+      expect(mockSetPushConsent).not.toHaveBeenCalled()
+      expect(onNotify).not.toHaveBeenCalled()
+    })
+
+    it("ignores a topic response after the same account rotates its browser session", async () => {
+      let unmountHook: (() => void) | undefined
+      try {
+        setIdentity("7")
+        const topicsRequest = deferred<PushTopicsResponse>()
+        mockFetchPushTopics.mockReturnValueOnce(topicsRequest.promise)
+        const { result, unmount } = renderHook(() => usePushPreferences(), { wrapper })
+        unmountHook = unmount
+        await waitFor(() => expect(mockFetchPushTopics).toHaveBeenCalledTimes(1))
+
+        await act(async () => {
+          rotateBrowserSession()
+          await Promise.resolve()
+        })
+        expect(getConfirmedUserId(useAuthStore.getState())).toBe("7")
+
+        await act(async () => {
+          topicsRequest.resolve(serverTopics(true, ["system.release"]))
+          await topicsRequest.promise
+          await Promise.resolve()
+        })
+
+        expect(mockSetPersistedTopics).not.toHaveBeenCalled()
+        await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+      } finally {
+        unmountHook?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
+
+    it("detects server eviction when a second observer fetches topics after the first observer binds", async () => {
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const initialTopics = deferred<PushTopicsResponse>()
+      const postBindTopics = deferred<PushTopicsResponse>()
+      const evictedTopics = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls === 1) return initialTopics.promise
+        if (calls === 2) return postBindTopics.promise
+        return evictedTopics.promise
+      })
+      mockGetExistingPushSubscription.mockResolvedValue(null)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await act(async () => {
+        initialTopics.resolve(serverTopics(false))
+        await initialTopics.promise
+      })
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer2.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await observer1.result.current.enableNotifications()
+      })
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(calls).toBe(2))
+
+      let observer2Fetch!: Promise<unknown>
+      act(() => {
+        observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+      })
+      await waitFor(() => expect(calls).toBe(3))
+
+      await act(async () => {
+        evictedTopics.resolve({
+          ...serverTopics(false),
+          device_fingerprints: ["000000000000"],
+        })
+        await observer2Fetch
+      })
+
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+    })
+
+    it("does not let a prior user's bind sequence suppress eviction detection after switching accounts", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const initialTopics = deferred<PushTopicsResponse>()
+      const postBindTopics7 = deferred<PushTopicsResponse>()
+      const initialTopics8 = deferred<PushTopicsResponse>()
+      const evictedTopics8 = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls === 1) return initialTopics.promise
+        if (calls === 2) return postBindTopics7.promise
+        if (calls === 3) return initialTopics8.promise
+        return evictedTopics8.promise
+      })
+      mockGetExistingPushSubscription.mockImplementation(async (userId: unknown) =>
+        userId === "8" ? createSubscription(THIS_BROWSER) : null
+      )
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await act(async () => {
+        initialTopics.resolve(serverTopics(false))
+        await initialTopics.promise
+      })
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer2.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await observer1.result.current.enableNotifications()
+      })
+      await waitFor(() => expect(calls).toBe(2))
+
+      client.setQueryData(["notifications", "push-topics", "8"], serverTopics(false))
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() =>
+        expect(
+          mockGetExistingPushSubscription.mock.calls.filter(([id]) => id === "8")
+        ).toHaveLength(2)
+      )
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+      await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+      await waitFor(() => expect(calls).toBe(3))
+
+      let observer2Fetch!: Promise<unknown>
+      act(() => {
+        observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+      })
+      await waitFor(() => expect(calls).toBe(4))
+
+      await act(async () => {
+        evictedTopics8.resolve({
+          ...serverTopics(false),
+          device_fingerprints: ["000000000000"],
+        })
+        await observer2Fetch
+      })
+
+      await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+    })
+
+    it("does not let a prior user's completed bind sequence falsely trigger eviction on a new account subscription", async () => {
+      setIdentity("7")
+      installNotification("granted")
+      const client = new QueryClient({
+        defaultOptions: {
+          queries: { retry: false, gcTime: 0 },
+          mutations: { retry: false },
+        },
+      })
+      const sharedWrapper = ({ children }: { children: ReactNode }) =>
+        createElement(QueryClientProvider, { client }, children)
+      const preBindTopics8 = deferred<PushTopicsResponse>()
+      let calls = 0
+      mockFetchPushTopics.mockImplementation(() => {
+        calls += 1
+        if (calls <= 2) return Promise.resolve(serverTopics(false))
+        return preBindTopics8.promise
+      })
+      mockGetExistingPushSubscription.mockResolvedValue(null)
+      mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+      mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+      const { result } = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+      await waitFor(() => expect(calls).toBe(1))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      await waitFor(() => expect(calls).toBe(2))
+      await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+      act(() => {
+        setIdentity("8")
+      })
+      await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenLastCalledWith("8"))
+      await waitFor(() => expect(calls).toBe(3))
+      await waitFor(() => expect(result.current.pushInitializing).toBe(false))
+
+      await act(async () => {
+        await result.current.enableNotifications()
+      })
+      expect(result.current.notificationsEnabled).toBe(true)
+
+      const digest = vi.spyOn(crypto.subtle, "digest")
+      try {
+        await act(async () => {
+          preBindTopics8.resolve({ ...serverTopics(false), device_fingerprints: [] })
+          await preBindTopics8.promise
+        })
+        await waitFor(() => expect(result.current.topicsFetching).toBe(false))
+
+        expect(digest).not.toHaveBeenCalled()
+        expect(result.current.notificationsEnabled).toBe(true)
+      } finally {
+        digest.mockRestore()
+      }
+    })
+
+    it("does not let a prior session generation's bind sequence suppress eviction when epoch is unchanged", async () => {
+      let unmountObserver1: (() => void) | undefined
+      let unmountObserver2: (() => void) | undefined
+      try {
+        setIdentity("7")
+        installNotification("granted")
+        const client = new QueryClient({
+          defaultOptions: {
+            queries: { retry: false, gcTime: 0 },
+            mutations: { retry: false },
+          },
+        })
+        const sharedWrapper = ({ children }: { children: ReactNode }) =>
+          createElement(QueryClientProvider, { client }, children)
+        const initialTopics = deferred<PushTopicsResponse>()
+        const postBindTopics = deferred<PushTopicsResponse>()
+        const evictedTopics = deferred<PushTopicsResponse>()
+        let calls = 0
+        mockFetchPushTopics.mockImplementation(() => {
+          calls += 1
+          if (calls === 1) return initialTopics.promise
+          if (calls === 2) return postBindTopics.promise
+          return evictedTopics.promise
+        })
+        let owned = false
+        mockGetExistingPushSubscription.mockImplementation(async () =>
+          owned ? createSubscription(THIS_BROWSER) : null
+        )
+        mockResolveServiceWorkerRegistration.mockResolvedValue({} as ServiceWorkerRegistration)
+        mockEnsurePushSubscription.mockResolvedValue(createSubscription(THIS_BROWSER))
+
+        const observer1 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+        const observer2 = renderHook(() => usePushPreferences(), { wrapper: sharedWrapper })
+        unmountObserver1 = observer1.unmount
+        unmountObserver2 = observer2.unmount
+        await waitFor(() => expect(calls).toBe(1))
+        await act(async () => {
+          initialTopics.resolve(serverTopics(false))
+          await initialTopics.promise
+        })
+        await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+        await act(async () => {
+          await observer1.result.current.enableNotifications()
+        })
+        await waitFor(() => expect(calls).toBe(2))
+
+        owned = true
+        mockGetExistingPushSubscription.mockClear()
+        await act(async () => {
+          localStorage.setItem(
+            "ecosystem.session.generation.v1",
+            JSON.stringify({ nonce: "next-generation-nonce", hash: null })
+          )
+          acceptBrowserSessionGeneration()
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(true))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+        // Return to the original empty-storage scope so stale map entries would suppress eviction.
+        mockGetExistingPushSubscription.mockClear()
+        await act(async () => {
+          localStorage.removeItem("ecosystem.session.generation.v1")
+          acceptBrowserSessionGeneration()
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(mockGetExistingPushSubscription).toHaveBeenCalledTimes(2))
+        await waitFor(() => expect(observer1.result.current.pushInitializing).toBe(false))
+        await waitFor(() => expect(observer2.result.current.pushInitializing).toBe(false))
+
+        let observer2Fetch!: Promise<unknown>
+        act(() => {
+          observer2Fetch = observer2.result.current.refetchTopics({ cancelRefetch: true })
+        })
+        await waitFor(() => expect(calls).toBe(3))
+
+        await act(async () => {
+          evictedTopics.resolve({
+            ...serverTopics(false),
+            device_fingerprints: ["000000000000"],
+          })
+          await observer2Fetch
+        })
+
+        await waitFor(() => expect(observer1.result.current.topicsFetching).toBe(false))
+        await waitFor(() => expect(observer1.result.current.notificationsEnabled).toBe(false))
+      } finally {
+        unmountObserver1?.()
+        unmountObserver2?.()
+        localStorage.clear()
+        acceptBrowserSessionGeneration()
+      }
+    })
   })
 })

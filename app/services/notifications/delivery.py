@@ -171,10 +171,6 @@ def push_subscription_query() -> Select[tuple[PushSubscription]]:
     )
 
 
-# Re-export for backward compatibility (used in _send_push)
-send_web_push = webpush_module.send_web_push
-
-
 async def _process_canonical_push_results(
     results: Sequence[WebPushResult],
 ) -> list[WebPushResult]:
@@ -368,6 +364,18 @@ async def redeliver_notifications(
     return outcome
 
 
+def _localize_actions(
+    actions: Sequence[Mapping[str, Any]], *, english: bool
+) -> list[dict[str, Any]]:
+    localized: list[dict[str, Any]] = []
+    for action in actions:
+        item = {key: value for key, value in action.items() if key != "title_en"}
+        if english and action.get("title_en"):
+            item["title"] = action["title_en"]
+        localized.append(item)
+    return localized
+
+
 async def _redeliver_chunk(
     db: AsyncSession,
     identifiers: list[uuid.UUID],
@@ -414,8 +422,6 @@ async def _redeliver_chunk(
             .order_by(NotificationDelivery.attempted_at.desc())
         )
         for delivery in delivered_rows.scalars().all():
-            if delivery.subscription_id is None:
-                continue
             pair = (
                 uuid.UUID(str(delivery.notification_id)),
                 uuid.UUID(str(delivery.subscription_id)),
@@ -425,8 +431,11 @@ async def _redeliver_chunk(
                 delivered_pairs.add(pair)
 
     # Only a text that also exists in English leaves anything to choose.
+    has_english_actions = any(action.get("title_en") for action in (actions or ()))
     languages: dict[uuid.UUID, str] = {}
-    if any(item.title_en or item.body_en for item in notifications):
+    if has_english_actions or any(
+        item.title_en or item.body_en for item in notifications
+    ):
         languages = await subscription_languages(db, subscriptions)
 
     already_delivered = 0
@@ -466,7 +475,7 @@ async def _redeliver_chunk(
             if topic:
                 payload["topic"] = topic
             if actions:
-                payload["actions"] = list(actions)
+                payload["actions"] = _localize_actions(actions, english=english)
             prepared = prepare_push_payload_for_user(
                 payload, getattr(subscription, "user", None)
             )
@@ -515,16 +524,12 @@ async def _redeliver_chunk(
                             status=result.status,
                             subscription_id=subscription_id,
                             attempted_at=attempted_at,
-                            delivered=result.status == "sent",
                             status_code=result.status_code,
                             detail=result.error,
                         )
                     )
                 else:
                     prior_attempt.status = result.status
-                    prior_attempt.delivered_at = (
-                        attempted_at if result.status == "sent" else None
-                    )
                     prior_attempt.status_code = result.status_code
                     prior_attempt.detail = result.error
                 if result.status == "sent":
@@ -569,7 +574,6 @@ async def _redeliver_chunk(
                     )
                 else:
                     prior_attempt.status = "error"
-                    prior_attempt.delivered_at = None
                     prior_attempt.status_code = None
                     prior_attempt.detail = detail
                 metrics.record_notification_failed(
@@ -697,7 +701,7 @@ async def create_notifications_for_users(
         normalized = {
             key: value
             for key, value in action.items()
-            if key in {"action", "title", "icon", "url"}
+            if key in {"action", "title", "title_en", "icon", "url"}
         }
         if normalized.get("action") and normalized.get("title"):
             push_actions.append(normalized)
@@ -800,13 +804,12 @@ async def create_notifications_for_users(
         }
         if normalized_topic:
             base_payload["topic"] = normalized_topic
-        if push_actions:
-            base_payload["actions"] = push_actions
 
         send_jobs: list[tuple[Any, Any]] = []
         tasks: list[Awaitable[WebPushResult]] = []
+        has_english_actions = any(action.get("title_en") for action in push_actions)
         languages: dict[uuid.UUID, str] = {}
-        if title_map or body_map:
+        if title_map or body_map or has_english_actions:
             languages = await subscription_languages(db, subs)
 
         # Use a high-level semaphore to control fan-out concurrency.
@@ -820,31 +823,9 @@ async def create_notifications_for_users(
             async with _fanout_semaphore:
                 # RED-07 (audit 2026-03-15): Delegate to webpush_module._send_push_async
                 # which enforces a 30-slot semaphore + 15 s asyncio.timeout per call.
-                _send_func = send_web_push
-                if _send_func is webpush_module.send_web_push:
-                    return await webpush_module._send_push_async(
-                        subscription, dict(payload)
-                    )
-
-                # Monkeypatched path (tests): preserve the override.
-                try:
-                    async with asyncio.timeout(15.0):
-                        return await asyncio.to_thread(
-                            _send_func, subscription, dict(payload)
-                        )
-                except TimeoutError:
-                    user_id = getattr(subscription, "user_id", None)
-                    logger.warning(
-                        "WebPush timeout (test path) for subscription %s",
-                        subscription.id,
-                    )
-                    return WebPushResult(
-                        subscription_id=subscription.id,
-                        endpoint=str(subscription.endpoint),
-                        user_id=uuid.UUID(str(user_id)) if user_id else None,
-                        status="error",
-                        error="push delivery timed out",
-                    )
+                return await webpush_module._send_push_async(
+                    subscription, dict(payload)
+                )
 
         for sub in subs:
             # ``subs_by_user`` only contains subscriptions with a non-null
@@ -865,9 +846,14 @@ async def create_notifications_for_users(
                 )
                 continue
             payload_for_subscription = dict(base_payload)
-            if language := languages.get(sub.id):
+            language = languages.get(sub.id)
+            if language:
                 payload_for_subscription["title"] = title_map.get(language, title)
                 payload_for_subscription["body"] = body_map.get(language, body or "")
+            if push_actions:
+                payload_for_subscription["actions"] = _localize_actions(
+                    push_actions, english=language == "en"
+                )
             payload_for_subscription["tag"] = str(notification_id)
             payload_for_subscription["data"] = build_notification_metadata(
                 notification_id=uuid.UUID(str(notification_id)),
@@ -912,7 +898,6 @@ async def create_notifications_for_users(
                             status=result.status,
                             subscription_id=uuid.UUID(str(sub.id)),
                             attempted_at=attempt_ts,
-                            delivered=result.status == "sent",
                             status_code=result.status_code,
                             detail=result.error or None,
                         )

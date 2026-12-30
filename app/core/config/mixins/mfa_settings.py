@@ -67,7 +67,6 @@ class MfaSettingsMixin:
     production; development keeps it opt-in.
     """
 
-    mfa_default_method: str | None = None
     mfa_totp_issuer: str = "GUU Ecosystem"
     # Dedicated TOTP Fernet key ring. Non-active entries are read-only legacy
     # keys so operators can retire them after rotating stored enrollment rows.

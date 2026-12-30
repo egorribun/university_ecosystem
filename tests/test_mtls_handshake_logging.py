@@ -146,3 +146,44 @@ def test_configured_renderer_projects_only_canonical_handshake_fields(
         logging.setLoggerClass(previous_logger_class)
         for handler, previous_formatter in handlers:
             handler.setFormatter(previous_formatter)
+
+
+def test_otel_handler_projects_only_canonical_handshake_fields() -> None:
+    import logging
+
+    from app.core.otel_logging import RedactingLoggingHandler
+
+    nonce = "9161234567" + "a" * 22
+    payload = {
+        **event(nonce),
+        "extra_ctx": "foo",
+    }
+    record = logging.makeLogRecord(
+        {
+            "name": "app.server.spiffe_transport",
+            "levelname": "WARNING",
+            "levelno": logging.WARNING,
+            "msg": payload,
+            "args": (),
+            "exc_info": (ValueError, ValueError("private tls error"), None),
+            "extra_attr": "bar",
+            "_logger": logging.getLogger("app.server.spiffe_transport"),
+            "_name": "warning",
+        }
+    )
+
+    with pytest.warns(DeprecationWarning, match="LoggingHandler"):
+        handler = RedactingLoggingHandler()
+    translated = handler._translate(record)
+
+    assert isinstance(translated.body, dict)
+    assert translated.body == {
+        "event": "internal_mtls_handshake_rejected",
+        "logger": "app.server.spiffe_transport",
+        "probe_id": str(UUID(hex=nonce)),
+        "reason": "PEER_DID_NOT_RETURN_A_CERTIFICATE",
+    }
+    assert "extra_ctx" not in translated.body
+    attributes = dict(translated.attributes or {})
+    assert "extra_attr" not in attributes
+    assert not any(key.startswith("exception.") for key in attributes)

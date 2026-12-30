@@ -8,7 +8,7 @@ import uuid
 from collections import defaultdict
 from datetime import UTC, datetime
 from hashlib import sha256
-from typing import Annotated, Any
+from typing import Annotated, Any, Final
 
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
@@ -25,6 +25,7 @@ from app.api.openapi_responses import RATE_LIMITED, UNAUTHENTICATED
 from app.api.validation import raise_unauthorized
 from app.auth.mfa import current_sign_in_id
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.localization import resolve_locale, translate
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
@@ -139,6 +140,21 @@ def _mark_announcement(message: dict[str, Any]) -> None:
         **(message.get("data") or {}),
         ANNOUNCEMENT_KEY: sha256(content.encode()).hexdigest()[:32],
     }
+
+
+_RESERVED_TEST_PUSH_DATA_KEYS: Final[frozenset[str]] = frozenset(
+    {
+        "notificationId",
+        "recipientUserId",
+        "type",
+        "topic",
+        "url",
+        "actionUrls",
+        "reportUrl",
+        "reportPayload",
+        ANNOUNCEMENT_KEY,
+    }
+)
 
 
 async def _lock_subscription_owners(db: AsyncSession, user_ids: set[uuid.UUID]) -> None:
@@ -390,7 +406,7 @@ async def subscribe(
 ) -> PushSubscriptionOut:
     caller_id = user.id
     sign_in_id = current_sign_in_id(request)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     client_host = resolve_client_ip(request) if request.client else None
     try:
         await enforce_rate_limit(
@@ -594,16 +610,24 @@ async def subscribe(
     return snapshot
 
 
-@router.patch("/subscribe/topics", response_model=PushSubscriptionOut)
+@router.patch(
+    "/subscribe/topics",
+    response_model=PushSubscriptionOut,
+    responses={
+        204: {
+            "description": "Notification topics saved without a push subscription",
+        }
+    },
+)
 @inject
 async def update_subscription_topics(
     payload: PushSubscriptionTopicsUpdate,
     request: Request,
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
-) -> PushSubscriptionOut:
+) -> PushSubscriptionOut | Response:
     caller_id = user.id
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     client_host = resolve_client_ip(request) if request.client else None
     try:
         await enforce_rate_limit(
@@ -632,22 +656,33 @@ async def update_subscription_topics(
             headers={"Retry-After": str(retry_after)},
         ) from None
 
-    endpoint = payload.endpoint.strip()
-    if not endpoint:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail={
-                "error": "invalid_subscription",
-                "message": translate(
-                    "notifications.push.validation.endpoint_required", locale=locale
-                ),
-            },
-        )
+    endpoint: str | None = None
+    if payload.endpoint is not None:
+        endpoint = payload.endpoint.strip()
+        if not endpoint:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={
+                    "error": "invalid_subscription",
+                    "message": translate(
+                        "notifications.push.validation.endpoint_required", locale=locale
+                    ),
+                },
+            )
 
     attempt = 0
     while True:
         try:
             await _lock_subscription_owners(db, {caller_id})
+            if endpoint is None:
+                await synchronize_user_topics(
+                    db,
+                    user_id=caller_id,
+                    topics=payload.topics,
+                )
+                await db.commit()
+                return Response(status_code=status.HTTP_204_NO_CONTENT)
+
             subscription = (
                 await db.execute(
                     select(PushSubscription)
@@ -687,7 +722,11 @@ async def update_subscription_topics(
                 "push.topics.deadlock",
                 extra={
                     "attempt": attempt,
-                    "endpoint_fingerprint": _endpoint_fingerprint(endpoint),
+                    "endpoint_fingerprint": (
+                        _endpoint_fingerprint(endpoint)
+                        if endpoint is not None
+                        else None
+                    ),
                 },
             )
             if attempt >= 3:
@@ -703,7 +742,7 @@ async def unsubscribe(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     endpoint = payload.endpoint.strip()
     if not endpoint:
         raise HTTPException(
@@ -746,21 +785,41 @@ async def unsubscribe(
             headers={"Retry-After": str(retry_after)},
         ) from None
 
-    # ADR-041: removing a device never changes the user's canonical topics.
-    removed_id = (
-        await db.execute(
-            delete(PushSubscription)
-            .where(
-                PushSubscription.endpoint == endpoint,
-                PushSubscription.user_id == user.id,
+    caller_id = user.id
+    attempt = 0
+    while True:
+        try:
+            await _lock_subscription_owners(db, {caller_id})
+            # ADR-041: removing a device never changes the user's canonical topics.
+            removed_id = (
+                await db.execute(
+                    delete(PushSubscription)
+                    .where(
+                        PushSubscription.endpoint == endpoint,
+                        PushSubscription.user_id == caller_id,
+                    )
+                    .returning(PushSubscription.id)
+                )
+            ).scalar_one_or_none()
+            if removed_id is None:
+                return {"ok": True, "removed": False}
+            await db.commit()
+            return {"ok": True, "removed": True}
+        except DBAPIError as error:
+            if not _is_postgres_deadlock(error):
+                raise
+            await db.rollback()
+            attempt += 1
+            logger.warning(
+                "push.unsubscribe.deadlock",
+                extra={
+                    "attempt": attempt,
+                    "endpoint_fingerprint": _endpoint_fingerprint(endpoint),
+                },
             )
-            .returning(PushSubscription.id)
-        )
-    ).scalar_one_or_none()
-    if removed_id is None:
-        return {"ok": True, "removed": False}
-    await db.commit()
-    return {"ok": True, "removed": True}
+            if attempt >= 3:
+                raise
+            await asyncio.sleep(0.05 * attempt)
 
 
 @router.get("/topics", response_model=PushTopicsResponse, responses=UNAUTHENTICATED)
@@ -800,7 +859,7 @@ async def send_test(
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
     payload: PushTestRequest | None = None,
 ) -> SendTestResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     vapid_ready = bool(settings.VAPID_PRIVATE_KEY and settings.VAPID_PUBLIC_KEY)
     allow_missing_credentials = str(settings.environment).lower() in {
@@ -842,8 +901,8 @@ async def send_test(
         ) from exc
 
     target_id = payload.user_id if payload and payload.user_id else user.id
-    target = await db.get(User, target_id)
-    if not target:
+    target = await db.get(User, target_id, populate_existing=True)
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -885,7 +944,7 @@ async def send_test(
     message: dict[str, Any] = {"url": base_url}
     message["topic"] = normalized_topic
 
-    optional_fields = ("tag", "badge", "ttl", "urgency", "actions", "data")
+    optional_fields = ("type", "tag", "badge", "ttl", "urgency", "actions", "data")
     if payload:
         for field in optional_fields:
             value = getattr(payload, field, None)
@@ -894,6 +953,12 @@ async def send_test(
                     message[field] = [
                         action.model_dump(exclude_none=True) for action in value
                     ]
+                elif field == "data":
+                    message[field] = {
+                        key: val
+                        for key, val in value.items()
+                        if key not in _RESERVED_TEST_PUSH_DATA_KEYS
+                    }
                 else:
                     message[field] = value
 
@@ -917,6 +982,9 @@ async def send_test(
             "body": typed_body
             or translate("notifications.push.test.body_default", locale=language),
         }
+        localized_data = dict(message.get("data") or {})
+        localized_data["recipientUserId"] = str(target.id)
+        localized["data"] = localized_data
         _mark_announcement(localized)
         results += await deliver_and_process_push_results(
             browsers,
@@ -964,6 +1032,10 @@ async def _load_topic_preferences(
     ).scalar_one_or_none()
 
 
+def _is_erased_user(user: User) -> bool:
+    return not user.is_active and user.hashed_password == ANONYMIZED_USER_CREDENTIAL
+
+
 @router.get("/admin/topics/{user_id}", response_model=AdminUserTopicsResponse)
 @inject
 async def admin_get_user_topics(
@@ -972,11 +1044,15 @@ async def admin_get_user_topics(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> AdminUserTopicsResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     target = (
-        await db.execute(select(User).where(User.id == user_id))
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -986,7 +1062,9 @@ async def admin_get_user_topics(
         )
     record = await _load_topic_preferences(db, target.id)
     allowed = get_allowed_topics(settings)
-    topics = sort_topics(record.topics if record else [], allowed_topics=allowed)
+    topics = sort_topics(
+        record.topics if record is not None else allowed, allowed_topics=allowed
+    )
     return AdminUserTopicsResponse(
         user_id=target.id,
         email=target.email,
@@ -1005,11 +1083,16 @@ async def admin_update_user_topics(
     db: FromDishka[AsyncDatabaseSession],
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> AdminUserTopicsResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     target = (
-        await db.execute(select(User).where(User.id == user_id).with_for_update())
+        await db.execute(
+            select(User)
+            .where(User.id == user_id)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        )
     ).scalar_one_or_none()
-    if not target:
+    if not target or _is_erased_user(target):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail={
@@ -1044,7 +1127,7 @@ async def announce_platform_release(
     user: Annotated[User, Depends(get_current_admin_user_from_dishka)],
 ) -> ReleaseAnnouncementResponse:
     """Announce a released platform version once to every active user."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         await enforce_rate_limit(
             strategy=get_default_strategy(),

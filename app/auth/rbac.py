@@ -184,38 +184,6 @@ class PermissionChecker:
             user_id=user_id,
         )
 
-    async def check_tenant_permission(
-        self,
-        tenant_id: str,
-        permission: str,
-        user_id: str,
-    ) -> bool:
-        """Check tenant-level permission against SpiceDB."""
-        return await self.check_permission(
-            resource_type="tenant",
-            resource_id=tenant_id,
-            permission=permission,
-            user_id=user_id,
-            tenant_id=tenant_id,
-        )
-
-    async def check_campus_permission(
-        self,
-        campus_id: str,
-        permission: str,
-        user_id: str,
-        tenant_id: str | None = None,
-    ) -> bool:
-        """Check campus-level permission against SpiceDB."""
-        return await self.check_permission(
-            resource_type="campus",
-            resource_id=campus_id,
-            permission=permission,
-            user_id=user_id,
-            tenant_id=tenant_id,
-            campus_id=campus_id,
-        )
-
     async def check_permission(
         self,
         resource_type: str,

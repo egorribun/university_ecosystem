@@ -100,12 +100,23 @@ async def test_handle_message_sent(monkeypatch):
 
     mock_chat = MagicMock()
     mock_repo.get_by_id.return_value = mock_chat
+    frame = {"type": "new_message", "chat_id": str(chat_id), "message": {}}
+    mock_service.prepare_new_message_notifications = AsyncMock(return_value=frame)
 
-    await handle_message_sent(
-        MessageSent(message_id=message_id, chat_id=chat_id, sender_id=sender_id)
+    event = MessageSent(message_id=message_id, chat_id=chat_id, sender_id=sender_id)
+    with patch(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat",
+        new_callable=AsyncMock,
+    ) as broadcast:
+        await handle_message_sent(event)
+
+    mock_service.prepare_new_message_notifications.assert_awaited_once()
+    broadcast.assert_awaited_once_with(
+        chat_id,
+        frame,
+        propagate_nats_failure=True,
+        event_id=event.event_id,
     )
-
-    mock_service.notify_new_message.assert_called_once()
     mock_db.commit.assert_called_once()
 
 

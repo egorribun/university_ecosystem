@@ -8,8 +8,6 @@ import (
 	"errors"
 	"hash"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -82,7 +80,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 		// 60 KB payload plus the Message envelope exceeds the broadcast limit.
 		natsMsg, wsMsg := sequencedMessage(60 * 1024)
 		before := testutil.ToFloat64(BroadcastDropsTotal)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 1, acks, "an oversized sequenced message replaced with a checkpoint must be acknowledged")
 		assert.Equal(t, 0, terms, "an oversized sequenced message must not be terminated")
@@ -104,7 +102,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 
 		h := newHub(t)
 		natsMsg, wsMsg := sequencedMessage(1024)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 1, acks)
 		assert.Equal(t, 0, terms)
@@ -123,7 +121,7 @@ func TestEnqueueChatDelivery_UndeliverableSequencedMessageIsNotAcknowledged(t *t
 
 		h := newHub(t)
 		natsMsg, wsMsg := sequencedMessage(16)
-		h.enqueueChatDelivery(t.Context(), natsMsg, wsMsg, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), natsMsg, wsMsg, "", true, nil)
 
 		assert.Equal(t, 0, acks)
 		assert.Equal(t, 1, terms)
@@ -224,15 +222,15 @@ func TestHubRun_DropsWhenWorkerQueueIsFull(t *testing.T) {
 	done := make(chan struct{})
 	go func() { h.Run(ctx); close(done) }()
 	require.Eventually(t, func() bool { return hubLifecycleContext(h) != nil }, time.Second, time.Millisecond)
-	h.Broadcast <- &Message{Type: "first"}
+	h.Broadcast <- &Message{Type: "first", Room: "room-1"}
 	select {
 	case <-started:
 	case <-time.After(time.Second):
 		t.Fatal("worker did not receive the first message")
 	}
 	before := testutil.ToFloat64(BroadcastDropsTotal)
-	h.Broadcast <- &Message{Type: "queued"}
-	h.Broadcast <- &Message{Type: "dropped"}
+	h.Broadcast <- &Message{Type: "queued", Room: "room-1"}
+	h.Broadcast <- &Message{Type: "dropped", Room: "room-1"}
 	require.Eventually(t, func() bool { return testutil.ToFloat64(BroadcastDropsTotal) >= before+1 }, time.Second, time.Millisecond)
 	close(release)
 	cancel()
@@ -460,13 +458,14 @@ func TestFailRoomClientsFencesInFlightAuthorizedJoin(t *testing.T) {
 func TestHubBroadcast_TraceAndMarshalErrorBranches(t *testing.T) {
 	h := setupTestHub()
 	_, span := otel.Tracer("hub-lifecycle").Start(context.Background(), "lifecycle")
-	assert.Nil(t, h.collectRecipients(&Message{To: "missing"}, span))
+	assert.Nil(t, h.collectRecipients(&Message{Room: "missing"}, span))
+	assert.Nil(t, h.collectRecipients(&Message{}, span))
 	span.End()
 
 	oldMarshal := hubJSONMarshalFunc
 	t.Cleanup(func() { hubJSONMarshalFunc = oldMarshal })
 	hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("marshal failed") }
-	h.broadcastMessage(context.Background(), &Message{})
+	h.broadcastMessage(context.Background(), &Message{Room: "room-1"})
 }
 
 func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
@@ -504,8 +503,7 @@ func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {
 
 	hubJSONUnmarshalFunc = func([]byte, any) error { panic("synthetic decoder panic") }
 	assert.NotPanics(t, func() {
-		h.handleChat(ctx)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
-		h.handleNotifications(ctx)(&nats.Msg{Subject: "notifications.user", Data: []byte(`{"type":"message"}`)})
+		h.handleChatDeliveryFor(ctx, h.enableJetStream, nil)(&nats.Msg{Subject: "chat.room", Data: []byte(`{"type":"message"}`)})
 		h.handleCacheInvalidation(ctx)(&nats.Msg{Subject: "cache.invalidate", Data: []byte(`{"data":{},"signature":""}`)})
 		h.handleControlMessage(ctx)(&nats.Msg{Subject: "ws_hub.control", Data: []byte(`{"data":{},"signature":""}`)})
 	})
@@ -651,17 +649,14 @@ func TestHubLimiterCleanup_DefaultIntervalAndPanicRecovery(t *testing.T) {
 	panicCancel()
 }
 
-func TestHubStop_CancelsLifecycleAndJWKS(t *testing.T) {
+func TestHubStop_CancelsLifecycle(t *testing.T) {
 	h := setupTestHub()
 	ctx := context.Background()
 	done := make(chan struct{})
 	go func() { h.Run(ctx); close(done) }()
 	require.Eventually(t, func() bool { return hubLifecycleContext(h) != nil }, time.Second, time.Millisecond)
-	cancelled := false
-	h.jwksCacheCancel = func() { cancelled = true }
 	h.StartLimiterCleanup(context.Background())
 	h.Stop()
-	assert.True(t, cancelled)
 	assert.Nil(t, h.limiterCancel)
 	select {
 	case <-done:
@@ -676,7 +671,7 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 	require.NoError(t, err)
 	t.Cleanup(nc.Close)
 
-	for _, subject := range []string{"notifications.*", "ws_hub.control"} {
+	for _, subject := range []string{"ws_hub.control"} {
 		t.Run(subject, func(t *testing.T) {
 			oldSubscribe := coreNATSSubscribeFunc
 			t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })
@@ -693,60 +688,223 @@ func TestSubscribeToNATS_CoreSubscriptionFailuresAndRotationCallback(t *testing.
 			h.Stop()
 		})
 	}
+}
 
-	t.Run("keys rotation subscription failure is advisory", func(t *testing.T) {
-		oldSubscribe := coreNATSSubscribeFunc
-		t.Cleanup(func() { coreNATSSubscribeFunc = oldSubscribe })
-		coreNATSSubscribeFunc = func(conn *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
-			if subject == "keys.rotated" {
-				return nil, errors.New("rotation subscription unavailable")
-			}
-			return conn.Subscribe(subject, handler)
-		}
-		h := setupTestHub()
-		h.Nats = nc
-		require.NoError(t, h.SubscribeToNATS(context.Background()))
+// Stop has no count of its own of running callbacks: it relies on nats.go
+// closing a draining subscription only after its callback has returned.
+func TestStop_WaitsForInFlightNATSCallback(t *testing.T) {
+	server := newMockNatsServer(t)
+	nc, err := nats.Connect(server.Addr())
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseCallback := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseCallback)
+
+	var returned atomic.Bool
+	sub, err := nc.Subscribe("cache.invalidate", func(*nats.Msg) {
+		close(entered)
+		<-release
+		returned.Store(true)
+	})
+	require.NoError(t, err)
+	// One message only: nothing but the running callback keeps the drain open.
+	require.NoError(t, nc.Publish("cache.invalidate", []byte("one")))
+	require.NoError(t, nc.Flush())
+
+	enterTimer := time.NewTimer(2 * time.Second)
+	defer enterTimer.Stop()
+	select {
+	case <-entered:
+	case <-enterTimer.C:
+		t.Fatal("timed out waiting for NATS message handler to start")
+	}
+
+	h := setupTestHub()
+	h.subsMu.Lock()
+	h.subs = append(h.subs, sub)
+	h.subsMu.Unlock()
+	draining := sub.StatusChanged(nats.SubscriptionDraining)
+
+	stopDone := make(chan struct{})
+	go func() {
+		defer close(stopDone)
 		h.Stop()
+	}()
+
+	drainTimer := time.NewTimer(2 * time.Second)
+	defer drainTimer.Stop()
+	select {
+	case <-draining:
+	case <-drainTimer.C:
+		t.Fatal("Stop did not start to drain the subscription")
+	}
+
+	holdTimer := time.NewTimer(100 * time.Millisecond)
+	defer holdTimer.Stop()
+	select {
+	case <-stopDone:
+		t.Fatal("Stop returned while a NATS callback was still running")
+	case <-holdTimer.C:
+	}
+
+	releaseCallback()
+
+	stopTimer := time.NewTimer(2 * time.Second)
+	defer stopTimer.Stop()
+	select {
+	case <-stopDone:
+	case <-stopTimer.C:
+		t.Fatal("Stop did not return after the running NATS callback finished")
+	}
+	assert.True(t, returned.Load())
+}
+
+func TestStop_WaitsForNATSSubscriptionClosed(t *testing.T) {
+	server := newMockNatsServer(t)
+	nc, err := nats.Connect(server.Addr())
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+
+	sub, err := nc.Subscribe("cache.invalidate", func(*nats.Msg) {})
+	require.NoError(t, err)
+	require.True(t, sub.IsValid())
+
+	h := setupTestHub()
+	h.subsMu.Lock()
+	h.subs = append(h.subs, sub)
+	h.subsMu.Unlock()
+
+	h.Stop()
+
+	assert.False(t, sub.IsValid(), "subscription must be closed before Stop returns")
+}
+
+func TestStop_TimesOutWaitingForNATSSubscriptionDrain(t *testing.T) {
+	oldTimeout := natsDrainTimeout
+	natsDrainTimeout = 20 * time.Millisecond
+	t.Cleanup(func() { natsDrainTimeout = oldTimeout })
+
+	server := newMockNatsServer(t)
+	nc, err := nats.Connect(server.Addr())
+	require.NoError(t, err)
+	t.Cleanup(nc.Close)
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	var enterOnce, releaseOnce sync.Once
+	releaseCallback := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(releaseCallback)
+
+	sub, err := nc.Subscribe("drain.timeout", func(*nats.Msg) {
+		enterOnce.Do(func() { close(entered) })
+		<-release
+	})
+	require.NoError(t, err)
+	require.NoError(t, nc.Publish("drain.timeout", []byte("one")))
+	require.NoError(t, nc.Publish("drain.timeout", []byte("two")))
+	require.NoError(t, nc.Flush())
+
+	enterTimer := time.NewTimer(2 * time.Second)
+	defer enterTimer.Stop()
+	select {
+	case <-entered:
+	case <-enterTimer.C:
+		t.Fatal("timed out waiting for NATS message handler to start")
+	}
+	require.Eventually(t, func() bool {
+		pending, _, err := sub.Pending()
+		return err == nil && pending >= 1
+	}, 2*time.Second, time.Millisecond)
+
+	var logBuf bytes.Buffer
+	h := setupTestHub()
+	h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
+	h.subsMu.Lock()
+	h.subs = append(h.subs, sub)
+	h.subsMu.Unlock()
+
+	h.Stop()
+
+	assert.Contains(t, logBuf.String(), "NATS subscription drain timed out")
+	releaseCallback()
+	closed := sub.StatusChanged(nats.SubscriptionClosed)
+	closeTimer := time.NewTimer(2 * time.Second)
+	defer closeTimer.Stop()
+	select {
+	case <-closed:
+	case <-closeTimer.C:
+		t.Fatal("subscription did not close after releasing blocked handler")
+	}
+}
+
+func TestStartAdmissionWatcher_CleansFinishedWatchersAndCancelsActiveOnStop(t *testing.T) {
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+	ctx := context.Background()
+
+	for range 1000 {
+		h.startAdmissionWatcher(ctx, func(context.Context) {})
+	}
+	h.admissionWatchWG.Wait()
+
+	h.lifecycleMu.Lock()
+	finishedCount := len(h.admissionWatchCancels)
+	h.lifecycleMu.Unlock()
+	assert.Zero(t, finishedCount)
+
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	h.startAdmissionWatcher(ctx, func(watchCtx context.Context) {
+		close(started)
+		<-watchCtx.Done()
+		close(canceled)
 	})
 
-	t.Run("keys rotation callback", func(t *testing.T) {
-		oldSubscribe := coreNATSSubscribeFunc
-		previousRefresh := _lastJWKSForceRefreshUnix.Load()
-		t.Cleanup(func() {
-			coreNATSSubscribeFunc = oldSubscribe
-			_lastJWKSForceRefreshUnix.Store(previousRefresh)
-		})
-		var rotationHandler nats.MsgHandler
-		coreNATSSubscribeFunc = func(conn *nats.Conn, subject string, handler nats.MsgHandler) (*nats.Subscription, error) {
-			if subject == "keys.rotated" {
-				rotationHandler = handler
-			}
-			return conn.Subscribe(subject, handler)
-		}
-		var hits atomic.Int32
-		jwksServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			hits.Add(1)
-			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"keys":[]}`))
-		}))
-		t.Cleanup(jwksServer.Close)
+	startTimer := time.NewTimer(2 * time.Second)
+	defer startTimer.Stop()
+	select {
+	case <-started:
+	case <-startTimer.C:
+		t.Fatal("timed out waiting for admission watcher to start")
+	}
 
-		var logBuf bytes.Buffer
-		h := setupTestHub()
-		t.Cleanup(h.Stop)
-		h.Nats = nc
-		h.Logger = slog.New(slog.NewTextHandler(&logBuf, nil))
-		require.NoError(t, h.SetupJWKS(context.Background(), jwksServer.URL))
-		hits.Store(0)
-		logBuf.Reset()
-		_lastJWKSForceRefreshUnix.Store(0)
+	h.Stop()
 
-		require.NoError(t, h.SubscribeToNATS(context.Background()))
-		require.NotNil(t, rotationHandler)
-		rotationHandler(&nats.Msg{})
-		h.Stop()
+	cancelTimer := time.NewTimer(2 * time.Second)
+	defer cancelTimer.Stop()
+	select {
+	case <-canceled:
+	case <-cancelTimer.C:
+		t.Fatal("timed out waiting for admission watcher to cancel on Stop")
+	}
 
-		assert.GreaterOrEqual(t, hits.Load(), int32(1))
-		assert.Contains(t, logBuf.String(), "JWKS rotation event received")
-	})
+	h.lifecycleMu.Lock()
+	afterStopCount := len(h.admissionWatchCancels)
+	h.lifecycleMu.Unlock()
+	assert.Zero(t, afterStopCount)
+}
+
+func TestMarkStopping_ClosesAdmissionBeforeStop(t *testing.T) {
+	h := setupTestHub()
+	t.Cleanup(h.Stop)
+	require.False(t, h.AdmissionClosed())
+	require.False(t, h.IsStopping())
+
+	h.MarkStopping()
+
+	assert.True(t, h.AdmissionClosed())
+	assert.True(t, h.IsStopping())
+	assert.False(t, (*Hub)(nil).IsStopping())
+}
+
+func TestDrainSubscriptions_IgnoresNilSubscription(t *testing.T) {
+	var logs bytes.Buffer
+	h := setupTestHub()
+	h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	assert.NotPanics(t, func() { h.drainSubscriptions(context.Background(), []*nats.Subscription{nil}) })
+	assert.Empty(t, logs.String())
 }

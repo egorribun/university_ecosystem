@@ -1,11 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { render, screen } from "@testing-library/react"
 import type { ElementType, ReactNode } from "react"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
-const { dashboardNewsMock, prefetchDashboardNewsMock, queryClient } = vi.hoisted(() => ({
+const { dashboardNewsMock } = vi.hoisted(() => ({
   dashboardNewsMock: vi.fn(),
-  prefetchDashboardNewsMock: vi.fn(),
-  queryClient: { id: "dashboard-query-client" },
 }))
 const useTranslationMock = vi.hoisted(() =>
   vi.fn((namespaces: string[]) => ({
@@ -23,13 +21,8 @@ vi.mock("@/contexts/LanguageContext", () => ({
   useLanguage: () => ({ language: "en" }),
 }))
 
-vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => queryClient,
-}))
-
 vi.mock("@/hooks/useDashboardNews", () => ({
   useDashboardNews: dashboardNewsMock,
-  prefetchDashboardNews: prefetchDashboardNewsMock,
 }))
 
 vi.mock("@tanstack/react-router", () => ({
@@ -75,7 +68,7 @@ vi.mock("@/components/dashboard/NewsCardList", () => ({
   ),
 }))
 
-import { NewsCard, prepareOnKey } from "../NewsCard"
+import { NewsCard } from "../NewsCard"
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -83,10 +76,9 @@ beforeEach(() => {
 })
 
 describe("dashboard NewsCard closure paths", () => {
-  it("prefetches on pointer and all supported keyboard activation keys", () => {
+  it("renders the loading card surface and view-all link", () => {
     render(<NewsCard locale="en-US" />)
 
-    const viewAll = screen.getByRole("link", { name: "dashboard:aria.viewAllNews" })
     const card = screen.getByTestId("dashboard-news-card")
     expect(useTranslationMock).toHaveBeenCalledWith(["dashboard", "common"])
     expect(card).toHaveClass("refetch-shimmer", "p-6", "md:p-7")
@@ -95,17 +87,9 @@ describe("dashboard NewsCard closure paths", () => {
     expect(card.querySelector("[style*='gradient']")).toBeNull()
     expect(card).toHaveAttribute("aria-busy", "true")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-loading", "true")
+    expect(screen.getByRole("link", { name: "dashboard:aria.viewAllNews" })).toBeInTheDocument()
     expect(screen.getByText("dashboard:viewAll")).toBeInTheDocument()
     expect(screen.getByRole("heading")).toHaveTextContent("dashboard:news.heading")
-
-    fireEvent.pointerDown(viewAll)
-    fireEvent.keyDown(viewAll, { key: "Enter" })
-    fireEvent.keyDown(viewAll, { key: " " })
-    fireEvent.keyDown(viewAll, { key: "Spacebar" })
-    fireEvent.keyDown(viewAll, { key: "Escape" })
-
-    expect(prefetchDashboardNewsMock).toHaveBeenCalledTimes(4)
-    expect(prefetchDashboardNewsMock).toHaveBeenLastCalledWith(queryClient, "en")
   })
 
   it("forwards populated/refetching query state", () => {
@@ -157,6 +141,7 @@ describe("dashboard NewsCard closure paths", () => {
     render(<NewsCard locale="en-US" />)
 
     expect(screen.queryByText("common:statuses.noConnection")).not.toBeInTheDocument()
+    expect(screen.getByTestId("dashboard-news-card")).toHaveAttribute("aria-busy", "false")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute(
       "data-count",
       String(state.data.length)
@@ -191,14 +176,5 @@ describe("dashboard NewsCard closure paths", () => {
     expect(screen.getByTestId("dashboard-news-card")).toHaveAttribute("data-refetching", "false")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-loading", "false")
     expect(screen.getByTestId("dashboard-news-list")).toHaveAttribute("data-count", "1")
-  })
-
-  it("supports the legacy Spacebar key and ignores unrelated keys", () => {
-    const callback = vi.fn()
-
-    prepareOnKey(new KeyboardEvent("keydown", { key: "Spacebar" }), callback)
-    prepareOnKey(new KeyboardEvent("keydown", { key: "Escape" }), callback)
-
-    expect(callback).toHaveBeenCalledOnce()
   })
 })

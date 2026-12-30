@@ -253,6 +253,863 @@ describe("pending send echo matching", () => {
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
     ).toStrictEqual(["self-2"])
   })
+
+  it("reconciles a suppressed self-authored echo when the pending send settles with a different message id", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+      onSuccess: () => {
+        queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+          items: [
+            makeMessage({
+              id: "tab1-photo",
+              chat_id: CHAT,
+              sender_id: "user-a",
+              content: "",
+            }),
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+      },
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+        stream_seq: 12,
+        resume_token: "tok-12",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id) ??
+        []
+    ).not.toContain("tab2-photo")
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "active",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+  })
+
+  it("does not invalidate when a suppressed self-authored echo matches the message id saved by the pending send", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+      onSuccess: () => {
+        queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+          items: [
+            makeMessage({
+              id: "tab1-msg",
+              chat_id: CHAT,
+              sender_id: "user-a",
+              content: "hello",
+            }),
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+      },
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "hello" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab1-msg",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "hello",
+        }),
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id) ??
+        []
+    ).not.toContain("tab1-msg")
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+    ).toStrictEqual(["tab1-msg"])
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("waits until every pending send for the chat settles before reconciling a suppressed echo", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveFirst!: () => void
+    const firstSend = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveFirst = resolve
+        }),
+      onSuccess: () => {
+        queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+          items: [
+            makeMessage({
+              id: "tab1-photo",
+              chat_id: CHAT,
+              sender_id: "user-a",
+              content: "",
+            }),
+          ],
+          has_more: false,
+          next_cursor: null,
+        })
+      },
+    })
+
+    let resolveSecond!: () => void
+    const secondSend = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSecond = resolve
+        }),
+    })
+
+    const variableless = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () => new Promise(() => undefined),
+    })
+
+    const firstPromise = firstSend.execute({ chatId: CHAT, content: "" })
+    const secondPromise = secondSend.execute({ chatId: CHAT, content: "" })
+    void variableless.execute(undefined)
+    await flush()
+
+    act(() => {
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo-1",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo-2",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    })
+
+    const cachedIds =
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id) ??
+      []
+    expect(cachedIds).not.toContain("tab2-photo-1")
+    expect(cachedIds).not.toContain("tab2-photo-2")
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveFirst()
+      await firstPromise
+    })
+    await flush()
+    expect(invalidateQueries).not.toHaveBeenCalled()
+
+    await act(async () => {
+      resolveSecond()
+      await secondPromise
+    })
+    await flush()
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "active",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+  })
+
+  it("cancels pending echo reconciliation after switching accounts before the old send settles", async () => {
+    const { socket, queryClient, invalidateQueries, rerender } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id) ??
+        []
+    ).not.toContain("tab2-photo")
+
+    rerender({ enabled: true, currentUserId: "user-b" })
+    await flush()
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("reconciles a suppressed echo when the pending send settles and the message cache is still empty", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "active",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+  })
+
+  it("marks suppressed echo chats stale when unmounting before the pending send settles", async () => {
+    const { socket, queryClient, invalidateQueries, unmount } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+    invalidateQueries.mockClear()
+    unmount()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "none",
+    })
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("does not invalidate suppressed echoes while transport is disabled", async () => {
+    const { socket, queryClient, invalidateQueries, rerender } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+    rerender({ enabled: false, currentUserId: "user-a" })
+    await flush()
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
+
+  it("re-invalidates after an empty-cache in-flight history request resolves without a suppressed echo", async () => {
+    const { socket, queryClient } = await connected({
+      currentUserId: "user-a",
+    })
+
+    const suppressedMessage = makeMessage({
+      id: "tab2-photo",
+      chat_id: CHAT,
+      sender_id: "user-a",
+      content: "",
+    })
+    const page = (items: Message[]): MessagesListResponse => ({
+      items,
+      has_more: false,
+      next_cursor: null,
+    })
+    let resolveFirstGet!: (result: MessagesListResponse) => void
+    const firstGetPromise = new Promise<MessagesListResponse>((resolve) => {
+      resolveFirstGet = resolve
+    })
+    const fetchHistory = vi
+      .fn(async () => page([suppressedMessage]))
+      .mockReturnValueOnce(firstGetPromise)
+
+    const observer = new QueryObserver(queryClient, {
+      queryKey: ["messages", CHAT],
+      queryFn: fetchHistory,
+      staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+      await flush()
+      expect(fetchHistory).toHaveBeenCalledTimes(1)
+      expect(queryClient.getQueryState(["messages", CHAT])?.fetchStatus).toBe("fetching")
+      expect(queryClient.getQueryState(["messages", CHAT])?.data).toBeUndefined()
+
+      let rejectSend!: (error: Error) => void
+      const send = queryClient.getMutationCache().build(queryClient, {
+        mutationKey: SEND_MESSAGE_MUTATION_KEY,
+        mutationFn: () =>
+          new Promise<void>((_resolve, reject) => {
+            rejectSend = reject
+          }),
+      })
+      const sendPromise = send.execute({ chatId: CHAT, content: "" }).catch(() => undefined)
+      await flush()
+
+      act(() =>
+        socket.receive({
+          type: "new_message",
+          chat_id: CHAT,
+          message: suppressedMessage,
+          stream_seq: 12,
+          resume_token: "tok-12",
+        })
+      )
+      expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])).toBeUndefined()
+
+      await act(async () => {
+        rejectSend(new Error("send failed"))
+        await sendPromise
+      })
+      await flush()
+
+      expect(fetchHistory).toHaveBeenCalledTimes(1)
+
+      await act(async () => {
+        resolveFirstGet(page([]))
+        await firstGetPromise
+      })
+      await flush()
+
+      expect(fetchHistory).toHaveBeenCalledTimes(2)
+      expect(
+        queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+      ).toStrictEqual(["tab2-photo"])
+    } finally {
+      unsubscribe()
+    }
+  })
+
+  it("does not actively refetch suppressed echoes when sign-out invalidates the session epoch and clears the cache", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () => new Promise<void>(() => undefined),
+    })
+    void send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      invalidateSessionEpoch()
+      queryClient.clear()
+    })
+
+    expect(invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ refetchType: "active" })
+    )
+  })
+
+  it("does not actively refetch suppressed echoes when a send settles after session epoch invalidation", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      invalidateSessionEpoch()
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ refetchType: "active" })
+    )
+  })
+
+  it("actively refetches a suppressed echo recorded after session epoch invalidation for the same account", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await flush()
+
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "active",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "active",
+    })
+  })
+
+  it("does not actively refetch when the session epoch invalidates before the scheduled suppressed echo recovery runs", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+    await act(async () => {
+      invalidateSessionEpoch()
+    })
+    await flush()
+
+    expect(invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ refetchType: "active" })
+    )
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["chats"], refetchType: "none" })
+  })
+
+  it("refetches a second suppressed echo at once, without waiting for the cooldown", async () => {
+    const { socket, queryClient, invalidateQueries } = await connected({
+      currentUserId: "user-a",
+    })
+
+    for (const [index, id] of ["tab2-first", "tab2-second"].entries()) {
+      let resolveSend!: () => void
+      const send = queryClient.getMutationCache().build(queryClient, {
+        mutationKey: SEND_MESSAGE_MUTATION_KEY,
+        mutationFn: () =>
+          new Promise<void>((resolve) => {
+            resolveSend = resolve
+          }),
+      })
+      const sendPromise = send.execute({ chatId: CHAT, content: "" })
+      await flush()
+      act(() =>
+        socket.receive({
+          type: "new_message",
+          chat_id: CHAT,
+          message: makeMessage({ id, chat_id: CHAT, sender_id: "user-a", content: "" }),
+          stream_seq: 12 + index,
+          resume_token: `tok-${12 + index}`,
+        })
+      )
+
+      invalidateQueries.mockClear()
+      await act(async () => {
+        resolveSend()
+        await sendPromise
+      })
+      await flush()
+
+      expect(invalidateQueries).toHaveBeenCalledWith({
+        queryKey: ["messages", CHAT],
+        refetchType: "active",
+      })
+    }
+  })
+
+  it("marks suppressed echoes stale without an active refetch during the unmount layout cleanup window", async () => {
+    const queryClient = new QueryClient()
+    const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries")
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () => new Promise<void>(() => undefined),
+    })
+    const onSiblingUnmount = () => {
+      queryClient.getMutationCache().remove(send)
+      queryClient.getMutationCache().notify({
+        type: "updated",
+        mutation: send,
+        action: { type: "success", data: undefined },
+      })
+    }
+
+    function Host() {
+      useChatWebSocket({ enabled: true, currentUserId: "user-a" })
+      return null
+    }
+
+    function Sibling({ onUnmount }: { onUnmount: () => void }) {
+      useLayoutEffect(() => () => onUnmount(), [onUnmount])
+      return null
+    }
+
+    const view = render(
+      <QueryClientProvider client={queryClient}>
+        <WebSocketProvider>
+          <Host />
+          <Sibling onUnmount={onSiblingUnmount} />
+        </WebSocketProvider>
+      </QueryClientProvider>
+    )
+    await flush()
+    const socket = lastSocket()
+    act(() => socket.onopen?.())
+
+    void send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+
+    invalidateQueries.mockClear()
+    view.unmount()
+
+    expect(invalidateQueries).not.toHaveBeenCalledWith(
+      expect.objectContaining({ refetchType: "active" })
+    )
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["chats"],
+      refetchType: "none",
+    })
+  })
+
+  it("marks suppressed echo chats stale when disabled and does not refetch them later after re-enabling", async () => {
+    const { socket, queryClient, result, invalidateQueries, rerender } = await connected({
+      currentUserId: "user-a",
+    })
+
+    act(() => result.current.sendJoin(OTHER_CHAT))
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    let resolveSend!: () => void
+    const send = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: SEND_MESSAGE_MUTATION_KEY,
+      mutationFn: () =>
+        new Promise<void>((resolve) => {
+          resolveSend = resolve
+        }),
+    })
+    const sendPromise = send.execute({ chatId: CHAT, content: "" })
+    await flush()
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "tab2-photo",
+          chat_id: CHAT,
+          sender_id: "user-a",
+          content: "",
+        }),
+      })
+    )
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id) ??
+        []
+    ).not.toContain("tab2-photo")
+
+    invalidateQueries.mockClear()
+    rerender({ enabled: false, currentUserId: "user-a" })
+    await flush()
+
+    expect(queryClient.getQueryState(["messages", CHAT])?.isInvalidated).toBe(true)
+    expect(invalidateQueries).toHaveBeenCalledWith({
+      queryKey: ["messages", CHAT],
+      refetchType: "none",
+    })
+
+    await act(async () => {
+      resolveSend()
+      await sendPromise
+    })
+
+    rerender({ enabled: true, currentUserId: "user-a" })
+    await flush()
+
+    invalidateQueries.mockClear()
+    const unrelated = queryClient.getMutationCache().build(queryClient, {
+      mutationKey: ["unrelated-mutation"],
+      mutationFn: async () => "ok",
+    })
+    await act(async () => {
+      await unrelated.execute(undefined)
+    })
+
+    expect(invalidateQueries).not.toHaveBeenCalled()
+  })
 })
 
 describe("pending send without variables", () => {
@@ -352,6 +1209,236 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(updated?.items[0]).toMatchObject({
       content: "after",
       edited_at: stamp,
+    })
+  })
+
+  it("clears unread_count and invalidates notifications on a self-echo read frame without marking peer messages read", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const peerMessage = makeMessage({
+      id: "peer-1",
+      chat_id: "chat-1",
+      sender_id: "peer",
+      read_status: false,
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: "chat-1", chat_type: "dm", unread_count: 3 }),
+        makeChat({ id: OTHER_CHAT, chat_type: "dm", unread_count: 5 }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", "chat-1"], {
+      items: [peerMessage],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+    queryClient.setQueryData(["unrelated-cache"], { ok: true })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-08-25T12:05:00.000Z",
+      })
+    )
+
+    const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
+    expect(chats.find((chat) => chat.id === "chat-1")?.unread_count).toBe(0)
+    expect(chats.find((chat) => chat.id === OTHER_CHAT)?.unread_count).toBe(5)
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])?.items[0]
+    ).toMatchObject({ id: "peer-1", read_status: false })
+    await flush()
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
+  })
+
+  it("invalidates notifications on a non-self new_message frame but not on a self-authored one", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+    queryClient.setQueryData(["unrelated-cache"], { ok: true })
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "self-msg-1",
+          chat_id: CHAT,
+          sender_id: "me",
+          created_at: "2026-08-25T12:00:00.000Z",
+        }),
+      })
+    )
+
+    await flush()
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
+
+    act(() =>
+      socket.receive({
+        type: "new_message",
+        chat_id: CHAT,
+        message: makeMessage({
+          id: "peer-msg-1",
+          chat_id: CHAT,
+          sender_id: "peer",
+          created_at: "2026-08-25T12:00:01.000Z",
+        }),
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items.map((m) => m.id)
+    ).toStrictEqual(["self-msg-1", "peer-msg-1"])
+    await flush()
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
+  })
+
+  it("keeps unread_count on a delayed self-echo read older than last_message and zeroes it once caught up", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const latestMessage = makeMessage({
+      id: "peer-newer",
+      chat_id: "chat-1",
+      sender_id: "peer",
+      created_at: "2026-12-01T12:00:00.123600Z",
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [
+        makeChat({ id: "chat-1", chat_type: "dm", unread_count: 2, last_message: latestMessage }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123400Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+    await flush()
+    expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+
+    act(() =>
+      socket.receive({
+        type: "read",
+        chat_id: "chat-1",
+        user_id: "me",
+        read_at: "2026-12-01T12:00:00.123600Z",
+      })
+    )
+
+    expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(0)
+  })
+
+  it.each([
+    ["read_at is missing", null, "1969-12-31T23:59:59.000Z"],
+    ["last_message created_at is unreadable", "2026-12-01T12:00:00.123600Z", "not-a-timestamp"],
+  ] as const)(
+    "keeps unread_count on a self-echo read when %s",
+    async (_label, readAt, lastMessageCreatedAt) => {
+      const { socket, queryClient } = await connected({ currentUserId: "me" })
+      const latestMessage = makeMessage({
+        id: "peer-newer",
+        chat_id: "chat-1",
+        sender_id: "peer",
+        created_at: lastMessageCreatedAt,
+      })
+      queryClient.setQueryData<ChatsListResponse>(["chats"], {
+        items: [
+          makeChat({ id: "chat-1", chat_type: "dm", unread_count: 2, last_message: latestMessage }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+
+      act(() =>
+        socket.receive({
+          type: "read",
+          chat_id: "chat-1",
+          user_id: "me",
+          read_at: readAt,
+        })
+      )
+
+      expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+      await flush()
+      expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    }
+  )
+
+  it("orders message_edited frames by microseconds within the same millisecond", async () => {
+    const { socket, queryClient } = await connected({ currentUserId: "me" })
+    const initialMessage = makeMessage({
+      id: "m-micro",
+      content: "initial",
+      edited_at: "2026-12-01T12:00:00.123400Z",
+    })
+    queryClient.setQueryData<MessagesListResponse>(["messages", CHAT], {
+      items: [initialMessage],
+      has_more: false,
+      next_cursor: null,
+    })
+    queryClient.setQueryData<ChatsListResponse>(["chats"], {
+      items: [makeChat({ id: CHAT, last_message: initialMessage })],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-micro",
+        content: "newer",
+        edited_at: "2026-12-01T12:00:00.123600Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+    expect(
+      queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.last_message
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+
+    act(() =>
+      socket.receive({
+        type: "message_edited",
+        chat_id: CHAT,
+        message_id: "m-micro",
+        content: "stale",
+        edited_at: "2026-12-01T12:00:00.123200Z",
+      })
+    )
+
+    expect(
+      queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
+    })
+    expect(
+      queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.last_message
+    ).toMatchObject({
+      content: "newer",
+      edited_at: "2026-12-01T12:00:00.123600Z",
     })
   })
 })
@@ -1418,6 +2505,7 @@ describe("reconnect, edit, and delete query invalidation scopes", () => {
     const chats = queryClient.getQueryData<ChatsListResponse>(["chats"])!.items
     expect(chats[0]?.last_message).toBeUndefined()
     expect(chats[1]?.last_message).toStrictEqual(preview)
+    await flush()
     expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(["unrelated-cache"])?.isInvalidated).toBe(false)
   })
@@ -1779,5 +2867,21 @@ describe("an edit by someone else against a message whose own edit was just save
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.content
     ).toBe("mine")
+  })
+})
+
+describe("typing indicator echoes", () => {
+  it("ignores typing frames sent by the current user while showing peer typing", async () => {
+    const { socket, result } = await connected({ currentUserId: "me" })
+
+    act(() => socket.receive({ type: "typing", chat_id: CHAT, user_id: "me", user_name: "Me" }))
+    expect(result.current.getTypingUsersForChat(CHAT)).toStrictEqual([])
+
+    act(() =>
+      socket.receive({ type: "typing", chat_id: CHAT, user_id: "peer-1", user_name: "Peer" })
+    )
+    expect(result.current.getTypingUsersForChat(CHAT)).toStrictEqual([
+      { userId: "peer-1", userName: "Peer" },
+    ])
   })
 })

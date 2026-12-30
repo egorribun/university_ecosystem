@@ -60,7 +60,6 @@ def _resolved_staging_args(gateway_jwks_cidr: str | None = "192.0.2.0/24") -> li
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": ("https://minio.staging.internal:443"),
         "backend.config.mfaTotpActiveEncryptionKeyId": MFA_TOTP_ACTIVE_KEY_ID,
         "gateway.config.otelEndpoint": "otel-collector.staging.internal:4317",
@@ -114,6 +113,7 @@ def _render_staging(
     gateway_jwks_cidr: str | None = "192.0.2.0/24",
     chart_path: Path = CHART,
     values_path: Path = STAGING_VALUES,
+    include_staging_args: bool = True,
 ) -> list[dict[str, Any]]:
     result = subprocess.run(  # noqa: S603 - fixed local Helm contract command
         [
@@ -122,12 +122,18 @@ def _render_staging(
             release_name,
             str(chart_path),
             "--dependency-update=false",
-            "--namespace",
-            "university-ecosystem",
-            "--values",
-            str(values_path),
-            *_resolved_staging_args(gateway_jwks_cidr),
-            *extra,
+            *(
+                [
+                    "--namespace",
+                    "university-ecosystem",
+                    "--values",
+                    str(values_path),
+                    *_resolved_staging_args(gateway_jwks_cidr),
+                    *extra,
+                ]
+                if include_staging_args
+                else extra
+            ),
         ],
         check=True,
         capture_output=True,
@@ -398,7 +404,6 @@ def _resolved_revocation_store_args(release_name: str) -> list[str]:
         "global.backendImageDigest": digest,
         "redis.metrics.passwordFileInitImage.repository": "ghcr.io/example/university-ecosystem/backend",
         "redis.metrics.passwordFileInitImage.digest": digest,
-        "redis.metrics.passwordFileInitImage.tag": "",
         "redis.metrics.passwordFileInitImage.pullPolicy": "Always",
     }
     args: list[str] = []
@@ -801,7 +806,15 @@ def test_staging_backend_uses_external_s3_storage_with_secret_credentials() -> N
     assert env["STORAGE_S3_ENDPOINT_URL"]["value"] == (
         "https://minio.staging.internal:443"
     )
-    assert env["STORAGE_S3_BASE_URL"]["value"] == "/api/v1/img"
+    # The database takes a chat file only with a full address.
+    worker = _component_resource(resources, "Deployment", "outbox-worker")
+    worker_env = worker["spec"]["template"]["spec"]["containers"][0]["env"]
+    for environment in (env.values(), worker_env):
+        assert {
+            "name": "STORAGE_S3_BASE_URL",
+            "value": f"{env['FRONTEND_ORIGIN']['value']}/api/v1/img",
+        } in environment
+    assert env["FRONTEND_ORIGIN"]["value"].startswith("https://")
     _assert_projected_secret_file(
         container,
         pod_spec,
@@ -1434,7 +1447,7 @@ def test_staging_render_rejects_inline_nats_auth_material(override: str) -> None
         ),
         (
             "--set",
-            "backend.autoscaling.minReplicas=7",
+            "backend.autoscaling.minReplicas=13",
             "backend.autoscaling.maxReplicas must be greater than or equal to minReplicas",
         ),
         (
@@ -2166,7 +2179,7 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
             expected_keys=connection_keys,
         )
     assert env["BACKEND_INTERNAL_URL"]["value"].endswith("-backend:8000")
-    assert env["JWKS_URL"]["value"].endswith("-backend:8000/.well-known/jwks.json")
+    assert "JWKS_URL" not in env
     for required in (
         "ALLOWED_ORIGINS",
         "TRUSTED_PROXIES",
@@ -3350,16 +3363,16 @@ _SERVICE_COMPONENTS = (
     [
         ("short", "", "short-university-ecosystem"),
         ("short", "campus", "campus"),
-        ("short", "b" * 48, "b" * 48),
+        ("r" * 27, "", "r" * 27 + "-university-ecosystem"),
         ("r" * 53, "", "r" * 53 + "-universit"),
-        ("short", "f" * 63, "f" * 63),
+        ("short", "b" * 30, "b" * 30),
     ],
     ids=[
         "short-default",
         "short-full-override",
         "file-processor-exact-limit",
         "long-release",
-        "long-full-override",
+        "max-full-override",
     ],
 )
 def test_first_party_service_names_and_references_fit_dns_labels(
@@ -3431,7 +3444,7 @@ def test_first_party_service_names_and_references_fit_dns_labels(
     assert env["gateway"]["FILE_PROCESSOR_ADDR"] == f"{names['file-processor']}:50051"
     assert env["file-processor"]["FP_JWKS_URL"] == jwks
     assert env["ws-hub"]["BACKEND_INTERNAL_URL"] == backend
-    assert env["ws-hub"]["JWKS_URL"] == jwks
+    assert "JWKS_URL" not in env["ws-hub"]
     if environment == "development":
         assert env["gateway"]["JWKS_ENDPOINT"] == jwks
     else:
@@ -3611,7 +3624,7 @@ def test_cache_redis_subchart_propagates_global_image_pull_secrets(
         assert "imagePullSecrets" not in pod_spec
 
 
-def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -> None:
+def test_only_the_backend_wires_the_clamav_endpoint_and_egress() -> None:
     """INFRA-004: Helm exposes ClamAV host/port and allows TCP 3310 egress on backend-policy."""
     resources = _render_staging(
         "--set-string",
@@ -3620,15 +3633,19 @@ def test_backend_and_outbox_wire_clamav_scanner_host_port_and_network_policy() -
         "backend.config.eventFileScannerPort=3311",
         release_name="clamav-contract",
     )
-    for component in ("backend", "outbox-worker"):
+    endpoint = {
+        "EVENT_FILE_SCANNER_HOST": "clamav.security.svc.cluster.local",
+        "EVENT_FILE_SCANNER_PORT": "3311",
+    }
+    # Only the API scans uploads: the outbox worker has no way out to clamd.
+    for component, expected in (("backend", endpoint), ("outbox-worker", {})):
         deployment = _component_resource(resources, "Deployment", component)
         env = {
             item["name"]: item.get("value")
             for item in deployment["spec"]["template"]["spec"]["containers"][0]["env"]
         }
         assert env["EVENT_FILE_SCANNER_ENABLED"] == "true"
-        assert env["EVENT_FILE_SCANNER_HOST"] == "clamav.security.svc.cluster.local"
-        assert env["EVENT_FILE_SCANNER_PORT"] == "3311"
+        assert {name: env[name] for name in endpoint if name in env} == expected
 
     backend_policy = next(
         resource
@@ -3727,28 +3744,6 @@ def test_validate_config_handles_absent_global_security_without_nil_pointer() ->
     assert any(resource.get("kind") == "Deployment" for resource in resources)
 
 
-def test_backend_network_policy_allows_flagd() -> None:
-    """INFRA-011: backend-policy permits flagd gRPC."""
-    resources = _render_staging(
-        "--set",
-        "backend.config.flagdPort=8014",
-        release_name="backend-egress-contract",
-    )
-    backend_policy = next(
-        resource
-        for resource in resources
-        if resource.get("kind") == "NetworkPolicy"
-        and resource["metadata"]["name"] == "backend-egress-contract-backend-policy"
-    )
-    egress = backend_policy["spec"]["egress"]
-    assert any(
-        peer.get("podSelector", {}).get("matchLabels") == {"app": "flagd"}
-        and {"protocol": "TCP", "port": 8014} in rule.get("ports", [])
-        for rule in egress
-        for peer in rule.get("to", [])
-    )
-
-
 def test_deployment_contract_includes_migration_database_url_key_when_needed() -> None:
     """INFRA-012: deployment-contract exports migrationDatabaseURLKey for migrations/partitions."""
     with_migrations = _render_staging("--set", "deploymentContract.enabled=true")
@@ -3829,3 +3824,401 @@ def test_workload_env_preserves_scalar_and_template_formatting(
     for name, expected_value in expected.items():
         assert type(env[name]) is str
         assert env[name] == expected_value
+
+
+def test_backend_omits_noop_otel_sampler_env_vars() -> None:
+    resources = _render_staging(release_name="otel-sampler-contract")
+    backend = _component_resource(resources, "Deployment", "backend")
+    backend_env_names = {
+        item["name"]
+        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert "OTEL_TRACES_SAMPLER" not in backend_env_names
+    assert "OTEL_TRACES_SAMPLER_ARG" not in backend_env_names
+
+    gateway = _component_resource(resources, "Deployment", "gateway")
+    gateway_env_names = {
+        item["name"]
+        for item in gateway["spec"]["template"]["spec"]["containers"][0]["env"]
+    }
+    assert "OTEL_TRACES_SAMPLER" in gateway_env_names
+    assert "OTEL_TRACES_SAMPLER_ARG" in gateway_env_names
+
+
+def _run_helm_template(
+    chart_path: Path,
+    *extra: str,
+    release_name: str = "contract",
+) -> subprocess.CompletedProcess[str]:
+    try:
+        resources = _render_staging(
+            *extra,
+            release_name=release_name,
+            chart_path=chart_path,
+            include_staging_args=False,
+        )
+    except subprocess.CalledProcessError as error:
+        return subprocess.CompletedProcess(
+            error.cmd,
+            error.returncode,
+            error.stdout or "",
+            error.stderr or "",
+        )
+    return subprocess.CompletedProcess(
+        [],
+        0,
+        yaml.safe_dump_all(resources),
+        "",
+    )
+
+
+def _resolve_schema_node(
+    schema: dict[str, Any], node: dict[str, Any]
+) -> dict[str, Any]:
+    reference = node.get("$ref")
+    if reference is None:
+        return node
+    prefix = "#/definitions/"
+    assert reference.startswith(prefix)
+    return schema["definitions"][reference.removeprefix(prefix)]
+
+
+def _assert_rendered_names_within_k8s_limits(
+    resources: list[dict[str, Any]],
+) -> None:
+    for resource in resources:
+        name = resource.get("metadata", {}).get("name")
+        if not name:
+            continue
+        limit = 52 if resource.get("kind") == "CronJob" else 63
+        assert len(name) <= limit, (resource.get("kind"), name, len(name))
+
+
+def test_unread_chart_keys_and_schema_entries_are_removed() -> None:
+    redis_compat_chart = ROOT / "charts" / "redis-compat"
+    values = _values(CHART / "values.yaml")
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+    redis_values = _values(redis_compat_chart / "values.yaml")
+    redis_schema = json.loads(
+        (redis_compat_chart / "values.schema.json").read_text(encoding="utf-8")
+    )
+
+    for removed_key in ("minio", "postgres", "postgresql"):
+        assert removed_key not in values
+        assert removed_key not in schema["properties"]
+    assert "enabled" not in values["temporal"]
+    assert "enabled" not in schema["properties"]["temporal"]["properties"]
+    assert "architecture" not in values["redis"]
+    assert "architecture" not in schema["definitions"]["redis"]["properties"]
+
+    assert "imageComponent" not in schema["definitions"]
+    assert "featureFlagWithConfig" not in schema["definitions"]
+    assert not (
+        {"registry", "pullSecrets", "debug"}
+        & set(schema["definitions"]["image"]["properties"])
+    )
+    assert not (
+        {"defaultStorageClass", "compatibility"}
+        & set(schema["properties"]["global"]["properties"])
+    )
+    assert not (
+        {"defaultStorageClass", "compatibility"}
+        & set(schema["properties"]["nats"]["properties"]["global"]["properties"])
+    )
+
+    assert "architecture" not in redis_values
+    assert "architecture" not in redis_schema["properties"]
+    assert not (
+        {"defaultStorageClass", "compatibility"}
+        & set(redis_schema["properties"]["global"]["properties"])
+    )
+    assert "allowExternal" in redis_values["networkPolicy"]
+    assert "allowExternalEgress" in redis_values["networkPolicy"]
+    assert "enabled" in redis_values["auth"]
+
+    for override in (
+        "minio.enabled=true",
+        "postgres.enabled=true",
+        "postgresql.enabled=true",
+        "temporal.enabled=true",
+        "redis.architecture=standalone",
+        "global.defaultStorageClass=standard",
+    ):
+        result = _run_helm_template(
+            CHART,
+            "--set-string",
+            "global.environment=development",
+            "--set",
+            override,
+        )
+        assert result.returncode != 0, override
+
+    redis_result = _run_helm_template(
+        redis_compat_chart,
+        "--set",
+        "architecture=standalone",
+    )
+    assert redis_result.returncode != 0
+
+
+def test_service_nodeport_and_internal_grpc_peer_schemas_are_scoped() -> None:
+    accepted = _run_helm_template(
+        CHART,
+        "--set-string",
+        "global.environment=development",
+        "--set-string",
+        "applicationSecrets.existingSecret=dev-existing-secret",
+        "--set",
+        "gateway.service.type=NodePort",
+        "--set",
+        "gateway.service.nodePort=30080",
+    )
+    assert accepted.returncode == 0, accepted.stderr
+
+    for component in ("backend", "frontend", "wsHub", "fileProcessor"):
+        rejected = _run_helm_template(
+            CHART,
+            "--set-string",
+            "global.environment=development",
+            "--set",
+            f"{component}.service.type=NodePort",
+            "--set",
+            f"{component}.service.nodePort=30080",
+        )
+        assert rejected.returncode != 0, component
+
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+    grpc_props = schema["properties"]["internalGrpcMTLS"]["properties"]
+
+    gateway_client = _resolve_schema_node(schema, grpc_props["gatewayClient"])
+    assert gateway_client["additionalProperties"] is False
+    assert "caKey" in gateway_client["required"]
+    assert "caKey" in gateway_client["properties"]
+    assert "clientCAKey" not in gateway_client["properties"]
+    assert "clientCAKey" not in gateway_client["required"]
+
+    server = _resolve_schema_node(schema, grpc_props["fileProcessorServer"])
+    assert server["additionalProperties"] is False
+    assert "clientCAKey" in server["required"]
+    assert "clientCAKey" in server["properties"]
+    assert "caKey" not in server["properties"]
+    assert "caKey" not in server["required"]
+
+    rejected_client = _run_helm_template(
+        CHART,
+        "--set-string",
+        "global.environment=development",
+        "--set-string",
+        "internalGrpcMTLS.gatewayClient.clientCAKey=ca.crt",
+    )
+    assert rejected_client.returncode != 0
+
+    rejected_server = _run_helm_template(
+        CHART,
+        "--set-string",
+        "global.environment=development",
+        "--set-string",
+        "internalGrpcMTLS.fileProcessorServer.caKey=ca.crt",
+    )
+    assert rejected_server.returncode != 0
+
+
+def test_missing_global_environment_reports_only_environment_not_issuer_kind() -> None:
+    result = _run_helm_template(CHART, release_name="rel")
+
+    assert result.returncode != 0
+    error = result.stderr.lower()
+    assert "global" in error
+    assert "environment" in error
+    assert "issuer.kind" not in error
+    assert "value must be 'issuer'" not in error
+
+
+def test_university_ecosystem_override_limits_keep_all_rendered_names_within_k8s_limits() -> (
+    None
+):
+    redis_compat_chart = ROOT / "charts" / "redis-compat"
+    schema = json.loads((CHART / "values.schema.json").read_text(encoding="utf-8"))
+    redis_schema = json.loads(
+        (redis_compat_chart / "values.schema.json").read_text(encoding="utf-8")
+    )
+
+    assert schema["properties"]["nameOverride"]["maxLength"] == 28
+    assert schema["properties"]["fullnameOverride"]["maxLength"] == 30
+    redis_def_props = schema["definitions"]["redis"]["properties"]
+    assert redis_def_props["nameOverride"]["maxLength"] == 47
+    assert redis_def_props["fullnameOverride"]["maxLength"] == 49
+    assert redis_schema["properties"]["nameOverride"]["maxLength"] == 47
+    assert redis_schema["properties"]["fullnameOverride"]["maxLength"] == 49
+
+    optional_args = (
+        "--set-string",
+        "global.environment=development",
+        "--set-string",
+        "applicationSecrets.existingSecret=dev-existing-secret",
+        "--set",
+        "backup.enabled=true",
+        "--set",
+        "partitionMaintenance.enabled=true",
+        "--set",
+        "partitionMaintenance.alert.enabled=true",
+        "--set",
+        "fileProcessor.enabled=true",
+        "--set",
+        "outboxWorker.enabled=true",
+        "--set",
+        "notificationsWorker.enabled=true",
+        "--set",
+        "keda.enabled=true",
+        "--set",
+        "keda.outboxWorker.enabled=true",
+        "--set",
+        "keda.outboxWorker.postgresql.enabled=true",
+        "--set",
+        "hibernation.enabled=true",
+        "--set",
+        "hibernation.workloads.backend.enabled=true",
+        "--set",
+        "hibernation.workloads.frontend.enabled=true",
+        "--set",
+        "hibernation.workloads.gateway.enabled=true",
+        "--set",
+        "deploymentContract.enabled=true",
+        "--set",
+        "temporal.server.enabled=true",
+        "--set-string",
+        "temporal.server.database.host=postgres",
+        "--set-json",
+        'temporal.server.database.egressCIDRs=["192.0.2.10/32"]',
+        "--set-string",
+        "temporal.server.jwks.url=https://jwks.example.test/.well-known/jwks.json",
+        "--set-json",
+        'temporal.server.jwks.egressCIDRs=["192.0.2.20/32"]',
+        "--set-string",
+        "temporal.server.existingSecret=temporal-secret",
+        "--set-string",
+        "temporal.server.namespaceInit.adminProfileSecret=university-temporal-admin",
+        "--set-string",
+        "fileProcessor.config.temporalHost=temporal:7233",
+        "--set",
+        "fileProcessor.config.temporalTLSDisabled=false",
+        "--set",
+        "ingress.enabled=true",
+        "--set",
+        "backend.autoscaling.enabled=true",
+        "--set",
+        "frontend.autoscaling.enabled=true",
+        "--set",
+        "gateway.autoscaling.enabled=true",
+        "--set",
+        "wsHub.autoscaling.enabled=true",
+    )
+
+    for override_args in (
+        ("--set-string", f"fullnameOverride={'a' * 30}"),
+        (
+            "--set-string",
+            "fullnameOverride=",
+            "--set-string",
+            f"nameOverride={'a' * 28}",
+        ),
+    ):
+        rendered = _run_helm_template(
+            CHART,
+            *optional_args,
+            *override_args,
+            release_name="r",
+        )
+        assert rendered.returncode == 0, rendered.stderr
+        resources = [item for item in yaml.safe_load_all(rendered.stdout) if item]
+        _assert_rendered_names_within_k8s_limits(resources)
+        partition_cronjob = _component_resource(
+            resources, "CronJob", "partition-maintenance"
+        )
+        assert len(partition_cronjob["metadata"]["name"]) == 52
+
+    rejected_full = _run_helm_template(
+        CHART,
+        *optional_args,
+        "--set-string",
+        f"fullnameOverride={'a' * 31}",
+        release_name="r",
+    )
+    assert rejected_full.returncode != 0
+
+    rejected_name = _run_helm_template(
+        CHART,
+        *optional_args,
+        "--set-string",
+        "fullnameOverride=",
+        "--set-string",
+        f"nameOverride={'a' * 29}",
+        release_name="r",
+    )
+    assert rejected_name.returncode != 0
+
+
+def test_redis_compat_override_limits_keep_all_rendered_names_within_k8s_limits() -> (
+    None
+):
+    redis_compat_chart = ROOT / "charts" / "redis-compat"
+
+    for override_args in (
+        ("--set-string", f"fullnameOverride={'a' * 49}"),
+        ("--set-string", f"nameOverride={'a' * 47}"),
+    ):
+        rendered = _run_helm_template(
+            redis_compat_chart,
+            *override_args,
+            release_name="r",
+        )
+        assert rendered.returncode == 0, rendered.stderr
+        resources = [item for item in yaml.safe_load_all(rendered.stdout) if item]
+        _assert_rendered_names_within_k8s_limits(resources)
+        config_map = next(
+            resource for resource in resources if resource.get("kind") == "ConfigMap"
+        )
+        assert len(config_map["metadata"]["name"]) == 63
+
+    for rejected_args in (
+        ("--set-string", f"fullnameOverride={'a' * 50}"),
+        ("--set-string", f"nameOverride={'a' * 48}"),
+    ):
+        rejected = _run_helm_template(
+            redis_compat_chart,
+            *rejected_args,
+            release_name="r",
+        )
+        assert rejected.returncode != 0
+
+    for accepted_parent in (
+        f"redis.fullnameOverride={'a' * 49}",
+        f"redis.nameOverride={'a' * 47}",
+    ):
+        result = _run_helm_template(
+            CHART,
+            "--set-string",
+            "global.environment=development",
+            "--set-string",
+            "applicationSecrets.existingSecret=dev-existing-secret",
+            "--set-string",
+            accepted_parent,
+            release_name="r",
+        )
+        assert result.returncode == 0, result.stderr
+
+    for rejected_parent in (
+        f"redis.fullnameOverride={'a' * 50}",
+        f"redis.nameOverride={'a' * 48}",
+    ):
+        result = _run_helm_template(
+            CHART,
+            "--set-string",
+            "global.environment=development",
+            "--set-string",
+            "applicationSecrets.existingSecret=dev-existing-secret",
+            "--set-string",
+            rejected_parent,
+            release_name="r",
+        )
+        assert result.returncode != 0

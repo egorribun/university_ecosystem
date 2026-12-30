@@ -65,6 +65,9 @@ const Select = ({
   // state separate from a valid array index prevents closed comboboxes from
   // ever exposing a synthetic option id to assistive technology.
   const [activeIndex, setActiveIndex] = React.useState<number>()
+  if (activeIndex !== undefined && activeIndex >= options.length) {
+    setActiveIndex(undefined)
+  }
   const containerRef = React.useRef<HTMLDivElement>(null)
   const typeAheadBuffer = React.useRef("")
   const typeAheadTimer = React.useRef<ReturnType<typeof setTimeout>>(undefined)
@@ -79,18 +82,24 @@ const Select = ({
     [baseId]
   )
 
+  const closeListbox = React.useCallback(() => {
+    clearTimeout(typeAheadTimer.current)
+    typeAheadBuffer.current = ""
+    setIsOpen(false)
+  }, [])
+
   // Close on outside click
   React.useEffect(() => {
     if (!isOpen) return
 
     const handleClickOutside = (event: MouseEvent) => {
       if (containerRef.current && !containerRef.current.contains(event.target as Node)) {
-        setIsOpen(false)
+        closeListbox()
       }
     }
     document.addEventListener("mousedown", handleClickOutside)
     return () => document.removeEventListener("mousedown", handleClickOutside)
-  }, [isOpen])
+  }, [isOpen, closeListbox])
 
   // Scroll active option into view
   React.useEffect(() => {
@@ -109,20 +118,14 @@ const Select = ({
     setActiveIndex(selectedIndex === -1 ? (options.length > 0 ? 0 : undefined) : selectedIndex)
   }, [options.length, selectedIndex])
 
-  const closeListbox = () => {
-    setIsOpen(false)
-  }
-
   const selectOption = (index: number | undefined) => {
-    if (index === undefined) {
+    const option = index === undefined ? undefined : options[index]
+    if (!option) {
       closeListbox()
       return
     }
-    const option = options[index]
-    const optionValue = option && option.value
-    if (!option) return
     const notifyValueChange = onValueChange ?? noopValueChange
-    notifyValueChange(optionValue as string)
+    notifyValueChange(option.value)
     closeListbox()
   }
 
@@ -159,6 +162,10 @@ const Select = ({
           openListbox()
           break
         }
+        if (event.key === " " && typeAheadBuffer.current.length > 0) {
+          handleTypeAhead(" ")
+          break
+        }
         selectOption(activeIndex)
         break
       }
@@ -168,11 +175,11 @@ const Select = ({
           openListbox()
         } else {
           setActiveIndex((previous) =>
-            previous === undefined
-              ? options.length > 0
+            options.length === 0
+              ? undefined
+              : previous === undefined
                 ? 0
-                : undefined
-              : Math.min(previous + 1, options.length - 1)
+                : Math.min(previous + 1, options.length - 1)
           )
         }
         break
@@ -182,13 +189,7 @@ const Select = ({
         if (!isOpen) {
           openListbox()
         } else {
-          setActiveIndex((previous) =>
-            previous === undefined
-              ? options.length > 0
-                ? 0
-                : undefined
-              : Math.max(previous - 1, 0)
-          )
+          setActiveIndex((previous) => (previous === undefined ? 0 : Math.max(previous - 1, 0)))
         }
         break
       }
@@ -218,7 +219,7 @@ const Select = ({
         break
       }
       default: {
-        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey) {
+        if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
           handleTypeAhead(event.key)
         }
       }

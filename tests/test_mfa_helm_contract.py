@@ -752,7 +752,6 @@ def test_deploy_renderer_executes_canonical_staging_without_required_markers(
         "SMTP_HOST": "smtp.staging.example.org",
         "MAIL_FROM": "no-reply@university.staging.example.org",
         "SMTP_EGRESS_CIDRS": "192.0.2.0/24",
-        "FLAGD_HOST": "flagd.staging.internal",
         "OTLP_ENDPOINT": "otel-collector.staging.internal:4317",
         "MINIO_ENDPOINT": "minio.staging.internal:443",
         "TEMPORAL_HOST": "temporal.staging.internal:7233",

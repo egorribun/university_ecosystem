@@ -25,13 +25,26 @@ func testCapabilityClaims(now time.Time) ProcessingCapabilityClaims {
 	}
 }
 
+func encodeClaims(claims ProcessingCapabilityClaims) []string {
+	encode := func(value string) string { return base64.RawURLEncoding.EncodeToString([]byte(value)) }
+	return []string{
+		processingCapabilityVersion,
+		encode(claims.ID), encode(claims.Type), encode(claims.SourceKey),
+		encode(claims.DestKey), encode(claims.UserID), encode(claims.SessionID),
+		encode(claims.TenantID), fmt.Sprintf("%d", claims.ExpiresAt), encode(claims.Nonce),
+	}
+}
+
+func mintTestProcessingCapabilityAt(t *testing.T, secret []byte, claims ProcessingCapabilityClaims) string {
+	t.Helper()
+	payload := strings.Join(encodeClaims(claims), ".")
+	return payload + "." + hexCapabilityMAC(secret, payload)
+}
+
 func TestProcessingCapabilityRoundTrip(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	claims := testCapabilityClaims(now)
-	token, err := MintProcessingCapabilityAt([]byte(testCapabilityKey), claims, now)
-	if err != nil {
-		t.Fatalf("MintProcessingCapability() error = %v", err)
-	}
+	token := mintTestProcessingCapabilityAt(t, []byte(testCapabilityKey), claims)
 	got, err := VerifyProcessingCapability(token, []byte(testCapabilityKey), now)
 	if err != nil {
 		t.Fatalf("VerifyProcessingCapability() error = %v", err)
@@ -55,10 +68,7 @@ func TestProcessingCapabilityRoundTrip(t *testing.T) {
 func TestProcessingCapabilityRejectsTamperingAndExpiry(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	claims := testCapabilityClaims(now)
-	token, err := MintProcessingCapabilityAt([]byte(testCapabilityKey), claims, now)
-	if err != nil {
-		t.Fatal(err)
-	}
+	token := mintTestProcessingCapabilityAt(t, []byte(testCapabilityKey), claims)
 	parts := strings.Split(token, ".")
 	parts[2] = "dGFtcGVyZWQ"
 	if _, err := VerifyProcessingCapability(strings.Join(parts, "."), []byte(testCapabilityKey), now); err == nil {
@@ -79,9 +89,6 @@ func TestProcessingCapabilityRejectsTamperingAndExpiry(t *testing.T) {
 func TestProcessingCapabilityRejectsMalformedAndWeakInputs(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	claims := testCapabilityClaims(now)
-	if _, err := MintProcessingCapabilityAt([]byte("short"), claims, now); err == nil {
-		t.Fatal("weak secret was accepted")
-	}
 	if _, err := VerifyProcessingCapability("v1", []byte("short"), now); err == nil {
 		t.Fatal("weak verification secret was accepted")
 	}
@@ -92,35 +99,16 @@ func TestProcessingCapabilityRejectsMalformedAndWeakInputs(t *testing.T) {
 		t.Fatal("oversized capability was accepted")
 	}
 	claims.ExpiresAt = now.Add(48 * time.Hour).Unix()
-	if _, err := MintProcessingCapabilityAt([]byte(testCapabilityKey), claims, now); err == nil {
+	longLived := mintTestProcessingCapabilityAt(t, []byte(testCapabilityKey), claims)
+	if _, err := VerifyProcessingCapability(longLived, []byte(testCapabilityKey), now); err == nil {
 		t.Fatal("long-lived capability was accepted")
-	}
-}
-
-func TestMintProcessingCapability_GeneratesNonce(t *testing.T) {
-	now := time.Now().UTC()
-	claims := testCapabilityClaims(now)
-	claims.Nonce = ""
-	token, err := MintProcessingCapability([]byte(testCapabilityKey), claims)
-	if err != nil {
-		t.Fatalf("MintProcessingCapability() error = %v", err)
-	}
-	got, err := VerifyProcessingCapability(token, []byte(testCapabilityKey), time.Now().UTC())
-	if err != nil {
-		t.Fatalf("VerifyProcessingCapability() error = %v", err)
-	}
-	if got.Nonce == "" {
-		t.Fatal("generated nonce is empty")
 	}
 }
 
 func TestProcessingCapabilityRejectsMalformedSignedClaims(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
 	claims := testCapabilityClaims(now)
-	parts, err := encodeClaims(claims)
-	if err != nil {
-		t.Fatal(err)
-	}
+	parts := encodeClaims(claims)
 
 	tests := []struct {
 		name   string
@@ -152,10 +140,7 @@ func TestProcessingCapabilityRejectsMalformedSignedClaims(t *testing.T) {
 
 func TestDecodeClaimsRejectsMalformedInputs(t *testing.T) {
 	now := time.Unix(1_700_000_000, 0)
-	parts, err := encodeClaims(testCapabilityClaims(now))
-	if err != nil {
-		t.Fatal(err)
-	}
+	parts := encodeClaims(testCapabilityClaims(now))
 
 	if _, err := decodeClaims(parts[:8]); err == nil {
 		t.Fatal("short claims were accepted")
@@ -204,7 +189,7 @@ func TestProcessingCapabilityRejectsInvalidClaimShapes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			claims := base
 			tc.mutate(&claims)
-			if _, err := MintProcessingCapabilityAt([]byte(testCapabilityKey), claims, now); err == nil {
+			if err := validateClaims(claims, now); err == nil {
 				t.Fatal("invalid claim shape was accepted")
 			}
 		})
@@ -284,10 +269,7 @@ func TestProcessingCapabilityRejectsTrailingGarbageInExpiry(t *testing.T) {
 		ExpiresAt: now.Add(5 * time.Minute).Unix(),
 		Nonce:     "nonce-1",
 	}
-	encoded, err := encodeClaims(claims)
-	if err != nil {
-		t.Fatalf("encodeClaims failed: %v", err)
-	}
+	encoded := encodeClaims(claims)
 	// Replace decimal expiry with trailing non-digit characters; fmt.Sscan accepted this silently.
 	encoded[8] = fmt.Sprintf("%dabc", claims.ExpiresAt)
 	payload := strings.Join(encoded, ".")

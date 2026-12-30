@@ -951,3 +951,42 @@ def test_deploy_guides_match_web_push_public_key_schema_padding() -> None:
     russian = (ROOT / "docs/DEPLOY.md").read_text(encoding="utf-8")
     assert "`B` and 86 more characters, with an optional trailing `=`" in english
     assert "`B` и ещё 86 символов, с необязательным завершающим `=`" in russian
+
+
+def test_chart_readme_documents_internal_mtls_jwks_and_five_identities() -> None:
+    readme = (ROOT / "charts/university-ecosystem/README.md").read_text(
+        encoding="utf-8"
+    )
+    paragraphs = readme.split("\n\n")
+    (jwks_paragraph,) = [p for p in paragraphs if "the gateway's `JWKS_ENDPOINT`" in p]
+    (mtls_paragraph,) = [
+        p
+        for p in paragraphs
+        if p.startswith("Internal backend HTTP uses SPIFFE/SPIRE mTLS")
+    ]
+    jwks_text = " ".join(jwks_paragraph.split())
+    mtls_text = " ".join(mtls_paragraph.split())
+
+    assert "internalHttpMTLS.enabled=true" in jwks_text
+    assert "production" in jwks_text
+    assert "staging" in jwks_text
+    assert re.search(r"mandatory|required", jwks_text, flags=re.IGNORECASE)
+    assert re.search(r"optional|opt-in", jwks_text, flags=re.IGNORECASE)
+    assert re.search(r"https://\S*/\.well-known/jwks\.json", jwks_text)
+    assert "SPIFFE mTLS" in jwks_text
+    assert re.search(
+        r"/\.well-known`?\s+(?:is\s+)?rout(?:es|ed)\s+through\s+the\s+gateway"
+        r"|rout(?:es|ed)\s+`?/\.well-known`?\s+through\s+the\s+gateway",
+        jwks_text,
+        flags=re.IGNORECASE,
+    )
+    assert re.search(
+        r"external\s+TCP/443.*?(?:not\s+used|not\s+opened|not\s+required|not\s+permitted|omitted)"
+        r"|no\s+external\s+TCP/443",
+        jwks_text,
+        flags=re.IGNORECASE,
+    )
+
+    assert "the four canonical workload SPIFFE IDs" not in mtls_text
+    assert "five canonical workload SPIFFE IDs" in mtls_text
+    assert "ssr-proxy" in mtls_text

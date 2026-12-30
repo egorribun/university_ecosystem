@@ -64,7 +64,7 @@ async def test_user_service_basics():
     user_repo._to_dto = MagicMock()
     service = user_services(mock_uow, audit, notifications)
 
-    user = models.User(id=1, email="u@e.com", _allow_system_managed_assignment=True)
+    user = models.User(id=1, email="u@e.com")
     user.profile = models.UserProfile(user_id=1, full_name="Old Name", avatar_url=None)
     request = MagicMock()
 
@@ -103,7 +103,7 @@ async def test_user_service_basics():
         ) as m_del,
         # Patch attach_pending_email since it's called
         patch(
-            "app.services.user.profile_service.attach_pending_email",
+            "app.services.user.media_service.attach_pending_email",
             new_callable=AsyncMock,
         ),
     ):
@@ -134,7 +134,6 @@ async def test_auth_service_basics():
         id=1,
         email="u@e.com",
         hashed_password="old_hash",  # pragma: allowlist secret
-        _allow_system_managed_assignment=True,
     )
     request = MagicMock()
 

@@ -89,7 +89,7 @@ seccompProfile:
 {{- $expectedMetricsResources := dict "requests" (dict "cpu" "25m" "memory" "24Mi") "limits" (dict "cpu" "100m" "memory" "64Mi") -}}
 {{- if or
   (not (regexMatch "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" .Values.applicationReleaseName))
-  (gt (len .Values.applicationReleaseName) 63)
+  (gt (len .Values.applicationReleaseName) 25)
   (ne .Values.redis.fullnameOverride $expectedFullname)
   (ne (toJson .Values.redis.commonLabels) (toJson (dict "university-ecosystem.io/revocation-store-for" .Values.applicationReleaseName "app.kubernetes.io/instance" .Values.applicationReleaseName)))
 -}}

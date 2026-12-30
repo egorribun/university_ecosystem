@@ -23,6 +23,7 @@ const apiMock = vi.hoisted(() => ({
 vi.mock("@/api/client", () => ({ default: apiMock }))
 
 import { pageScheduleQueryOptions, scheduleGroupsQueryOptions } from "@/api/hooks/schedule"
+import i18n from "@/i18n/config"
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 const makeWrapper = (queryClient: QueryClient) => {
@@ -167,4 +168,86 @@ describe("pageScheduleQueryOptions queryFn execution", () => {
     const result = await opts.queryFn({ signal: undefined } as never)
     expect(result).toEqual([])
   })
+
+  it("scopes non-empty schedule query keys by language", () => {
+    const authRu = pageScheduleQueryOptions("g1", false, "ru").queryKey
+    const authEn = pageScheduleQueryOptions("g1", false, "en").queryKey
+    const anonRu = pageScheduleQueryOptions("g1", true, "ru").queryKey
+    const anonEn = pageScheduleQueryOptions("g1", true, "en").queryKey
+
+    expect(authRu).not.toEqual(authEn)
+    expect(authRu).toContain("ru")
+    expect(authEn).toContain("en")
+
+    expect(anonRu).not.toEqual(anonEn)
+    expect(anonRu).toContain("ru")
+    expect(anonEn).toContain("en")
+
+    expect(pageScheduleQueryOptions(null, false, "en").queryKey).toEqual([
+      "schedule",
+      "group",
+      "none",
+    ])
+  })
+
+  it("sends Accept-Language matching the query language when global i18n differs", async () => {
+    const previousLanguage = i18n.language
+    try {
+      await i18n.changeLanguage("ru")
+      expect(i18n.language).toBe("ru")
+      apiMock.get.mockResolvedValueOnce({ data: LESSONS_STUB })
+
+      const { result } = renderHook(
+        () => {
+          return useQuery({ ...pageScheduleQueryOptions("group-lang", false, "en"), retry: false })
+        },
+        { wrapper: makeWrapper(queryClient) }
+      )
+
+      await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+      expect(result.current.data).toEqual(LESSONS_STUB)
+      expect(apiMock.get).toHaveBeenCalledWith(
+        "/schedule/group-lang",
+        expect.objectContaining({
+          signal: expect.any(AbortSignal),
+          headers: { "Accept-Language": "en" },
+        })
+      )
+    } finally {
+      await i18n.changeLanguage(previousLanguage)
+    }
+  })
+
+  it.each(["", "   ", "de-DE"])(
+    "normalizes unsupported or empty language %j to fallback Accept-Language",
+    async (rawLanguage) => {
+      const previousLanguage = i18n.language
+      try {
+        await i18n.changeLanguage("en")
+        apiMock.get.mockResolvedValueOnce({ data: LESSONS_STUB })
+
+        const { result } = renderHook(
+          () =>
+            useQuery({
+              ...pageScheduleQueryOptions("group-norm", false, rawLanguage),
+              retry: false,
+            }),
+          { wrapper: makeWrapper(queryClient) }
+        )
+
+        await waitFor(() => expect(result.current.isSuccess).toBe(true))
+
+        expect(apiMock.get).toHaveBeenCalledWith(
+          "/schedule/group-norm",
+          expect.objectContaining({
+            signal: expect.any(AbortSignal),
+            headers: { "Accept-Language": "ru" },
+          })
+        )
+      } finally {
+        await i18n.changeLanguage(previousLanguage)
+      }
+    }
+  )
 })

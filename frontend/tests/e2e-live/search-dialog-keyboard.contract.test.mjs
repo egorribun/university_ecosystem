@@ -28,6 +28,11 @@ test("SearchDialog focus regression uses the real seeded browser and keyboard", 
   )
   assert.match(
     dialog,
+    /const owner = useAuthStore\(getConfirmedUserId\)\s+const hasUser = owner !== null/u,
+    "waits for a confirmed account so signed-out visitors never start a server search request"
+  )
+  assert.match(
+    dialog,
     /const account = owner \?\? \(signedOut \? "" : null\)/u,
     "distinguishes unverified accounts from settled sign-out before searching"
   )
@@ -38,7 +43,7 @@ test("SearchDialog focus regression uses the real seeded browser and keyboard", 
   )
   assert.match(
     dialog,
-    /enabled:\s*showResults && !verifying && !signedOut,/u,
+    /enabled:\s*showResults && !verifying && hasUser,/u,
     "signed-out visitors and unverified accounts never start a server search request"
   )
   assert.match(

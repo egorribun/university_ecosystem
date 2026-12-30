@@ -954,41 +954,76 @@ async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
 
 
 @pytest.mark.asyncio
-async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_commits(
-    db_session, monkeypatch
-):
-    """Poison-pill MFA DLQ RuntimeError is handled cleanly without aborting commit."""
-    import contextlib
-
+@pytest.mark.parametrize(
+    ("exc_type", "exc_message"),
+    [
+        (ConnectionError, "session exit failed"),
+        (asyncio.CancelledError, None),
+    ],
+    ids=["connection-error", "cancelled-error"],
+)
+async def test_process_batch_releases_in_flight_ids_when_fetch_session_exit_fails(
+    db_session,
+    monkeypatch: pytest.MonkeyPatch,
+    exc_type: type[BaseException],
+    exc_message: str | None,
+) -> None:
+    """Failing async_session().__aexit__ during fetch must not leak in-flight IDs."""
     from app.models.domain_events import StoredEvent
+    from app.workers import outbox as outbox_module
 
-    @contextlib.asynccontextmanager
-    async def shared_session():
-        yield db_session
+    failed_once = False
 
-    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
+    class _SharedSession:
+        async def __aenter__(self) -> Any:
+            return db_session
 
-    se = StoredEvent(
+        async def __aexit__(
+            self,
+            exc_type_arg: type[BaseException] | None,
+            exc: BaseException | None,
+            tb: Any,
+        ) -> bool:
+            nonlocal failed_once
+            if not failed_once:
+                failed_once = True
+                if exc_message is not None:
+                    raise exc_type(exc_message)
+                raise exc_type()
+            return False
+
+    monkeypatch.setattr(outbox_module, "async_session", _SharedSession)
+    monkeypatch.setattr(outbox_module, "_IN_FLIGHT_EVENT_IDS", set())
+
+    event = StoredEvent(
         id=uuid.uuid4(),
-        event_type="auth.mfa_email.requested",
-        aggregate_type="MfaChallenge",
+        event_type="event.updated",
+        aggregate_type="User",
         aggregate_id=str(uuid.uuid4()),
-        payload={"delivery_id": "not-a-valid-uuid"},
-        error_count=0,
+        payload={"user_id": "u1", "email": "a@example.com"},
     )
-    db_session.add(se)
+    db_session.add(event)
     await db_session.flush()
 
-    worker = OutboxWorker(batch_size=1, max_retries=1)
-    monkeypatch.setattr(
-        worker, "_dispatch_event", AsyncMock(side_effect=ValueError("delivery failed"))
-    )
+    worker = OutboxWorker(batch_size=1)
+    dispatches: list[uuid.UUID] = []
 
-    assert await worker.process_batch() == 0
-    await db_session.refresh(se)
-    assert se.error_count == 1
-    assert se.processed_at is None
-    assert _OUTBOX_BATCH_RETRY_PENDING.get() is True
+    async def record_dispatch(ev: Any) -> None:
+        dispatches.append(ev.id)
+
+    monkeypatch.setattr(worker, "_dispatch_event", record_dispatch)
+
+    try:
+        with pytest.raises(exc_type, match=exc_message):
+            await worker.process_batch()
+        assert event.id not in outbox_module._IN_FLIGHT_EVENT_IDS
+
+        assert await worker.process_batch() == 1
+        assert dispatches == [event.id]
+        await db_session.refresh(event)
+        assert event.processed_at is not None
+    finally:
+        outbox_module._IN_FLIGHT_EVENT_IDS.discard(event.id)
 
 
 # ---------------------------------------------------------------------------

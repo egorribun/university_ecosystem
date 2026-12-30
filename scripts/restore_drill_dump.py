@@ -46,10 +46,9 @@ NOT_MEASURED: tuple[str, ...] = (
     "that the file came from the production database: the drill restores any "
     "archive it is given",
     "uploaded files: they live in object storage, not in the database dump",
-    "application runtime roles and grants (the dump is made with --no-owner "
-    "--no-privileges; the objects are restored owned by the migration role)",
     "databases other than the one dumped (identity and workflow stores)",
-    "application services start, DNS, ingress and TLS",
+    "DNS, ingress, TLS, gateway, workers and frontend services "
+    "(only the backend API starts against the restored database)",
     "transfer time from a remote copy of the dump (the drill reads a local file)",
     "detection, escalation and the decision to start recovery",
 )

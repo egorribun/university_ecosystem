@@ -1,6 +1,6 @@
 import ts from "typescript"
 
-const REGEX_PREV_TOKENS = new Set("=(,:;[!&|?{};\n")
+const REGEX_PREV_TOKENS = new Set("=(,:;[!&|?{}\n")
 
 function isHorizontalWhitespace(ch) {
   return ch === " " || ch === "\t" || ch === "\r"

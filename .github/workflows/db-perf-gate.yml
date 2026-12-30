@@ -142,7 +142,6 @@ jobs:
                     tests/test_event_repository_db.py \
                     tests/test_news_repository_coverage.py \
                     tests/test_news_repository_db.py \
-                    tests/test_notification_repository.py \
                     tests/test_repository_base.py \
                     tests/test_repository.py \
                     tests/test_schedule_repository.py \

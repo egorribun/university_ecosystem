@@ -30,12 +30,6 @@ def localized_text(
 
 
 _QUERY_PARAM_KEYS: tuple[str, ...] = ("lang", "locale", "language")
-_USER_ATTR_KEYS: tuple[str, ...] = (
-    "preferred_locale",
-    "preferred_language",
-    "locale",
-    "language",
-)
 
 
 def _normalize_locale(value: Any) -> str | None:
@@ -114,12 +108,6 @@ def resolve_locale(
                 normalized = _normalize_locale(raw)
                 if normalized:
                     return normalized
-
-    if user is not None:
-        for attr in _USER_ATTR_KEYS:
-            normalized = _normalize_locale(getattr(user, attr, None))
-            if normalized:
-                return normalized
 
     if request is not None:
         headers = getattr(request, "headers", None)

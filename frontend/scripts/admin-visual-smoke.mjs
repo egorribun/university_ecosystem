@@ -9,12 +9,11 @@
  * full-document navigation can run route guards before the profile request
  * settles. This checks the real admin UI without changing auth behavior.
  *
- * Routes: /admin/audit, /admin/feature-flags, /admin/notifications,
- * /admin/stories, and /admin/users in English and Russian, each in light and
- * dark themes.
+ * Routes: /admin/audit, /admin/notifications, /admin/stories, and /admin/users
+ * in English and Russian, each in light and dark themes.
  *
- * A heading alone is not enough: each page must show a seeded value (or, for the
- * empty flag registry, its empty state) from an API call that answered 200
+ * A heading alone is not enough: each page must show a seeded value from an API
+ * call that answered 200
  * (`admin-smoke-expectations.json`). Any 4xx/5xx API answer, failed request or
  * uncaught page error fails the run (`admin-smoke-guard.mjs`), and a signed-in
  * student must get no admin data.
@@ -55,13 +54,7 @@ export function getAdminSmokeCredentials(environment = process.env) {
 }
 const OUT_DIR = path.resolve(PROJECT_ROOT, process.env.OUT_DIR ?? ".screenshots/admin-visual-smoke")
 
-const ADMIN_ROUTES = [
-  "/admin/audit",
-  "/admin/feature-flags",
-  "/admin/notifications",
-  "/admin/stories",
-  "/admin/users",
-]
+const ADMIN_ROUTES = ["/admin/audit", "/admin/notifications", "/admin/stories", "/admin/users"]
 
 const THEMES = ["light", "dark"]
 const LOCALES = ["en", "ru"]
@@ -222,19 +215,10 @@ async function readJson(relativePath) {
 
 /**
  * Per route and locale: the API path that must answer 200 and the texts the
- * page must then show. The flag registry is empty until a flag has a call site,
- * so that page proves its data by the registry's names or by its empty state.
+ * page must then show.
  */
 export async function loadAdminSmokeExpectations() {
-  const expectations = await readJson("frontend/scripts/admin-smoke-expectations.json")
-  const flagNames = Object.keys((await readJson("k8s/flagd/flags.json")).flags)
-  const flags = expectations.routes["/admin/feature-flags"]
-  flags.markers = {}
-  for (const locale of LOCALES) {
-    const admin = await readJson(`frontend/src/i18n/locales/${locale}/admin.json`)
-    flags.markers[locale] = flagNames.length > 0 ? flagNames : admin.featureFlags.empty.title
-  }
-  return expectations
+  return readJson("frontend/scripts/admin-smoke-expectations.json")
 }
 
 async function showsSeededData(main, markers) {
@@ -306,10 +290,6 @@ export async function verifyNormalUserGetsNoAdminData({
 
 const ADMIN_ROUTE_HEADINGS = {
   "/admin/audit": { en: "Secure Audit Logs", ru: "Защищённый аудит" },
-  "/admin/feature-flags": {
-    en: "Feature Flag Diagnostics",
-    ru: "Диагностика флагов функций",
-  },
   "/admin/notifications": { en: "Notifications", ru: "Уведомления" },
   "/admin/stories": { en: "Stories management", ru: "Управление сторис" },
   "/admin/users": { en: "Users", ru: "Пользователи" },
@@ -940,7 +920,7 @@ function printSummary(summaries) {
   const padR = (s, n) => String(s).padEnd(n, " ")
   console.log("")
   console.log("=".repeat(160))
-  console.log("Admin visual smoke (5 verified routes x 2 locales x 2 themes = 20 captures)")
+  console.log("Admin visual smoke (4 verified routes x 2 locales x 2 themes = 16 captures)")
   console.log("=".repeat(160))
   console.log(
     `${padR("Path", 22)}${padR("Locale", 8)}${padR("Theme", 8)}${padR("Bootstrap /dashboard HTTP", 28)}${padR("Auth", 10)}${padR("Page", 8)}${padR("Console err", 14)}${padR("Hydr err", 11)}${padR("Net req", 10)}Screenshot`

@@ -2244,7 +2244,6 @@ def test_helm_provenance_guard_uses_closed_job_context_and_exact_attempt() -> No
     assert result.returncode == 0, result.stderr
     assert output == (
         "artifact_name=manual-full-helm-dependencies-777001-2\n"
-        "artifact_prefix=manual-full-helm-dependencies-\n"
         "workflow_path=.github/workflows/manual-mutation-evidence.yml\n"
     )
     context = _job_context(".github/workflows/reusable-helm-dependencies.yml", "a" * 40)

@@ -2,7 +2,9 @@ import React, { createContext, useContext, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Loader2 } from "lucide-react"
 import { cn } from "@/utils/cn"
+import { BodyPortal } from "@/components/ui/BodyPortal"
 import SmartImage from "@/components/media/SmartImage"
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 
 export type AlertSeverity = "info" | "error" | "warning" | "success"
 
@@ -159,6 +161,7 @@ export function Avatar({
         <SmartImage
           srcRaw={src}
           alt={alt}
+          fallback={AVATAR_PLACEHOLDER_URL}
           className="h-full w-full object-cover"
           responsiveWidths={[64, 96, 128, 196]}
           sizes="(max-width: 40rem) 6rem, 9rem"
@@ -208,13 +211,13 @@ export function Snackbar({
       const timer = setTimeout(onClose, autoHideDuration)
       return () => clearTimeout(timer)
     }
-  }, [open, autoHideDuration, onClose])
+  }, [open, autoHideDuration, onClose, message, severity])
 
-  // Edge-anchored toasts clear the shell chrome instead of overlapping it: a page's
-  // content renders inside MainLayout's <main>, a stacking context (its
-  // view-transition-name), so a toast there paints under the sticky navbar and the
-  // phone's bottom navigation whatever its z-index. Below `md` the bottom offset
-  // adds the bottom navigation and the safe area, as the shared ui Snackbar does.
+  // Edge-anchored toasts clear the shell chrome instead of overlapping it, and
+  // the toast portals to document.body so MainLayout's <main> stacking context
+  // (its view-transition-name) never traps it under the navbar or bottom nav.
+  // Below `md` the bottom offset adds the bottom navigation and the safe area,
+  // as the shared ui Snackbar does.
   const positionClasses =
     anchorOrigin?.vertical === "bottom"
       ? "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)] md:bottom-8"
@@ -223,10 +226,10 @@ export function Snackbar({
         : "top-1/2 -translate-y-1/2"
   const horizontalClasses =
     anchorOrigin?.horizontal === "center"
-      ? "left-1/2 -translate-x-1/2"
+      ? "inset-x-4 flex justify-center [&>*]:max-w-md"
       : anchorOrigin?.horizontal === "right"
-        ? "right-8"
-        : "left-8"
+        ? "right-4 sm:right-8 max-w-[calc(100vw-2rem)]"
+        : "left-4 sm:left-8 max-w-[calc(100vw-2rem)]"
   const isError = severity === "error"
 
   return (
@@ -235,19 +238,21 @@ export function Snackbar({
           alert that announces itself. It empties when the snackbar closes. */}
       <PoliteRegion message={open && !isError ? message : ""} />
       {open && (
-        <div
-          // A new severity mounts a new toast: an alert inserted in place of a
-          // status is announced, where a role changed in place may not be.
-          key={severity}
-          className={cn(
-            "fixed pointer-events-none [&>*]:pointer-events-auto z-toast",
-            positionClasses,
-            horizontalClasses,
-            className
-          )}
-        >
-          <AnnouncedStatus.Provider value={!isError}>{children}</AnnouncedStatus.Provider>
-        </div>
+        <BodyPortal>
+          <div
+            // A new severity mounts a new toast: an alert inserted in place of a
+            // status is announced, where a role changed in place may not be.
+            key={severity}
+            className={cn(
+              "fixed pointer-events-none [&>*]:pointer-events-auto z-toast",
+              positionClasses,
+              horizontalClasses,
+              className
+            )}
+          >
+            <AnnouncedStatus.Provider value={!isError}>{children}</AnnouncedStatus.Provider>
+          </div>
+        </BodyPortal>
       )}
     </>
   )

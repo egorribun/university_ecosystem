@@ -383,7 +383,7 @@ function openGoogleCalendarMenuItem() {
   fireEvent.click(screen.getByRole("button", { name: "Settings" }))
   const dialog = screen.getByRole("dialog", { name: "Schedule settings" })
   fireEvent.click(within(dialog).getByRole("button", { name: "Export" }))
-  return within(dialog).getByRole("menuitem", { name: /Google Calendar/i })
+  return screen.getByRole("menuitem", { name: /Google Calendar/i })
 }
 
 describe("Schedule page orchestration and filtering", () => {
@@ -846,5 +846,157 @@ describe("Schedule page orchestration and filtering", () => {
 
     fireEvent.keyDown(document.body, { key: "?" })
     expect(screen.queryByRole("dialog", { name: "Keyboard shortcuts" })).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary when campus timezone is unavailable", async () => {
+    updateFixture({
+      schedule: [MONDAY_LESSON],
+      rawSchedule: [MONDAY_LESSON],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+      hasToday: false,
+    })
+
+    await renderSchedule({ timeZone: null })
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+    expect(screen.getByText("Linear Algebra")).toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary while the schedule is loading", async () => {
+    updateFixture({
+      isLoading: true,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary when offline with no cached schedule", async () => {
+    updateFixture({
+      online: false,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+    expect(screen.queryByText(enSchedule.table.noLessons)).not.toBeInTheDocument()
+    expect(
+      screen.getByRole("heading", {
+        name: /This section is unavailable offline|offlineFallback\.title/,
+      })
+    ).toBeInTheDocument()
+  })
+
+  it("clears keyboard cell selection when a weekday is hidden before Delete or Edit", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher" }
+    const mondayLesson: Lesson = { ...MONDAY_LESSON, creator_id: teacher.id }
+    const tuesdayLesson: Lesson = { ...TUESDAY_LESSON, creator_id: teacher.id }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      schedule: [mondayLesson, tuesdayLesson],
+      rawSchedule: [mondayLesson, tuesdayLesson],
+    })
+
+    await renderSchedule()
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" })
+    act(() => {
+      useScheduleUIStore.getState().toggleWeekday(0)
+    })
+
+    fireEvent.keyDown(document.body, { key: "Delete" })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    fireEvent.keyDown(document.body, { key: "e" })
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("clears keyboard cell selection when the selected group changes before Delete", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher" }
+    const mondayLesson: Lesson = { ...MONDAY_LESSON, creator_id: teacher.id }
+    const nextGroupLesson: Lesson = {
+      ...TUESDAY_LESSON,
+      id: "lesson-group-2",
+      weekday: "Monday",
+      group_id: "group-2",
+      creator_id: teacher.id,
+    }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      schedule: [mondayLesson],
+      rawSchedule: [mondayLesson],
+    })
+
+    await renderSchedule()
+
+    fireEvent.keyDown(document.body, { key: "ArrowDown" })
+    act(() => {
+      updateFixture({
+        selectedGroup: "group-2",
+        schedule: [nextGroupLesson],
+        rawSchedule: [nextGroupLesson],
+      })
+    })
+    expect(document.getElementById("sched-cell-0-0")).toHaveTextContent("Discrete Math")
+
+    fireEvent.keyDown(document.body, { key: "Delete" })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary while identity is unconfirmed", async () => {
+    updateFixture({
+      isIdentityUnconfirmed: true,
+      isLoading: false,
+      online: true,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
+  })
+
+  it("hides the empty-day summary when no group is selected", async () => {
+    const teacher: User = { ...DEFAULT_USER, role: "teacher", group_id: null }
+    updateFixture({
+      authUser: teacher,
+      scheduleUser: teacher,
+      selectedGroup: null,
+      isOwnGroupSelected: false,
+      isLoading: false,
+      online: true,
+      error: null,
+      schedule: [],
+      rawSchedule: [],
+      todayLessons: [],
+      currentLesson: null,
+      nextLesson: null,
+    })
+
+    await renderSchedule()
+
+    expect(screen.getByText(enSchedule.empty.selectGroup)).toBeInTheDocument()
+    expect(screen.queryByText(enSchedule.summary.noMoreToday)).not.toBeInTheDocument()
   })
 })

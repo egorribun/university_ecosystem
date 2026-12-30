@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
+import anyio.lowlevel
 import pytest
 from fastapi import HTTPException, Response
 from fastapi.exceptions import RequestValidationError
@@ -14,6 +19,7 @@ from fastapi.exceptions import RequestValidationError
 import app.api.news as news_api
 from app.models.enums import UserRole
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 NEWS_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NEWS_IMAGE_URL = "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
@@ -201,11 +207,30 @@ async def test_get_news_handles_anonymous_authenticated_and_missing_rows() -> No
 
 
 async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
+    from datetime import UTC, datetime
+
+    from app.schemas.dtos.news import NewsInteractionsDTO
+
     handler = inspect.unwrap(news_api.update_news)
     service = AsyncMock()
     updated = _news_record()
+    base_out = news_api.schemas.NewsOut(
+        id=NEWS_ID,
+        title="Title",
+        content="Body",
+        created_at=datetime(2026, 5, 1, tzinfo=UTC),
+    )
+    expected_out = base_out.model_copy(
+        update={"likes_count": 3, "comments_count": 2, "is_liked": True}
+    )
     service.update_news.return_value = updated
-    service.serialize_news = MagicMock(return_value={"id": NEWS_ID})
+    service.get_interactions.return_value = NewsInteractionsDTO(
+        likes_count=3,
+        is_liked=True,
+        comments=[],
+        comments_count=2,
+    )
+    service.serialize_news = MagicMock(return_value=base_out)
     data = MagicMock()
 
     with patch.object(
@@ -219,9 +244,12 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
             user=_admin(),
             provides={"NewsService": service},
         )
-    assert result == {"id": NEWS_ID}
+    assert result == expected_out
     service.update_news.assert_awaited_once_with(
         NEWS_ID, data, owner_user_id=uuid.UUID(int=1), if_match=None
+    )
+    service.get_interactions.assert_awaited_once_with(
+        NEWS_ID, uuid.UUID(int=1), limit=0, offset=0
     )
     bump.assert_awaited_once()
 
@@ -242,14 +270,17 @@ async def test_update_news_success_and_missing_paths_invalidate_cache() -> None:
     with patch.object(
         news_api, "_increment_news_list_version", new_callable=AsyncMock
     ) as bump_disabled:
-        assert await call_injected(
-            handler,
-            id=NEWS_ID,
-            request=None,
-            data=None,
-            user=_admin(),
-            provides={"NewsService": service},
-        ) == {"id": NEWS_ID}
+        assert (
+            await call_injected(
+                handler,
+                id=NEWS_ID,
+                request=None,
+                data=None,
+                user=_admin(),
+                provides={"NewsService": service},
+            )
+            == expected_out
+        )
     bump_disabled.assert_awaited_once()
 
 
@@ -638,7 +669,8 @@ async def test_delete_comment_preserves_service_denial_after_admin_check() -> No
 
 async def test_upload_news_image_scans_and_saves() -> None:
     handler = inspect.unwrap(news_api.upload_news_image)
-    upload = SimpleNamespace(size=12)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     user = _admin()
     service = AsyncMock()
 
@@ -660,7 +692,13 @@ async def test_upload_news_image_scans_and_saves() -> None:
         )
 
     assert result == {"url": NEWS_IMAGE_URL}
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=12)
+    scan.assert_awaited_once()
+    assert scan.await_args is not None
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     save.assert_awaited_once_with(upload, "news_images", "news", locale="en")
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=user.id
@@ -705,14 +743,22 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
     from app.services.news_service import NewsImageOwnershipError
 
     handler = inspect.unwrap(news_api.upload_news_image)
-    upload = SimpleNamespace(size=12)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     service = AsyncMock()
     service.register_uploaded_image.side_effect = NewsImageOwnershipError(
         "news_image_not_owned"
     )
     order: list[str] = []
 
-    async def scan(_file, *, locale, size_bytes):
+    async def scan(
+        _file,
+        *,
+        locale,
+        size_bytes,
+        quarantine_payload=None,
+        quarantine_handler=None,
+    ):
         order.append(f"scan:{locale}:{size_bytes}")
 
     async def save(_file, folder, prefix, *, locale):
@@ -733,7 +779,108 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
         )
 
     assert exc.value.status_code == 403
-    assert order == ["scan:en:12", "save:news_images:news:en"]
+    assert order == [f"scan:en:{len(png_bytes)}", "save:news_images:news:en"]
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=_admin().id
     )
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_cleans_up_on_cancellation() -> None:
+    handler = inspect.unwrap(news_api.upload_news_image)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = asyncio.CancelledError()
+
+    with (
+        patch.object(news_api, "scan_for_malware", new_callable=AsyncMock),
+        patch.object(
+            news_api,
+            "save_upload",
+            new_callable=AsyncMock,
+            return_value=NEWS_IMAGE_URL,
+        ),
+        patch.object(
+            news_api, "_cleanup_unreferenced_news_image", new_callable=AsyncMock
+        ) as cleanup,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await call_injected(
+            handler,
+            file=upload,
+            request=_request(locale="en"),
+            user=_admin(),
+            provides={"NewsService": service},
+        )
+
+    cleanup.assert_awaited_once_with(NEWS_IMAGE_URL)
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_cleans_up_under_cancel_scope(tmp_path) -> None:
+    from app.services.storage import StaticFSStorage
+
+    handler = inspect.unwrap(news_api.upload_news_image)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
+    service = AsyncMock()
+    verify_checked = False
+    deleted_urls: list[str] = []
+
+    with anyio.CancelScope() as cancel_scope:
+
+        async def _cancel_on_register(_url: str, *, owner_user_id: uuid.UUID) -> None:
+            del owner_user_id
+            cancel_scope.cancel()
+            await anyio.lowlevel.checkpoint()
+
+        async def _scalar(_stmt: object) -> None:
+            nonlocal verify_checked
+            await anyio.lowlevel.checkpoint()
+            verify_checked = True
+            return None
+
+        async def _delete(url: str) -> None:
+            await anyio.lowlevel.checkpoint()
+            deleted_urls.append(url)
+
+        verify_db = SimpleNamespace(scalar=AsyncMock(side_effect=_scalar))
+
+        @asynccontextmanager
+        async def _fake_session() -> AsyncIterator[SimpleNamespace]:
+            yield verify_db
+
+        service.register_uploaded_image.side_effect = _cancel_on_register
+        with (
+            patch.object(news_api, "scan_for_malware", new_callable=AsyncMock),
+            patch.object(
+                news_api,
+                "save_upload",
+                new_callable=AsyncMock,
+                return_value=NEWS_IMAGE_URL,
+            ),
+            patch(
+                "app.services.news_media._get_storage_backend",
+                return_value=StaticFSStorage(tmp_path, base_url="/static"),
+            ),
+            patch("app.core.database.async_session", _fake_session),
+            patch.object(
+                news_api.files_utils,
+                "delete_static_file",
+                new_callable=AsyncMock,
+                side_effect=_delete,
+            ) as delete_file,
+        ):
+            await call_injected(
+                handler,
+                file=upload,
+                request=_request(locale="en"),
+                user=_admin(),
+                provides={"NewsService": service},
+            )
+
+    assert cancel_scope.cancelled_caught
+    assert verify_checked is True
+    delete_file.assert_awaited_once_with(NEWS_IMAGE_URL)
+    assert deleted_urls == [NEWS_IMAGE_URL]

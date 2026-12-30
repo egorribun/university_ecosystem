@@ -17,6 +17,7 @@ import (
 	"github.com/alicebob/miniredis/v2"
 	"github.com/gin-gonic/gin"
 	"github.com/go-redis/redis_rate/v10"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -340,4 +341,67 @@ func TestJWTMiddleware_WaitAndBackoffResetAfterHealthySession(t *testing.T) {
 	assert.Equal(t, "1.5s", events[1].Backoff)
 	assert.Equal(t, float64(1), events[2].Attempt)
 	assert.Equal(t, "750ms", events[2].Backoff)
+}
+
+func TestL1CacheEvictions_IgnoresPurgeAndRemoveAndCountsCapacityEviction(t *testing.T) {
+	t.Run("purge does not increment", func(t *testing.T) {
+		m := NewJWTMiddlewareWithConfig("secret", "", nil, L1CacheConfig{MaxSize: 2, TTL: 30 * time.Second})
+		m.l1cache.Add("revoked:jti:p1", cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+		m.l1cache.Add("revoked:jti:p2", cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+
+		before := testutil.ToFloat64(l1Evictions)
+		m.l1cache.Purge()
+
+		assert.Zero(t, m.l1cache.Len())
+		assert.Zero(t, testutil.ToFloat64(l1Evictions)-before)
+	})
+
+	t.Run("explicit remove does not increment", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+
+		m := NewJWTMiddlewareWithConfig("secret", "", client, L1CacheConfig{MaxSize: 2, TTL: 30 * time.Second})
+		m.l1cache.Add("revoked:jti:neg", cacheEntry{exists: false, storedAt: time.Now(), delta: defaultXFetchDelta})
+		require.NoError(t, mr.Set("revoked:jti:rm", "1"))
+		exists, err := m.checkSessionInRedis(t.Context(), "revoked:jti:rm")
+		require.NoError(t, err)
+		require.True(t, exists)
+		mr.Del("revoked:jti:rm")
+
+		before := testutil.ToFloat64(l1Evictions)
+		negExists, negFound := m.checkL1Cache("revoked:jti:neg")
+		assert.False(t, negExists)
+		assert.False(t, negFound)
+		rmExists, rmErr := m.checkSessionInRedis(t.Context(), "revoked:jti:rm")
+		require.NoError(t, rmErr)
+		assert.False(t, rmExists)
+
+		assert.Zero(t, m.l1cache.Len())
+		assert.Zero(t, testutil.ToFloat64(l1Evictions)-before)
+	})
+
+	t.Run("capacity eviction increments metric", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		for _, key := range []string{"revoked:jti:k1", "revoked:jti:k2", "revoked:jti:k3"} {
+			require.NoError(t, mr.Set(key, "1"))
+		}
+		client := redis.NewClient(&redis.Options{Addr: mr.Addr()})
+		t.Cleanup(func() { _ = client.Close() })
+
+		m := NewJWTMiddlewareWithConfig("secret", "", client, L1CacheConfig{MaxSize: 2, TTL: 30 * time.Second})
+		beforeWarm := testutil.ToFloat64(l1Evictions)
+		m.WarmL1Cache(t.Context())
+
+		assert.Equal(t, 2, m.l1cache.Len())
+		assert.Equal(t, float64(1), testutil.ToFloat64(l1Evictions)-beforeWarm)
+
+		require.NoError(t, mr.Set("revoked:jti:k4", "1"))
+		beforeRedis := testutil.ToFloat64(l1Evictions)
+		exists, err := m.checkSessionInRedis(t.Context(), "revoked:jti:k4")
+		require.NoError(t, err)
+		assert.True(t, exists)
+		assert.Equal(t, 2, m.l1cache.Len())
+		assert.Equal(t, float64(1), testutil.ToFloat64(l1Evictions)-beforeRedis)
+	})
 }

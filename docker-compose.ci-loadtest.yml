@@ -19,6 +19,11 @@
 # is untouched; the current baseline has a single frontend upstream.
 services:
   backend:
+    depends_on:
+      # /healthz probes SpiceDB on service_net:50051; keep SpiceDB up and
+      # healthy whenever the load/chaos stack starts backend.
+      spicedb:
+        condition: service_healthy
     environment:
       # ws-hub validates room-join authz by calling the backend's internal API
       # with X-Internal-Token set to WS_HUB_INTERNAL_SECRET. The base compose

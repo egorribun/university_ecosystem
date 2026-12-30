@@ -28,6 +28,7 @@ import {
   currentUserQueryKey,
   encryptData,
   fetchCurrentUser,
+  readCachedUserAsync,
   resolveInitialInitializingStateWithoutLhci,
   signPayload,
   shouldBroadcastProfileUnauthorized,
@@ -1379,10 +1380,16 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
     })
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
 
-    const { result } = renderProfileSync({ signingKey: mockSigningKey })
+    try {
+      await withExpectedConsole("warn", "Failed to remove etag cache", async () => {
+        const { result } = renderProfileSync({ signingKey: mockSigningKey })
 
-    await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
-    expect(removeSpy).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+        await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+      })
+      expect(removeSpy).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+    } finally {
+      removeSpy.mockRestore()
+    }
   })
 
   it("rejects envelopes with invalid metadata before signature verification", async () => {
@@ -1836,6 +1843,8 @@ describe("useProfileSync — handleUnauthorized / clearProfile / setUser", () =>
   it("continues without localStorage in restricted browser mode", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
     const originalStorage = globalThis.localStorage
+    // The stored entity tags cannot be cleared either, which only warns.
+    vi.spyOn(console, "warn").mockImplementation(() => undefined)
     vi.stubGlobal("localStorage", undefined)
 
     try {
@@ -2617,28 +2626,80 @@ describe("useProfileSync — cross-tab sync effect", () => {
   })
 
   it("clears a storage snapshot when no session signing key is available", async () => {
-    vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
-    const { result } = renderProfileSync({
-      signingKey: null,
-      ensureSessionSigningKey: async () => null,
-    })
-    await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
-
     localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ stale: true }))
-    act(() => {
-      window.dispatchEvent(
-        new StorageEvent("storage", {
-          key: PROFILE_CACHE_STORAGE_KEY,
-          newValue: JSON.stringify({ stale: true }),
-          storageArea: localStorage,
-        })
-      )
-    })
 
-    await waitFor(() => expect(result.current.user).toBeNull())
-    await waitFor(() => expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBeNull(), {
-      timeout: 3000,
+    await expect(readCachedUserAsync(null)).resolves.toBeUndefined()
+    expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBeNull()
+  })
+
+  it("keeps shared profile cache and session state when a storage event fires without a signing key while signed in", async () => {
+    vi.spyOn(api, "get").mockImplementation((url) => {
+      if (url === "/users/me") {
+        return Promise.resolve({ status: 200, data: testUser }) as never
+      }
+      throw new Error(`Unexpected url: ${url}`)
     })
+    const queryClient = createQueryClient()
+    const view = renderProfileSync({
+      queryClient,
+      signingKey: null,
+      ensureSessionSigningKey: vi.fn(async () => null),
+    })
+    const drainContinuations = () =>
+      new Promise<void>((resolve) => {
+        const channel = new MessageChannel()
+        channel.port1.onmessage = () => {
+          channel.port1.close()
+          channel.port2.close()
+          resolve()
+        }
+        channel.port2.postMessage("profile-cache-storage-event-settled")
+      })
+
+    try {
+      await waitFor(() => expect(view.result.current.user?.id).toBe(testUser.id))
+      await waitFor(() => expect(view.result.current.loading).toBe(false))
+
+      const encrypted = await encryptData(
+        {
+          id: testUser.id,
+          full_name: "Cross-tab signed profile",
+          group_id: null,
+          avatar_url: null,
+          is_active: true,
+        },
+        mockSigningKey
+      )
+      if (encrypted === null) throw new Error("Could not create the cache event fixture")
+      const payload: CacheSignaturePayload = {
+        version: PROFILE_CACHE_SCHEMA_VERSION,
+        expiresAt: Date.now() + 60_000,
+        data: encrypted,
+      }
+      const signature = await signPayload(payload, mockSigningKey)
+      const validEnvelope = JSON.stringify({ ...payload, signature })
+      localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, validEnvelope)
+      markCurrentCacheVersion()
+      expect(useAuthStore.getState().sessionUnknown).toBe(false)
+
+      await act(async () => {
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: PROFILE_CACHE_STORAGE_KEY,
+            newValue: validEnvelope,
+            storageArea: localStorage,
+          })
+        )
+        await drainContinuations()
+      })
+
+      expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBe(validEnvelope)
+      expect(useAuthStore.getState().sessionUnknown).toBe(false)
+      expect(view.result.current.user?.id).toBe(testUser.id)
+    } finally {
+      view.unmount()
+      queryClient.clear()
+    }
   })
 
   it.each([
@@ -2964,14 +3025,14 @@ describe("useProfileSync — cross-tab sync effect", () => {
   it("short-circuits cache deletion when localStorage is unavailable", async () => {
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
     const { result } = renderProfileSync({
-      signingKey: null,
-      ensureSessionSigningKey: async () => null,
+      signingKey: mockSigningKey,
     })
     await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
 
     const originalStorage = globalThis.localStorage
     vi.stubGlobal("localStorage", undefined)
     try {
+      await expect(readCachedUserAsync(null)).resolves.toBeUndefined()
       act(() => {
         window.dispatchEvent(
           new StorageEvent("storage", {

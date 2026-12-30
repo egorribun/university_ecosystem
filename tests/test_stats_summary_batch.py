@@ -102,7 +102,7 @@ def fixed_clock(monkeypatch):
     monkeypatch.setattr(
         stats,
         "resolve_locale",
-        lambda *, request, user: request.headers.get("accept-language", "en"),
+        lambda *, request: request.headers.get("accept-language", "en"),
     )
 
 

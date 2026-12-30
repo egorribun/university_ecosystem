@@ -24,7 +24,6 @@ vi.mock("@/push/subscribe", () => {
 vi.mock("@/api/client", () => ({ default: { post: mocks.post } }))
 vi.mock("@/app/logger", () => ({ logWarning: mocks.logWarning, logError: vi.fn() }))
 vi.mock("@/hooks/useDashboardEvents", () => ({ prefetchDashboardEvents: vi.fn() }))
-vi.mock("@/hooks/useDashboardNews", () => ({ prefetchDashboardNews: vi.fn() }))
 vi.mock("@/hooks/useDashboardStories", () => ({ prefetchDashboardStories: vi.fn() }))
 
 const ENDPOINT = "https://push.example.com/this-browser"

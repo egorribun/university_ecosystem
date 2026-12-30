@@ -53,11 +53,15 @@ export const pushEducationDismissKey = (userId: string | number) =>
 
 export const eventRegistrationKey = (eventId: string, userId: number | string) =>
   `${EVENT_REGISTRATION_PREFIX}${eventId}:${userId}`
-export const eventQrKey = (eventId: string, userId: number | string | undefined) =>
-  `${EVENT_QR_PREFIX}${eventId}:${userId ?? "anon"}`
 
 // idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
+
+// sessionStorage
+const CHAT_REPLAY_CHECKPOINT_PREFIX = "university.chat.replay.v2:"
+
+export const chatReplayCheckpointKey = (owner: string) =>
+  `${CHAT_REPLAY_CHECKPOINT_PREFIX}${encodeURIComponent(owner)}`
 
 type LocalFamily = {
   prefix: string
@@ -106,7 +110,7 @@ export function prunePushTopicsStorage(keepOwner: string | null): boolean {
       localStorage.removeItem(PUSH_TOPICS_KEY)
       return true
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!parsed) {
       localStorage.removeItem(PUSH_TOPICS_KEY)
       return true
     }
@@ -140,10 +144,11 @@ export function prunePushTopicsStorage(keepOwner: string | null): boolean {
 
 /**
  * Deletes every account's own data from localStorage except `keepOwner`'s:
- * recent searches, bookmarks, the offline news list snapshots (every language),
- * legacy events snapshots, push education dismissals, event registration flags
- * with their QR tokens, and other accounts' or shared push topics. `keepKey`
- * stays too.
+ * recent searches, bookmarks, retired feature entries (the last Spotify track
+ * and live push pop-up buffers), the offline news list snapshots (every
+ * language), legacy events snapshots, push education dismissals, event
+ * registration flags with their QR tokens, and other accounts' or shared push
+ * topics. `keepKey` stays too.
  * Returns whether anything was found to delete.
  * Idempotent, and a blocked storage is a no-op.
  */
@@ -161,6 +166,31 @@ export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: str
     return stale.length > 0 || prunedTopics
   } catch {
     // Storage is blocked: there is nothing stored to clear.
+    return false
+  }
+}
+
+/**
+ * Deletes every account's chat replay checkpoints from sessionStorage except
+ * `keepOwner`'s. Returns whether anything was found to delete.
+ * Idempotent, and a blocked or absent storage is a no-op.
+ */
+export function clearAccountSessionStorage(keepOwner: string | null): boolean {
+  try {
+    const keepKey = keepOwner === null ? null : chatReplayCheckpointKey(keepOwner)
+    const stale: string[] = []
+    const keys = Array.from({ length: sessionStorage.length }, (_, index) =>
+      sessionStorage.key(index)
+    )
+    for (const key of keys) {
+      if (key !== null && key.startsWith(CHAT_REPLAY_CHECKPOINT_PREFIX) && key !== keepKey) {
+        stale.push(key)
+      }
+    }
+    for (const key of stale) sessionStorage.removeItem(key)
+    return stale.length > 0
+  } catch {
+    // Storage is blocked or unavailable: there is nothing stored to clear.
     return false
   }
 }

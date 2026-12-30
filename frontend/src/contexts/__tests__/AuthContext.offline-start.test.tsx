@@ -241,6 +241,7 @@ describe("a first profile load the server does not answer", () => {
     await expectErased(OWNER)
     await expectKept(OTHER)
     expect(localStorage.getItem("news:bookmarks")).not.toBeNull()
+    expect(useAuthStore.getState().sessionUnknown).toBe(false)
   })
 
   it("keeps the data when the same account signs in after the failed load", async () => {
@@ -280,10 +281,12 @@ describe("a first profile load the server does not answer", () => {
     })
 
     await waitFor(() => expect(view.result.current.user).toBeNull())
+    expect(useAuthStore.getState().sessionUnknown).toBe(true)
     await expectKept(OWNER)
 
     act(signOutInAnotherTab)
     await expectErased(OWNER)
+    expect(useAuthStore.getState().sessionUnknown).toBe(false)
   })
 
   it("keeps the envelope of the session that replaced this tab's own", async () => {

@@ -29,10 +29,8 @@ async def test_stale_active_dto_cannot_issue_session_after_deactivation(
     service = SessionService(uow_from_session(db_session))
     enforce_limit = AsyncMock()
     mint_jwt = MagicMock(return_value="unexpected-token")
-    sync_to_redis = AsyncMock()
     monkeypatch.setattr(service, "_enforce_concurrent_limit", enforce_limit)
     monkeypatch.setattr(service, "_mint_jwt", mint_jwt)
-    monkeypatch.setattr(service, "_sync_to_redis", sync_to_redis)
 
     original_commit = db_session.commit
     commit_spy = AsyncMock(wraps=original_commit)
@@ -72,4 +70,3 @@ async def test_stale_active_dto_cannot_issue_session_after_deactivation(
     commit_spy.assert_not_awaited()
     enforce_limit.assert_not_awaited()
     mint_jwt.assert_not_called()
-    sync_to_redis.assert_not_awaited()

@@ -37,7 +37,7 @@ _CSP_OTHER_DIRECTIVE = (
 ACCEPTED_STYLE_SRC_EVIDENCE = (
     r"\A(?:"
     + _CSP_OTHER_DIRECTIVE
-    + r"; )*style-src 'self' 'unsafe-inline' https://fonts\.googleapis\.com"
+    + r"; )*style-src 'self' 'unsafe-inline'"
     + r"(?:; "
     + _CSP_OTHER_DIRECTIVE
     + r")*(?![\s\S])"

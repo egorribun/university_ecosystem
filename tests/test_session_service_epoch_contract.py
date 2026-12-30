@@ -28,7 +28,6 @@ def _service(
     service = SessionService(SimpleNamespace(sessions=SimpleNamespace(db=db)))  # type: ignore[arg-type]
     service.repo = repo
     service._enforce_concurrent_limit = AsyncMock()  # type: ignore[method-assign]
-    service._sync_to_redis = AsyncMock()  # type: ignore[method-assign]
     service._mint_jwt = MagicMock(return_value="jwt")  # type: ignore[method-assign]
     return service, db
 
@@ -60,7 +59,6 @@ async def test_unknown_user_row_is_rejected_before_token_or_session_creation() -
     service._enforce_concurrent_limit.assert_not_awaited()
     service.repo.create.assert_not_awaited()
     service._mint_jwt.assert_not_called()
-    service._sync_to_redis.assert_not_awaited()
     db.commit.assert_not_awaited()
 
 

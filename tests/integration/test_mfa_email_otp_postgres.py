@@ -354,7 +354,8 @@ async def _assert_security_races(sessions: async_sessionmaker[AsyncSession]) -> 
         await mfa.complete_totp_enrollment(
             setup, enrollment=enrollment, code=totp.now(), locale="en"
         )
-        code = totp.now()
+        # The confirmation used up the present code.
+        code = totp.at(datetime.now(UTC), counter_offset=1)
         challenges = [
             await mfa.issue_challenge(
                 setup,

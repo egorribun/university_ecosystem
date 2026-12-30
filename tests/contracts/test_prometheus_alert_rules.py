@@ -12,6 +12,7 @@ import yaml
 
 from app.services.audit_chain_check import FAULTY_METRIC, METRIC
 from scripts.quality import check_prometheus_alert_rules as alert_contract
+from tests.test_helm_staging_contract import _render_staging
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -551,3 +552,112 @@ def test_k8s_container_memory_alert_uses_working_set_and_workload_containers() -
     for selector in (numerator.group(1), denominator.group(1)):
         assert 'container!=""' in selector
         assert 'container!="POD"' in selector
+
+
+def test_k8s_outbox_and_db_pool_alerts_have_scraped_sources() -> None:
+    manifest = yaml.safe_load(
+        (ROOT / "k8s/monitoring/prometheus-rules.yaml").read_text(encoding="utf-8")
+    )
+    rules = {
+        rule["alert"]: rule
+        for group in manifest["spec"]["groups"]
+        for rule in group["rules"]
+    }
+
+    assert "outbox_pending_events_total" in rules["OutboxStagnant"]["expr"]
+    outbox_source = (ROOT / "app/workers/outbox.py").read_text(encoding="utf-8")
+    assert re.search(
+        r"OUTBOX_PENDING_EVENTS\s*=\s*_get_or_create_metric\(\s*"
+        r'Gauge,\s*"outbox_pending_events_total"',
+        outbox_source,
+    )
+
+    metrics_source = (ROOT / "app/core/metrics.py").read_text(encoding="utf-8")
+    declared_db_pool = set(
+        re.findall(
+            r'_get_or_create_metric\(\s*Gauge,\s*"(db_pool_[a-z0-9_]+)"',
+            metrics_source,
+        )
+    )
+    assert {"db_pool_size", "db_pool_checkedout"} <= declared_db_pool
+    for alert_name in ("DatabasePoolSaturation", "DatabasePoolExhausted"):
+        referenced = set(
+            re.findall(r"\bdb_pool_[a-z0-9_]+\b", rules[alert_name]["expr"])
+        )
+        assert referenced, alert_name
+        assert referenced <= declared_db_pool, (alert_name, referenced)
+
+    release = "alert-source-contract"
+    resources = _render_staging(release_name=release)
+    values = yaml.safe_load(
+        (ROOT / "charts/university-ecosystem/values.yaml").read_text(encoding="utf-8")
+    )
+    selectors = values["networkPolicy"]["prometheus"]
+    prometheus_peer = {
+        "namespaceSelector": {"matchLabels": selectors["namespaceSelector"]},
+        "podSelector": {"matchLabels": selectors["podSelector"]},
+    }
+
+    deployments = {
+        item["metadata"]["labels"]["app.kubernetes.io/component"]: item
+        for item in resources
+        if item.get("kind") == "Deployment"
+        and item["metadata"].get("labels", {}).get("app.kubernetes.io/component")
+        in {"backend", "outbox-worker"}
+    }
+    policies = {
+        item["metadata"]["name"]: item
+        for item in resources
+        if item.get("kind") == "NetworkPolicy"
+    }
+
+    for component, env_var in (
+        ("outbox-worker", "OUTBOX_WORKER_METRICS_PORT"),
+        ("backend", "BACKEND_METRICS_PORT"),
+    ):
+        deployment = deployments[component]
+        (container,) = [
+            entry
+            for entry in deployment["spec"]["template"]["spec"]["containers"]
+            if entry["name"] == component
+        ]
+        (metrics_port,) = [
+            entry
+            for entry in container.get("ports", [])
+            if entry.get("name") == "metrics"
+        ]
+        port_number = metrics_port["containerPort"]
+        annotations = deployment["spec"]["template"]["metadata"].get("annotations", {})
+        assert annotations.get("prometheus.io/scrape") == "true"
+        assert annotations.get("prometheus.io/path") == "/metrics"
+        assert annotations.get("prometheus.io/port") == str(port_number)
+        env = {entry["name"]: entry.get("value") for entry in container.get("env", [])}
+        assert env.get(env_var) == str(port_number)
+
+        policy = policies[f"{release}-{component}-policy"]
+        matching_rules = [
+            rule
+            for rule in policy["spec"].get("ingress", [])
+            if prometheus_peer in rule.get("from", [])
+        ]
+        assert matching_rules == [
+            {
+                "from": [prometheus_peer],
+                "ports": [{"protocol": "TCP", "port": port_number}],
+            }
+        ]
+        if component == "backend":
+            assert port_number != 8000
+            args = container["args"]
+            worker_flags = [i for i, token in enumerate(args) if token == "--workers"]
+            assert len(worker_flags) == 1
+            assert args[worker_flags[0] + 1] == "1"
+            for rule in policy["spec"].get("ingress", []):
+                if any(
+                    peer.get("namespaceSelector", {}).get("matchLabels")
+                    == prometheus_peer["namespaceSelector"]["matchLabels"]
+                    for peer in rule.get("from", [])
+                ):
+                    assert all(
+                        port.get("port") != 8000 for port in rule.get("ports", [])
+                    )

@@ -21,7 +21,6 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/activity-dashboard.live.spec.ts",
     "tests/e2e-live/activity-summary.live.spec.ts",
     "tests/e2e-live/admin-audit-rbac.live.spec.ts",
-    "tests/e2e-live/admin-feature-flags-rbac.live.spec.ts",
     "tests/e2e-live/admin-notifications-rbac.live.spec.ts",
     "tests/e2e-live/admin-stories-rbac.live.spec.ts",
     "tests/e2e-live/admin-stories-smoke.live.spec.ts",
@@ -90,7 +89,6 @@ _PLAYWRIGHT_FAILURE_DECLARATION_SOURCES = (
     "tests/e2e-live/story-viewer-reduced-motion.live.spec.ts",
     "tests/e2e-live/totp-recovery.live.spec.ts",
     "tests/e2e-live/zzz-prehydration-caddy-log.live.spec.ts",
-    "tests/e2e/sw-offline-replay.spec.ts",
     "tests/e2e/rate-limit-ux.spec.ts",
 )
 _PLAYWRIGHT_FAILURE_SOURCES = {
@@ -881,6 +879,8 @@ _AUTH_HTTP_DIAG_EXPECTED_STATUS = {
         if operation == "student_admin_read"
         else 400
         if operation in {"password_change_invalid", "totp_recovery_replay"}
+        else 204
+        if operation in {"push_topics_initial", "push_topics_optout"}
         else 200
     )
     for operation in (
@@ -2178,9 +2178,7 @@ def _live_playwright_login_failures(output: str) -> list[_PlaywrightLoginFailure
 _PLAYWRIGHT_HTTP_STATUS_LINE = re.compile(
     r"UE_LIVE_HTTP_STATUS_V1 project=(?P<project>desktop|mobile) "
     r"check=(?P<check>student-users-denied|teacher-users-denied|"
-    r"student-feature-flags-denied|teacher-feature-flags-denied|"
-    r"admin-users|admin-feature-flags|admin-feature-flags-ui|"
-    r"password-reset-replay|"
+    r"admin-users|password-reset-replay|"
     r"auth-login|auth-session-cap|auth-logout|auth-session-preflight|"
     r"messenger-message-send|chat-attachment-create|email-otp-register|"
     r"email-otp-verification-start|email-otp-verification-wrong-code|"
@@ -2197,11 +2195,7 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
     for check in (
         "student-users-denied",
         "teacher-users-denied",
-        "student-feature-flags-denied",
-        "teacher-feature-flags-denied",
         "admin-users",
-        "admin-feature-flags",
-        "admin-feature-flags-ui",
         "password-reset-replay",
         "auth-login",
         "auth-session-cap",
@@ -2230,7 +2224,7 @@ _PLAYWRIGHT_HTTP_STATUS_CHECKS = {
         "topics-cleanup-retry",
     )
 }
-# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 132).
+# Match TS MAX_RECORDS (2 projects × closed check set × 2 attempts = 116).
 _PLAYWRIGHT_HTTP_STATUS_LIMIT = 2 * len(_PLAYWRIGHT_HTTP_STATUS_CHECKS) * 2
 
 
@@ -3105,7 +3099,7 @@ _PLAYWRIGHT_PAGE_ERROR_LINE = re.compile(
     r"check=(?P<check>password-reset|admin-notifications|auth-roles|map-gesture|"
     r"schedule-grid-keyboard|footer-navigation) "
     r"page=(?P<page>register|login|forgot-password|reset-password|dashboard|"
-    r"admin-notifications|admin-users|admin-feature-flags|map|schedule|events|profile|news|other) "
+    r"admin-notifications|admin-users|map|schedule|events|profile|news|other) "
     r"type=(?P<type>error|type-error|reference-error|syntax-error|range-error|uri-error|"
     r"eval-error|aggregate-error|abort-error|security-error|invalid-state-error|react-418|other) "
     r"count=(?P<count>[1-9][0-9]{0,2})"
@@ -3221,7 +3215,6 @@ def _live_playwright_page_errors(output: str) -> list[tuple[str, str, str, str, 
                 "login",
                 "dashboard",
                 "admin-users",
-                "admin-feature-flags",
                 "other",
             }:
                 continue
@@ -3359,7 +3352,7 @@ _PLAYWRIGHT_SKIPPED_ROW_HEADER = re.compile(
     r"(?P<source>[^ :\t]{1,160}):(?P<line>[1-9][0-9]{0,4}):"
     r"(?P<column>[1-9][0-9]{0,4}) \u203a (?=.)"
 )
-_PLAYWRIGHT_FULL_COLLECTION_COUNT = 276
+_PLAYWRIGHT_FULL_COLLECTION_COUNT = 268
 _PLAYWRIGHT_SKIP_IDENTITY_LIMIT = _PLAYWRIGHT_FULL_COLLECTION_COUNT
 _PLAYWRIGHT_SKIP_SCAN_LINE_LIMIT = 8192
 _PLAYWRIGHT_SKIP_LINE_LENGTH_LIMIT = 4096
@@ -4181,14 +4174,13 @@ _HTTP_OPERATION_CASE_LINES = {
     "activity-dashboard.live.spec.ts": (22,),
     "activity-summary.live.spec.ts": (143,),
     "admin-audit-rbac.live.spec.ts": (3,),
-    "admin-feature-flags-rbac.live.spec.ts": (3,),
     "admin-notifications-rbac.live.spec.ts": (7,),
     "admin-stories-smoke.live.spec.ts": (9,),
     "admin-users-rbac.live.spec.ts": (55,),
     "auth-login-lockout.live.spec.ts": (40,),
     "auth-login-rate-limit.live.spec.ts": (38,),
     "auth-logout.live.spec.ts": (10,),
-    "auth-roles.live.spec.ts": (33, 210, 228),
+    "auth-roles.live.spec.ts": (33, 210),
     "avatar-object-isolation.live.spec.ts": (120,),
     "avatar-persistence.live.spec.ts": (172,),
     "chat-attachment-isolation.live.spec.ts": (229,),
@@ -4237,7 +4229,7 @@ _HTTP_OPERATION_CASE_LINES = {
     "schedule-hydration-i18n.live.spec.ts": (87, 91),
     "search-dialog-keyboard.live.spec.ts": (9, 68, 218, 225, 232),
     "settings-password-change-rollback.live.spec.ts": (142,),
-    "settings-radio-focus.live.spec.ts": (20, 226, 298),
+    "settings-radio-focus.live.spec.ts": (20, 139, 180),
     "settings-tabs-keyboard.live.spec.ts": (5,),
     "settings-theme-roundtrip.live.spec.ts": (75,),
     "ssr-hydration-i18n.live.spec.ts": (442, 454, 468),

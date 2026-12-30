@@ -7,9 +7,10 @@
  * mirrored to sessionStorage.
  */
 
+import { chatReplayCheckpointKey } from "@/utils/accountLocalData"
+
 export type ReplayCheckpoint = { sequence: number; resumeToken: string }
 
-const REPLAY_CHECKPOINT_PREFIX = "university.chat.replay.v2:"
 export const REPLAY_CHECKPOINT_LIMIT = 256
 const REPLAY_CHECKPOINT_USER_LIMIT = 16
 export const REPLAY_CHECKPOINT_STORAGE_LIMIT = 65_536
@@ -22,10 +23,6 @@ type StoredCheckpoint = [chatId: string, sequence: number, resumeToken: string]
 const replayCheckpointMemory = new Map<string | undefined, Map<string, ReplayCheckpoint>>()
 const replayCheckpointMounts = new Map<string | undefined, number>()
 const protectedRooms = new WeakMap<Map<string, ReplayCheckpoint>, string>()
-
-function replayCheckpointKey(userId: string): string {
-  return `${REPLAY_CHECKPOINT_PREFIX}${encodeURIComponent(userId)}`
-}
 
 function persistReplayCheckpoints(userId: string, registry: Map<string, ReplayCheckpoint>): void {
   try {
@@ -50,7 +47,7 @@ function persistReplayCheckpoints(userId: string, registry: Map<string, ReplayCh
       return false
     })
     const json = `${prefix}${kept.map((entry) => entry.json).join(",")}${suffix}`
-    window.sessionStorage.setItem(replayCheckpointKey(userId), json)
+    window.sessionStorage.setItem(chatReplayCheckpointKey(userId), json)
   } catch {
     // The in-memory registry still protects this mounted browser session.
   }
@@ -82,7 +79,7 @@ function parseStoredCheckpoints(stored: string): StoredCheckpoint[] | null {
 
 function loadReplayCheckpoints(userId: string): Map<string, ReplayCheckpoint> {
   const registry = new Map<string, ReplayCheckpoint>()
-  const key = replayCheckpointKey(userId)
+  const key = chatReplayCheckpointKey(userId)
   try {
     const stored = window.sessionStorage.getItem(key)
     if (stored === null) return registry
@@ -178,7 +175,7 @@ export function clearReplayCheckpoints(userId: string | undefined): void {
   if (!userId) return
   replayCheckpointMemory.delete(userId)
   try {
-    window.sessionStorage.removeItem(replayCheckpointKey(userId))
+    window.sessionStorage.removeItem(chatReplayCheckpointKey(userId))
   } catch {
     // Storage can be disabled; the in-memory state was already cleared.
   }

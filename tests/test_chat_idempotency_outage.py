@@ -109,7 +109,7 @@ async def test_transport_outage_sends_once_and_replays_real_receipt(
         sa_event.listen(db_session.sync_session, name, listener)
     try:
         sender = command_service.ChatMessageDispatcher(
-            uow_from_session(db_session), MagicMock(), MagicMock()
+            uow_from_session(db_session), MagicMock()
         )
         sent = await sender.send_message(
             chat_id, user, "first payload", [], "en", idempotency_key=client_key
@@ -147,7 +147,7 @@ async def test_transport_outage_sends_once_and_replays_real_receipt(
             # Replay is authorized against a new session and must not need Redis.
             get_client.side_effect = AssertionError("replay must use the receipt")
             replay_sender = command_service.ChatMessageDispatcher(
-                uow_from_session(check), MagicMock(), MagicMock()
+                uow_from_session(check), MagicMock()
             )
             replay = await replay_sender.send_message(
                 chat_id, user, "different retry", [], "en", idempotency_key=client_key
@@ -195,7 +195,7 @@ async def test_unexpected_cache_errors_and_cancellation_propagate(
 
     try:
         sender = command_service.ChatMessageDispatcher(
-            uow_from_session(db_session), MagicMock(), MagicMock()
+            uow_from_session(db_session), MagicMock()
         )
         # asyncio.shield propagates SET-task cancellation without its message.
         failure_message = (
@@ -256,7 +256,7 @@ async def test_postcommit_auth_failure_propagates_and_receipt_still_replays(
     chat_id = chat.id
     key = uuid.uuid4().hex
     sender = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), MagicMock(), MagicMock()
+        uow_from_session(db_session), MagicMock()
     )
     try:
         with pytest.raises(failure_type, match="cache authentication failure"):
@@ -321,7 +321,7 @@ async def test_tls_failures_never_become_outage_fallback(
     else:
         await _fail_cache_at(monkeypatch, cache, chat_id, user.id, key, phase, failure)
     sender = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), MagicMock(), MagicMock()
+        uow_from_session(db_session), MagicMock()
     )
     try:
         with pytest.raises(type(failure)) as caught:
@@ -374,7 +374,7 @@ async def test_send_failure_after_cache_outage_preserves_original_error(
         process_upload=AsyncMock(side_effect=failure), cleanup_files=AsyncMock()
     )
     sender = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), attachments, MagicMock()
+        uow_from_session(db_session), attachments
     )
     if phase == "database":
         sender.repository.create_message = AsyncMock(side_effect=failure)
@@ -426,7 +426,7 @@ async def test_outage_releasing_upload_lease_preserves_original_failure(
     )
     try:
         sender = command_service.ChatMessageDispatcher(
-            uow_from_session(db_session), attachments, MagicMock()
+            uow_from_session(db_session), attachments
         )
         with pytest.raises(ExceptionGroup) as caught:
             await sender.send_message(
@@ -507,7 +507,7 @@ async def test_lost_lease_ack_releases_only_its_owner_after_send_failure(
         process_upload=AsyncMock(side_effect=fail_send), cleanup_files=AsyncMock()
     )
     sender = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), attachments, MagicMock()
+        uow_from_session(db_session), attachments
     )
     if phase.endswith("database"):
         sender.repository.create_message = AsyncMock(side_effect=fail_send)
@@ -529,7 +529,7 @@ async def test_lost_lease_ack_releases_only_its_owner_after_send_failure(
         retry_user = await db_session.get(User, user_id)
         assert retry_user is not None
         retry = command_service.ChatMessageDispatcher(
-            uow_from_session(db_session), attachments, MagicMock()
+            uow_from_session(db_session), attachments
         )
         if replacement:
             with pytest.raises(HTTPException) as caught:
@@ -586,7 +586,7 @@ async def test_lost_lease_ack_retains_lease_after_unknown_commit(
         )
 
     sender = command_service.ChatMessageDispatcher(
-        uow_from_session(db_session), MagicMock(), MagicMock()
+        uow_from_session(db_session), MagicMock()
     )
     sender.uow.commit = AsyncMock(side_effect=RuntimeError("unknown commit outcome"))
     try:
@@ -602,7 +602,7 @@ async def test_lost_lease_ack_retains_lease_after_unknown_commit(
         retry_user = await db_session.get(User, user_id)
         assert retry_user is not None
         retry = command_service.ChatMessageDispatcher(
-            uow_from_session(db_session), MagicMock(), MagicMock()
+            uow_from_session(db_session), MagicMock()
         )
         with pytest.raises(HTTPException) as caught:
             await retry.send_message(

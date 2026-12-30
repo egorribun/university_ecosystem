@@ -8,20 +8,13 @@ import {
   clearSessionCaches,
   setSessionHash,
   purgeLegacyCaches,
+  purgeLegacyOfflineDatabase,
   suspendSessionCaches,
 } from "./sw/api"
 import { error } from "./sw/logger"
 import { initMediaCaching } from "./sw/media"
-import { initOfflineQueue, processOfflineQueues } from "./sw/offline"
 import { initPrecaching } from "./sw/precaching"
 import { initPushHandlers } from "./sw/push"
-
-import * as offline from "./sw/offline"
-import { handleMediaRequest } from "./sw/media"
-
-export const queueSyncTags = {
-  offlineMutations: "sync-offline-mutations",
-}
 
 /**
  * World-Class Modular Service Worker Entry Point
@@ -37,22 +30,7 @@ async function bootstrap() {
     initApiCaching()
     initMediaCaching()
     initPushHandlers()
-    await Promise.all([purgeLegacyCaches(), initOfflineQueue()])
-
-    // 3. Register testing helper
-    self.__SW_TESTING__ = {
-      storePendingNavigation: offline.storePendingNavigation,
-      storePendingReport: offline.storePendingReport,
-      readPendingNavigations: offline.readPendingNavigations,
-      readPendingReports: offline.readPendingReports,
-      processAllQueues: offline.processOfflineQueues,
-      handleMediaRequest,
-    }
-
-    // 4. Initial sync
-    if (import.meta.env.MODE !== "test") {
-      await processOfflineQueues()
-    }
+    await Promise.all([purgeLegacyCaches(), purgeLegacyOfflineDatabase()])
   } catch (err) {
     error("SW bootstrap failed", err)
   }
@@ -113,17 +91,5 @@ self.addEventListener("message", (event) => {
     case SERVICE_WORKER_MESSAGE_TYPES.SUSPEND_API_CACHE:
       event.waitUntil(suspendSessionCaches())
       break
-    case SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE:
-    case SERVICE_WORKER_MESSAGE_TYPES.PROCESS_OFFLINE_QUEUES:
-      event.waitUntil(processOfflineQueues())
-      break
-  }
-})
-
-// Background Sync Listener
-self.addEventListener("sync", (event) => {
-  const syncEvent = event as ExtendableEvent & { tag: string }
-  if (syncEvent.tag === queueSyncTags.offlineMutations) {
-    syncEvent.waitUntil(processOfflineQueues())
   }
 })

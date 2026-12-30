@@ -285,9 +285,9 @@ describe("scheduleGroupsQueryOptions", () => {
 })
 
 describe("pageScheduleQueryOptions", () => {
-  it("queryKey for non-null groupId is ['schedule', 'group', groupId]", () => {
+  it("queryKey for non-null groupId is ['schedule', 'group', groupId, 'ru']", () => {
     const opts = pageScheduleQueryOptions("group-abc")
-    expect(opts.queryKey).toEqual(["schedule", "group", "group-abc"])
+    expect(opts.queryKey).toEqual(["schedule", "group", "group-abc", "ru"])
   })
 
   it("queryKey for null groupId is ['schedule', 'group', 'none']", () => {
@@ -512,7 +512,7 @@ describe("sessionsQueryOptions", () => {
 
   it("retry is 2 with exponential retryDelay", () => {
     const opts = sessionsQueryOptions("user-1")
-    expect(opts.retry).toBe(2)
+    expectRetryPolicy(opts.retry, 2)
     expect(typeof opts.retryDelay).toBe("function")
     if (typeof opts.retryDelay !== "function") return
     expect(opts.retryDelay(0)).toBe(1_000)

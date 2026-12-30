@@ -36,7 +36,7 @@ from app.api.validation import (
     raise_http_error,
     require_teacher_or_admin,
 )
-from app.auth.rbac import PermissionChecker
+from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 from app.core.localization import resolve_locale, translate_lesson_type
 from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
@@ -60,10 +60,13 @@ from app.services.schedule_teacher_links import (
 
 
 @lru_cache(maxsize=1)
-def _get_vary_helper() -> Callable[[Response, str], None]:
-    from app.core.middleware.response_hardening import _ensure_vary_header
+def _get_vary_helper() -> Callable[..., None]:
+    from app.api.deps.etag import _ensure_vary_headers
 
-    return _ensure_vary_header
+    return _ensure_vary_headers
+
+
+_SCHEDULE_VARY_HEADERS = ("Accept-Language", "Cookie", "Authorization")
 
 
 # Teachers change a group's timetable at any time, so a browser must revalidate
@@ -95,7 +98,7 @@ async def add_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.ScheduleOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -137,7 +140,7 @@ async def get_my_lessons(
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> list[schemas.MyScheduleOut]:
     """The lessons linked to the signed-in teacher; empty for anyone else."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     response.headers["Cache-Control"] = "private, no-store"
     return [
         schemas.MyScheduleOut.model_validate(
@@ -170,7 +173,7 @@ async def get_teacher_accounts(
 
     An administrator gets every active teacher, a teacher only themselves.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -220,7 +223,7 @@ async def add_teacher_link(
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.TeacherLinkOut:
     """Link every unlinked lesson that carries a teacher name to one account."""
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     actor_id, tenant_id = user.id, user.tenant_id
     try:
         linked = await link_teacher_name(
@@ -243,6 +246,21 @@ async def add_teacher_link(
     return schemas.TeacherLinkOut(linked=linked)
 
 
+async def _can_see_schedule_creators(
+    user: models.User | None, checker: PermissionChecker
+) -> bool:
+    if user is None:
+        return False
+    if user.role == UserRole.TEACHER:
+        return True
+    if user.role == UserRole.ADMIN:
+        try:
+            return await checker.check_admin(str(user.id), user=user)
+        except SpiceDBUnavailableError:
+            return False
+    return False
+
+
 @router.get("/{id}", response_model=list[schemas.ScheduleOut])
 @inject
 async def get_schedule(
@@ -252,9 +270,10 @@ async def get_schedule(
     query_bus: FromDishka[QueryBus],
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
     if_none_match: str | None = Header(default=None),
+    checker: PermissionChecker = Depends(get_permission_checker),
 ) -> list[schemas.ScheduleOut] | Response:
-    locale = resolve_locale(request=request, user=user)
-    _get_vary_helper()(response, "Accept-Language")
+    locale = resolve_locale(request=request)
+    _get_vary_helper()(response, *_SCHEDULE_VARY_HEADERS)
     response.headers["Content-Language"] = locale
     _set_schedule_cache_headers(response)
 
@@ -262,9 +281,8 @@ async def get_schedule(
         group_id=id,
         locale=locale,
         if_none_match=if_none_match,
-        # Only the staff who can change lessons need to know who created them.
-        include_creator_id=user is not None
-        and user.role in (UserRole.ADMIN, UserRole.TEACHER),
+        # Only teachers and SpiceDB-verified admins see who created lessons.
+        include_creator_id=await _can_see_schedule_creators(user, checker),
     )
     result = await query_bus.execute(query)
 
@@ -272,7 +290,7 @@ async def get_schedule(
         cached_response = Response(status_code=status.HTTP_304_NOT_MODIFIED)
         cached_response.headers["ETag"] = result.etag
         cached_response.headers["Content-Language"] = locale
-        _get_vary_helper()(cached_response, "Accept-Language")
+        _get_vary_helper()(cached_response, *_SCHEDULE_VARY_HEADERS)
         _set_schedule_cache_headers(cached_response)
         return cached_response
 
@@ -327,7 +345,7 @@ async def update_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> schemas.ScheduleOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)
@@ -373,7 +391,7 @@ async def delete_schedule(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     require_teacher_or_admin(user, locale)
     if user.role == UserRole.ADMIN:
         await ensure_admin(checker, user, request)

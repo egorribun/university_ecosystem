@@ -520,4 +520,148 @@ describe("useActivitySummaryQuery", () => {
       ])
     }
   )
+
+  it.each([
+    { status: 401, endpoint: "/stats/attendance" },
+    { status: 403, endpoint: "/stats/grades" },
+    { status: 429, endpoint: "/stats/participation" },
+  ])(
+    "rethrows HTTP $status from fallback feed $endpoint instead of returning null",
+    async ({ status, endpoint }) => {
+      apiMock.get.mockReset()
+      const error = createHttpError(status)
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/stats/summary") return Promise.reject(createHttpError(500))
+        if (url === endpoint) return Promise.reject(error)
+        if (url === "/stats/attendance") return Promise.resolve({ data: ATTENDANCE_STUB })
+        if (url === "/stats/grades") return Promise.resolve({ data: GRADES_STUB })
+        return Promise.resolve({ data: PARTICIPATION_STUB })
+      })
+      const options = activitySummaryOptions({ period: "30d", language: "en" })
+
+      await expect(
+        options.queryFn?.({
+          queryKey: options.queryKey,
+          signal: new AbortController().signal,
+          meta: undefined,
+          client: queryClient,
+        })
+      ).rejects.toBe(error)
+      expect(apiMock.get).toHaveBeenCalledTimes(4)
+    }
+  )
+
+  it("rethrows HTTP 429 from a fallback feed when the other fallback feeds fail with HTTP 500", async () => {
+    apiMock.get.mockReset()
+    const rateLimitError = createHttpError(429)
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/stats/grades") return Promise.reject(rateLimitError)
+      return Promise.reject(createHttpError(500))
+    })
+    const options = activitySummaryOptions({ period: "30d", language: "en" })
+
+    await expect(
+      options.queryFn?.({
+        queryKey: options.queryKey,
+        signal: new AbortController().signal,
+        meta: undefined,
+        client: queryClient,
+      })
+    ).rejects.toBe(rateLimitError)
+    expect(apiMock.get).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([
+    {
+      label: "CanceledError",
+      endpoint: "/stats/grades",
+      error: new CanceledError("fallback canceled"),
+    },
+    {
+      label: "ERR_CANCELED",
+      endpoint: "/stats/participation",
+      error: Object.assign(new Error("cancelled"), { code: "ERR_CANCELED" }),
+    },
+  ])(
+    "rethrows $label from fallback feed $endpoint instead of returning null",
+    async ({ endpoint, error }) => {
+      apiMock.get.mockReset()
+      apiMock.get.mockImplementation((url: string) => {
+        if (url === "/stats/summary") return Promise.reject(createHttpError(500))
+        if (url === endpoint) return Promise.reject(error)
+        if (url === "/stats/attendance") return Promise.resolve({ data: ATTENDANCE_STUB })
+        if (url === "/stats/grades") return Promise.resolve({ data: GRADES_STUB })
+        return Promise.resolve({ data: PARTICIPATION_STUB })
+      })
+      const options = activitySummaryOptions({ period: "30d", language: "en" })
+
+      await expect(
+        options.queryFn?.({
+          queryKey: options.queryKey,
+          signal: new AbortController().signal,
+          meta: undefined,
+          client: queryClient,
+        })
+      ).rejects.toBe(error)
+      expect(apiMock.get).toHaveBeenCalledTimes(4)
+    }
+  )
+
+  it("rejects instead of returning partial data when aborted while fallback requests are pending", async () => {
+    apiMock.get.mockReset()
+    const controller = new AbortController()
+    const createDeferred = <T,>() => {
+      let resolve!: (value: T) => void
+      let reject!: (reason: unknown) => void
+      const promise = new Promise<T>((res, rej) => {
+        resolve = res
+        reject = rej
+      })
+      return { promise, resolve, reject }
+    }
+    const attendance = createDeferred<{ data: typeof ATTENDANCE_STUB }>()
+    const grades = createDeferred<{ data: typeof GRADES_STUB }>()
+    const participation = createDeferred<{ data: typeof PARTICIPATION_STUB }>()
+
+    apiMock.get.mockImplementation((url: string) => {
+      if (url === "/stats/summary") return Promise.reject(createHttpError(500))
+      if (url === "/stats/attendance") return attendance.promise
+      if (url === "/stats/grades") return grades.promise
+      return participation.promise
+    })
+
+    const options = activitySummaryOptions({ period: "30d", language: "en" })
+    const { queryFn } = options
+    if (typeof queryFn !== "function") {
+      throw new Error("Expected activitySummaryOptions.queryFn to be a function")
+    }
+
+    let resolved = false
+    let caughtError: unknown
+    const queryPromise = Promise.resolve(
+      queryFn({
+        queryKey: options.queryKey,
+        signal: controller.signal,
+        meta: undefined,
+        client: queryClient,
+      })
+    ).then(
+      () => {
+        resolved = true
+      },
+      (error: unknown) => {
+        caughtError = error
+      }
+    )
+
+    await waitFor(() => expect(apiMock.get).toHaveBeenCalledTimes(4))
+    controller.abort()
+    attendance.resolve({ data: ATTENDANCE_STUB })
+    grades.resolve({ data: GRADES_STUB })
+    participation.reject(createHttpError(500))
+    await queryPromise
+
+    expect(resolved).toBe(false)
+    expect(caughtError).toBe(controller.signal.reason)
+  })
 })

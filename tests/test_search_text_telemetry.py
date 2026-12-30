@@ -86,6 +86,25 @@ HIDDEN_REFERER = "http://testserver/news?tab=1&q=REDACTED&faq=2"
             "redirect=%2Fnews%3Fq=REDACTED%26page%3D2",
         ),
         ("redirect=%252Fnews%253Floc=anna", "redirect=%252Fnews%253Floc=REDACTED"),
+        # Unencoded nested addresses still hide search values inside them.
+        ("next=/events?search=alice", "next=/events?search=REDACTED"),
+        ("next=/events?SEARCH=alice#top", "next=/events?SEARCH=REDACTED#top"),
+        ("next=/news?page=1&q=alice", "next=/news?page=1&q=REDACTED"),
+        (
+            "next=/events?page=1%26search=alice",
+            "next=/events?page=1%26search=REDACTED",
+        ),
+        # Unencoded separator with percent-encoded equals signs still hides values.
+        ("next=/events?search%3Dalice", "next=/events?search%3DREDACTED"),
+        ("next=/events?search%3Dalice%26page%3D2", "next=/events?search%3DREDACTED"),
+        ("next=/events?search%253Dalice", "next=/events?search%253DREDACTED"),
+        ("next=/events?search=R%26D&page=2", "next=/events?search=REDACTED&page=2"),
+        ("search%3Dalice", "search%3DREDACTED"),
+        ("q%3Dalice&page=2", "q%3DREDACTED&page=2"),
+        (
+            "next=/events?search%2525253Dalice",
+            "next=/events?search%2525253DREDACTED",
+        ),
         # Five times over is past the bound.
         (
             "redirect=%252525252Fnews%252525253Fq%252525253Danna",
@@ -108,6 +127,7 @@ _FIVE_MB = 5 * 1024 * 1024
     [
         ("x=%3Fq%3D", "a"),
         ("x=%3Fq%3D", "%25"),
+        ("x=?q%25", "%25"),
         ("", "%25"),
         ("", "q=&"),
         ("", "?q=a&"),
@@ -233,6 +253,25 @@ async def test_the_newer_url_attributes_are_hidden_too(traced) -> None:
     assert attributes["url.full"] == (
         "http://testserver/api/v1/search?q=REDACTED&limit=8"
     )
+
+
+async def test_unencoded_nested_search_parameters_are_hidden_in_spans(traced) -> None:
+    exporter, instrument = traced
+    await _get(
+        instrument(_application(new_convention=True)),
+        "/api/v1/search?next=/events?search=alice",
+    )
+
+    spans = exporter.get_finished_spans()
+    assert "alice" not in "".join(span.to_json() for span in spans)
+    attributes = _server_attributes(spans)
+    assert "search=REDACTED" in attributes["url.query"]
+    assert "alice" not in attributes["url.query"]
+    assert "search=REDACTED" in attributes["url.full"]
+    assert "alice" not in attributes["url.full"]
+    if "http.url" in attributes:
+        assert "search=REDACTED" in attributes["http.url"]
+        assert "alice" not in attributes["http.url"]
 
 
 async def test_a_request_without_search_text_keeps_its_url(traced) -> None:

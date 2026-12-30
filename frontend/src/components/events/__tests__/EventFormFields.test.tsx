@@ -195,4 +195,57 @@ describe("EventFormFields photo check", () => {
     })
     expect(onSelect).toHaveBeenCalledTimes(1)
   })
+
+  it("notifies the latest pending check callback when the check finishes after a callback change", async () => {
+    let resolveBuffer!: (buffer: ArrayBuffer) => void
+    const pending = new Promise<ArrayBuffer>((resolve) => {
+      resolveBuffer = resolve
+    })
+    const file = new File([PNG_BYTES], "callback-update.png", { type: "image/png" })
+    vi.spyOn(file, "slice").mockReturnValue({ arrayBuffer: () => pending } as Blob)
+
+    const onSelect = vi.fn()
+    const onClear = vi.fn()
+    const firstOnPendingCheck = vi.fn()
+    const secondOnPendingCheck = vi.fn()
+    const build = (onPendingCheck: (check: Promise<File | null> | null) => void) => (
+      <EventFormFields
+        language="en"
+        values={baseValues}
+        onFieldChange={vi.fn()}
+        errors={{}}
+        disabled={false}
+        descriptionId="event-form-description"
+        description="Enter event details."
+        image={{
+          previewUrl: null,
+          uploading: false,
+          failed: false,
+          disabled: false,
+          onSelect,
+          onClear,
+          onPendingCheck,
+        }}
+      />
+    )
+
+    const view = render(build(firstOnPendingCheck))
+    const fileInput = view.container.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!fileInput) throw new Error("Expected file input in EventFormFields")
+
+    choose(fileInput, file)
+    expect(firstOnPendingCheck).toHaveBeenLastCalledWith(expect.any(Promise))
+
+    view.rerender(build(secondOnPendingCheck))
+
+    await act(async () => {
+      resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await pending
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    await waitFor(() => expect(onSelect).toHaveBeenCalledExactlyOnceWith(file))
+    expect(secondOnPendingCheck).toHaveBeenCalledExactlyOnceWith(null)
+    expect(firstOnPendingCheck).not.toHaveBeenCalledWith(null)
+  })
 })

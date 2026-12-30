@@ -2,7 +2,7 @@
   "name": "university-ecosystem",
   "displayName": "University Ecosystem Dev Kit",
   "version": "1.0.0",
-  "description": "Project-specific subagents and operational runbook skills for the University Ecosystem monorepo (Python 3.14/FastAPI, React 19/Valibot, Go 1.26, Rust/WASM, Docker/K8s).",
+  "description": "Project-specific subagents and operational runbook skills for the University Ecosystem monorepo (Python 3.14/FastAPI, React 19/Valibot, Go 1.27, Rust/WASM, Docker/K8s).",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Run the local preflight quality gate and summarize any blockers",

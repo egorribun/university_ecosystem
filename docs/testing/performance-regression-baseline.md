@@ -20,9 +20,10 @@ a non-zero candidate fails, and a mixed zero/non-zero base is invalid.
 
 ## WebSocket hub
 
-The `ws-hub-regression` job captures each Go benchmark in an isolated
-base/candidate pair with
-`go test -bench=^<name>$ -run=^$ -benchmem -count=1 -benchtime=1s`.
+The `ws-hub-regression` job pre-compiles each package's test binary
+(`go test -mod=readonly -buildvcs=false -c`) and captures each Go benchmark
+in a fresh process of that binary in an isolated base/candidate pair with
+`-test.paniconexit0 -test.timeout=10m0s -test.bench=^<name>$ -test.run=^$ -test.benchmem -test.count=1 -test.benchtime=1s`.
 The helper captures 12 pairs. The same blocking comparison rule applies to
 non-zero baselines: both the paired median ratio and one-sided 95% bootstrap
 lower bound must exceed 1.10. Allocation metrics use the zero-baseline rule

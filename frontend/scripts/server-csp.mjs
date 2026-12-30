@@ -8,13 +8,8 @@ export const CSP_NONCE_PLACEHOLDER = "__CSP_NONCE__"
 // the approved production-default boundary rather than claiming those overrides.
 const DEFAULT_CONNECT_SOURCES = Object.freeze([
   "'self'",
-  "https://*.push.apple.com",
-  "https://*.push.services.mozilla.com",
   "https://api.open-meteo.com",
-  "https://fcm.googleapis.com",
-  "https://fcmregistrations.googleapis.com",
   "https://tiles.openfreemap.org",
-  "https://updates.push.services.mozilla.com",
 ])
 
 function assertNonce(nonce) {
@@ -63,19 +58,18 @@ export function buildNodeCspHeaders(nonce, { upgradeInsecureRequests = true } = 
   const connectSources = [...new Set(DEFAULT_CONNECT_SOURCES)].sort().join(" ")
   const policyDirectives = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' ` +
-      "https://accounts.google.com 'report-sample' 'wasm-unsafe-eval'",
-    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'report-sample' 'wasm-unsafe-eval'`,
+    "style-src 'self' 'unsafe-inline'",
     // No third-party image origin (ADR-047, ADR-062).
     "img-src 'self' data: blob:",
     `connect-src ${connectSources}`,
-    "font-src 'self' data: https://fonts.gstatic.com",
+    "font-src 'self' data:",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",
     "upgrade-insecure-requests",
     "frame-ancestors 'self'",
-    "trusted-types app dompurify-news goog#html 'allow-duplicates'",
+    "trusted-types app goog#html 'allow-duplicates'",
     "require-trusted-types-for 'script'",
   ]
   const enforcingPolicy = policyDirectives

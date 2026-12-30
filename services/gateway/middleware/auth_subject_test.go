@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -35,7 +34,7 @@ func TestValidate_RejectsTokenWithoutSubject(t *testing.T) {
 
 	handlerCalled := false
 	router := gin.New()
-	router.GET("/test", middleware.Validate(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Validate(), func(c *gin.Context) {
 		handlerCalled = true
 		c.Status(http.StatusOK)
 	})
@@ -54,7 +53,7 @@ func TestOptional_InactivePrincipalRemainsUnauthenticated(t *testing.T) {
 
 	var authenticated bool
 	router := gin.New()
-	router.GET("/test", middleware.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Optional(), func(c *gin.Context) {
 		_, authenticated = c.Get("user_id")
 		c.Status(http.StatusOK)
 	})
@@ -71,7 +70,7 @@ func TestOptional_MissingSubjectRemainsUnauthenticated(t *testing.T) {
 
 	var authenticated bool
 	router := gin.New()
-	router.GET("/test", middleware.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", middleware.Optional(), func(c *gin.Context) {
 		_, authenticated = c.Get("user_id")
 		c.Status(http.StatusOK)
 	})

@@ -139,8 +139,10 @@ export function useLoginForm() {
   const [rememberedAtMount] = useState(savedEmail)
   useEffect(() => {
     // Never over an address that is already there.
-    if (!getValues("email")) setValue("email", rememberedAtMount)
-    setValue("rememberEmail", Boolean(rememberedAtMount))
+    if (!getValues("email")) {
+      setValue("email", rememberedAtMount)
+      setValue("rememberEmail", Boolean(rememberedAtMount))
+    }
   }, [rememberedAtMount, getValues, setValue])
 
   // Watch values for UI logic
@@ -209,7 +211,6 @@ export function useLoginForm() {
   return {
     // Form instance
     form,
-    savedEmail, // Exposed for default value logic if needed elsewhere
     // State
     caps,
     setCaps,
@@ -298,11 +299,15 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "totp",
           code,
           challengeToken: otpChallenge.challenge_token,
         })
+        if (accepted !== true) {
+          setMfaError(t("auth:mfa.errors.generic"))
+          setMfaErrorSource("general")
+        }
       } catch (error) {
         if (error instanceof ChallengeLockedError) {
           setMfaError(error.message)
@@ -331,11 +336,15 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "email_otp",
           code,
           challengeToken: emailChallenge.challenge_token,
         })
+        if (accepted !== true) {
+          setMfaError(t("auth:mfa.errors.generic"))
+          setMfaErrorSource("general")
+        }
       } catch (error) {
         setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))
         setMfaErrorSource(error instanceof ChallengeLockedError ? "general" : "email_otp")
@@ -383,11 +392,15 @@ export function useMfaFlow() {
       setMfaErrorSource(null)
 
       try {
-        await submitMfaChallenge({
+        const accepted = await submitMfaChallenge({
           method: "recovery_code",
           code,
           challengeToken,
         })
+        if (accepted !== true) {
+          setMfaError(t("auth:mfa.errors.generic"))
+          setMfaErrorSource("general")
+        }
       } catch (error) {
         // Every recovery failure, a locked challenge included, is a banner error.
         setMfaError(describeMfaError(error, t, t("auth:mfa.errors.generic")))

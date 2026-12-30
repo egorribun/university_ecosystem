@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import hashlib
 import hmac
 import json
@@ -18,14 +17,6 @@ from app.core.config import settings
 
 class AttendanceTokenError(Exception):
     """Base error for attendance token failures."""
-
-
-class AttendanceTokenInvalid(AttendanceTokenError):
-    """Raised when the token payload or signature is invalid."""
-
-
-class AttendanceTokenExpired(AttendanceTokenError):
-    """Raised when the token has expired."""
 
 
 TOKEN_PURPOSE = "event_attendance"  # nosec B105  # noqa: S105
@@ -47,11 +38,6 @@ def _server_secret() -> bytes:
 
 def _b64encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
-
-
-def _b64decode(value: str) -> bytes:
-    padding = "=" * (-len(value) % 4)
-    return base64.urlsafe_b64decode(value + padding)
 
 
 def generate_secret() -> str:
@@ -94,18 +80,6 @@ class AttendanceTokenPayload:
             "exp": self.expires_at,
         }
         return json.dumps(payload, separators=(",", ":"), sort_keys=True).encode()
-
-    @classmethod
-    def decode(cls, data: bytes) -> AttendanceTokenPayload:
-        payload = json.loads(data.decode())
-        return cls(
-            purpose=payload["sub"],
-            event_id=uuid.UUID(payload["eid"]),
-            user_id=uuid.UUID(payload["uid"]),
-            secret=str(payload["sec"]),
-            issued_at=int(payload["iat"]),
-            expires_at=int(payload["exp"]),
-        )
 
 
 def issue_token(
@@ -197,76 +171,12 @@ def issue_ticket(
     )
 
 
-def verify_token(
-    token: str,
-    attendance: Any,
-    *,
-    now: datetime | None = None,
-) -> AttendanceTokenPayload:
-    try:
-        payload_b64, signature_b64 = token.split(".", 1)
-    except ValueError as exc:
-        raise AttendanceTokenInvalid("Token structure is invalid") from exc
-    try:
-        payload_bytes = _b64decode(payload_b64)
-    except (ValueError, binascii.Error) as exc:
-        raise AttendanceTokenInvalid("Token payload encoding is invalid") from exc
-    if _b64encode(payload_bytes) != payload_b64:
-        raise AttendanceTokenInvalid("Token payload encoding is non-canonical")
-    expected_signature = hmac.new(
-        _server_secret(), payload_bytes, hashlib.sha256
-    ).digest()
-    try:
-        provided_signature = _b64decode(signature_b64)
-    except (ValueError, binascii.Error) as exc:
-        raise AttendanceTokenInvalid("Token signature encoding is invalid") from exc
-    if _b64encode(provided_signature) != signature_b64:
-        raise AttendanceTokenInvalid("Token signature encoding is non-canonical")
-    if not hmac.compare_digest(expected_signature, provided_signature):
-        raise AttendanceTokenInvalid("Token signature mismatch")
-    try:
-        payload = AttendanceTokenPayload.decode(payload_bytes)
-    except (KeyError, ValueError, json.JSONDecodeError) as exc:
-        raise AttendanceTokenInvalid("Token payload is invalid") from exc
-    if payload.purpose != TOKEN_PURPOSE:
-        raise AttendanceTokenInvalid("Token purpose mismatch")
-    if str(payload.event_id) != str(attendance.event_id):
-        raise AttendanceTokenInvalid("Token event mismatch")
-    if str(payload.user_id) != str(attendance.user_id):
-        raise AttendanceTokenInvalid("Token user mismatch")
-    expected_hmac = getattr(attendance, "qr_hmac", None)
-    if not expected_hmac:
-        raise AttendanceTokenInvalid("Attendance record missing secret signature")
-    calculated = compute_secret_hmac(payload.secret)
-    if not hmac.compare_digest(calculated, expected_hmac):
-        raise AttendanceTokenInvalid("Token secret is not active")
-    # Grace-window explanation.
-    # Tokens are issued on quantised TTL boundaries so that all clients
-    # scanning the same QR code within one TTL window receive an identical
-    # token string (enabling server-side caching / deduplication).  However,
-    # this means a token generated at the very end of a window expires
-    # moments later from the verifier's perspective.  To avoid false
-    # "expired" rejections for tokens scanned just as a window rolls over,
-    # verify_token accepts the token for an additional grace period equal to
-    # the full TTL (i.e. up to 2× TTL from issued_at).  This is intentional
-    # and documented — callers must NOT shorten the grace window without
-    # revisiting the QR-refresh rate on the client side.
-    ttl_window = max(1, payload.expires_at - payload.issued_at)
-    valid_until = payload.expires_at + ttl_window
-    seconds = now.timestamp() if now else time.time()
-    if seconds >= valid_until:
-        raise AttendanceTokenExpired("Token has expired")
-    return payload
-
-
 __all__ = [
     "SHORT_CODE_LENGTH",
     "SHORT_CODE_PURPOSE",
     "TOKEN_PURPOSE",
     "AttendanceTicket",
     "AttendanceTokenError",
-    "AttendanceTokenExpired",
-    "AttendanceTokenInvalid",
     "AttendanceTokenPayload",
     "compute_secret_hmac",
     "generate_secret",
@@ -274,5 +184,4 @@ __all__ = [
     "issue_ticket",
     "issue_token",
     "secret_material_updates",
-    "verify_token",
 ]

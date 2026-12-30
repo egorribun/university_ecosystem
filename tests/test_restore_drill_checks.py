@@ -581,12 +581,18 @@ def test_summary_is_ascii_and_lists_limits_stages_and_leftovers() -> None:
         "FAILED: step_verify",
         "RPO (data loss)",
         "worst case at a 6.00 h cadence",
+        "RTO (time to a working application, /health/ready 200)",
         "restore_snapshot",
         "- pg_restore",
+        "Other stages (not counted in RTO)",
+        "verification: 1.0 s",
         "Not measured by this drill",
         "LEFT BEHIND: container y: busy",
     ):
         assert expected in text
+    assert text.index("Other stages (not counted in RTO)") < text.index(
+        "verification: 1.0 s"
+    )
 
 
 def test_summary_without_measurements_does_not_invent_them() -> None:
@@ -618,3 +624,23 @@ def test_the_vault_redacts_every_registered_value_longest_first() -> None:
     vault.assert_clean(cleaned)
     with pytest.raises(checks.SecretLeakError):
         vault.assert_clean(text)
+
+
+# --------------------------------------------------------- app & rls
+
+
+def test_check_row_level_security_checks_tenant_scope_and_empty_context() -> None:
+    ok = checks.check_row_level_security(
+        group_id="g1", inside_tenant_ids=["g1"], without_tenant_ids=[]
+    )
+    assert ok.name == "row_level_security_enforced_for_ue_app"
+    assert ok.passed
+    for group_id, inside, without in (
+        (None, ["g1"], []),
+        ("g1", [], []),
+        ("g1", ["other"], []),
+        ("g1", ["g1"], ["g1"]),
+    ):
+        assert not checks.check_row_level_security(
+            group_id=group_id, inside_tenant_ids=inside, without_tenant_ids=without
+        ).passed

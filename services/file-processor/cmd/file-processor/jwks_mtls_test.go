@@ -212,7 +212,6 @@ func TestRunMainClosesHTTPSourceAfterInitializationFailure(t *testing.T) {
 	t.Setenv("FP_ENVIRONMENT", "development")
 	t.Setenv("FP_INTERNAL_HTTP_MTLS_ENABLED", "false")
 	t.Setenv("FP_JWKS_URL", "https://backend.invalid/.well-known/jwks.json")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	previous := newJWKSHTTPClientFunc
 	t.Cleanup(func() { newJWKSHTTPClientFunc = previous })

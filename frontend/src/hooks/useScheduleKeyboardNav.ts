@@ -20,6 +20,8 @@ interface UseScheduleKeyboardNavOptions {
   onClear?: () => void
   /** Callback to toggle shortcuts overlay */
   onToggleShortcuts?: () => void
+  /** Resets active cell selection when the surrounding grid context changes */
+  resetKey?: string | number
   /** Whether keyboard nav is enabled */
   enabled?: boolean
 }
@@ -39,9 +41,15 @@ export function useScheduleKeyboardNav({
   onDelete,
   onClear,
   onToggleShortcuts,
+  resetKey,
   enabled = true,
 }: UseScheduleKeyboardNavOptions) {
   const [activeCell, setActiveCell] = useState<CellPosition | null>(null)
+  const [prevResetKey, setPrevResetKey] = useState(resetKey)
+  if (resetKey !== prevResetKey) {
+    setPrevResetKey(resetKey)
+    setActiveCell(null)
+  }
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
   const moveTo = useCallback(

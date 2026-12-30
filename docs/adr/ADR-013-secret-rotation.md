@@ -13,7 +13,7 @@ Implement a layered rotation strategy with three tiers based on rotation frequen
 | Secret | Mechanism | Frequency |
 |--------|-----------|-----------|
 | JWT RS256 public key | JWKS hot-reload | On-demand |
-| JWT RS256 private key | Backend `keys.rotated` NATS subject | On-demand |
+| JWT RS256 private key | JWKS polling / rolling restart | On-demand |
 | Session signing key | In-memory rotation via config reload | Weekly |
 
 ### Tier 2: Warm-Rotatable (graceful restart)

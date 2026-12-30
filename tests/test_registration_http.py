@@ -18,26 +18,12 @@ from tests.test_settings_integration_environment import (
 )
 
 
-@pytest.fixture(autouse=True)
-def offline_flagd(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
-    """Prevent the unrelated app-lifespan flag provider from opening a connection."""
-    calls: list[bool] = []
-
-    async def no_flag_provider() -> None:
-        calls.append(True)
-
-    monkeypatch.setattr(
-        "app.core.feature_flags.initialize_feature_flags", no_flag_provider
-    )
-    return calls
-
-
 @pytest.mark.parametrize("environment", ["staging", "production"])
 @pytest.mark.parametrize(
     "outcome", ["clean", "breached", "http_error", "timeout", "malformed"]
 )
 async def test_default_hibp_policy_through_registration_http(
-    offline_flagd, async_client, db_session, monkeypatch, environment: str, outcome: str
+    async_client, db_session, monkeypatch, environment: str, outcome: str
 ) -> None:
     for name in ("PASSWORD_HIBP_CHECK_ENABLED", "PASSWORD_HIBP_FAIL_OPEN"):
         monkeypatch.delenv(name, raising=False)
@@ -91,7 +77,6 @@ async def test_default_hibp_policy_through_registration_http(
             json={"email": email, "password": candidate, "full_name": "Synthetic Test"},
         )
 
-    assert offline_flagd == [True]
     assert len(requests) == 1
     assert (
         str(requests[0].url)

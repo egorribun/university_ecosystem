@@ -30,7 +30,6 @@ from app.services.chat.command_service import (
     AttachmentProcessorProtocol,
     ChatMessageDispatcher,
 )
-from app.services.chat.notification_service import ChatNotificationService
 from tests.fixtures import owned_baseline_postgres as owned
 from tests.fixtures.rls_runtime_role import (
     RUNTIME_ROLE_FLAGS_QUERY,
@@ -65,11 +64,6 @@ class _NoAttachments:
         raise AssertionError("no uploads in this test")
 
     async def cleanup_files(self, _urls: list[str]) -> None:
-        return None
-
-
-class _NoNotify:
-    async def notify_new_message(self, *_args: object, **_kwargs: object) -> None:
         return None
 
 
@@ -205,7 +199,6 @@ async def test_plain_send_without_idempotency_key_commits_as_nosuperuser(
         dispatcher = ChatMessageDispatcher(
             uow=uow_from_session(runtime_session),
             attachment_service=cast(AttachmentProcessorProtocol, _NoAttachments()),
-            notification_service=cast(ChatNotificationService, _NoNotify()),
         )
         sender = cast(User, SimpleNamespace(id=_SENDER, role="student"))
         response = await dispatcher.send_message(

@@ -85,7 +85,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
   // A close asked for while the new name is saved happens once the server has it.
   const [closeRequested, setCloseRequested] = useState(false)
   // A name being typed is lost with the panel.
-  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+  const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty:
       nameDraft !== null &&
@@ -123,18 +123,16 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
     if (!open) return
     const handler = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this panel. The panel's own discard
-        // question is one, and it also closes on a key that comes from no other dialog.
-        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
-        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
-        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
+        // Ignore Escape while another trap is above this panel: the discard question,
+        // which closes itself, or another dialog.
+        if (event.defaultPrevented || trapPausedRef.current) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, containerRef, requestClose])
+  }, [open, requestClose])
 
   // Reset transient sub-state when the panel closes.
   useEffect(() => {
@@ -205,7 +203,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-              className="fixed inset-0 z-overlay flex items-center justify-center bg-drawer-overlay p-4"
+              className="fixed inset-0 z-modal flex items-center justify-center bg-drawer-overlay p-4"
               role="presentation"
               onClick={requestClose}
             >
@@ -223,7 +221,7 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                 animate={{ scale: 1, opacity: 1, y: 0 }}
                 exit={reducedMotionExit(prefersReducedMotion, { scale: 0.92, opacity: 0, y: 20 })}
                 transition={reducedMotionTransition(prefersReducedMotion, undefined)}
-                className="z-modal flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
+                className="flex max-h-[85vh] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary md:max-w-[32rem]"
                 onClick={(event) => event.stopPropagation()}
               >
                 {/* Header — group identity + rename + close */}
@@ -402,8 +400,8 @@ export const GroupInfoPanel = memo(function GroupInfoPanel({
                       const online = Object.hasOwn(presenceMap, id)
                         ? presenceMap[id]?.active
                         : false
-                      // Owner can kick anyone but themselves; everyone can leave (self).
-                      const canRemove = isSelf || (isOwner && !isMemberOwner)
+                      // The owner removes anyone, everyone leaves by themselves.
+                      const canRemove = isSelf || isOwner
                       return (
                         <li
                           key={id}

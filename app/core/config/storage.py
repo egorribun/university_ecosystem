@@ -18,10 +18,6 @@ class StorageSettings(BaseAppSettings):
     storage_backend: str = "static"
     health_storage_probe_enabled: bool = True
 
-    # MinIO / S3-compatible object storage
-    minio_endpoint: str = "minio:9000"
-    minio_bucket: str = "uploads"
-
     storage_static_base_url: str = "/static"
     # Private attachment identity only; public media URLs remain relative.
     storage_static_origin: str = DEFAULT_STATIC_STORAGE_ORIGIN

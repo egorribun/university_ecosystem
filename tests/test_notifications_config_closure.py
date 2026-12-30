@@ -355,3 +355,19 @@ def test_validate_api_smtp_configuration_accepts_valid_ports(smtp_port: int) -> 
         )
         is None
     )
+
+
+@pytest.mark.parametrize("minutes", [0, -1, 241])
+def test_notifications_scheduler_window_minutes_rejects_out_of_range(
+    minutes: int,
+) -> None:
+    with pytest.raises(ValidationError):
+        _settings(notifications_scheduler_window_minutes=minutes)
+
+
+@pytest.mark.parametrize("minutes", [1, 6, 240])
+def test_notifications_scheduler_window_minutes_accepts_valid_values(
+    minutes: int,
+) -> None:
+    configured = _settings(notifications_scheduler_window_minutes=minutes)
+    assert configured.notifications_scheduler_window_minutes == minutes

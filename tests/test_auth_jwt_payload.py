@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import jwt as jose_jwt
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 from app.core.config import settings
 
@@ -160,13 +160,11 @@ async def test_finalize_login_embeds_is_active_for_active_user(
 
     request = _build_test_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     await manager.finalize_login(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         db_session=db_session,
     )
 
@@ -180,7 +178,7 @@ async def test_finalize_login_embeds_is_active_for_active_user(
 
 @pytest.mark.asyncio
 async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
-    db_session, user_factory, monkeypatch
+    db_session, user_factory
 ):
     """An inactive DB account cannot receive a login session or token."""
     from fastapi import HTTPException
@@ -191,10 +189,6 @@ async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
 
     user = await user_factory(is_active=False)
     real_session_service = _make_session_service(db_session)
-    redis_registration = AsyncMock()
-    monkeypatch.setattr(
-        "app.services.session_service.register_session_bg", redis_registration
-    )
 
     mock_redis = AsyncMock()
     mock_redis.create_session = AsyncMock()
@@ -209,14 +203,12 @@ async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
 
     request = _build_test_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     with pytest.raises(HTTPException) as exc_info:
         await manager.finalize_login(
             user=user,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             db_session=db_session,
         )
 
@@ -227,8 +219,6 @@ async def test_finalize_login_rejects_deactivated_user_without_issuing_session(
         for name, value in response.raw_headers
     )
     mock_redis.create_session.assert_not_awaited()
-    redis_registration.assert_not_awaited()
-    assert bg_tasks.tasks == []
     session_count = await db_session.scalar(
         select(func.count())
         .select_from(ActiveSession)

@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
@@ -43,13 +44,19 @@ vi.mock("@/pages/settings/hooks/useAvatarUpload", () => ({
 
 import { ProfileSection } from "../ProfileSection"
 
+const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+let queryClient = createQueryClient()
+
 const view = (editRequested = false) => (
-  <LazyMotion features={domAnimation}>
-    <ProfileSection setSnackbar={vi.fn()} editRequested={editRequested} />
-  </LazyMotion>
+  <QueryClientProvider client={queryClient}>
+    <LazyMotion features={domAnimation}>
+      <ProfileSection setSnackbar={vi.fn()} editRequested={editRequested} />
+    </LazyMotion>
+  </QueryClientProvider>
 )
 
 beforeEach(() => {
+  queryClient = createQueryClient()
   vi.clearAllMocks()
   profileState.identityLoading = false
   profileState.userId = "8b1f0c3e-5d2a-4e7b-9c41-2f6a8d0e1b35"

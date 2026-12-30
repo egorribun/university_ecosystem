@@ -6,7 +6,7 @@ import enEvents from "@/i18n/locales/en/events.json"
 import ruEvents from "@/i18n/locales/ru/events.json"
 import EventDetail from "../EventDetail"
 
-const ENDS_AT_ISO = "2026-08-01T12:00:30.000Z"
+const ENDS_AT_ISO = "2026-08-01T12:00:00.000Z"
 const ENDS_AT_MS = new Date(ENDS_AT_ISO).getTime()
 
 const baseEvent = {
@@ -400,4 +400,51 @@ describe("EventDetail unregister window and refusal handling", () => {
     expect(mocks.apiDelete).toHaveBeenCalledTimes(1)
     expect(mocks.apiGet).not.toHaveBeenCalled()
   })
+
+  it.each([
+    ["en", "teacher", enEvents],
+    ["en", "admin", enEvents],
+    ["ru", "teacher", ruEvents],
+    ["ru", "admin", ruEvents],
+  ] as const)(
+    "lets registered staff (%s, %s) see ticket and unregister, then hides all three actions after unregistering",
+    async (language, role, messages) => {
+      mocks.language = language
+      mocks.user = { id: `${role}-1`, role }
+      mocks.apiDelete.mockResolvedValueOnce({ data: {} })
+
+      renderEventDetail()
+
+      expect(screen.getByRole("button", { name: messages.ticket.open })).toBeInTheDocument()
+      const unregisterButton = screen.getByRole("button", {
+        name: messages.card.actions.unregister,
+      })
+      expect(unregisterButton).toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: messages.card.actions.register })
+      ).not.toBeInTheDocument()
+
+      await act(async () => {
+        fireEvent.click(unregisterButton)
+        await flushMicrotasks()
+      })
+
+      expect(mocks.apiDelete).toHaveBeenCalledTimes(1)
+      expect(mocks.apiDelete).toHaveBeenCalledWith("/events/attendance", {
+        data: { event_id: "event-1" },
+      })
+      expect(mocks.apiGet).not.toHaveBeenCalled()
+      expectSnackbarMessage(messages.card.messages.unregisterSuccess)
+      expect(screen.queryByRole("button", { name: messages.ticket.open })).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: messages.card.actions.unregister })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.queryByRole("button", { name: messages.card.actions.register })
+      ).not.toBeInTheDocument()
+      expect(
+        screen.getByText(translateEventsKey(language, "events:card.participants", { count: 7 }))
+      ).toBeInTheDocument()
+    }
+  )
 })

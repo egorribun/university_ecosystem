@@ -45,7 +45,7 @@ async function currentSubscription() {
  * endpoint on the server, and revokes it in the browser only if that fails.
  */
 async function releaseWithoutPushCode(): Promise<void> {
-  pushConsentStorage.remove()
+  if (pushConsentStorage.get() === "granted") pushConsentStorage.remove()
   pushSubStorage.remove()
   const subscription = await currentSubscription()
   if (!subscription) return
@@ -53,8 +53,11 @@ async function releaseWithoutPushCode(): Promise<void> {
     await api.post("/push/unsubscribe", { endpoint: subscription.endpoint })
   } catch {
     logWarning("Failed to release push subscription binding")
-    pushOwnerStorage.remove()
-    await subscription.unsubscribe()
+    if (await subscription.unsubscribe()) {
+      pushOwnerStorage.remove()
+    } else {
+      logWarning("Failed to revoke push subscription in browser")
+    }
   }
 }
 
@@ -69,10 +72,18 @@ async function dropForeignPush(userId: string): Promise<void> {
   pushSubStorage.remove()
   const browserOwner = pushOwnerStorage.get()
   if (browserOwner === null || browserOwner === owner) return
-  pushOwnerStorage.remove()
   pushConsentStorage.remove()
   prunePushTopicsStorage(owner)
-  await (await currentSubscription())?.unsubscribe()
+  const subscription = await currentSubscription()
+  if (!subscription) {
+    pushOwnerStorage.remove()
+    return
+  }
+  if (await subscription.unsubscribe()) {
+    pushOwnerStorage.remove()
+  } else {
+    logWarning("Failed to revoke push subscription in browser")
+  }
 }
 
 function logFailedSync(error: unknown): void {

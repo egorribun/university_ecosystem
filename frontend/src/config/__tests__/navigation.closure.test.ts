@@ -21,12 +21,11 @@ describe("getNavigationConfig", () => {
   it("adds every admin destination for the admin role", () => {
     const items = getNavigationConfig((key) => key, "admin")
 
-    expect(items).toHaveLength(11)
+    expect(items).toHaveLength(10)
     expect(items.slice(6).map((item) => item.to)).toEqual([
       "/admin/notifications",
       "/admin/stories",
       "/admin/users",
-      "/admin/feature-flags",
       "/admin/audit",
     ])
   })

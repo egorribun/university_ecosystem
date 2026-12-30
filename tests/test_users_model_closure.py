@@ -6,8 +6,6 @@ import pytest
 
 from app.models.enums import UserRole
 from app.models.notifications import (
-    Notification,
-    NotificationDelivery,
     PushSubscription,
 )
 from app.models.users import (
@@ -30,7 +28,6 @@ def test_user_constructor_materializes_nested_dicts_and_aliases():
         preferences={"timezone": "Europe/Moscow"},
         profile_detail={"full_name": "User"},
         education_path={"program": "Computer Science"},
-        _allow_system_managed_assignment=True,
     )
     assert isinstance(user.preferences, UserPreferences)
     assert isinstance(user.profile, UserProfile)
@@ -84,31 +81,6 @@ def test_user_and_related_repr_are_pii_safe_and_stable():
     assert str(user_id) in repr(profile)
     assert "Program" in repr(education)
     assert "INVITE" in repr(invite)
-
-
-def test_system_managed_pop_argument_is_removed_from_other_models():
-    invite = InviteCode(
-        code="CODE", role="student", _allow_system_managed_assignment=True
-    )
-    assert invite.code == "CODE"
-
-
-@pytest.mark.parametrize("flag", [{}, {"_allow_system_managed_assignment": True}])
-@pytest.mark.parametrize(
-    "model",
-    [
-        User,
-        InviteCode,
-        Notification,
-        PushSubscription,
-        NotificationDelivery,
-    ],
-)
-def test_constructors_consume_the_system_managed_marker(model, flag):
-    instance = model(id=uuid.UUID(int=1), **flag)
-
-    assert instance.id == uuid.UUID(int=1)
-    assert not hasattr(instance, "_allow_system_managed_assignment")
 
 
 @pytest.mark.parametrize("alias", ["profile", "profile_detail"])

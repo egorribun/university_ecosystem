@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useId, useRef, useState } from "react"
 import { m, AnimatePresence } from "framer-motion"
 import { createPortal } from "react-dom"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -72,24 +72,33 @@ export function ForwardModal({
   // handled globally by AppProviders MotionConfig reducedMotion="user".
   const prefersReducedMotion = useMediaQuery("(prefers-reduced-motion: reduce)")
 
-  // Focus trap + Escape. initialFocus: false (no search field to
-  // win the focus, and avoids auto-scrolling into a long chat list — finding).
+  const trapPausedRef = useRef(false)
+  // Focus trap + Escape. initialFocus: false avoids auto-scrolling into a long chat list.
   const containerRef = useFocusTrap<HTMLDivElement>({
     active: open,
     onDeactivate: onClose,
+    onPause: () => {
+      trapPausedRef.current = true
+    },
+    onUnpause: () => {
+      trapPausedRef.current = false
+    },
     initialFocus: false,
     escapeDeactivates: false,
     returnFocus: true,
   })
 
   useEffect(() => {
-    if (!open) setSearch("")
+    if (!open) {
+      trapPausedRef.current = false
+      setSearch("")
+    }
   }, [open])
 
   useEffect(() => {
     if (!open) return
     const handler = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) {
+      if (event.key === "Escape" && !event.defaultPrevented && !trapPausedRef.current) {
         event.preventDefault()
         onClose()
       }
@@ -105,6 +114,10 @@ export function ForwardModal({
   // rendered on the server; the dialog opens only after a user action, so hydration
   // never meets portalled markup.
   if (typeof document === "undefined") return null
+
+  const hasFocusableDestination = visibleContacts.length > 0 && !isForwarding
+  const hasFocusableLoadMore = Boolean(hasMoreChats && onLoadMoreChats && !isLoadingMoreChats)
+  const needsScrollTabStop = !hasFocusableDestination && !hasFocusableLoadMore
 
   return createPortal(
     <AnimatePresence>
@@ -134,12 +147,12 @@ export function ForwardModal({
             transition={reducedMotionTransition(prefersReducedMotion, undefined)}
             // `relative` paints the panel above the absolutely positioned
             // backdrop, so pointer hits reach the destinations (see NewChatModal).
-            className="relative w-full max-w-[28rem] overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
+            className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-[28rem] flex-col overflow-hidden rounded-xl border border-border-subtle bg-surface text-text-primary"
           >
             <p id={`${titleId}-desc`} className="sr-only">
               {t("messenger:forwardTo")}
             </p>
-            <div className="flex items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border-subtle px-6 py-4">
               <h3 id={titleId} className="text-lg font-semibold tracking-tight text-text-primary">
                 {t("messenger:forwardTo")}
               </h3>
@@ -153,9 +166,9 @@ export function ForwardModal({
               </button>
             </div>
 
-            <div className="p-6">
+            <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-6">
               {contacts.length > 0 ? (
-                <div className="mb-3">
+                <div className="mb-3 shrink-0">
                   <TextField
                     leadingIcon={<Search className="w-4.5 h-4.5" />}
                     value={search}
@@ -166,7 +179,12 @@ export function ForwardModal({
                   />
                 </div>
               ) : null}
-              <div className="max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1">
+              <div
+                tabIndex={needsScrollTabStop ? 0 : undefined}
+                role={needsScrollTabStop ? "region" : undefined}
+                aria-labelledby={needsScrollTabStop ? titleId : undefined}
+                className="min-h-0 flex-1 max-h-96 overflow-y-auto custom-scrollbar pr-1 -mr-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-brand"
+              >
                 {contacts.length === 0 ? (
                   <div
                     className="text-center py-12 px-4 space-y-2"
@@ -273,7 +291,7 @@ export function ForwardModal({
                 ) : null}
               </div>
               {error ? (
-                <p role="alert" className="mt-3 text-sm font-medium text-error-text">
+                <p role="alert" className="mt-3 shrink-0 text-sm font-medium text-error-text">
                   {error}
                 </p>
               ) : null}

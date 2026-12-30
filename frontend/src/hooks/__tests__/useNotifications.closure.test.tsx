@@ -82,8 +82,16 @@ describe("useNotifications live-message closure", () => {
       dispatch("not-an-object")
       dispatch({})
       dispatch({ type: "OTHER", notificationId: "notification-1" })
-      dispatch({ type: "PUSH_NOTIFICATION", notificationId: 7 })
-      dispatch({ type: "PUSH_NOTIFICATION", notificationId: "   " })
+      dispatch({
+        type: "PUSH_NOTIFICATION",
+        notificationId: 7,
+        recipientUserId: "notifications-test-user",
+      })
+      dispatch({
+        type: "PUSH_NOTIFICATION",
+        notificationId: "   ",
+        recipientUserId: "notifications-test-user",
+      })
     })
     expect(invalidate).not.toHaveBeenCalled()
 

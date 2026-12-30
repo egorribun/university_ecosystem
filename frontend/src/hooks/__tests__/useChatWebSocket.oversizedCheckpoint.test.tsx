@@ -57,6 +57,7 @@ vi.mock("@/api/client", () => ({ default: { post: mocks.apiPost } }))
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 
 import type { Chat, ChatsListResponse, Message, MessagesListResponse } from "@/api/chat"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { peekReplayCheckpoint } from "../chatReplayCheckpoints"
 import { useChatWebSocket, WebSocketProvider } from "../useChatWebSocket"
 
@@ -253,6 +254,28 @@ describe("oversized chat message checkpoints", () => {
       sequence: 5,
       resumeToken: "tok-5",
     })
+  })
+
+  it("still refetches a missed message when the session epoch moves for the same account", async () => {
+    const olderMsg = makeMessage(OLDER_MSG_UUID, "older message", "2026-08-25T11:55:00.000Z")
+    const { queryClient, socket } = await setupConnectedSession()
+    queryClient.setQueryData<MessagesListResponse>(
+      ["messages", CHAT_UUID],
+      messagesPage([olderMsg])
+    )
+    queryClient.setQueryData<ChatsListResponse>(["chats"], chatsPage([makeChat(olderMsg)]))
+    const fetchMessages = vi.fn(() => Promise.resolve(messagesPage([olderMsg])))
+    const fetchChats = vi.fn(() => Promise.resolve(chatsPage([makeChat(olderMsg)])))
+    observeChatQueries(queryClient, fetchMessages, fetchChats)
+
+    act(() => {
+      socket.receiveRaw(liveCheckpointEnvelope(5, "tok-5"))
+      invalidateSessionEpoch()
+    })
+    await flush()
+
+    expect(fetchMessages).toHaveBeenCalledTimes(1)
+    expect(fetchChats).toHaveBeenCalledTimes(1)
   })
 
   it("throttles a second oversized checkpoint until the 60 second boundary", async () => {

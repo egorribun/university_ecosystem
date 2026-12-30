@@ -1,10 +1,13 @@
-import { useState, useRef, useMemo, useCallback } from "react"
+import { useState, useRef, useMemo, useCallback, useEffect } from "react"
 import { useTranslation } from "react-i18next"
 import { Pencil as EditIcon, Save as SaveIcon, X as CloseIcon } from "lucide-react"
 import { Button } from "@/components/ui/Button"
 import { cn } from "@/utils/cn"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import { captureActiveTelemetryContext } from "@/utils/telemetryContext"
 import type { Event } from "@/types/Event"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
@@ -37,6 +40,9 @@ export function EventAboutEditor({
   onSuccess,
 }: EventAboutEditorProps) {
   const { t } = useTranslation(["events", "common"])
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration, sessionCurrent])
+  const prevSessionKeyRef = useRef(sessionKey)
   const baseline = useMemo(() => aboutText(event, language), [language, event])
   // `description` is the event's short summary (also on its card) and `about`
   // the long text this section edits. The section shows each once: the summary
@@ -50,6 +56,13 @@ export function EventAboutEditor({
   const [draft, setDraft] = useState(baseline)
   const [saving, setSaving] = useState(false)
   const sectionRef = useRef<HTMLHeadingElement | null>(null)
+  const focusTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const savedRef = useRef<{
+    eventId: string
+    baseVersion: string | null | undefined
+    nextVersion: string
+    texts: Partial<Record<"en" | "ru", string>>
+  } | null>(null)
   // What the textarea was filled from: the text and the version it was read at.
   const [opened, setOpened] = useState<AboutText>({ text: baseline, version: event.version })
 
@@ -58,10 +71,56 @@ export function EventAboutEditor({
     return { text: aboutText(data, language), version: data.version }
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
+  const clearConflict = conflict.clear
+  const [prevCanEdit, setPrevCanEdit] = useState(canEdit)
+  const prevCanEditRef = useRef(canEdit)
+  const canEditVersionRef = useRef(0)
+  if (prevCanEdit !== canEdit) {
+    setPrevCanEdit(canEdit)
+    if (!canEdit) {
+      setEditing(false)
+      setSaving(false)
+    }
+  }
+  useIsomorphicLayoutEffect(() => {
+    if (prevCanEditRef.current === canEdit) return
+    prevCanEditRef.current = canEdit
+    canEditVersionRef.current += 1
+    if (!canEdit) clearConflict()
+  }, [canEdit, clearConflict])
+
+  useEffect(() => {
+    if (prevSessionKeyRef.current === sessionKey) return
+    prevSessionKeyRef.current = sessionKey
+    setSaving(false)
+    setEditing(false)
+    clearConflict()
+  }, [sessionKey, clearConflict])
+
+  useEffect(
+    () => () => {
+      if (focusTimeoutRef.current !== null) {
+        clearTimeout(focusTimeoutRef.current)
+        focusTimeoutRef.current = null
+      }
+    },
+    []
+  )
+
+  // What this editor saved while the page still shows the version from before.
+  const savedSinceRefresh = () => {
+    const saved = savedRef.current
+    return saved?.eventId === event.id && saved.baseVersion === event.version ? saved : null
+  }
 
   const handleEdit = () => {
-    setDraft(baseline)
-    setOpened({ text: baseline, version: event.version })
+    const saved = savedSinceRefresh()
+    const next = {
+      text: saved?.texts[language] ?? baseline,
+      version: saved ? saved.nextVersion : event.version,
+    }
+    setDraft(next.text)
+    setOpened(next)
     conflict.clear()
     setEditing(true)
   }
@@ -74,32 +133,48 @@ export function EventAboutEditor({
   }
 
   const save = async (text: string, version: string | null | undefined) => {
+    const startCanEditVersion = canEditVersionRef.current
+    const isSessionCurrent = captureSessionEpoch()
+    const isActive = () => isSessionCurrent() && canEditVersionRef.current === startCanEditVersion
     const telemetryContext = captureActiveTelemetryContext()
     setSaving(true)
     try {
       const payloadKey = language === "en" ? "about_en" : "about"
-      await telemetryContext.run(() =>
-        api.patch(
+      const response = await telemetryContext.run(() =>
+        api.patch<Partial<Event>>(
           `/events/${event.id}`,
           { [payloadKey]: text.trim() },
           { headers: ifMatch(version) }
         )
       )
+      if (!isActive()) return
+      if (typeof response?.data?.version === "string" && response.data.version.length > 0) {
+        savedRef.current = {
+          eventId: event.id,
+          baseVersion: event.version,
+          nextVersion: response.data.version,
+          texts: { ...savedSinceRefresh()?.texts, [language]: text.trim() },
+        }
+      }
       setEditing(false)
       onSuccess(t("events:detail.messages.aboutUpdated"))
       await telemetryContext.run(onUpdate)
-      setTimeout(() => {
+      if (!isActive()) return
+      focusTimeoutRef.current = setTimeout(() => {
+        focusTimeoutRef.current = null
         const heading = sectionRef.current
         if (heading === null || heading.ownerDocument.activeElement !== heading.ownerDocument.body)
           return
+        if (!isActive()) return
         heading.focus()
       }, 0)
     } catch (err) {
+      if (!isActive()) return
       logError("[EventAboutEditor] Save failed:", err)
       if (isEditConflict(err)) conflict.report(version)
       else onError(t("events:detail.messages.aboutUpdateFailed"))
     } finally {
-      setSaving(false)
+      if (isActive()) setSaving(false)
     }
   }
 
@@ -149,7 +224,7 @@ export function EventAboutEditor({
         )}
       </div>
 
-      {editing ? (
+      {canEdit && editing ? (
         <div className="space-y-3">
           {conflict.state.status !== "none" ? (
             <EditConflictNotice

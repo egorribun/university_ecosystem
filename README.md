@@ -16,7 +16,7 @@
 [![Frontend coverage policy target](https://img.shields.io/badge/Frontend_Coverage_Policy_Target-100%25-brightgreen.svg?logo=vitest&logoColor=white)](quality/quality-contract.json)
 [![React 19](https://img.shields.io/badge/React-19-61DAFB.svg?logo=react&logoColor=black)](https://react.dev/)
 [![Vite 8 / Rolldown](https://img.shields.io/badge/Vite-8_%2F_Rolldown-646CFF.svg?logo=vite&logoColor=white)](https://vitejs.dev/)
-[![Go 1.26](https://img.shields.io/badge/Go-1.26-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
+[![Go 1.27](https://img.shields.io/badge/Go-1.27-00ADD8.svg?logo=go&logoColor=white)](https://go.dev/)
 [![PostgreSQL 17](https://img.shields.io/badge/PostgreSQL-17-336791.svg?logo=postgresql&logoColor=white)](https://www.postgresql.org/)
 [![Security: Pre-commit](https://img.shields.io/badge/Security-Ruff_%7C_Semgrep_%7C_Trivy-orange.svg)](SECURITY.md)
 
@@ -36,11 +36,11 @@
 > This platform brings together academic services, security controls, and operational tooling in one ecosystem.
 
 - 📅 **Dynamic Academic Engine** – Real-time scheduling powered by a **Rust (PyO3)** native extension that checks timetables for conflicts.
-- 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring JWKS hot-reloading, a 60 KB frame cap, and a max-client pre-check.
-- 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB** alongside **OpenFeature** + **flagd** feature flags.
+- 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring one-time-ticket admission, a 60 KB frame cap, and a max-client pre-check.
+- 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB**.
 - 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor** and **Temporal.io** (both started on request, `-Temporal`), and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.
-- 🗺️ **Search & Navigation** – Full-text search across news, events and chats, and campus routing.
+- 🗺️ **Search & Navigation** – Full-text search across news and events, chat search by title and participants, and campus routing.
 - 📊 **Full-Spectrum Observability** – End-to-end distributed tracing (**OTEL + Tempo**), metrics (**Prometheus**), and centralized logs (**Grafana Loki + Alloy**).
 
 ## ⚡ Performance & Benchmarks
@@ -104,13 +104,12 @@ graph TD
     end
 
     subgraph "Data, Governance & Workflows"
-        Postgres[("🐘 PostgreSQL 17 + pgvector")]
+        Postgres[("🐘 PostgreSQL 17")]
         Valkey[("⚡ Valkey 9.1.2 cache (volatile-lru)")]
         Revocations[("🛡️ Revocation Valkey (AOF / noeviction)")]
         MinIO[("📦 SeaweedFS (S3 Storage)")]
         Temporal["⏳ Temporal.io (Workflows)"]
         SpiceDB["🔐 SpiceDB (ReBAC)"]
-        Flagd["🚩 OpenFeature / flagd"]
     end
 
     subgraph "Observability Suite (ADR-012)"
@@ -129,8 +128,7 @@ graph TD
     Backend --> Valkey
     Backend --> Revocations
     Backend --> SpiceDB
-    Backend --> Temporal
-    Backend --> Flagd
+    FileProc --> Temporal
 
     WSHub --> Valkey
     WSHub --> Revocations
@@ -193,7 +191,7 @@ sequenceDiagram
     ClientA->>WSHub: Control Frame only: join / leave / heartbeat_ping (<60 KB Guard)
     ClientA->>Caddy: POST /api/v1/chats/{chat_id}/messages (JWT + CSRF)
     Caddy->>Backend: Verify JWT, Sign X-Internal-Signature (HMAC), Persist + Outbox
-    Backend->>NATS: Outbox Worker Publishes to NATS Subject (chat.{room})
+    Backend->>NATS: Outbox Worker Publishes to NATS Subject (chat.{chat_id})
     NATS-->>WSHub: Deliver Trusted Event to Subscribed Hub Nodes
     WSHub-->>ClientB: Broadcast Message Frame to Authorized Room Connections
 ```
@@ -204,10 +202,10 @@ sequenceDiagram
 | :--- | :--- | :--- | :---: |
 | **Frontend** | React 19, Vite 8/Rolldown, Valibot, Framer Motion, TanStack | Flat Minimal (ADR-057), accessibility (WCAG 2.2 AA), PWA | Policy target: 100%; fresh-SHA evidence required |
 | **Backend API** | FastAPI, Python 3.14, Dishka DI, SQLAlchemy 2.0 | Core business logic and REST APIs | Policy target: 100%; fresh-SHA evidence required |
-| **Microservices** | Go 1.26, NATS, gRPC, Temporal Go SDK | WebSocket messaging & media orchestration | Policy target: 100%; fresh-SHA evidence required |
+| **Microservices** | Go 1.27, NATS, gRPC, Temporal Go SDK | WebSocket messaging & media orchestration | Policy target: 100%; fresh-SHA evidence required |
 | **Native Performance**| Rust, PyO3, Maturin | Schedule conflict check & HMAC | Policy target: 100%; fresh-SHA evidence required |
 | **Auth & Security** | Argon2id, SpiceDB, TOTP/email OTP, recovery codes, Kyverno, CSRF nonces | Zero-trust ReBAC, step-up MFA & policy enforcement | Implemented; fresh-SHA evidence required |
-| **Data & Cache** | PostgreSQL 17, pgvector, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
+| **Data & Cache** | PostgreSQL 17, cache Valkey (`volatile-lru`), revocation Valkey (AOF, `noeviction`) | Relational data and isolated durable auth revocation; Gateway L1 caches positive revocation tombstones | Implemented; fresh-SHA evidence required |
 | **Observability** | OTEL, Tempo, Prometheus, Loki + Alloy | Distributed tracing, metrics & log aggregation | Implemented; fresh-SHA evidence required |
 
 ## 🚀 Rapid Onboarding

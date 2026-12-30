@@ -34,11 +34,9 @@ export function SectionCard({
 
 export function SectionTitle({
   children,
-  variant: _variant,
   ...props
 }: {
   children: React.ReactNode
-  variant?: "subtitle1"
 } & Omit<React.HTMLAttributes<HTMLElement>, "className">) {
   return (
     <h2 className="font-semibold tracking-tight text-text-primary text-base" {...props}>
@@ -50,12 +48,10 @@ export function SectionTitle({
 export function SectionSubtitle({
   children,
   className,
-  variant: _variant,
   ...props
 }: {
   children: React.ReactNode
   className?: string
-  variant?: "body2"
 } & React.HTMLAttributes<HTMLParagraphElement>) {
   return (
     <p className={cn("text-text-secondary text-sm leading-relaxed", className)} {...props}>

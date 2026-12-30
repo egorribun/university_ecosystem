@@ -48,6 +48,7 @@ spec:
             matchLabels:
               app.kubernetes.io/instance: {{ .Release.Name }}
               app.kubernetes.io/name: nats
+        {{- if .Values.nats.config.monitor.enabled }}
         - namespaceSelector:
             matchLabels:
               {{- range $k, $v := .Values.networkPolicy.prometheus.namespaceSelector }}
@@ -58,6 +59,7 @@ spec:
               {{- range $k, $v := .Values.networkPolicy.prometheus.podSelector }}
               {{ $k }}: {{ $v | quote }}
               {{- end }}
+        {{- end }}
   egress:
     # DNS egress is restricted to the configured cluster DNS pods.
     - to:

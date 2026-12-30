@@ -197,15 +197,15 @@ class TestNewsPagination:
         assert data["next_cursor"] is None
 
     @pytest.mark.asyncio
-    async def test_news_list_invalid_cursor_ignored(
+    async def test_news_list_invalid_cursor_rejected(
         self, async_client: AsyncClient, news_factory
     ):
-        """Test that invalid cursor is ignored (returns first page)."""
+        """Test that invalid cursor returns 400 and empty cursor returns page one."""
         await news_factory(count=3)
         response = await async_client.get("/news?limit=10&cursor=invalid")
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data["items"]) == 3
+        assert response.status_code == 400
+        empty = await async_client.get("/news?limit=10&cursor=")
+        assert empty.status_code == 200 and len(empty.json()["items"]) == 3
 
 
 class TestEventsPagination:
@@ -262,7 +262,7 @@ class TestNewsServicePagination:
         """Test list_news respects limit."""
         await news_factory(count=5)
 
-        result = await news_service.list_news(limit=2)
+        result = await news_service.list_news(limit=2, locale="ru")
 
         assert len(result.items) == 2
 
@@ -274,14 +274,14 @@ class TestNewsServicePagination:
         await news_factory(count=5)
 
         # Get first page
-        first_page = await news_service.list_news(limit=2)
+        first_page = await news_service.list_news(limit=2, locale="ru")
         assert len(first_page.items) == 2
 
         # Use cursor from result
         cursor = first_page.next_cursor
 
         # Get second page
-        second_page = await news_service.list_news(limit=2, cursor=cursor)
+        second_page = await news_service.list_news(limit=2, cursor=cursor, locale="ru")
 
         # Verify no overlap
         first_ids = {str(item.id) for item in first_page.items}

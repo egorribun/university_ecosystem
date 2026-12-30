@@ -23,9 +23,16 @@ import { dataTableFeatures, type DataTableColumnDef } from "./dataTableFeatures"
 export interface DataTableProps<TData extends RowData> {
   columns: DataTableColumnDef<TData>[]
   data: TData[]
+  autoResetPageIndex?: boolean
+  resetKey?: string
 }
 
-function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps<TData>) {
+function DataTableInner<TData extends RowData>({
+  columns,
+  data,
+  autoResetPageIndex = true,
+  resetKey,
+}: DataTableProps<TData>) {
   const { t } = useTranslation("common")
   const [rowSelection, setRowSelection] = React.useState({})
   const [columnVisibility, setColumnVisibility] = React.useState<ColumnVisibilityState>({})
@@ -39,6 +46,7 @@ function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps
     features: dataTableFeatures,
     data,
     columns,
+    autoResetPageIndex,
     state: {
       sorting,
       columnVisibility,
@@ -52,6 +60,23 @@ function DataTableInner<TData extends RowData>({ columns, data }: DataTableProps
     onColumnVisibilityChange: setColumnVisibility,
   })
   const rows = table.getRowModel().rows
+  const pageCount = table.getPageCount()
+  const pageIndex = table.state.pagination.pageIndex
+  const previousResetKeyRef = React.useRef(resetKey)
+  const previousSortingRef = React.useRef(sorting)
+
+  React.useEffect(() => {
+    if (previousResetKeyRef.current !== resetKey || previousSortingRef.current !== sorting) {
+      previousResetKeyRef.current = resetKey
+      previousSortingRef.current = sorting
+      table.setPageIndex(0)
+      return
+    }
+    const maxPageIndex = Math.max(0, pageCount - 1)
+    if (!autoResetPageIndex && pageIndex > maxPageIndex) {
+      table.setPageIndex(maxPageIndex)
+    }
+  }, [autoResetPageIndex, pageCount, pageIndex, resetKey, sorting, table])
 
   return (
     <div className="space-y-4">

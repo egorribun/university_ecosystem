@@ -2,12 +2,11 @@
 #
 # This workflow performs a real browser-context login with the seeded admin
 # account, then runs the app through Caddy, Node SSR, the backend and SpiceDB.
-# It verifies five admin routes in English and Russian, each in light and dark
+# It verifies four admin routes in English and Russian, each in light and dark
 # themes. A capture is valid only when the `/dashboard` bootstrap succeeds,
 # the authenticated client route, document language, main landmark, admin
-# theme and localized heading match, the page shows its seeded data (or, for
-# the empty feature flag registry, its empty state) from an API call that
-# answered 200, and a screenshot is written. Every 4xx/5xx API answer, failed
+# theme and localized heading match, the page shows its seeded data from an API
+# call that answered 200, and a screenshot is written. Every 4xx/5xx API answer, failed
 # request, uncaught page error and hydration error fails the run, and a seeded
 # student must get no admin data. Artifacts contain sanitized sidecars,
 # screenshots and `violations.txt` (page, method, redacted path) from this
@@ -26,7 +25,7 @@
 # route to the backend; other requests route to Node SSR. The admin account is
 # seeded server-side because public registration cannot assign the admin role.
 #
-# Exit codes: 0 means all 20 captures pass with no violations; 1 means a
+# Exit codes: 0 means all 16 captures pass with no violations; 1 means a
 # bootstrap, route, locale, data, network, page-error, access or screenshot
 # check failed; 2 means a hydration
 # error was found; 3 means the login token is not RS256; 4 means the JWKS
@@ -435,8 +434,8 @@ jobs:
           exit 1
 
       - name: Run admin smoke script
-        # admin-visual-smoke.mjs hardcodes 5 admin routes × 2 locales ×
-        # 2 themes = 20 captures. Each invocation writes to a fresh run-owned
+        # admin-visual-smoke.mjs hardcodes 4 admin routes × 2 locales ×
+        # 2 themes = 16 captures. Each invocation writes to a fresh run-owned
         # directory and exposes only that directory to this workflow attempt.
         #
         # `continue-on-error: true` → artifact upload always runs (script exit
@@ -500,7 +499,7 @@ jobs:
             const lines = [];
             lines.push("## Admin Smoke Monitoring Results (Linux Periodic)");
             lines.push("");
-            lines.push("Routes captured: 5 admin routes × 2 locales × 2 themes = 20 expected.");
+            lines.push("Routes captured: 4 admin routes × 2 locales × 2 themes = 16 expected.");
             lines.push("React hydration detection matches minified React error IDs and hydration-related messages.");
             lines.push("");
             lines.push("| Path | Locale | Theme | Bootstrap /dashboard HTTP | Auth | Page | Screenshot | Hydr err | Console err | Net req |");
@@ -531,7 +530,7 @@ jobs:
                 lines.push(`| (${f}) | - | - | - | - | FAIL | no | - | - | - |`);
               }
             }
-            const incomplete = files.length !== 20 || locales.size !== 2;
+            const incomplete = files.length !== 16 || locales.size !== 2;
             const violationsFile = path.join(dir, "violations.txt");
             const violations = fs.existsSync(violationsFile)
               ? fs.readFileSync(violationsFile, "utf8").split("\n").filter(Boolean)
@@ -546,7 +545,7 @@ jobs:
               lines.push(`⚠ **${captureFailed} capture(s) failed** — require a verified admin login, HTTP 200 from /dashboard, authenticated routing, a ready page, and a written screenshot.`);
             }
             if (incomplete) {
-              lines.push(`⚠ **Incomplete run: ${files.length}/20 captures and ${locales.size}/2 locales found.**`);
+              lines.push(`⚠ **Incomplete run: ${files.length}/16 captures and ${locales.size}/2 locales found.**`);
             }
             if (violations.length > 0) {
               lines.push(`⚠ **${violations.length} violation(s)** (network, page error, data or access):`);

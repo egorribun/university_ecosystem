@@ -474,16 +474,26 @@ async def test_erasure_avoids_account_check_when_alone_and_reads_as_erased_user(
     with_earlier = await _group_with_file(db_session, target_erased, earlier_erased)
 
     checked_batches: list[list[uuid.UUID]] = []
+    heir_calls: list[tuple[uuid.UUID, uuid.UUID]] = []
     readers: dict[uuid.UUID, uuid.UUID] = {}
     flush_calls = 0
 
     original_check = ChatRepository.any_account_not_erased
+    original_heir = ChatRepository.select_group_heir
     original_get_messages = ChatRepository.get_messages
     original_flush = db_session.flush
 
     async def spy_check(repository: ChatRepository, user_ids: Any) -> bool:
         checked_batches.append(list(user_ids))
         return await original_check(repository, user_ids)
+
+    async def spy_heir(
+        repository: ChatRepository,
+        target_chat_id: uuid.UUID,
+        leaving_user_id: uuid.UUID,
+    ) -> uuid.UUID | None:
+        heir_calls.append((target_chat_id, leaving_user_id))
+        return await original_heir(repository, target_chat_id, leaving_user_id)
 
     async def spy_get_messages(
         repository: ChatRepository, chat_id: uuid.UUID, *args: Any, **kwargs: Any
@@ -497,13 +507,15 @@ async def test_erasure_avoids_account_check_when_alone_and_reads_as_erased_user(
         await original_flush(*args, **kwargs)
 
     monkeypatch.setattr(ChatRepository, "any_account_not_erased", spy_check)
+    monkeypatch.setattr(ChatRepository, "select_group_heir", spy_heir)
     monkeypatch.setattr(ChatRepository, "get_messages", spy_get_messages)
     monkeypatch.setattr(db_session, "flush", spy_flush)
 
     await delete_groups_left_by_erased_account(db_session, target_erased.id)
     await db_session.commit()
 
-    assert checked_batches == [[earlier_erased.id]]
+    assert checked_batches == []
+    assert heir_calls == [(with_earlier, target_erased.id)]
     assert readers == {alone: target_erased.id, with_earlier: target_erased.id}
     assert flush_calls == 2
     assert await _remaining_counts(db_session, alone) == (0, 0, 0, 0)

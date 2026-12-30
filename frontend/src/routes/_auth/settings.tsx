@@ -46,7 +46,7 @@ export const Route = createFileRoute("/_auth/settings")({
       // Sessions tab — prefetch sessions list. Best-effort: any
       // failure (backend down, expired session) does not block the
       // loader, the sessions tab will fall back to its client-side
-      // useQuery which fires when tabActive becomes true. Mirrors
+      // useQuery which fires when the tab mounts for a signed-in user. Mirrors
       // Followup Promise.allSettled pattern.
       await context.queryClient
         .ensureQueryData({ ...sessionsQueryOptions(userResult.id), retry: false })

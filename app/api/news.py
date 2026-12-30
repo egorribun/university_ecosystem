@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated, Any
 
+import anyio
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -51,7 +53,10 @@ from app.core.protocols import AsyncDatabaseSession
 from app.core.ratelimit import sensitive_route_limit
 from app.schemas import schemas
 from app.services.file_scanner import scan_for_malware
+from app.services.news_media import canonical_news_image_key
 from app.services.news_service import NewsImageOwnershipError, NewsService
+from app.utils import files as files_utils
+from app.utils.files import make_quarantine_handler, validate_image_upload
 from app.utils.pagination import (
     InvalidCursorError,
     decode_datetime_cursor,
@@ -103,7 +108,7 @@ async def create_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.NewsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         record = await service.create_news(data, locale=locale, owner_user_id=user.id)
     except NewsImageOwnershipError:
@@ -143,7 +148,7 @@ async def news_list(
 
     Returns news ordered by creation date (newest first).
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     normalized_locale = _normalized_cache_locale(locale)
 
     try:
@@ -185,7 +190,7 @@ async def get_news(
 
     Returns 404 if not found.
     """
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     # Subqueries for counts
     likes_sub = (
@@ -253,7 +258,7 @@ async def update_news(
     user: models.User = Depends(get_current_admin_user_from_dishka),
     if_match: Annotated[str | None, Header()] = None,
 ) -> schemas.NewsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     try:
         updated = await service.update_news(
@@ -268,8 +273,15 @@ async def update_news(
         raise_not_found("news", locale)
 
     await _increment_news_list_version()
+    interactions = await service.get_interactions(id, user.id, limit=0, offset=0)
     serialized = service.serialize_news(updated, locale)
-    return serialized
+    return serialized.model_copy(
+        update={
+            "likes_count": interactions.likes_count,
+            "comments_count": interactions.comments_count,
+            "is_liked": interactions.is_liked,
+        }
+    )
 
 
 @router.delete(
@@ -284,7 +296,7 @@ async def delete_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     deleted = await service.delete_news(id)
     if not deleted:
@@ -307,11 +319,14 @@ async def like_news(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale)
-    is_liked = await service.toggle_like(id, user.id)
+    try:
+        is_liked = await service.toggle_like(id, user.id)
+    except LookupError:
+        raise_not_found("news", locale)
     await _increment_news_list_version()
     return {"is_liked": is_liked}
 
@@ -331,7 +346,7 @@ async def comment_on_news(
     content: str = Body(..., embed=True),
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> schemas.NewsCommentOut | dict[str, Any]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     news = await service.get_news_item(id)
     if not news:
         raise_not_found("news", locale)
@@ -354,7 +369,10 @@ async def comment_on_news(
     if not content.strip():
         raise_validation_error("errors.validation.required", locale)
 
-    comment = await service.create_comment(id, user.id, content, locale=locale)
+    try:
+        comment = await service.create_comment(id, user.id, content, locale=locale)
+    except LookupError:
+        raise_not_found("news", locale)
     await _increment_news_list_version()
 
     return {
@@ -388,7 +406,7 @@ async def get_news_interact(
     ] = None,
     user: models.User | None = Depends(get_current_user_optional_from_dishka),
 ) -> schemas.NewsInteractionsOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     cursor_key = None
     if cursor is not None:
         if offset:
@@ -446,7 +464,7 @@ async def update_comment(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_user_from_dishka),
 ) -> schemas.NewsCommentOut | dict[str, Any]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     if not data.content.strip():
         raise_validation_error("errors.validation.required", locale)
     try:
@@ -474,7 +492,7 @@ async def delete_comment(
     user: models.User = Depends(get_current_user_from_dishka),
     checker: PermissionChecker = Depends(get_permission_checker),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         try:
             await service.delete_comment(comment_id, user.id, is_admin=False)
@@ -491,6 +509,23 @@ async def delete_comment(
         raise_forbidden(locale)
 
 
+async def _cleanup_unreferenced_news_image(url: str) -> None:
+    """Delete an uploaded news image only if a fresh primary query finds no row."""
+    if canonical_news_image_key(url) is None:
+        return
+    await files_utils.cleanup_unreferenced_upload(
+        url,
+        reference_stmt=(
+            select(models.NewsMediaAsset.id)
+            .where(models.NewsMediaAsset.storage_url == url)
+            .limit(1)
+        ),
+        check_failed_event="news_image_reference_check_failed",
+        delete_failed_event="news_image_cleanup_delete_failed",
+        delete_file=files_utils.delete_static_file,
+    )
+
+
 @router.post(
     "/upload_image",
     dependencies=[
@@ -505,8 +540,18 @@ async def upload_news_image(
     service: FromDishka[NewsService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
-    locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    locale = resolve_locale(request=request)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="news_images",
+            prefix="news",
+        ),
+    )
     if await request.is_disconnected():
         raise HTTPException(
             status_code=499,
@@ -517,6 +562,18 @@ async def upload_news_image(
         await service.register_uploaded_image(url, owner_user_id=user.id)
     except NewsImageOwnershipError:
         raise_forbidden(locale)
+    except (
+        Exception,
+        asyncio.CancelledError,
+    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup
+        # Clean up the unreferenced news image before re-raising.
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await _cleanup_unreferenced_news_image(str(url))
+            except TimeoutError:
+                logger.warning("news_image_cleanup_timed_out")
+        raise
     return {"url": url}
 
 

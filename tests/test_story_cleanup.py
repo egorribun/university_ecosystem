@@ -8,13 +8,15 @@ Coverage targets:
 
 from datetime import UTC, datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
 
 from app.core.database import async_session
 from app.models import Story
-from app.services import story_cleanup
+from app.services import event_image_cleanup, story_cleanup
+from app.services.storage import StoredObject
 from app.services.story_cleanup import (
     cleanup_expired_stories,
 )
@@ -78,9 +80,11 @@ async def test_cleanup_expired_stories_compares_expiry_in_utc(now: datetime):
 
     assert result == 2
     mock_db.commit.assert_awaited_once_with()
-    bound_now = next(iter(mock_db.execute.await_args.args[0].compile().params.values()))
-    assert bound_now.tzinfo is UTC
-    assert bound_now == datetime(2026, 6, 1, 12, 0, tzinfo=UTC)
+    bound_cutoff = next(
+        iter(mock_db.execute.await_args.args[0].compile().params.values())
+    )
+    assert bound_cutoff.tzinfo is UTC
+    assert bound_cutoff == datetime(2026, 6, 1, 12, 0, tzinfo=UTC) - timedelta(days=90)
 
 
 @pytest.mark.asyncio
@@ -128,7 +132,7 @@ async def _store(story_factory, **expiries: datetime) -> None:
     for name, expires_at in expiries.items():
         await story_factory(
             title=name,
-            published_at=_NOW - timedelta(days=3),
+            published_at=expires_at - timedelta(days=1),
             expires_at=expires_at,
         )
 
@@ -143,8 +147,10 @@ async def test_stories_expiring_up_to_this_instant_are_removed_and_counted(
 ) -> None:
     await _store(
         story_factory,
-        past=_NOW - timedelta(seconds=1),
-        due=_NOW,
+        past=_NOW - timedelta(days=90, seconds=1),
+        due=_NOW - timedelta(days=90),
+        retained=_NOW - timedelta(days=90) + timedelta(seconds=1),
+        recent_ended=_NOW - timedelta(seconds=1),
         live=_NOW + timedelta(seconds=1),
     )
     monkeypatch.setattr(story_cleanup, "datetime", _Clock)
@@ -155,7 +161,7 @@ async def test_stories_expiring_up_to_this_instant_are_removed_and_counted(
         async with async_session() as session:
             assert await cleanup_expired_stories(db=session) == 0
 
-    assert await _titles() == {"live"}
+    assert await _titles() == {"retained", "recent_ended", "live"}
     assert events == [
         {
             "event": "Removed %s expired stories",
@@ -167,7 +173,11 @@ async def test_stories_expiring_up_to_this_instant_are_removed_and_counted(
 
 async def test_own_session_uses_the_requested_instant(story_factory) -> None:
     earlier = _NOW - timedelta(days=1)
-    await _store(story_factory, gone=earlier, kept=_NOW - timedelta(hours=1))
+    await _store(
+        story_factory,
+        gone=earlier - timedelta(days=90),
+        kept=earlier - timedelta(days=90) + timedelta(hours=1),
+    )
 
     assert await cleanup_expired_stories(now=earlier) == 1
 
@@ -175,7 +185,7 @@ async def test_own_session_uses_the_requested_instant(story_factory) -> None:
 
 
 async def test_cleanup_leaves_the_callers_loaded_objects_alone(story_factory) -> None:
-    await _store(story_factory, past=_NOW - timedelta(seconds=1))
+    await _store(story_factory, past=_NOW - timedelta(days=90, seconds=1))
 
     async with async_session() as session:
         story = (await session.execute(select(Story))).scalar_one()
@@ -191,3 +201,53 @@ async def test_driver_result_without_a_row_count_counts_as_nothing_removed() -> 
     assert await cleanup_expired_stories(db=db, now=_NOW) == 0
 
     db.commit.assert_awaited_once_with()
+
+
+class _SingleObjectStorage:
+    def __init__(self, obj: StoredObject) -> None:
+        self._obj = obj
+
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        return (
+            [self._obj]
+            if limit > 0
+            and self._obj.key.startswith(prefix)
+            and (start_after is None or self._obj.key > start_after)
+            else []
+        )
+
+
+async def test_event_image_cleanup_keeps_upload_referenced_by_retained_ended_story(
+    story_factory,
+) -> None:
+    key = f"tmp/event_images/event_{uuid4()}_{'a' * 32}.jpg"
+    stored = StoredObject(key=key, last_modified=_NOW - timedelta(days=30), size=10)
+    storage = _SingleObjectStorage(stored)
+    await story_factory(
+        title="retained-with-image",
+        short_text=f"See /static/{key}",
+        published_at=_NOW - timedelta(days=32),
+        expires_at=_NOW - timedelta(days=30),
+    )
+
+    async with async_session() as session:
+        assert await cleanup_expired_stories(db=session, now=_NOW) == 0
+        assert await event_image_cleanup.is_referenced(session, key) is True
+        assert (
+            await event_image_cleanup.find_unreferenced_event_images(
+                session, storage, cutoff=_NOW, limit=10
+            )
+            == []
+        )
+
+    async with async_session() as session:
+        assert (
+            await cleanup_expired_stories(db=session, now=_NOW + timedelta(days=61))
+            == 1
+        )
+        assert await event_image_cleanup.is_referenced(session, key) is False
+        assert await event_image_cleanup.find_unreferenced_event_images(
+            session, storage, cutoff=_NOW, limit=10
+        ) == [stored]

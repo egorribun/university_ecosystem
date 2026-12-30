@@ -37,9 +37,6 @@ jobs:
       attestations: read
       contents: read
       packages: read
-    outputs:
-      frontend-digest: ${{ steps.manifest.outputs.frontend-digest }}
-      manifest-sha256: ${{ steps.manifest.outputs.manifest-sha256 }}
     steps:
       - name: Checkout certified source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -111,7 +108,6 @@ jobs:
             --deny-self-hosted-runners > /dev/null
 
       - name: Resolve exact image digests
-        id: manifest
         env:
           RELEASE_SHA: ${{ inputs.release-sha }}
           BUILD_RUN_ID: ${{ inputs.image-build-run-id }}
@@ -126,8 +122,7 @@ jobs:
             --source-sha "$RELEASE_SHA" \
             --build-run-id "$BUILD_RUN_ID" \
             --build-run-attempt "$BUILD_RUN_ATTEMPT" \
-            --quality-run-id "$QUALITY_RUN_ID" \
-            --github-output "$GITHUB_OUTPUT"
+            --quality-run-id "$QUALITY_RUN_ID"
 
   publish:
     name: Publish Release
@@ -195,8 +190,7 @@ jobs:
             --source-sha "$RELEASE_SHA" \
             --build-run-id "$BUILD_RUN_ID" \
             --build-run-attempt "$BUILD_RUN_ATTEMPT" \
-            --quality-run-id "$QUALITY_RUN_ID" \
-            --github-output "$GITHUB_OUTPUT"
+            --quality-run-id "$QUALITY_RUN_ID"
 
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

@@ -634,6 +634,7 @@ describe("useMapWeather — invalid current temperature", () => {
 
     await waitFor(() => expect(result.current.isError).toBe(true))
     expect(result.current.data).toBeUndefined()
+    expect(result.current.error).toEqual(new Error("Invalid weather API response"))
   })
 })
 

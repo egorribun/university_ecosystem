@@ -1,8 +1,10 @@
+import { onlineManager } from "@tanstack/react-query"
 import { createFileRoute } from "@tanstack/react-router"
 import * as v from "valibot"
 import { scheduleGroupsQueryOptions, pageScheduleQueryOptions } from "@/api/hooks/schedule"
 import { currentUserQueryOptions } from "@/api/hooks/users"
 import { scheduleSearchSchema } from "@/features/schedule/schema"
+import { resolveLoaderLang } from "@/utils/loaderLang"
 
 // TanStack Start code-splits route components and preloads the matched
 // route chunk before hydration, so the page is imported statically, as in
@@ -25,19 +27,20 @@ export const Route = createFileRoute("/_auth/schedule")({
   // and error states.
   validateSearch: (search: Record<string, unknown>) => v.parse(scheduleSearchSchema, search),
   loader: async ({ context }) => {
-    if (import.meta.env.SSR) return
+    if (import.meta.env.SSR || !onlineManager.isOnline()) return
     const [userResult] = await Promise.allSettled([
       context.queryClient.ensureQueryData({ ...currentUserQueryOptions(), retry: false }),
       context.queryClient.ensureQueryData({ ...scheduleGroupsQueryOptions(), retry: false }),
     ])
     if (
+      onlineManager.isOnline() &&
       userResult.status === "fulfilled" &&
       userResult.value &&
       typeof userResult.value.group_id === "string"
     ) {
       await context.queryClient
         .ensureQueryData({
-          ...pageScheduleQueryOptions(userResult.value.group_id),
+          ...pageScheduleQueryOptions(userResult.value.group_id, false, resolveLoaderLang()),
           retry: false,
         })
         .catch(() => undefined)

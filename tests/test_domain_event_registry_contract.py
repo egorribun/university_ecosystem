@@ -197,3 +197,11 @@ def test_message_events_normalize_only_textual_identifiers(event_name: str) -> N
     assert (parsed.message_id, parsed.chat_id) == (message_id, chat_id)
     assert kept.message_id is message_id and kept.chat_id is chat_id
     assert (empty.message_id, empty.chat_id) == (None, None)
+
+
+@pytest.mark.parametrize("field_name", ["message_id", "chat_id"])
+def test_message_deleted_rejects_invalid_identifier_string(field_name: str) -> None:
+    from app.core.events import MessageDeleted
+
+    with pytest.raises(ValueError):
+        MessageDeleted(**{field_name: "not-a-uuid"})

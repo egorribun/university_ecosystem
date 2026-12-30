@@ -121,7 +121,11 @@ test("story viewer live acceptance checks seeded keyboard trap and focus cleanup
   assert.match(seed, /async def seed_stories[\s\S]*?is_active=True,[\s\S]*?expires_at=far_future/u)
 
   assert.match(viewer, /role=["']dialog["']/u)
-  assert.match(viewer, /useFocusTrap<.*>\(\s*\{\s*active:\s*activeStoryIndex !== null/u)
+  assert.match(
+    viewer,
+    /const activeStory =\s*activeStoryIndex !== null && candidateStory\s*\?\s*\{\s*index:\s*activeStoryIndex,\s*story:\s*candidateStory\s*\}\s*:\s*null\s*const isOpen = activeStory !== null/u
+  )
+  assert.match(viewer, /useFocusTrap<.*>\(\s*\{\s*active:\s*isOpen/u)
   assert.match(
     viewer,
     /setOverlayState\(STORY_VIEWER_OVERLAY_ID,\s*\{\s*scrollLocked:\s*true\s*\}\)/u

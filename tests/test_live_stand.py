@@ -1971,7 +1971,7 @@ def test_live_playwright_verifies_exact_full_suite_skip_identities(
     private_title = "private skip title token=do-not-print"
     stdout = (
         _live_skip_reporter_rows(identities, title=private_title)
-        + "268 passed (3m)\n8 skipped\n"
+        + "260 passed (3m)\n8 skipped\n"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -1983,7 +1983,7 @@ def test_live_playwright_verifies_exact_full_suite_skip_identities(
     printed = capsys.readouterr()
     expected_output = [
         "+ " + " ".join(live_stand._live_e2e_command()),
-        "live E2E counts passed=268 skipped=8",
+        "live E2E counts passed=260 skipped=8",
         *(
             f"live E2E skipped project={project} source={source} line={line_number}"
             for project, source, line_number in identities
@@ -2007,7 +2007,7 @@ def test_live_playwright_canonical_full_rejects_flaky_or_interrupted_counts(
     newline = chr(10)
     stdout = (
         _live_skip_reporter_rows(identities, title="private title")
-        + f"268 passed{newline}8 skipped{newline}1 {extra_summary}{newline}"
+        + f"260 passed{newline}8 skipped{newline}1 {extra_summary}{newline}"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2036,7 +2036,7 @@ def test_live_playwright_canonical_full_rejects_missing_or_duplicate_skip_rows(
     newline = chr(10)
     stdout = (
         _live_skip_reporter_rows(observed, title="private title")
-        + f"268 passed{newline}8 skipped{newline}"
+        + f"260 passed{newline}8 skipped{newline}"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2062,7 +2062,7 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
     private_title = "private skip title token=do-not-print"
     stdout = (
         _live_skip_reporter_rows(substituted, title=private_title)
-        + "268 passed (3m)\n8 skipped\n"
+        + "260 passed (3m)\n8 skipped\n"
     ).encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
@@ -2073,7 +2073,7 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
         live_stand._run_live_playwright(cwd=ROOT / "frontend", environment={})
 
     printed = capsys.readouterr()
-    assert "live E2E counts passed=268 skipped=8" in printed.out
+    assert "live E2E counts passed=260 skipped=8" in printed.out
     assert (
         "live E2E skip accounting=failed observed=8 rejected=0 overflow=false"
         in printed.out
@@ -2087,7 +2087,8 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
 @pytest.mark.parametrize(
     ("passed", "accepted"),
     [
-        pytest.param(268, True, id="current-276-instance-inventory"),
+        pytest.param(260, True, id="current-268-instance-inventory"),
+        pytest.param(268, False, id="obsolete-276-instance-inventory"),
         pytest.param(266, False, id="obsolete-274-instance-inventory"),
         pytest.param(236, False, id="obsolete-244-instance-inventory"),
         pytest.param(224, False, id="obsolete-232-instance-inventory"),
@@ -2098,9 +2099,9 @@ def test_live_playwright_rejects_same_count_with_unexpected_skip_identity(
         pytest.param(212, False, id="obsolete-220-instance-inventory"),
         pytest.param(210, False, id="obsolete-218-instance-inventory"),
         pytest.param(190, False, id="obsolete-198-instance-inventory"),
-        pytest.param(265, False, id="three-passes-missing"),
-        pytest.param(267, False, id="one-pass-missing"),
-        pytest.param(269, False, id="one-pass-extra"),
+        pytest.param(257, False, id="three-passes-missing"),
+        pytest.param(259, False, id="one-pass-missing"),
+        pytest.param(261, False, id="one-pass-extra"),
         pytest.param(263, False, id="previous-three-passes-missing"),
         pytest.param(265, False, id="previous-one-pass-missing"),
         pytest.param(267, False, id="previous-one-pass-extra"),
@@ -2154,9 +2155,10 @@ def test_live_playwright_full_count_matches_collected_inventory(
         pytest.param(220, True, id="oldest-boundary"),
         pytest.param(224, True, id="late-approved-case"),
         pytest.param(244, True, id="older-boundary"),
-        pytest.param(274, True, id="previous-boundary"),
-        pytest.param(276, True, id="current-boundary"),
-        pytest.param(277, False, id="above-current-boundary"),
+        pytest.param(268, True, id="current-boundary"),
+        pytest.param(269, False, id="above-current-boundary"),
+        pytest.param(274, False, id="obsolete-274-boundary"),
+        pytest.param(276, False, id="obsolete-276-boundary"),
     ],
 )
 def test_live_playwright_skip_index_matches_collected_inventory(
@@ -2807,11 +2809,7 @@ def test_live_playwright_emits_only_closed_paint_and_footer_diagnostics(
     [
         "student-users-denied",
         "teacher-users-denied",
-        "student-feature-flags-denied",
-        "teacher-feature-flags-denied",
         "admin-users",
-        "admin-feature-flags",
-        "admin-feature-flags-ui",
         "password-reset-replay",
         "messenger-message-send",
         "chat-attachment-create",
@@ -3494,6 +3492,7 @@ def test_live_playwright_auth_status_rows_accept_lf_and_crlf(
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=email-mfa-login-accept-private status=200\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=email-otp-register status=600\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=private-check status=200\n",
+        "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-notifications-queue status=403\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=messenger-message-send status=503 url=https://private.invalid/path\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=99\n",
         "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=600\n",
@@ -3586,22 +3585,22 @@ def test_live_playwright_http_status_deduplicates_and_bounds_records() -> None:
         for status in range(100, 600)
     )
     assert live_stand._live_playwright_http_statuses(output) == [
-        ("desktop", "admin-users", status) for status in range(100, 232)
+        ("desktop", "admin-users", status) for status in range(100, 216)
     ]
 
 
 def test_live_playwright_http_status_discards_rows_after_the_closed_cap() -> None:
     output = "".join(
         f"UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status={status}\n"
-        for status in range(100, 233)
+        for status in range(100, 217)
     )
-    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=233 private-url\n"
+    output += "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=217 private-url\n"
     records = live_stand._live_playwright_http_statuses(output)
-    assert len(records) == 132
+    assert len(records) == 116
     assert records[0] == ("desktop", "admin-users", 100)
-    assert records[-1] == ("desktop", "admin-users", 231)
-    assert ("desktop", "admin-users", 232) not in records
-    assert ("desktop", "admin-users", 233) not in records
+    assert records[-1] == ("desktop", "admin-users", 215)
+    assert ("desktop", "admin-users", 216) not in records
+    assert ("desktop", "admin-users", 217) not in records
 
 
 def test_live_playwright_http_status_retains_retry_after_eight_initial_records() -> (
@@ -3612,8 +3611,8 @@ def test_live_playwright_http_status_retains_retry_after_eight_initial_records()
         for project in ("desktop", "mobile")
         for check in (
             "admin-users",
-            "admin-feature-flags",
-            "admin-feature-flags-ui",
+            "topics-status",
+            "messenger-message-send",
             "password-reset-replay",
         )
     ]
@@ -3665,7 +3664,7 @@ def test_live_playwright_emits_only_bounded_status_and_retry_metadata(
             + auth_sentinels
             + retry_sentinels
             + rate_limit_sentinel
-            + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-feature-flags status=403\n"
+            + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=topics-status status=403\n"
             + "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-users status="
         ).encode(),
         stderr=(
@@ -3692,7 +3691,7 @@ def test_live_playwright_emits_only_bounded_status_and_retry_metadata(
         "live E2E HTTP project=mobile check=auth-session-cap status=403",
         "live E2E HTTP project=desktop check=auth-logout status=401",
         "live E2E HTTP project=desktop check=auth-session-preflight status=403",
-        "live E2E HTTP project=mobile check=admin-feature-flags status=403",
+        "live E2E HTTP project=mobile check=topics-status status=403",
         "live E2E retry project=mobile check=auth-logout retry_after_seconds=40 decision=retry remaining_ms=30000",
         "live E2E retry project=mobile check=email-otp-verification-wrong-code retry_after_seconds=2 decision=retry remaining_ms=1200",
         "live E2E retry project=mobile check=email-mfa-enabled-login retry_after_seconds=17 decision=retry remaining_ms=59999",
@@ -3762,12 +3761,10 @@ def test_live_playwright_page_errors_accept_admin_hydration_domains(
         ("desktop", "login", "type-error", 1, "\n"),
         ("mobile", "dashboard", "react-418", 999, "\r\n"),
         ("desktop", "admin-users", "other", 999, "\r\n"),
-        ("mobile", "admin-feature-flags", "type-error", 1, "\r\n"),
         ("desktop", "other", "react-418", 999, "\n"),
         ("mobile", "login", "other", 1, "\n"),
         ("desktop", "dashboard", "type-error", 999, "\r\n"),
         ("mobile", "admin-users", "react-418", 1, "\n"),
-        ("desktop", "admin-feature-flags", "other", 1, "\r\n"),
         ("mobile", "other", "type-error", 999, "\r\n"),
     ],
 )
@@ -4031,13 +4028,11 @@ def test_live_playwright_page_errors_reject_mobile_schedule_project() -> None:
     [
         ("password-reset", "admin-notifications", "error"),
         ("password-reset", "admin-users", "error"),
-        ("password-reset", "admin-feature-flags", "error"),
         ("password-reset", "login", "react-418"),
         ("admin-notifications", "register", "error"),
         ("admin-notifications", "forgot-password", "error"),
         ("admin-notifications", "reset-password", "error"),
         ("admin-notifications", "admin-users", "error"),
-        ("admin-notifications", "admin-feature-flags", "error"),
         ("auth-roles", "register", "error"),
         ("auth-roles", "forgot-password", "error"),
         ("auth-roles", "reset-password", "error"),
@@ -4258,7 +4253,7 @@ def test_live_playwright_preserves_control_characters_before_diagnostic_validati
         "b'private\\rUE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=401\\n'"
         "+ b'UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=403\\r'"
         "+ b'UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=500\\n'"
-        "+ b'UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-feature-flags status=503\\r\\n'"
+        "+ b'UE_LIVE_HTTP_STATUS_V1 project=mobile check=topics-status status=503\\r\\n'"
         "+ b'private\\rUE_LIVE_PAGE_ERROR_V1 project=desktop check=password-reset page=login type=error count=2\\n'"
         "+ b'UE_LIVE_PAGE_ERROR_V1 project=mobile check=password-reset page=reset-password type=type-error count=1\\r\\n'"
         "+ b'UE_LIVE_PROFILE_SAVE_V1 project=mobile status=422 detail=array detail_count=1 detail_msg=true alert_count=0 save_disabled=false route=profile page_error_count=0 page_error=none\\r\\n')"
@@ -4273,7 +4268,7 @@ def test_live_playwright_preserves_control_characters_before_diagnostic_validati
     assert printed.out.splitlines() == [
         "+ " + " ".join(live_stand._live_e2e_command(mode="smoke")),
         _EMPTY_HTTP_OPERATIONS_LINE,
-        "live E2E HTTP project=mobile check=admin-feature-flags status=503",
+        "live E2E HTTP project=mobile check=topics-status status=503",
         "live E2E page error project=mobile check=password-reset page=reset-password type=type-error count=1",
         "live E2E outcome=passed exit_code=0",
     ]
@@ -4376,10 +4371,7 @@ def test_live_playwright_failure_source_allowlist_matches_tracked_full_suite(
         if path.startswith("frontend/tests/e2e-live/")
         and path.endswith(".live.spec.ts")
     )
-    audit_sources = (
-        "tests/e2e/sw-offline-replay.spec.ts",
-        "tests/e2e/rate-limit-ux.spec.ts",
-    )
+    audit_sources = ("tests/e2e/rate-limit-ux.spec.ts",)
     declared_sources = (*tracked_sources, *audit_sources)
     expected_sources = {source: source for source in declared_sources}
     expected_sources.update(
@@ -8874,6 +8866,8 @@ def _auth_http_diag_record(
         if operation == "student_admin_read"
         else 400
         if operation in {"password_change_invalid", "totp_recovery_replay"}
+        else 204
+        if operation in {"push_topics_initial", "push_topics_optout"}
         else 200
     )
     record: dict[str, object] = {
@@ -9041,6 +9035,10 @@ def test_live_playwright_auth_http_parser_rejects_unexpected_or_private_rows() -
         ),
         _auth_http_diag_record("totp_recovery_replay", expected_status=200),
         _auth_http_diag_record("totp_recovery_replay", expected_status=400, status=400),
+        _auth_http_diag_record("push_topics_initial", expected_status=200, status=500),
+        _auth_http_diag_record("push_topics_initial", expected_status=204, status=204),
+        _auth_http_diag_record("push_topics_optout", expected_status=200, status=500),
+        _auth_http_diag_record("push_topics_optout", expected_status=204, status=204),
     )
     for record in malformed:
         assert (
@@ -16370,10 +16368,7 @@ def test_live_forgot_sink_literal_domains_match_validation_guards() -> None:
 
 
 def test_live_e2e_selection_rejects_non_live_specs_for_live_runner() -> None:
-    non_live_specs = (
-        "tests/e2e/sw-offline-replay.spec.ts",
-        "tests/e2e/rate-limit-ux.spec.ts",
-    )
+    non_live_specs = ("tests/e2e/rate-limit-ux.spec.ts",)
     declared = live_stand._PLAYWRIGHT_FAILURE_DECLARATION_SOURCES
 
     assert set(non_live_specs) <= set(declared)
@@ -16765,8 +16760,8 @@ def test_stage_a_operation_case_table_matches_literal_declarations():
             expected[spec.name] = tuple(found)
     assert list(table) == sorted(table)
     assert table == expected
-    assert len(table) == 68
-    assert sum(map(len, table.values())) == 112
+    assert len(table) == 67
+    assert sum(map(len, table.values())) == 110
 
 
 def test_stage_a_operation_parser_accepts_group_e_logout_and_story_visibility_cases():
@@ -16864,7 +16859,7 @@ def test_live_playwright_accepts_approved_skip_rows_at_late_reporter_indexes(
         prefix.sub(f"  -  {index:>3} ", row, count=1)
         for index, row in zip(indexes, source_rows, strict=True)
     ]
-    stdout = ("\n".join(rows) + "\n268 passed (3m)\n8 skipped\n").encode("utf-8")
+    stdout = ("\n".join(rows) + "\n260 passed (3m)\n8 skipped\n").encode("utf-8")
     completed = subprocess.CompletedProcess(
         live_stand._live_e2e_command(), 0, stdout=stdout, stderr=b""
     )

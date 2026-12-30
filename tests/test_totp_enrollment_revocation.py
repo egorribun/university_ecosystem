@@ -2,14 +2,21 @@ from __future__ import annotations
 
 import asyncio
 from datetime import UTC, datetime, timedelta
+from unittest.mock import MagicMock
+from uuid import uuid4
 
 import pyotp
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
+from sqlalchemy import event, update
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.orm import ORMExecuteState
 
+from app.api.auth import mfa as mfa_api
 from app.auth.mfa.totp import complete_totp_enrollment
+from app.auth.schemas import TotpEnrollmentConfirmIn
 from app.core import database
-from app.models import MfaTotpEnrollment
+from app.models import ActiveSession, MfaTotpEnrollment
 
 
 @pytest.mark.asyncio
@@ -169,3 +176,67 @@ async def test_concurrent_pending_totp_confirmations_share_one_factor_slot(
     await db_session.refresh(rows[1])
     assert sum(row.is_active is True for row in rows) == 1
     assert sum(row.confirmed_at is not None for row in rows) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_confirmation_that_lost_the_race_ends_no_session(
+    db_session, user_factory
+) -> None:
+    """Two sessions confirm the same app at once: the second one is a retry."""
+    user = await user_factory(email="confirm-race@example.com")
+    secret = pyotp.random_base32()
+    enrollment = MfaTotpEnrollment(user_id=user.id, secret=secret, is_active=False)
+    winner, loser = (
+        ActiveSession(
+            user_id=user.id,
+            jti=str(uuid4()),
+            expires_at=datetime.now(UTC) + timedelta(hours=1),
+        )
+        for _ in range(2)
+    )
+    db_session.add_all([enrollment, winner, loser])
+    await db_session.commit()
+    # The loser has read the pending enrollment, then the winner confirms it.
+    await db_session.refresh(enrollment)
+    assert enrollment.confirmed_at is None
+    await db_session.execute(
+        update(MfaTotpEnrollment)
+        .where(MfaTotpEnrollment.id == enrollment.id)
+        .values(confirmed_at=datetime.now(UTC), is_active=True)
+        .execution_options(synchronize_session=False)
+    )
+    statements: list[str] = []
+
+    def record(state: ORMExecuteState) -> None:
+        statements.append(str(state.statement.compile(dialect=postgresql.dialect())))
+
+    request = Request(
+        {
+            "type": "http",
+            "method": "POST",
+            "path": "/",
+            "query_string": b"",
+            "headers": [],
+            "client": ("203.0.113.5", 443),
+        }
+    )
+    request.state.active_session = loser
+    event.listen(db_session.sync_session, "do_orm_execute", record)
+    try:
+        await mfa_api.confirm_totp_enrollment.__dishka_orig_func__(
+            TotpEnrollmentConfirmIn(
+                enrollment_id=enrollment.id, code=pyotp.TOTP(secret).now()
+            ),
+            request,
+            db_session,
+            MagicMock(),
+            user,
+        )
+    finally:
+        event.remove(db_session.sync_session, "do_orm_execute", record)
+
+    await db_session.refresh(winner)
+    assert winner.revoked_at is None
+    # The account is locked before the enrollment is looked at.
+    assert "FROM users" in statements[0]
+    assert statements[0].endswith("FOR UPDATE")

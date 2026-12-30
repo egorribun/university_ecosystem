@@ -190,9 +190,6 @@ async def test_owned_registration_login_token_and_rls_isolation(
                     assert failures[0] == failures[1] == failures[2]
                     assert failures[0][0] == 401
                     service = SessionService(uow)
-                    # External Redis is outside this owned DB test; persistence,
-                    # row locking, real password verification and RSA JWT are real.
-                    monkeypatch.setattr(service, "_sync_to_redis", AsyncMock())
                     encoded, active_session = await service.create_access_token(
                         user.id,
                         metadata={"mfa_epoch": user.mfa_epoch},

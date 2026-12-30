@@ -90,7 +90,6 @@ def prepare(monkeypatch, owner, scope, failure=None, changed=True):
     user = SimpleNamespace(id=uuid4(), tenant_id=owner, email="owner@example.test")
     session = RecordingSession(user, scope, failure)
     monkeypatch.setattr(reset_mfa, "async_session", lambda: session)
-    monkeypatch.setattr(reset_mfa, "resolve_locale", lambda **_: "en")
     monkeypatch.setattr(reset_mfa, "_audit_cli", lambda *_, **__: None)
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
     stats = SimpleNamespace(

@@ -260,7 +260,7 @@ describe("useEventRegistration (branches)", () => {
     const axiosErr: any = {
       isAxiosError: true,
       code: undefined,
-      response: { status: 400, data: { detail: "Already full" } },
+      response: { status: 400, data: { detail: "  Already full  " } },
     }
     mockPost.mockRejectedValue(axiosErr)
     mockIsAxiosError.mockImplementation((e: unknown) => e === axiosErr)
@@ -426,7 +426,7 @@ describe("useEventRegistration (branches)", () => {
     const axiosErr: any = {
       isAxiosError: true,
       code: undefined,
-      response: { status: 409, data: { detail: "Cannot leave now" } },
+      response: { status: 409, data: { detail: "  Cannot leave now  " } },
     }
     mockDelete.mockRejectedValue(axiosErr)
     mockIsAxiosError.mockImplementation((e: unknown) => e === axiosErr)

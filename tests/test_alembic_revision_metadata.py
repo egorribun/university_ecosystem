@@ -189,7 +189,11 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     result = _run_alembic_cli(["history", "--verbose"], _alembic_cli_environment())
 
     assert result.returncode == 0, result.stderr
-    assert "Rev: 202612280001 (head)\nParent: 202612270030\n" in result.stdout
+    assert "Rev: 202612290004 (head)\nParent: 202612290003\n" in result.stdout
+    assert "Rev: 202612290003\nParent: 202612290002\n" in result.stdout
+    assert "Rev: 202612290002\nParent: 202612290001\n" in result.stdout
+    assert "Rev: 202612290001\nParent: 202612280001\n" in result.stdout
+    assert "Rev: 202612280001\nParent: 202612270030\n" in result.stdout
     assert "Rev: 202612270030\nParent: 202612270020\n" in result.stdout
     assert "Rev: 202612270020\nParent: 202612270010\n" in result.stdout
     assert "Rev: 202612270010\nParent: 202612270003\n" in result.stdout
@@ -206,7 +210,7 @@ def test_alembic_history_does_not_require_runtime_secrets() -> None:
     assert "Rev: 202612130001\nParent: 202611200001\n" in result.stdout
     assert "Rev: 202611200001\nParent: 202611020000\n" in result.stdout
     assert "Rev: 202611020000\nParent: <base>\n" in result.stdout
-    assert result.stdout.count("Rev: ") == 17
+    assert result.stdout.count("Rev: ") == 21
 
 
 @pytest.mark.parametrize("environment_name", ["staging", "development"])
@@ -314,6 +318,10 @@ def test_baseline_revision_metadata_is_a_fresh_root() -> None:
         "202612270020_search_news_and_events_in_postgresql.py",
         "202612270030_add_audit_chain_heads.py",
         "202612280001_add_user_notification_language.py",
+        "202612290001_add_event_is_published.py",
+        "202612290002_enforce_unique_dm_chat_per_pair.py",
+        "202612290003_restrict_schedule_weekday_mon_sat.py",
+        "202612290004_drop_superfluous_schema_objects.py",
     ]
 
 
@@ -462,6 +470,11 @@ _DATA_SQUAWK_PATH = (
 _CWV_SQUAWK_PATH = "alembic/versions/202612270010_drop_cwv_observations.py"
 
 
+_SURPLUS_SQUAWK_PATH = (
+    "alembic/versions/202612290004_drop_superfluous_schema_objects.py"
+)
+
+
 def _assert_squawk_live_scope(step: str) -> None:
     assert "python -m scripts.quality.render_live_alembic_sql" in step
     assert "alembic upgrade" not in step
@@ -492,24 +505,30 @@ def _assert_squawk_live_scope(step: str) -> None:
         "--exclude ban-drop-table",
         ")",
         "fi",
+        f'if [[ "$migration" == "{_SURPLUS_SQUAWK_PATH}" ]]; then',
+        "squawk_args=(",
+        "--exclude ban-drop-column",
+        "--exclude ban-drop-table",
+        "--exclude require-concurrent-index-deletion",
+        ")",
+        "fi",
     ]
     normalized = "\n".join(lines)
     exception = "\n".join(scoped)
     assert normalized.count(exception) == 1
-    # Removing the exact reset block with its four path-bound exceptions must
+    # Removing the exact reset block with its five path-bound exceptions must
     # leave no exception.
     # All other changed migrations retain every original rule, including index,
     # foreign-key and timeout rules. No extra assignment may leak baseline args.
     ordinary = normalized.replace(exception, "", 1)
     assert "--exclude" not in ordinary
-    assert step.count("squawk_args") == 6
+    assert step.count("squawk_args") == 7
     for rule in _SQUAWK_RULES_THAT_MUST_LINT:
         assert f"--exclude {rule}" not in ordinary
     for rule in (
         "require-timeout-settings",
         "require-lock-timeout",
         "require-statement-timeout",
-        "require-concurrent-index-deletion",
     ):
         assert f"--exclude {rule}" not in step
     assert '"$squawk_binary_path" "${squawk_args[@]}" "$sql_file"' in step
@@ -538,6 +557,8 @@ def test_squawk_lints_live_sql_with_only_the_approved_exceptions() -> None:
         "data-unguarded",
         "cwv-wrong-path",
         "cwv-unguarded",
+        "surplus-wrong-path",
+        "surplus-unguarded",
     ],
 )
 def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
@@ -593,6 +614,14 @@ def test_squawk_live_scope_rejects_exception_widening(defect: str) -> None:
     elif defect == "cwv-unguarded":
         changed = step.replace(
             f'if [[ "$migration" == "{_CWV_SQUAWK_PATH}" ]]; then',
+            "if true; then",
+            1,
+        )
+    elif defect == "surplus-wrong-path":
+        changed = step.replace(_SURPLUS_SQUAWK_PATH, "alembic/versions/other.py")
+    elif defect == "surplus-unguarded":
+        changed = step.replace(
+            f'if [[ "$migration" == "{_SURPLUS_SQUAWK_PATH}" ]]; then',
             "if true; then",
             1,
         )

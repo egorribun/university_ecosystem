@@ -6,6 +6,7 @@
  * (`updateSessionInCache`, `invalidateSessions`) introduced to close
  *  (mutation paths NOT migrated to factory).
  */
+import { AxiosError, AxiosHeaders } from "axios"
 import { QueryClient } from "@tanstack/react-query"
 import { describe, expect, it, vi } from "vitest"
 
@@ -44,12 +45,33 @@ describe("sessionsQueryKey", () => {
 })
 
 describe("sessionsQueryOptions", () => {
-  it("preserves the baseline: staleTime 30_000, gcTime 5min, networkMode online, retry 2", () => {
+  it("preserves the baseline: staleTime 30_000, gcTime 5min, networkMode online, retry policy 2", () => {
+    const makeHttpError = (status: number) =>
+      new AxiosError(
+        status >= 500 ? "Server Error" : "Client Error",
+        status >= 500 ? "ERR_BAD_RESPONSE" : "ERR_BAD_REQUEST",
+        undefined,
+        undefined,
+        {
+          status,
+          statusText: status >= 500 ? "Server Error" : "Client Error",
+          headers: AxiosHeaders.from({}),
+          data: {},
+          config: { headers: AxiosHeaders.from({}) },
+        }
+      )
     const opts = sessionsQueryOptions("user-y")
     expect(opts.staleTime).toBe(30_000)
     expect(opts.gcTime).toBe(5 * 60_000)
     expect(opts.networkMode).toBe("online")
-    expect(opts.retry).toBe(2)
+    expect(typeof opts.retry).toBe("function")
+    const retry = opts.retry as (failureCount: number, error: unknown) => boolean
+    expect(retry(0, makeHttpError(429))).toBe(false)
+    expect(retry(0, makeHttpError(401))).toBe(false)
+    expect(retry(0, makeHttpError(403))).toBe(false)
+    expect(retry(0, makeHttpError(500))).toBe(true)
+    expect(retry(1, makeHttpError(500))).toBe(true)
+    expect(retry(2, makeHttpError(500))).toBe(false)
     expect(typeof opts.retryDelay).toBe("function")
   })
 

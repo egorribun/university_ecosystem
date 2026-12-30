@@ -173,22 +173,42 @@ class TestComputeFingerprintHash:
     """Tests for _compute_fingerprint_hash function."""
 
     def test_consistent_hash(self):
-        hash1 = _compute_fingerprint_hash("Chrome", "en-US", "1.2.3.4")
-        hash2 = _compute_fingerprint_hash("Chrome", "en-US", "1.2.3.4")
+        hash1 = _compute_fingerprint_hash("Chrome", "en-US")
+        hash2 = _compute_fingerprint_hash("Chrome", "en-US")
         assert hash1 == hash2
 
     def test_different_user_agent_different_hash(self):
-        hash1 = _compute_fingerprint_hash("Chrome", "en-US", "1.2.3.4")
-        hash2 = _compute_fingerprint_hash("Firefox", "en-US", "1.2.3.4")
+        hash1 = _compute_fingerprint_hash("Chrome", "en-US")
+        hash2 = _compute_fingerprint_hash("Firefox", "en-US")
         assert hash1 != hash2
 
     def test_ip_not_included_in_hash(self):
-        hash1 = _compute_fingerprint_hash("Chrome", "en-US", "1.2.3.4")
-        hash2 = _compute_fingerprint_hash("Chrome", "en-US", "5.6.7.8")
+        req1 = Request(
+            {
+                "type": "http",
+                "headers": [
+                    (b"user-agent", b"Chrome"),
+                    (b"accept-language", b"en-US"),
+                ],
+                "client": ("1.2.3.4", 1234),
+            }
+        )
+        req2 = Request(
+            {
+                "type": "http",
+                "headers": [
+                    (b"user-agent", b"Chrome"),
+                    (b"accept-language", b"en-US"),
+                ],
+                "client": ("5.6.7.8", 1234),
+            }
+        )
+        hash1 = extract_fingerprint(req1).fingerprint_hash
+        hash2 = extract_fingerprint(req2).fingerprint_hash
         assert hash1 == hash2  # IP should not affect hash
 
     def test_hash_is_32_chars(self):
-        result = _compute_fingerprint_hash("Chrome", "en-US", "1.2.3.4")
+        result = _compute_fingerprint_hash("Chrome", "en-US")
         assert len(result) == 32
 
 

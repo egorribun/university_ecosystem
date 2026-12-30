@@ -71,7 +71,7 @@ export function NewChatModal({
   const isGroupMode = canCreateGroup && mode === "group"
   // A typed group name or chosen members are lost with the modal; a search is not
   // worth asking about. While the group is created the modal waits for the answer.
-  const { requestClose, confirmation, asking } = useDiscardConfirmation({
+  const { requestClose, confirmation } = useDiscardConfirmation({
     open,
     dirty: groupName.trim() !== "" || selectedUsers.length > 0,
     saving: isCreatingGroup,
@@ -158,18 +158,16 @@ export function NewChatModal({
     if (!open) return
     const handler = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape") {
-        // Ignore Escape while another trap is above this modal. The modal's own discard
-        // question is one, and it also closes on a key that comes from no other dialog.
-        const from = (event.target as Partial<Element>).closest?.('[role="dialog"]')
-        const elsewhere = Boolean(from) && !containerRef.current?.contains(from!)
-        if (event.defaultPrevented || (trapPausedRef.current && (!asking || elsewhere))) return
+        // Ignore Escape while another trap is above this modal: the discard question,
+        // which closes itself, or another dialog.
+        if (event.defaultPrevented || trapPausedRef.current) return
         event.preventDefault()
         requestClose()
       }
     }
     document.addEventListener("keydown", handler)
     return () => document.removeEventListener("keydown", handler)
-  }, [open, asking, containerRef, requestClose])
+  }, [open, requestClose])
 
   // reset group-create state when the modal closes so the next
   // open starts clean (DM mode, no name, no selection, no stale search).
@@ -185,8 +183,7 @@ export function NewChatModal({
   // group-create derived state + helpers.
   const trimmedGroupName = groupName.trim()
   const selectedIds = new Set(selectedUsers.map((u) => String(u.id)))
-  const canSubmitGroup =
-    isGroupMode && trimmedGroupName.length > 0 && selectedUsers.length >= MIN_GROUP_MEMBERS
+  const canSubmitGroup = trimmedGroupName.length > 0 && selectedUsers.length >= MIN_GROUP_MEMBERS
 
   const { setOverlayState } = useAppShell()
   const overlayStateId = `messenger-new-chat:${titleId}`

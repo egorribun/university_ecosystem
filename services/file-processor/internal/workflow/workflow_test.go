@@ -1,6 +1,8 @@
 package workflow
 
 import (
+	"bytes"
+	"errors"
 	"image"
 	"testing"
 
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/file-processor/internal/config"
+	"go.temporal.io/sdk/temporal"
 )
 
 func TestGetValidatedDimension_ReturnsDefaultForMissingKey(t *testing.T) {
@@ -184,4 +187,78 @@ func TestBuildMinIOClient_Error(t *testing.T) {
 	}
 	_, err := BuildMinIOClient(cfg)
 	assert.Error(t, err)
+}
+
+type errAfterPrefixReader struct {
+	prefix []byte
+	err    error
+}
+
+func (r *errAfterPrefixReader) Read(p []byte) (int, error) {
+	if len(r.prefix) > 0 {
+		n := copy(p, r.prefix)
+		r.prefix = r.prefix[n:]
+		return n, nil
+	}
+	return 0, r.err
+}
+
+func TestDecodeBoundedImage_PreservesStorageReadErrors(t *testing.T) {
+	errNoSuchKey := errors.New("NoSuchKey")
+	rawPNG := makeRGBAPNG(t, 1, 1)
+	require.Greater(t, len(rawPNG), 33)
+
+	cases := []struct {
+		name   string
+		prefix []byte
+	}{
+		{"header read error", nil},
+		{"body read error", rawPNG[:len(rawPNG)-1]},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reader := &errAfterPrefixReader{
+				prefix: tc.prefix,
+				err:    errNoSuchKey,
+			}
+
+			_, _, err := decodeBoundedImage(reader)
+
+			require.Error(t, err)
+			assert.ErrorIs(t, err, errNoSuchKey)
+			var appErr *temporal.ApplicationError
+			assert.False(
+				t,
+				errors.As(err, &appErr) && appErr.Type() == "InvalidInputError",
+				"storage read error must not be classified as InvalidInputError: %v",
+				err,
+			)
+		})
+	}
+}
+
+func TestDecodeBoundedImage_ClassifiesInvalidPayloadAsApplicationError(t *testing.T) {
+	rawPNG := makeRGBAPNG(t, 1, 1)
+	require.Greater(t, len(rawPNG), 33)
+
+	cases := []struct {
+		name string
+		data []byte
+	}{
+		{"not an image", []byte("not an image")},
+		{"empty bytes", nil},
+		{"truncated png body", rawPNG[:len(rawPNG)-1]},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, _, err := decodeBoundedImage(bytes.NewReader(tc.data))
+
+			require.Error(t, err)
+			var appErr *temporal.ApplicationError
+			require.ErrorAs(t, err, &appErr)
+			assert.Equal(t, "InvalidInputError", appErr.Type())
+		})
+	}
 }

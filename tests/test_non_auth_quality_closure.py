@@ -161,20 +161,19 @@ async def test_notification_redelivery_handles_users_without_subscriptions(
 
 
 @pytest.mark.asyncio
-async def test_notification_redelivery_skips_null_journal_and_unsupported_topic(
+async def test_notification_redelivery_filters_journal_and_skips_unsupported_topic(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     user_id = uuid4()
     notification = _notification(user_id)
     subscription = _subscription(user_id)
     subscription.endpoint = "https://push.example.test/subscription"
-    null_delivery = SimpleNamespace(subscription_id=None)
     db = MagicMock(
         execute=AsyncMock(
             side_effect=[
                 _scalar_rows([notification]),
                 _scalar_rows([subscription]),
-                _scalar_rows([null_delivery]),
+                _scalar_rows([]),
             ]
         ),
         flush=AsyncMock(),
@@ -190,6 +189,10 @@ async def test_notification_redelivery_skips_null_journal_and_unsupported_topic(
         journal_query.whereclause
     )
     assert [notification.id] in journal_query.compile().params.values()
+    assert "notification_deliveries.subscription_id IN" in str(
+        journal_query.whereclause
+    )
+    assert [subscription.id] in journal_query.compile().params.values()
     assert outcome.terminal_failures == 1
 
 
@@ -256,7 +259,6 @@ async def test_notification_redelivery_records_provider_exceptions(
         notification_id=notification.id,
         subscription_id=subscription.id,
         status="error",
-        delivered_at=NOW,
         status_code=503,
         detail="old",
     )
@@ -295,7 +297,6 @@ async def test_notification_redelivery_records_provider_exceptions(
     )
     if with_prior:
         assert prior.status == "error"
-        assert prior.delivered_at is None
         assert prior.status_code is None
         assert prior.detail == "exception:RuntimeError"
         assert "private-endpoint" not in prior.detail

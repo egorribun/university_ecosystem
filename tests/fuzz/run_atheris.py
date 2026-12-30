@@ -21,7 +21,6 @@ with atheris.instrument_imports():
         sanitize_rich_text,
         sanitize_url,
     )
-    from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7
 
 
 def TestOneInput(data):
@@ -101,17 +100,6 @@ def TestOneInput(data):
         # Expected decode exceptions are caught inside decode_token and return None.
         # Unhandled library exceptions (e.g. key errors, structure issues) must raise to crash.
         print(f"CRASH in JWT decoding: {e}", file=sys.stderr)
-        raise
-
-    # 5. Fuzz UUID v7 extraction
-    try:
-        uuid_str = fdp.ConsumeUnicodeNoSurrogates(100)
-        extract_timestamp_from_uuid_v7(uuid_str)
-    except ValueError:
-        # Expected ValueError for malformed UUID format
-        pass
-    except Exception as e:
-        print(f"CRASH in UUID v7 extraction: {e}", file=sys.stderr)
         raise
 
 

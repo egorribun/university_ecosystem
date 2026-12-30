@@ -2,6 +2,7 @@ type _MockedModuleType1 = typeof import("@/app/logger")
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { AxiosHeaders, isCancel } from "axios"
 import type { AxiosResponse, InternalAxiosRequestConfig } from "axios"
+import type { ApiRequestConfig } from "@/api/client"
 
 // Stable module-level mock for the trace-context sink. The traceContext
 // interceptor imports setTraceContext as a direct binding, so we must mock the
@@ -466,6 +467,98 @@ describe("API client 429 retry loop", () => {
 
     await expect(pending).resolves.toMatchObject({ status: 200 })
     expect(adapter).toHaveBeenCalledTimes(2)
+  })
+
+  it("does not retry or pause on a 429 for email MFA resend", async () => {
+    const { default: api } = await import("@/api/client")
+    const { resendEmailMfaChallenge } = await import("@/api/mfa")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+    const adapter = vi.fn(async (config): Promise<AxiosResponse> => {
+      throw make429(config)
+    })
+    api.defaults.adapter = adapter
+    document.cookie = "csrf_token=mfa-resend; path=/"
+
+    try {
+      const settled = resendEmailMfaChallenge("token").catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(isRateLimited()).toBe(false)
+      expect(adapter).toHaveBeenCalledTimes(1)
+      await expect(settled).resolves.toMatchObject({ response: { status: 429 } })
+    } finally {
+      document.cookie = "csrf_token=; Max-Age=0; path=/"
+    }
+  })
+
+  it("demotes bare /auth/mfa/email/resend to the rate-limit queue on a 429", async () => {
+    const { default: api } = await import("@/api/client")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+    let calls = 0
+    const adapter = vi.fn(async (config): Promise<AxiosResponse> => {
+      calls += 1
+      if (calls === 1) {
+        throw make429(config)
+      }
+      return {
+        config,
+        data: { ok: true },
+        status: 200,
+        statusText: "OK",
+        headers: new AxiosHeaders(),
+        request: {},
+      }
+    })
+    api.defaults.adapter = adapter
+    document.cookie = "csrf_token=mfa-resend; path=/"
+
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
+    try {
+      const pending = api.post("/auth/mfa/email/resend", { challenge_token: "token" }, {
+        skipRateLimitQueue: true,
+      } as ApiRequestConfig)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining(
+          "skipRateLimitQueue=true for non-allowlisted URL: /auth/mfa/email/resend"
+        )
+      )
+      expect(isRateLimited()).toBe(true)
+
+      await vi.advanceTimersByTimeAsync(2_000)
+      await vi.advanceTimersByTimeAsync(0)
+
+      await expect(pending).resolves.toMatchObject({ status: 200 })
+      expect(adapter).toHaveBeenCalledTimes(2)
+    } finally {
+      warn.mockRestore()
+      document.cookie = "csrf_token=; Max-Age=0; path=/"
+    }
+  })
+
+  it("does not retry or pause on a 429 with Retry-After 3600 for /password/forgot", async () => {
+    const { default: api } = await import("@/api/client")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+    const adapter = vi.fn(async (config): Promise<AxiosResponse> => {
+      throw make429(config, { "retry-after": "3600" })
+    })
+    api.defaults.adapter = adapter
+    document.cookie = "csrf_token=public-auth-form; path=/"
+
+    try {
+      const settled = api
+        .post("/password/forgot", { email: "a@b.test" }, {
+          skipRateLimitQueue: true,
+        } as ApiRequestConfig)
+        .catch((error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(0)
+
+      expect(isRateLimited()).toBe(false)
+      expect(adapter).toHaveBeenCalledTimes(1)
+      await expect(settled).resolves.toMatchObject({ response: { status: 429 } })
+    } finally {
+      document.cookie = "csrf_token=; Max-Age=0; path=/"
+    }
   })
 })
 

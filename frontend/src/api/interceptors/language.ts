@@ -10,7 +10,7 @@ const normalizeLanguageCandidate = (candidate: string) =>
   // access without introducing an unreachable branch into the coverage map.
   candidate.toLowerCase().replace(/_/g, "-").split(",", 1)[0]!.trim()
 
-const resolveAcceptLanguage = (language: string) => {
+export const resolveAcceptLanguage = (language: string) => {
   const fallbackLanguage = fallbackLng
 
   const normalized = normalizeLanguageCandidate(language)

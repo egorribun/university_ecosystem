@@ -138,7 +138,7 @@ class _Database:
             self.operations.append(
                 (
                     "delete",
-                    str(compiled).lower(),
+                    str(compiled),
                     list(compiled.positiontup or ()),
                     dict(compiled.params),
                 )
@@ -261,6 +261,10 @@ def _freeze(monkeypatch: pytest.MonkeyPatch, now: datetime) -> None:
         def now(cls, tz: Any = None) -> datetime:
             return now.astimezone(tz) if tz is not None else now.replace(tzinfo=None)
 
+        @classmethod
+        def fromisoformat(cls, date_string: str) -> datetime:
+            return datetime.fromisoformat(date_string)
+
     monkeypatch.setattr(manager, "datetime", _Clock)
 
 
@@ -326,9 +330,9 @@ async def test_notifications_prune_deletes_deliveries_with_exact_bounds_and_sche
     delete_kind, delete_sql, delete_positions, delete_params = server.operations[0]
     assert delete_kind == "delete"
     assert delete_sql == (
-        'delete from "archive_schema"."notification_deliveries" '
-        "where notification_created_at >= $1::timestamp with time zone "
-        "and notification_created_at < $2::timestamp with time zone"
+        'DELETE FROM "archive_schema"."notification_deliveries" '
+        "WHERE notification_created_at >= $1::TIMESTAMP WITH TIME ZONE "
+        "AND notification_created_at < $2::TIMESTAMP WITH TIME ZONE"
     )
     assert delete_positions == ["start_bound", "end_bound"]
     assert delete_params == {

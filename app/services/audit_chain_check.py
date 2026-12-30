@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import asyncio
 import time
-from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
@@ -121,8 +120,7 @@ class AuditChainCheck:
             result, other = other, result
             log = logger.error
         self._checked.labels(result=result).set(time.time())
-        with suppress(KeyError):
-            self._checked.remove(other)
+        self._checked.remove(other)
         self._faulty.labels(part="records").set(report.broken_chains)
         self._faulty.labels(part="head_marks").set(sum(report.head_faults.values()))
         # Counts only: the name of a chain can be the id of a person.

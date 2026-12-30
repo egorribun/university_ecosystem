@@ -562,17 +562,13 @@ async function step4_swBundle() {
   // replaces it with the actual precache manifest array.
   //
   // platform: "browser" + format: "iife" produces a classic-script-compatible
-  // bundle. An ESM output would emit `export{...}`
-  // at end of sw.js (from the `queueSyncTags` export in src/sw.ts).
-  // `navigator.serviceWorker.register()` in `frontend/src/push/register-sw.ts:49`
-  // does NOT pass `{ type: "module" }`, so the browser parses sw.js as
-  // a classic script. Classic-script + `export` keyword =
-  // `SyntaxError: Unexpected token 'export'` → "ServiceWorker script
-  // evaluation failed".
-  // Switching to IIFE makes esbuild drop the `export` statement; `queueSyncTags`
-  // stays local to the IIFE while `bootstrap()` wires `offline.*` directly onto
-  // `self.__SW_TESTING__`. Tests that import `queueSyncTags` from sw.ts source
-  // TS continue working.
+  // bundle. `navigator.serviceWorker.register()` in
+  // `frontend/src/push/register-sw.ts` does NOT pass `{ type: "module" }`, so
+  // the browser parses sw.js as a classic script. An ESM output with any
+  // `export` statement would fail with `SyntaxError: Unexpected token 'export'`
+  // ("ServiceWorker script evaluation failed").
+  // Switching to IIFE makes esbuild drop any `export` statement so the worker
+  // parses cleanly as a classic script.
   // minify on; sourcemap off (matches Vite's "hidden" mode for prod — no
   // sourceMappingURL comment in JS).
   //

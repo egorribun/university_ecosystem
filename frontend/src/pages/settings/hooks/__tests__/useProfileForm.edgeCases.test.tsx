@@ -1,5 +1,6 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, render, renderHook } from "@testing-library/react"
-import { useLayoutEffect, useRef } from "react"
+import { useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
@@ -75,15 +76,26 @@ const emptyFieldsUser = (id: string): User => ({
   education_path: null,
 })
 
+const makeQueryWrapper = (queryClient: QueryClient) =>
+  function Wrapper({ children }: PropsWithChildren) {
+    return <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
+  }
+
+let testQueryClient: QueryClient
+let testQueryWrapper: ReturnType<typeof makeQueryWrapper>
+
 beforeEach(() => {
   vi.resetAllMocks()
   rotateBrowserSession()
+  testQueryClient = new QueryClient()
+  testQueryWrapper = makeQueryWrapper(testQueryClient)
   mocks.user = fullUser("user-1")
   mocks.loading = false
   mocks.put.mockReset().mockResolvedValue({ data: fullUser("user-1") })
 })
 
 afterEach(() => {
+  testQueryClient.clear()
   vi.unstubAllGlobals()
 })
 
@@ -110,7 +122,11 @@ describe("useProfileForm edge cases", () => {
       )
     }
 
-    render(<ProfileHarness />)
+    render(
+      <QueryClientProvider client={testQueryClient}>
+        <ProfileHarness />
+      </QueryClientProvider>
+    )
 
     expect(initialDisabled).toBe(false)
   })
@@ -189,13 +205,17 @@ describe("useProfileForm edge cases", () => {
         return null
       }
 
-      render(<InitialFieldsHarness />)
+      render(
+        <QueryClientProvider client={testQueryClient}>
+          <InitialFieldsHarness />
+        </QueryClientProvider>
+      )
       expect(snapshot).toEqual(expected)
     }
   )
 
   it("resets every draft field to an empty string when profile and education details are absent", () => {
-    const { result, rerender } = renderHook(() => useProfileForm())
+    const { result, rerender } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
 
     expect(result.current.fields.fullName).toBe("Ada Lovelace")
     expect(result.current.fields.recordBookNumber).toBe("RB-42")
@@ -244,7 +264,9 @@ describe("useProfileForm edge cases", () => {
   })
 
   it("clears an active snackbar when switching accounts", async () => {
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     await act(() => result.current.handleSave())
     expect(result.current.snackbar).toEqual({ key: "profileUpdated", severity: "success" })
@@ -264,7 +286,9 @@ describe("useProfileForm edge cases", () => {
     "reports the generic error snackbar when save rejects with %s",
     async (_label, rejection) => {
       mocks.put.mockRejectedValueOnce(rejection)
-      const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+      const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+        wrapper: testQueryWrapper,
+      })
 
       await act(() => result.current.handleSave())
 
@@ -285,7 +309,9 @@ describe("useProfileForm edge cases", () => {
         },
       },
     })
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     await act(() => result.current.handleSave())
 
@@ -300,7 +326,9 @@ describe("useProfileForm edge cases", () => {
     const pendingSaveA = deferred<{ data: User }>()
     const pendingSaveB = deferred<{ data: User }>()
     mocks.put.mockReturnValueOnce(pendingSaveA.promise).mockReturnValueOnce(pendingSaveB.promise)
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     let saveA!: Promise<void>
     act(() => {
@@ -336,6 +364,71 @@ describe("useProfileForm edge cases", () => {
     expect(result.current.saving).toBe(false)
   })
 
+  it("ignores a stale save that resolves after canceling and starting a new edit", async () => {
+    const pendingSave = deferred<{ data: User }>()
+    mocks.put.mockReturnValueOnce(pendingSave.promise)
+    const updatedUser: User = { ...fullUser("user-1"), full_name: "Ada 1" }
+    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
+
+    act(() => {
+      result.current.startEditing()
+    })
+    act(() => {
+      result.current.fields.setFullName("Ada 1")
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleSave()
+    })
+    expect(result.current.saving).toBe(true)
+
+    act(() => {
+      result.current.cancelEditing()
+    })
+    act(() => {
+      result.current.startEditing()
+    })
+    act(() => {
+      result.current.fields.setFullName("Ada 2")
+    })
+
+    await act(async () => {
+      pendingSave.resolve({ data: updatedUser })
+      await savePromise
+    })
+
+    expect(result.current.edit).toBe(true)
+    expect(result.current.fields.fullName).toBe("Ada 2")
+  })
+
+  it("submits only one save request when handleSave is invoked twice synchronously", async () => {
+    const pendingSave = deferred<{ data: User }>()
+    mocks.put.mockReturnValueOnce(pendingSave.promise)
+    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
+
+    act(() => {
+      result.current.startEditing()
+    })
+
+    let firstSave!: Promise<void>
+    let secondSave!: Promise<void>
+    act(() => {
+      firstSave = result.current.handleSave()
+      secondSave = result.current.handleSave()
+    })
+
+    expect(mocks.put).toHaveBeenCalledOnce()
+    expect(result.current.saving).toBe(true)
+
+    await act(async () => {
+      pendingSave.resolve({ data: fullUser("user-1") })
+      await Promise.all([firstSave, secondSave])
+    })
+
+    expect(result.current.saving).toBe(false)
+  })
+
   it("clears the previous snackbar while a new clipboard write is in progress", async () => {
     const pendingWrite = deferred<void>()
     const writeText = vi
@@ -344,7 +437,7 @@ describe("useProfileForm edge cases", () => {
       .mockReturnValueOnce(pendingWrite.promise)
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
 
-    const { result } = renderHook(() => useProfileForm())
+    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
 
     await act(() => result.current.copyContact("first@example.test"))
     expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
@@ -368,7 +461,7 @@ describe("useProfileForm edge cases", () => {
     async (value) => {
       const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
       vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
-      const { result } = renderHook(() => useProfileForm())
+      const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
 
       await act(() => result.current.copyContact(value))
 
@@ -380,7 +473,7 @@ describe("useProfileForm edge cases", () => {
   it("closes the copy snackbar on request", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
-    const { result } = renderHook(() => useProfileForm())
+    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
     await act(() => result.current.copyContact("ada@example.test"))
     expect(result.current.snackbar).toEqual({ key: "copied", severity: "success" })
 
@@ -391,7 +484,9 @@ describe("useProfileForm edge cases", () => {
 
   it("toggles edit mode with startEditing and cancelEditing and notifies onEditEnd", () => {
     const onEditEnd = vi.fn()
-    const { result } = renderHook(() => useProfileForm({ onEditEnd }))
+    const { result } = renderHook(() => useProfileForm({ onEditEnd }), {
+      wrapper: testQueryWrapper,
+    })
 
     expect(result.current.edit).toBe(false)
     act(() => result.current.startEditing())
@@ -400,7 +495,7 @@ describe("useProfileForm edge cases", () => {
     expect(result.current.edit).toBe(false)
     expect(onEditEnd).toHaveBeenCalledOnce()
 
-    const withoutCallback = renderHook(() => useProfileForm())
+    const withoutCallback = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
     act(() => withoutCallback.result.current.startEditing())
     expect(withoutCallback.result.current.edit).toBe(true)
     act(() => withoutCallback.result.current.cancelEditing())
@@ -411,7 +506,9 @@ describe("useProfileForm edge cases", () => {
     const onEditEnd = vi.fn()
     const updatedUser: User = { ...fullUser("user-1"), full_name: "Grace Hopper" }
     mocks.put.mockResolvedValueOnce({ data: updatedUser })
-    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }), {
+      wrapper: testQueryWrapper,
+    })
 
     act(() => {
       result.current.fields.setFullName("  Grace Hopper  ")
@@ -460,7 +557,9 @@ describe("useProfileForm edge cases", () => {
   it("ignores a save response whose user id does not match the active user", async () => {
     const onEditEnd = vi.fn()
     mocks.put.mockResolvedValueOnce({ data: fullUser("user-2") })
-    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true, onEditEnd }), {
+      wrapper: testQueryWrapper,
+    })
 
     await act(() => result.current.handleSave())
 
@@ -498,7 +597,9 @@ describe("useProfileForm edge cases", () => {
     "maps save rejection %s to the expected snackbar",
     async (_label, rejection, expected) => {
       mocks.put.mockRejectedValueOnce(rejection)
-      const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+      const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+        wrapper: testQueryWrapper,
+      })
 
       await act(() => result.current.handleSave())
 
@@ -510,7 +611,9 @@ describe("useProfileForm edge cases", () => {
   it("ignores save and copy when the browser session belongs to another tab at entry", async () => {
     const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValue(undefined)
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     await withOtherTabSession(async () => {
       await act(() => result.current.handleSave())
@@ -527,7 +630,9 @@ describe("useProfileForm edge cases", () => {
     const pendingSaveA = deferred<{ data: User }>()
     const pendingSaveB = deferred<{ data: User }>()
     mocks.put.mockReturnValueOnce(pendingSaveA.promise).mockReturnValueOnce(pendingSaveB.promise)
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     let saveA!: Promise<void>
     act(() => {
@@ -564,7 +669,7 @@ describe("useProfileForm edge cases", () => {
       .fn<(text: string) => Promise<void>>()
       .mockRejectedValueOnce(new Error("denied"))
     vi.stubGlobal("navigator", { ...navigator, clipboard: { writeText } })
-    const { result } = renderHook(() => useProfileForm())
+    const { result } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
 
     await act(() => result.current.copyContact("ada@example.test"))
 
@@ -579,7 +684,9 @@ describe("useProfileForm sends only what was changed", () => {
 
   it("sends nothing when no field was touched, also for a stored name with spaces", async () => {
     mocks.user = { ...fullUser("user-1"), full_name: " Ada Lovelace " }
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
 
     await act(() => result.current.handleSave())
 
@@ -588,7 +695,9 @@ describe("useProfileForm sends only what was changed", () => {
   })
 
   it("sends the changed keys of each part and no other", async () => {
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     act(() => {
       result.current.fields.setTelegram("@countess")
       result.current.fields.setTrack("Calculus")
@@ -603,7 +712,9 @@ describe("useProfileForm sends only what was changed", () => {
   })
 
   it("sends a cleared field as an empty string", async () => {
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     act(() => result.current.fields.setAbout(""))
 
     await act(() => result.current.handleSave())
@@ -615,7 +726,9 @@ describe("useProfileForm sends only what was changed", () => {
     ["  Ada King  ", { full_name: "Ada King" }],
     ["  Ada Lovelace  ", {}],
   ])("trims the typed name %j and sends it only when it differs", async (typed, body) => {
-    const { result } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     act(() => result.current.fields.setFullName(typed))
 
     await act(() => result.current.handleSave())
@@ -624,7 +737,9 @@ describe("useProfileForm sends only what was changed", () => {
   })
 
   it("does not write back a value that changed elsewhere while the editor was open", async () => {
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     mocks.user = {
       ...fullUser("user-1"),
       full_name: "Ada King",
@@ -640,7 +755,9 @@ describe("useProfileForm sends only what was changed", () => {
 
   it("compares with the account that arrived after an edit link was opened", async () => {
     mocks.user = null
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     mocks.user = fullUser("user-1")
     rerender()
 
@@ -650,7 +767,9 @@ describe("useProfileForm sends only what was changed", () => {
   })
 
   it("fills the open editor again when the same account signs back in", () => {
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     mocks.user = null
     rerender()
     expect(result.current.fields.fullName).toBe("")
@@ -663,7 +782,9 @@ describe("useProfileForm sends only what was changed", () => {
 
   it("keeps the typed text when the account that arrived late is refreshed", () => {
     mocks.user = null
-    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }))
+    const { result, rerender } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: testQueryWrapper,
+    })
     mocks.user = fullUser("user-1")
     rerender()
     act(() => result.current.fields.setStatus("Teaching"))
@@ -675,7 +796,7 @@ describe("useProfileForm sends only what was changed", () => {
   })
 
   it("compares the next edit with the account as it is when editing starts", async () => {
-    const { result, rerender } = renderHook(() => useProfileForm())
+    const { result, rerender } = renderHook(() => useProfileForm(), { wrapper: testQueryWrapper })
     mocks.user = {
       ...fullUser("user-1"),
       profile_detail: { ...fullUser("user-1").profile_detail, about: "Written on the phone" },
@@ -688,5 +809,60 @@ describe("useProfileForm sends only what was changed", () => {
 
     expect(result.current.fields.about).toBe("Written on the phone")
     expect(sent()).toStrictEqual({ profile_detail: { status: "Teaching" } })
+  })
+})
+
+const PROFILE_DEPENDENT_QUERY_KEYS = [
+  ["chats"],
+  ["messages"],
+  ["admin", "users"],
+  ["users", "search"],
+  ["schedule", "teacher-accounts"],
+  ["news"],
+] as const
+
+describe("useProfileForm query cache invalidation", () => {
+  it("invalidates profile-dependent queries after a successful profile save", async () => {
+    const queryClient = new QueryClient()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    const updatedUser: User = { ...fullUser("user-1"), full_name: "Grace Hopper" }
+    mocks.put.mockResolvedValueOnce({ data: updatedUser })
+
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: makeQueryWrapper(queryClient),
+    })
+
+    act(() => {
+      result.current.fields.setFullName("Grace Hopper")
+    })
+    await act(() => result.current.handleSave())
+
+    expect(mocks.setUser).toHaveBeenCalledWith(updatedUser)
+    expect(result.current.snackbar).toEqual({ key: "profileUpdated", severity: "success" })
+    for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey })
+    }
+  })
+
+  it("does not invalidate profile-dependent queries when profile save fails", async () => {
+    const queryClient = new QueryClient()
+    const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
+    mocks.put.mockRejectedValueOnce({ response: { data: { detail: "Save failed" } } })
+
+    const { result } = renderHook(() => useProfileForm({ editRequested: true }), {
+      wrapper: makeQueryWrapper(queryClient),
+    })
+
+    act(() => {
+      result.current.fields.setFullName("Grace Hopper")
+    })
+    await act(() => result.current.handleSave())
+
+    expect(result.current.snackbar).toEqual({
+      key: undefined,
+      message: "Save failed",
+      severity: "error",
+    })
+    expect(invalidateSpy).not.toHaveBeenCalled()
   })
 })

@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query"
 import { useCallback, useEffect, useRef, useState } from "react"
 
 import api from "@/api/client"
@@ -57,6 +58,15 @@ const profileChanges = (
   }
 }
 
+export const PROFILE_DEPENDENT_QUERY_KEYS = [
+  ["chats"],
+  ["messages"],
+  ["admin", "users"],
+  ["users", "search"],
+  ["schedule", "teacher-accounts"],
+  ["news"],
+] as const
+
 /**
  * Inline profile editing for the Settings Account tab: the draft fields, the
  * `/users/me` save and the copy-contact actions, each bound to the session
@@ -64,6 +74,7 @@ const profileChanges = (
  */
 export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileFormOptions = {}) {
   const { user, setUser } = useAuth()
+  const queryClient = useQueryClient()
   const captureOperation = useProfileSessionGuard()
   const [snackbar, setSnackbar] = useState<SnackbarState | null>(null)
   const [edit, setEdit] = useState(editRequested)
@@ -87,6 +98,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   const [department, setDepartment] = useState(initial.profile_detail.department)
   const [position, setPosition] = useState(initial.profile_detail.position)
   const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const saveOpRef = useRef(0)
+  const editSessionRef = useRef(0)
   const initializedEditorUserIdRef = useRef(user?.id ?? null)
 
   const initEditFields = useCallback(() => {
@@ -125,6 +139,9 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   }, [user, edit, initEditFields])
 
   useEffect(() => {
+    saveOpRef.current += 1
+    editSessionRef.current += 1
+    savingRef.current = false
     setSaving(false)
     setSnackbar(null)
   }, [captureOperation])
@@ -134,13 +151,17 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   }, [editRequested])
 
   const finishEditing = () => {
+    editSessionRef.current += 1
     setEdit(false)
     onEditEnd?.()
   }
 
   const handleSave = async () => {
     const isCurrent = captureOperation()
-    if (!isCurrent()) return
+    if (!isCurrent() || savingRef.current) return
+    savingRef.current = true
+    const op = ++saveOpRef.current
+    const saveSession = editSessionRef.current
     setSaving(true)
     try {
       const draft = {
@@ -159,7 +180,12 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
       const response = await api.put<User>("/users/me", changes)
       if (!isCurrent() || response.data.id !== user?.id) return
       setUser(response.data)
-      finishEditing()
+      for (const queryKey of PROFILE_DEPENDENT_QUERY_KEYS) {
+        void queryClient.invalidateQueries({ queryKey })
+      }
+      if (editSessionRef.current === saveSession) {
+        finishEditing()
+      }
       setSnackbar({ key: "profileUpdated", severity: "success" })
     } catch (error: unknown) {
       if (!isCurrent()) return
@@ -185,7 +211,10 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
       }
       setSnackbar({ key: messageKey, message: messageText, severity: "error" })
     } finally {
-      if (isCurrent()) setSaving(false)
+      if (saveOpRef.current === op) {
+        savingRef.current = false
+        if (isCurrent()) setSaving(false)
+      }
     }
   }
 
@@ -210,7 +239,10 @@ export function useProfileForm({ editRequested = false, onEditEnd }: UseProfileF
   return {
     user,
     edit,
-    startEditing: () => setEdit(true),
+    startEditing: () => {
+      editSessionRef.current += 1
+      setEdit(true)
+    },
     cancelEditing: finishEditing,
     handleSave,
     saving,

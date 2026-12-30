@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock
 import jwt
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ActiveSession
@@ -43,11 +44,7 @@ async def _add_active_session(db: AsyncSession, user_id: uuid.UUID) -> None:
 
 class _Backend:
     def __init__(self) -> None:
-        self.registered: list[dict[str, object]] = []
         self.revoked: list[str] = []
-
-    async def register_session(self, **entry: object) -> None:
-        self.registered.append(entry)
 
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
@@ -59,13 +56,12 @@ class _Backend:
 def backend(monkeypatch: pytest.MonkeyPatch) -> _Backend:
     fake = _Backend()
     factory = AsyncMock(return_value=fake)
-    monkeypatch.setattr(session_service, "get_session_backend", factory)
     monkeypatch.setattr("app.auth.redis_session.get_session_backend", factory)
     return fake
 
 
 @pytest.mark.asyncio
-async def test_issued_session_reaches_the_cache_with_its_owner_and_client(
+async def test_issued_session_persists_owner_client_and_utc_expiry(
     db_session: AsyncSession, user_factory, backend: _Backend
 ) -> None:
     user = await user_factory(is_active=True)
@@ -75,16 +71,17 @@ async def test_issued_session_reaches_the_cache_with_its_owner_and_client(
         metadata={"ip_address": "192.0.2.7", "user_agent": "Browser/1"},
     )
 
-    assert backend.registered == [
-        {
-            "user_id": str(user.id),
-            "jti": session.jti,
-            "expires_at": session.expires_at,
-            "metadata": {"ip_address": "192.0.2.7", "user_agent": "Browser/1"},
-        }
-    ]
+    assert session.user_id == user.id
+    assert session.ip_address == "192.0.2.7"
+    assert session.user_agent == "Browser/1"
     # An explicit UTC instant: a local clock would move the expiry by the offset.
-    assert backend.registered[0]["expires_at"].utcoffset() == timedelta(0)
+    assert session.expires_at.utcoffset() == timedelta(0)
+    row = await db_session.get(ActiveSession, session.id)
+    assert row is not None
+    assert row.user_id == user.id
+    assert row.jti == session.jti
+    assert row.ip_address == "192.0.2.7"
+    assert row.user_agent == "Browser/1"
 
 
 @pytest.mark.asyncio
@@ -190,7 +187,12 @@ async def test_the_configured_cap_holds_in_the_testing_environment(
             "positional_args": (2, 2),
         }
     ]
-    assert len(backend.registered) == 1
+    rows = (
+        await db_session.scalars(
+            select(ActiveSession).where(ActiveSession.user_id == user.id)
+        )
+    ).all()
+    assert len(rows) == 2
 
 
 @pytest.mark.asyncio
@@ -203,7 +205,8 @@ async def test_a_subject_that_is_no_uuid_gets_no_session(
     assert str(refused.value) == (
         "Subject (sub) must be a valid UUID for session persistence"
     )
-    assert backend.registered == []
+    rows = (await db_session.scalars(select(ActiveSession))).all()
+    assert rows == []
 
 
 @pytest.mark.asyncio

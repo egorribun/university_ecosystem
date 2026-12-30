@@ -40,6 +40,8 @@ export async function uploadStoryCover(file: File) {
     body: { file },
     throwOnError: true,
   })
-  if (!data) throw new StoryCoverUploadError()
-  return data
+  const raw = (data as { url?: unknown } | undefined)?.url
+  const url = typeof raw === "string" ? raw.trim() : ""
+  if (!url) throw new StoryCoverUploadError()
+  return { url }
 }

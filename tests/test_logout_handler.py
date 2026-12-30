@@ -120,3 +120,35 @@ async def test_logout_keeps_the_trusted_device_cookie(async_client, user_factory
     )
     assert "access_token_v2" not in async_client.cookies
     assert async_client.cookies.get("trusted_device") == "opaque-trusted-device-value"
+
+
+async def test_logout_revokes_a_session_sent_with_a_lowercase_scheme(
+    async_client, user_factory, db_session
+):
+    from uuid import uuid4
+
+    from app.auth.security import decode_token, get_password_hash
+
+    password = f"Aa1!{uuid4().hex}"
+    user = await user_factory(hashed_password=await get_password_hash(password))
+    login_response = await async_client.post(
+        "/auth/login",
+        data={"username": user.email, "password": password},
+        headers={"Content-Type": "application/x-www-form-urlencoded"},
+    )
+    assert login_response.status_code == 200
+    token = login_response.cookies.get("access_token_v2")
+    jti = decode_token(token)["jti"]
+    result = await db_session.execute(
+        select(ActiveSession).where(ActiveSession.jti == jti)
+    )
+    session = result.scalars().one()
+    async_client.cookies.delete("access_token_v2")
+
+    response = await async_client.post(
+        "/auth/logout", headers={"Authorization": f"bearer {token}"}
+    )
+
+    assert response.status_code == 200
+    await db_session.refresh(session)
+    assert session.revoked_at is not None

@@ -70,7 +70,6 @@ type SnackbarEntry = Parameters<SetSnackbar>[0]
 
 type HookProps = {
   setSnackbar: SetSnackbar
-  tabActive: boolean
   openStepUpFor?: (action: () => Promise<void>) => void
 }
 
@@ -119,7 +118,7 @@ describe("useSessionManagement edge cases", () => {
     mocks.user = null
 
     const { result, failedNamespaces } = await renderSessionHook(
-      { setSnackbar: vi.fn(), tabActive: true },
+      { setSnackbar: vi.fn() },
       queryClient
     )
 
@@ -160,10 +159,15 @@ describe("useSessionManagement edge cases", () => {
     mocks.user = makeUser({ id: "user-42" })
     queryClient.setQueryData(sessionsQueryKey("user-42"), [currentSession, otherSession])
     queryClient.setQueryData(sessionsQueryKey("me"), [fallbackSession])
+    let cachedAtRefetch: ActiveSession[] | undefined
     mocks.apiDelete.mockResolvedValueOnce({ data: revokedSession })
+    mocks.apiGet.mockImplementationOnce(async () => {
+      cachedAtRefetch = queryClient.getQueryData<ActiveSession[]>(sessionsQueryKey("user-42"))
+      return { data: [currentSession, revokedSession] }
+    })
 
     const { result, failedNamespaces } = await renderSessionHook(
-      { setSnackbar: vi.fn(), tabActive: false },
+      { setSnackbar: vi.fn() },
       queryClient
     )
 
@@ -171,7 +175,8 @@ describe("useSessionManagement edge cases", () => {
       await result.current.handleRevokeSession("session-other")
     })
 
-    expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(mocks.apiGet).toHaveBeenCalledTimes(1)
+    expect(cachedAtRefetch).toEqual([currentSession, revokedSession])
     expect(mocks.logout).not.toHaveBeenCalled()
     expect(queryClient.getQueryData<ActiveSession[]>(["auth", "sessions", "user-42"])).toEqual([
       currentSession,
@@ -193,10 +198,7 @@ describe("useSessionManagement edge cases", () => {
     mocks.apiDelete.mockResolvedValueOnce({ data: undefined })
     mocks.apiPost.mockResolvedValueOnce({ data: undefined })
 
-    const { result, queryClient, failedNamespaces } = await renderSessionHook({
-      setSnackbar,
-      tabActive: false,
-    })
+    const { result, queryClient, failedNamespaces } = await renderSessionHook({ setSnackbar })
 
     await act(async () => {
       await result.current.handleRevokeSession("session-1")
@@ -244,7 +246,6 @@ describe("useSessionManagement edge cases", () => {
 
     const { result, rerender, queryClient } = await renderSessionHook({
       setSnackbar: firstSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -256,7 +257,6 @@ describe("useSessionManagement edge cases", () => {
 
     rerender({
       setSnackbar: secondSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -270,7 +270,6 @@ describe("useSessionManagement edge cases", () => {
 
     rerender({
       setSnackbar: thirdSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -310,7 +309,6 @@ describe("useSessionManagement edge cases", () => {
 
     const { result, rerender, queryClient } = await renderSessionHook({
       setSnackbar: firstSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -322,7 +320,6 @@ describe("useSessionManagement edge cases", () => {
 
     rerender({
       setSnackbar: secondSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -334,7 +331,6 @@ describe("useSessionManagement edge cases", () => {
 
     rerender({
       setSnackbar: thirdSnackbar,
-      tabActive: false,
       openStepUpFor,
     })
 
@@ -349,19 +345,16 @@ describe("useSessionManagement edge cases", () => {
   it("recomputes formatSessionTimestamp when the campus display timezone becomes available and changes", async () => {
     mocks.displayZone = null
     const setSnackbar = vi.fn()
-    const { result, rerender, queryClient } = await renderSessionHook({
-      setSnackbar,
-      tabActive: false,
-    })
+    const { result, rerender, queryClient } = await renderSessionHook({ setSnackbar })
 
     expect(result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")).toBe("")
 
     mocks.displayZone = "Europe/Moscow"
-    rerender({ setSnackbar, tabActive: false })
+    rerender({ setSnackbar })
     expect(result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")).toContain("02:46")
 
     mocks.displayZone = "UTC"
-    rerender({ setSnackbar, tabActive: false })
+    rerender({ setSnackbar })
     expect(result.current.formatSessionTimestamp("2026-12-01T23:46:00Z")).toContain("23:46")
     queryClient.clear()
   })

@@ -11,7 +11,6 @@ import { HttpResponse, http } from "msw"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { registerSigningKeyAccessor, resetEtagCache } from "@/api/client"
-import { etagCache } from "@/api/interceptors/etagCache"
 import { createQueryClient, setQueryCacheIdentity } from "@/app/queryClient"
 import { useAuthBootstrapQueryGate } from "@/contexts/AuthBootstrapContext"
 import { AuthContext, AuthProvider, currentUserQueryKey, useAuth } from "@/contexts/AuthContext"
@@ -76,15 +75,13 @@ describe("AuthContext barrier, fallback defaults, and lifecycle behavior", () =>
     resetAll()
   })
 
-  it("returns false for default logout/MFA actions, false authOperation, promise refresh, and working resetEtagCache outside AuthProvider", async () => {
+  it("returns false for default logout/MFA actions, false authOperation, and promise refresh outside AuthProvider", async () => {
     useAuthStore.setState({
       user: null,
       loading: false,
       pendingMfa: null,
       authOperation: false,
     })
-    etagCache.set("auth-default-key", '"etag-1"')
-    expect(etagCache.get("auth-default-key")).toBe('"etag-1"')
 
     const { result } = renderHook(() => useAuth())
 
@@ -100,10 +97,7 @@ describe("AuthContext barrier, fallback defaults, and lifecycle behavior", () =>
       const refreshPromise = result.current.refresh()
       expect(refreshPromise).toBeInstanceOf(Promise)
       await expect(refreshPromise).resolves.toBeUndefined()
-      result.current.resetEtagCache()
     })
-
-    expect(etagCache.get("auth-default-key")).toBeUndefined()
   })
 
   it("lets explicit null context user/pendingMfa and custom context actions override stale Zustand state", () => {
@@ -127,7 +121,6 @@ describe("AuthContext barrier, fallback defaults, and lifecycle behavior", () =>
           submitMfaChallenge: async () => false,
           requireMfa: async () => null,
           endExpiredSession: vi.fn(),
-          resetEtagCache,
           authOperation: false,
         }}
       >

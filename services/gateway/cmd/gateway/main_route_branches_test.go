@@ -21,6 +21,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
 	"github.com/university-ecosystem/services/pkg/logging"
@@ -540,17 +541,55 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	require.NoError(t, err)
 	preflight.Header.Set("Origin", "http://localhost")
 	preflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
-	preflight.Header.Set("Access-Control-Request-Headers", "x-csrf-token,x-requested-with,if-match")
+	preflight.Header.Set("Access-Control-Request-Headers", "accept,accept-language,cache-control,content-language,idempotency-key,if-none-match,x-csrf-token,x-requested-with,if-match")
 	preflightResponse, err := server.Client().Do(preflight)
 	require.NoError(t, err)
 	require.NotNil(t, preflightResponse)
 	t.Cleanup(func() { require.NoError(t, preflightResponse.Body.Close()) })
 	assert.Equal(t, http.StatusNoContent, preflightResponse.StatusCode)
-	allowedHeaders := strings.ToLower(preflightResponse.Header.Get("Access-Control-Allow-Headers"))
-	assert.Contains(t, allowedHeaders, "x-csrf-token")
-	assert.Contains(t, allowedHeaders, "x-requested-with")
-	// A browser on another origin may send the version its edit was made from.
-	assert.Contains(t, allowedHeaders, "if-match")
+	rawAllowed := preflightResponse.Header.Get("Access-Control-Allow-Headers")
+	allowedHeaders := strings.ToLower(rawAllowed)
+	allowed := make(map[string]bool)
+	for _, token := range strings.Split(rawAllowed, ",") {
+		name := strings.ToLower(strings.TrimSpace(token))
+		if name != "" {
+			allowed[name] = true
+		}
+	}
+	for _, want := range []string{
+		"accept",
+		"accept-language",
+		"cache-control",
+		"content-language",
+		"idempotency-key",
+		"if-none-match",
+		"x-csrf-token",
+		"x-requested-with",
+		"if-match",
+	} {
+		assert.True(t, allowed[want], "expected allowed CORS header %q in %q", want, rawAllowed)
+	}
+	assert.NotContains(t, allowedHeaders, "x-tenant-id")
+	assert.NotContains(t, allowedHeaders, strings.ToLower(pb.ProcessingCapabilityHeader))
+
+	assert.Equal(t, 2, backendHits)
+	assert.Equal(t, 1, wsHubHits)
+
+	forbiddenPreflight, err := http.NewRequestWithContext(
+		t.Context(),
+		http.MethodOptions,
+		server.URL+"/ws/ticket",
+		nil,
+	)
+	require.NoError(t, err)
+	forbiddenPreflight.Header.Set("Origin", "https://evil.example")
+	forbiddenPreflight.Header.Set("Access-Control-Request-Method", http.MethodPost)
+	forbiddenResponse, err := server.Client().Do(forbiddenPreflight)
+	require.NoError(t, err)
+	require.NotNil(t, forbiddenResponse)
+	t.Cleanup(func() { require.NoError(t, forbiddenResponse.Body.Close()) })
+	assert.Equal(t, http.StatusForbidden, forbiddenResponse.StatusCode)
+	assert.Empty(t, forbiddenResponse.Header.Get("Access-Control-Allow-Origin"))
 	assert.Equal(t, 2, backendHits)
 	assert.Equal(t, 1, wsHubHits)
 }
@@ -902,8 +941,12 @@ func TestSetupRouter_CORSExposesRateLimitAndRetryAfterHeaders(t *testing.T) {
 		}
 	}
 	for _, want := range []string{
+		"etag",
 		"x-request-id",
+		"x-trace-id",
+		"x-ratelimit-limit",
 		"x-ratelimit-remaining",
+		"x-ratelimit-reset",
 		"retry-after",
 		"ratelimit-limit",
 		"ratelimit-remaining",

@@ -310,26 +310,29 @@ test("notification topics and quiet hours persist across reload and opt-out", as
       TOPICS.map((topic) => topic.key)
     )
 
-    // Before browser opt-in, topic changes are pending UI choices only. The
-    // canonical server preference is persisted when the owned endpoint binds.
+    // Before browser opt-in, topic changes persist immediately without an
+    // owned endpoint and are kept when the browser later subscribes.
     for (const topic of TOPICS.filter((entry) => !SELECTED_TOPICS.includes(entry.key))) {
+      const topicSelectionSaved = waitForPushAction(page, "/api/v1/push/subscribe/topics", "PATCH")
       await page.getByRole("switch", { name: topic.label, exact: true }).click()
+      const topicSelectionResponse = await topicSelectionSaved
+      reportAuthHttpStatus(
+        diagnosticProject(testInfo.project.name),
+        "push_topics_initial",
+        topicSelectionResponse.status()
+      )
+      expect(
+        topicSelectionResponse.status(),
+        `deselecting ${topic.key} persists without push`
+      ).toBe(204)
     }
     await expectTopicSelection(page, SELECTED_TOPICS)
-    expect(topicPatchRequests, "settings edits alone do not write without an owned endpoint").toBe(
-      0
-    )
+    const topicPatchRequestsBeforeEnable = topicPatchRequests
 
     const subscriptionSaved = waitForPushAction(
       page,
       "/api/v1/push/subscribe",
       "POST",
-      PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS
-    )
-    const topicSelectionSaved = waitForPushAction(
-      page,
-      "/api/v1/push/subscribe/topics",
-      "PATCH",
       PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS
     )
     subscriptionMayExist = true
@@ -341,16 +344,10 @@ test("notification topics and quiet hours persist across reload and opt-out", as
       subscriptionResponse.status()
     )
     expect(subscriptionResponse.status(), "explicit opt-in binds a native endpoint").toBe(200)
-    const topicSelectionResponse = await topicSelectionSaved
-    reportAuthHttpStatus(
-      diagnosticProject(testInfo.project.name),
-      "push_topics_initial",
-      topicSelectionResponse.status()
-    )
-    expect(topicSelectionResponse.status(), "the selected topics persist for this endpoint").toBe(
-      200
-    )
     await expect(pushSwitch).toBeChecked()
+    expect(topicPatchRequests, "enabling push does not re-send topic preferences").toBe(
+      topicPatchRequestsBeforeEnable
+    )
 
     const ownerTopics = await readTopicPreferences(page, diagnosticProject(testInfo.project.name))
     expect(ownerTopics.allowed).toEqual(TOPICS.map((topic) => topic.key))
@@ -399,7 +396,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
         "push_topics_optout",
         response.status()
       )
-      expect(response.status(), `opting out of ${topic.key} persists`).toBe(200)
+      expect(response.status(), `opting out of ${topic.key} persists`).toBe(204)
     }
     await expectTopicSelection(page, [])
     const allTopicsOptedOut = await readTopicPreferences(
@@ -460,7 +457,7 @@ test("notification topics and quiet hours persist across reload and opt-out", as
     )
     expect(optedOutAdminTopics.user_id).toBe(createdProfile.id)
     expect(optedOutAdminTopics.topics).toEqual([])
-    expect(topicPatchRequests).toBe(1 + SELECTED_TOPICS.length)
+    expect(topicPatchRequests).toBe(TOPICS.length)
 
     const topicPatchRequestsBeforeRebind = topicPatchRequests
     const optedOutPushRebind = waitForPushAction(

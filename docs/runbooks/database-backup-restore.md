@@ -245,7 +245,7 @@ second place. The Helm CronJob keeps its own schedule; both run at 02:00 and 14:
 
 Both are defined in `docker-compose.prod.yml`. They need one new secret file, the
 password of the backup login (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`; see the
-[deployment guide](../DEPLOY.md)), and no new image or package. `DB_BACKUP_TIMES`,
+[deployment guide](../DEPLOY.en.md)), and no new image or package. `DB_BACKUP_TIMES`,
 `DB_BACKUP_TIMEZONE` and `DB_BACKUP_KEEP` are optional and have defaults.
 
 In the commands below, `compose` stands for the production command:
@@ -441,7 +441,7 @@ Prometheus data. A stack that never ran them is not alerted.
 
 **The production command above does not start Prometheus.** Add
 `-f docker-compose.observability.yml` to it (the overlay needs
-`METRICS_BASIC_AUTH_PASSWORD`), or nothing evaluates the rules. A firing alert is
+`METRICS_BASIC_AUTH_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`), or nothing evaluates the rules. A firing alert is
 visible in Prometheus (`http://127.0.0.1:9090/alerts`) and Grafana; it reaches a
 person by e-mail only with the overlay below.
 
@@ -556,12 +556,18 @@ uv run python -m scripts.restore_drill restore-dump --dump ./university-<stamp>.
 
 It checks the file against its checksum, restores it with the options of
 `scripts/backup_db.py restore` (as the migration role `ue_migrator`, so the restored
-objects are owned by it, as in production), checks that the Alembic revision
-belongs to this repository and that tables and rows came back, and measures the
-time to a usable database against the 30-minute RTO target. It cannot measure RPO:
+objects are owned by it, as in production), applies
+`infrastructure/postgres-roles/bootstrap-app-roles.sql` and
+`bootstrap-narrow-grants.sql`, checks that the Alembic revision belongs to this
+repository and that tables and rows came back, starts the backend under
+`ENVIRONMENT=testing` with local in-memory settings as `ue_app` until
+`GET /health/ready` answers 200, checks row-level security (roles and grants
+are enforced inside PostgreSQL by the bootstrap scripts), and measures the time
+to that working backend against the 30-minute RTO target. It cannot measure RPO:
 what a failure loses is the age of the newest backup at that moment, up to 12 hours
 while backups succeed. A local run on 2026-12-20 restored a dump with 1234 rows in
-about 17 seconds; that is a sample, not a measurement of production data. The
+about 17 seconds (before role bootstrap, backend startup and row-level security
+checks were added); that is a sample, not a measurement of production data. The
 command does not check SpiceDB or Temporal dumps, which have no Alembic revision.
 
 ### Restore into the production stack
@@ -632,7 +638,9 @@ name.
        -c "COMMENT ON DATABASE ${1}_restored IS $2" < /dev/null
    }
    restore() {  # database, its owner, owner of the restored objects, dump file
-     mark "$1" NULL 2> /dev/null || :  # a leftover of an earlier try is not complete
+     # Clear any previous restore status before a fresh try so a failed retry
+     # never looks green.
+     mark "$1" NULL 2> /dev/null || :
      compose exec -T postgres createdb -U university -O "$2" "${1}_restored" < /dev/null &&
      compose exec -T postgres pg_restore -U university --no-owner --no-privileges \
        --exit-on-error --role="$3" --dbname "${1}_restored" < "$4" &&
@@ -644,6 +652,13 @@ name.
    restore temporal ue_temporal ue_temporal $D/temporal-<stamp>.dump
    restore temporal_visibility ue_temporal ue_temporal $D/temporal_visibility-<stamp>.dump
    ```
+
+   If a previous run failed after `createdb` created `<database>_restored`, retrying
+   step 4 fails with `ERROR: database "<database>_restored" already exists` because
+   this procedure drops nothing automatically. Inspect the incomplete scratch
+   database first, then manually drop it (`DROP DATABASE "<database>_restored";`) or
+   rename it (`ALTER DATABASE "<database>_restored" RENAME TO ...;`) before running
+   `restore` again.
 
    On the same server compare `SELECT count(*)` of a few large tables and
    `alembic_version` before swapping.

@@ -98,6 +98,10 @@ describe("useEventCardLogic", () => {
     act(() => result.current.setEditOpen(true))
 
     expect(result.current.editData.title).toBe("Title saved elsewhere")
+    act(() => {
+      result.current.setEditData({ ...result.current.editData, location: "Room 2" })
+    })
+    expect(result.current.openedData.title).toBe("Title saved elsewhere")
   })
 
   it("keeps an in-progress draft while the card's props change under an open form", () => {

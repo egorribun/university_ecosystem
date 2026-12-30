@@ -19,7 +19,7 @@ import random
 import re
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, cast
 from urllib.parse import unquote
 
 from cryptography.fernet import InvalidToken
@@ -36,6 +36,8 @@ from app.core.database_error_privacy import hide_database_values, safe_error_tex
 from app.core.logging import get_logger
 
 if TYPE_CHECKING:
+    from sqlalchemy.engine import CursorResult
+
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
 
 from app.models.dead_letter import DeadLetterJob, JobStatus
@@ -648,7 +650,7 @@ class DeadLetterQueue:
             result = await self.session.execute(
                 update(DeadLetterJob).where(*predicates).values(**values)
             )
-            if getattr(result, "rowcount", 0):
+            if cast("CursorResult[Any]", result).rowcount:
                 return True
 
         # A lost compare-and-set is benign when the row disappeared or stopped

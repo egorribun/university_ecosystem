@@ -159,7 +159,7 @@ func ReadinessHandler(client fileProcessorHealthChecker, timeout time.Duration) 
 }
 
 // ReadinessWithoutFileProcessorHandler answers readiness for a deployment that
-// runs no file processor. The Redis gates in front of the route still apply.
+// runs no file processor. The readiness gates in front of the route still apply.
 func ReadinessWithoutFileProcessorHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ready", "service": "gateway"})

@@ -150,7 +150,7 @@ async def test_non_member_upload_is_rejected_before_attachment_processing() -> N
     attachment_service = MagicMock()
     attachment_service.process_upload = AsyncMock()
     upload = SimpleNamespace(size=4)
-    dispatcher = ChatMessageDispatcher(uow, attachment_service, MagicMock())
+    dispatcher = ChatMessageDispatcher(uow, attachment_service)
 
     with pytest.raises(HTTPException) as denied:
         await dispatcher.send_message(
@@ -409,7 +409,7 @@ async def test_event_file_download_authorizes_viewer_and_handles_denial() -> Non
     with (
         patch.object(
             events_api.EventRepository,
-            "get_event_files",
+            "find_event_files_by_filename",
             new=AsyncMock(return_value=repo_files),
         ),
         patch.object(events_api, "_get_storage_backend", return_value=backend),
@@ -464,7 +464,7 @@ async def test_event_file_download_rejects_storage_key_owned_by_another_event() 
     with (
         patch.object(
             events_api.EventRepository,
-            "get_event_files",
+            "find_event_files_by_filename",
             new=AsyncMock(return_value=[SimpleNamespace(file_url=foreign_url)]),
         ),
         patch.object(events_api, "_get_storage_backend", return_value=backend),
@@ -512,14 +512,14 @@ async def test_event_file_download_resolves_same_name_only_within_requested_even
     with (
         patch.object(
             events_api.EventRepository,
-            "get_event_files",
+            "find_event_files_by_filename",
             new=AsyncMock(
                 return_value=[
                     SimpleNamespace(file_url=foreign_url),
                     SimpleNamespace(file_url=local_url),
                 ]
             ),
-        ) as get_event_files,
+        ) as find_event_files,
         patch.object(events_api, "_get_storage_backend", return_value=backend),
         patch.object(events_api, "resolve_locale", return_value="en"),
     ):
@@ -535,8 +535,10 @@ async def test_event_file_download_resolves_same_name_only_within_requested_even
 
     assert response.status_code == 200
     assert response.body == b"local event bytes"
-    get_event_files.assert_awaited_once_with(event_id)
-    backend.read_file.assert_awaited_once_with(local_url)
+    find_event_files.assert_awaited_once_with(event_id, filename)
+    backend.read_file.assert_awaited_once_with(
+        local_url, max_bytes=events_api.settings.event_file_max_size_bytes
+    )
 
 
 @pytest.mark.asyncio
@@ -587,7 +589,7 @@ async def test_event_file_download_missing_parent_file_storage_and_id() -> None:
         patch.object(events_api, "resolve_locale", return_value="en"),
         patch.object(
             events_api.EventRepository,
-            "get_event_files",
+            "find_event_files_by_filename",
             new=AsyncMock(return_value=files),
         ),
     ):
@@ -612,7 +614,7 @@ async def test_event_file_download_missing_parent_file_storage_and_id() -> None:
         patch.object(events_api, "resolve_locale", return_value="en"),
         patch.object(
             events_api.EventRepository,
-            "get_event_files",
+            "find_event_files_by_filename",
             new=AsyncMock(return_value=[SimpleNamespace(file_url=matching_url)]),
         ),
         patch.object(

@@ -30,6 +30,7 @@ afterEach(async () => {
   window.localStorage.clear()
   delete window.__UE_SELECTED_LANG__
   Reflect.deleteProperty(window, "__UE_THEME_INIT_SCRIPT_RAN__")
+  Reflect.deleteProperty(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__")
   document.documentElement.removeAttribute("data-render-mode")
   await act(async () => {
     await i18n.changeLanguage("ru")
@@ -308,7 +309,7 @@ describe("LanguageContext browser branches", () => {
   })
 
   it("honors __UE_SELECTED_LANG__ on static-spa shells even without a cookie", () => {
-    document.documentElement.setAttribute("data-render-mode", "static-spa")
+    Reflect.set(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__", true)
     window.__UE_SELECTED_LANG__ = "en"
     Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
 

@@ -8,7 +8,6 @@ import {
   Bell as NotificationsIcon,
   BookOpen as AutoStoriesIcon,
   Users as PeopleIcon,
-  Flag as FlagIcon,
   ShieldCheck as SecurityIcon,
 } from "lucide-react"
 
@@ -45,11 +44,6 @@ export const getNavigationConfig = (
       to: "/admin/users",
       label: t("navigation:menu.users"),
       icon: PeopleIcon,
-    })
-    base.push({
-      to: "/admin/feature-flags",
-      label: t("navigation:menu.featureFlags"),
-      icon: FlagIcon,
     })
     base.push({
       to: "/admin/audit",

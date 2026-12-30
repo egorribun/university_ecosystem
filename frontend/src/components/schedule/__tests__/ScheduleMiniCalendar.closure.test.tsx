@@ -146,6 +146,7 @@ describe("ScheduleMiniCalendar", () => {
     onMonthChange.mockClear()
     screen.getByRole("button", { name: "common:prev" }).focus()
     await user.tab()
+    await user.tab()
     expect(screen.getByRole("button", { name: "common:today" })).toHaveFocus()
     await user.keyboard("{Enter}")
 
@@ -176,6 +177,7 @@ describe("ScheduleMiniCalendar", () => {
     )
     const { rerender } = render(view(new Date(2026, 6, 1)))
 
+    await user.tab()
     await user.tab()
     await user.tab()
     await user.keyboard("{Enter}")
@@ -743,7 +745,7 @@ describe("ScheduleMiniCalendar local date rollover", () => {
       vi.setSystemTime(clickTime)
       fireEvent.click(screen.getByRole("button", { name: "common:today" }))
 
-      expect(onMonthChange).toHaveBeenCalledExactlyOnceWith(clickTime)
+      expect(onMonthChange).toHaveBeenCalledExactlyOnceWith(afterMidnight)
       expect(onDayClick).not.toHaveBeenCalled()
       expect(screen.getByRole("grid", { name: "June 2026" })).toBeInTheDocument()
 

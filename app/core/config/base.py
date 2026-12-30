@@ -13,9 +13,6 @@ from app.core.settings_sources import (
     _DEVELOPMENT_ENVIRONMENTS as _DEVELOPMENT_ENVIRONMENTS,
 )
 from app.core.settings_sources import _DEVELOPMENT_FALLBACKS as _DEVELOPMENT_FALLBACKS
-from app.core.settings_sources import (
-    _MAX_SECRET_FILE_SIZE_BYTES as _MAX_SECRET_FILE_SIZE_BYTES,
-)
 from app.core.settings_sources import _load_file_secret as _load_file_secret
 from app.core.settings_sources import (
     resolve_env_file,

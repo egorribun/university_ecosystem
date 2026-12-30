@@ -315,6 +315,181 @@ describe("ForwardModal", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
+  it("caps dialog height to the viewport with a single scroll container for the destination list", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        error="forward failed"
+      />
+    )
+
+    const dialog = screen.getByRole("dialog")
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    const header = heading.parentElement!
+    const body = header.nextElementSibling as HTMLElement
+    const searchInput = screen.getByRole("textbox", { name: "messenger:search" })
+    const searchWrapper = body.firstElementChild as HTMLElement
+    const listContainer = screen.getByRole("group", { name: "messenger:forwardTo" }).parentElement!
+    const errorAlert = screen.getByRole("alert")
+
+    expect(body).toBeInstanceOf(HTMLElement)
+    expectBaseUtility(dialog, "max-height", "calc(100dvh - 2rem)")
+    expectBaseUtility(dialog, "display", "flex")
+    expectBaseUtility(dialog, "flex-direction", "column")
+    expectBaseUtility(header, "flex-shrink", "0")
+    expect(body).toHaveClass("flex", "min-h-0", "flex-1", "flex-col", "overflow-hidden")
+    expect(body).not.toHaveClass("overflow-y-auto")
+    expectBaseUtility(body, "display", "flex")
+    expectBaseUtility(body, "flex-direction", "column")
+    expectBaseUtility(body, "min-height", "0")
+    expectBaseUtility(body, "overflow", "hidden")
+    expect(searchWrapper).toContainElement(searchInput)
+    expectBaseUtility(searchWrapper, "flex-shrink", "0")
+    expect(listContainer.parentElement).toBe(body)
+    expect(listContainer).toHaveClass("min-h-0", "overflow-y-auto")
+    expectBaseUtility(listContainer, "min-height", "0")
+    expectBaseUtility(listContainer, "overflow-y", "auto")
+    expect(body.lastElementChild).toBe(errorAlert)
+    expectBaseUtility(errorAlert, "flex-shrink", "0")
+    expect(dialog.querySelectorAll(".overflow-y-auto")).toHaveLength(1)
+  })
+
+  it("makes the scrollable empty-state region keyboard-focusable when there are no chats", () => {
+    render(<ForwardModal open onClose={() => {}} contacts={[]} onSelect={() => {}} />)
+
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    const status = screen.getByRole("status")
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).toHaveClass("min-h-0", "overflow-y-auto")
+    expectBaseUtility(scrollContainer, "min-height", "0")
+    expectBaseUtility(scrollContainer, "overflow-y", "auto")
+    expect(scrollContainer).toHaveAttribute("tabindex", "0")
+    expect(scrollContainer).toHaveAttribute("role", "region")
+    expect(scrollContainer).toHaveAttribute("aria-labelledby", heading.id)
+    expect(screen.getByRole("region", { name: "messenger:forwardTo" })).toBe(scrollContainer)
+  })
+
+  it("omits tabindex and region role from the empty-state scroll container when load more is available", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={[]}
+        onSelect={() => {}}
+        hasMoreChats
+        onLoadMoreChats={vi.fn()}
+      />
+    )
+
+    const status = screen.getByRole("status")
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).not.toHaveAttribute("tabindex")
+    expect(scrollContainer).not.toHaveAttribute("role")
+  })
+
+  it("makes the scrollable container keyboard-focusable when search matches no contacts", () => {
+    render(<ForwardModal open onClose={() => {}} contacts={mockContacts} onSelect={() => {}} />)
+
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    const group = screen.getByRole("group", { name: "messenger:forwardTo" })
+    expect(group.parentElement!).not.toHaveAttribute("tabindex")
+
+    fireEvent.change(screen.getByRole("textbox", { name: "messenger:search" }), {
+      target: { value: "nobody" },
+    })
+
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("messenger:forwardNoMatch")
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).toHaveAttribute("tabindex", "0")
+    expect(scrollContainer).toHaveAttribute("role", "region")
+    expect(scrollContainer).toHaveAttribute("aria-labelledby", heading.id)
+    expect(screen.getByRole("region", { name: "messenger:forwardTo" })).toBe(scrollContainer)
+  })
+
+  it("makes the scrollable container keyboard-focusable when no contacts exist and load more is loading", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={[]}
+        onSelect={() => {}}
+        hasMoreChats
+        isLoadingMoreChats
+        onLoadMoreChats={vi.fn()}
+      />
+    )
+
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    expect(
+      screen.getByRole("button", { name: "messenger:pagination.loadingMoreChats" })
+    ).toBeDisabled()
+    const scrollContainer = screen.getByRole("status").parentElement!
+
+    expect(scrollContainer).toHaveAttribute("tabindex", "0")
+    expect(scrollContainer).toHaveAttribute("role", "region")
+    expect(scrollContainer).toHaveAttribute("aria-labelledby", heading.id)
+    expect(screen.getByRole("region", { name: "messenger:forwardTo" })).toBe(scrollContainer)
+  })
+
+  it("makes the scrollable container keyboard-focusable when forwarding disables all destinations", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        isForwarding
+      />
+    )
+
+    const heading = screen.getByRole("heading", { name: "messenger:forwardTo" })
+    const group = screen.getByRole("group", { name: "messenger:forwardTo" })
+    const options = within(group).getAllByRole("button")
+    expect(options).toHaveLength(2)
+    options.forEach((opt) => {
+      expect(opt).toBeDisabled()
+    })
+    const scrollContainer = group.parentElement!
+
+    expect(scrollContainer).toHaveAttribute("tabindex", "0")
+    expect(scrollContainer).toHaveAttribute("role", "region")
+    expect(scrollContainer).toHaveAttribute("aria-labelledby", heading.id)
+    expect(screen.getByRole("region", { name: "messenger:forwardTo" })).toBe(scrollContainer)
+  })
+
+  it("omits tabindex from the scroll container when search matches nothing but load more is enabled", () => {
+    render(
+      <ForwardModal
+        open
+        onClose={() => {}}
+        contacts={mockContacts}
+        onSelect={() => {}}
+        hasMoreChats
+        onLoadMoreChats={vi.fn()}
+      />
+    )
+
+    fireEvent.change(screen.getByRole("textbox", { name: "messenger:search" }), {
+      target: { value: "nobody" },
+    })
+
+    const status = screen.getByRole("status")
+    expect(status).toHaveTextContent("messenger:forwardNoMatch")
+    expect(screen.getByRole("button", { name: "messenger:pagination.loadMoreChats" })).toBeEnabled()
+    const scrollContainer = status.parentElement!
+
+    expect(scrollContainer).not.toHaveAttribute("tabindex")
+    expect(scrollContainer).not.toHaveAttribute("role")
+    expect(scrollContainer).not.toHaveAttribute("aria-labelledby")
+  })
+
   it("disables destination buttons during isForwarding", () => {
     const onSelect = vi.fn()
     render(

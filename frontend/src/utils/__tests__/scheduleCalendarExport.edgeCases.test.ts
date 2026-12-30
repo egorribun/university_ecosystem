@@ -12,7 +12,6 @@ const ALL_WEEKDAYS: WeekdayConfig[] = [
   { id: "thu", backend: ["thursday"], long: "Thursday", short: "Thu" },
   { id: "fri", backend: ["friday"], long: "Friday", short: "Fri" },
   { id: "sat", backend: ["saturday"], long: "Saturday", short: "Sat" },
-  { id: "sun", backend: ["sunday"], long: "Sunday", short: "Sun" },
 ]
 
 function makeLesson(overrides: Partial<Lesson> = {}): Lesson {

@@ -165,7 +165,6 @@ async def test_redelivery_uses_safe_url_and_unknown_metric_type_fallback(
     assert payload["url"] == "/"
     record_delivered.assert_called_once_with(notification_type="unknown")
     assert build_row.call_args is not None
-    assert build_row.call_args.kwargs["delivered"] is True
     assert build_row.call_args.kwargs["detail"] is None
     assert build_row.call_args.kwargs["attempted_at"].tzinfo is UTC
     query = db.execute.await_args_list[0].args[0]
@@ -205,7 +204,6 @@ async def test_redelivery_updates_the_latest_attempt_for_each_pair(
         subscription_id=subscription_id,
         status="error",
         attempted_at=datetime(2026, 8, 28, 11, 58, tzinfo=UTC),
-        delivered_at=None,
         status_code=503,
         detail="first failure",
     )
@@ -214,7 +212,6 @@ async def test_redelivery_updates_the_latest_attempt_for_each_pair(
         subscription_id=subscription_id,
         status="error",
         attempted_at=datetime(2026, 8, 28, 11, 59, tzinfo=UTC),
-        delivered_at=None,
         status_code=503,
         detail="latest failure",
     )
@@ -297,7 +294,6 @@ async def test_redelivery_preserves_provider_detail_when_updating_prior_attempt(
         subscription_id=subscription_id,
         status="error",
         attempted_at=datetime(2026, 8, 28, 11, 59, tzinfo=UTC),
-        delivered_at=None,
         status_code=503,
         detail="old provider detail",
     )

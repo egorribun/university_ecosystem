@@ -7,16 +7,31 @@ clear_history, delete_chat), and _make_idempotency_key.
 
 from __future__ import annotations
 
+import contextlib
 import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 from fastapi import HTTPException
+from sqlalchemy import func, select, update
 
 import app.services.chat.command_service as cs_module
+from app.core.chat_notification_keys import (
+    CHAT_MESSAGE_NOTIFICATION_TYPE,
+    CHAT_REPLY_NOTIFICATION_TYPE,
+    chat_message_dedupe_key,
+    chat_notification_url,
+    chat_reply_dedupe_key,
+)
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
+from app.core.events import AttachmentCleanupRequested
 from app.core.localization import translate
+from app.models import Notification, User
+from app.models.chat import Attachment, Chat, Message, chat_participants
+from app.models.domain_events import StoredEvent
 from app.repositories.chat_repository import LockedChatMembership
+from app.repositories.unit_of_work import uow_from_session
 from app.services.chat.command_service import (
     ChatMaintenanceService,
     ChatMessageDispatcher,
@@ -42,6 +57,7 @@ def _mock_uow():
     uow.chats.seed_read_receipt = AsyncMock()
     uow.chats.set_group_owner = AsyncMock(return_value=1)
     uow.chats.delete_message_notifications = AsyncMock(return_value=0)
+    uow.chats.delete_chat_notifications_for_user = AsyncMock(return_value=0)
     uow.chats.select_group_heir = AsyncMock(return_value=None)
     # Whoever stays behind a leaving member can still sign in.
     uow.chats.any_account_not_erased = AsyncMock(return_value=True)
@@ -78,12 +94,6 @@ def _mock_attachment_service():
         }
     )
     svc.cleanup_files = AsyncMock()
-    return svc
-
-
-def _mock_notification_service():
-    svc = MagicMock()
-    svc.notify_new_message = AsyncMock()
     return svc
 
 
@@ -195,9 +205,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=None)
         chat_id = uuid.uuid4()
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         user = _mock_user()
 
         with pytest.raises(HTTPException) as exc_info:
@@ -218,9 +226,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=False)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         user = _mock_user()
 
         with pytest.raises(Exception):  # noqa: B017  # noqa: B017
@@ -234,9 +240,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with pytest.raises(HTTPException) as refusal:
             await dispatcher.send_message(chat.id, user, "   ", [], "ru")
@@ -258,9 +262,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with pytest.raises(HTTPException) as refusal:
             await dispatcher.send_message(chat.id, user, "A" * 200, [], "ru")
@@ -282,9 +284,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         files = [MagicMock() for _ in range(5)]
 
@@ -301,9 +301,7 @@ class TestSendMessageValidation:
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
         attachments = _mock_attachment_service()
-        dispatcher = ChatMessageDispatcher(
-            uow, attachments, _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, attachments)
         upload = MagicMock()
         upload.filename = "f" * 256
 
@@ -331,9 +329,7 @@ class TestSendMessageValidation:
         chat = _mock_chat(user.id)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         upload = MagicMock()
         upload.filename = "f" * 255
         upload.size = 0
@@ -358,9 +354,7 @@ class TestSendMessageValidation:
         chat = _mock_chat(user.id)
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.check_participant = AsyncMock(return_value=True)
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
         upload = MagicMock()
         upload.filename = None
         upload.size = 0
@@ -423,9 +417,7 @@ class TestSendMessageSuccess:
 
         uow.chats.get_last_messages = AsyncMock(side_effect=_get_last)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with patch(
             "app.services.chat.command_service.presence_service.is_online",
@@ -474,9 +466,7 @@ class TestSendMessageSuccess:
         cached_msg.replied_to = None  # Avoid truthy auto-mock in from_message
         uow.chats.get_message_by_id = AsyncMock(return_value=cached_msg)
 
-        dispatcher = ChatMessageDispatcher(
-            uow, _mock_attachment_service(), _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, _mock_attachment_service())
 
         with (
             patch(
@@ -550,9 +540,7 @@ class TestSendMessageSuccess:
         mock_file.size = 1024
         attachment_svc = _mock_attachment_service()
 
-        dispatcher = ChatMessageDispatcher(
-            uow, attachment_svc, _mock_notification_service()
-        )
+        dispatcher = ChatMessageDispatcher(uow, attachment_svc)
 
         with patch(
             "app.services.chat.command_service.presence_service.is_online",
@@ -908,19 +896,9 @@ class TestDeleteChat:
 
         svc = ChatMaintenanceService(uow, attachment_svc)
 
-        with (
-            patch(
-                "app.services.chat.command_service.invalidate_chat_participants_cache",
-                new_callable=AsyncMock,
-            ),
-            patch(
-                "app.services.chat.command_service.invalidate_presence_audience_cache",
-                new_callable=AsyncMock,
-            ),
-            patch(
-                "app.services.ws_hub_client.invalidate_ws_hub_cache",
-                new_callable=AsyncMock,
-            ),
+        with patch(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache",
+            new_callable=AsyncMock,
         ):
             result = await svc.delete_chat(chat.id, admin, "en")
 
@@ -974,19 +952,9 @@ class TestDeleteChat:
 
         svc = ChatMaintenanceService(uow, attachment_svc)
 
-        with (
-            patch(
-                "app.services.chat.command_service.invalidate_chat_participants_cache",
-                new_callable=AsyncMock,
-            ),
-            patch(
-                "app.services.chat.command_service.invalidate_presence_audience_cache",
-                new_callable=AsyncMock,
-            ),
-            patch(
-                "app.services.ws_hub_client.invalidate_ws_hub_cache",
-                new_callable=AsyncMock,
-            ),
+        with patch(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache",
+            new_callable=AsyncMock,
         ):
             result = await svc.delete_chat(chat.id, admin, "en")
 
@@ -1083,24 +1051,10 @@ class TestDeleteChat:
 # ---------------------------------------------------------------------------
 
 
-_CACHE_MOD = "app.services.chat.command_service"
-
-
 def _patch_member_caches():
-    return (
-        patch(
-            f"{_CACHE_MOD}.invalidate_chat_participants_cache", new_callable=AsyncMock
-        ),
-        patch(
-            f"{_CACHE_MOD}.invalidate_presence_audience_cache", new_callable=AsyncMock
-        ),
-        patch(
-            "app.services.ws_hub_client.invalidate_ws_hub_cache",
-            new_callable=AsyncMock,
-        ),
-        patch(
-            f"{_CACHE_MOD}.invalidate_participant_caches_strict", new_callable=AsyncMock
-        ),
+    return patch(
+        "app.services.ws_hub_client.invalidate_ws_hub_cache",
+        new_callable=AsyncMock,
     )
 
 
@@ -1113,12 +1067,11 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=True)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.add_participant(chat.id, owner, uuid.uuid4(), "en")
 
         uow.chats.add_participant.assert_awaited_once()
@@ -1133,13 +1086,12 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=True)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
         before = datetime.now(UTC)
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.add_participant(chat.id, owner, newcomer, "en")
 
         uow.chats.seed_read_receipt.assert_awaited_once()
@@ -1155,15 +1107,236 @@ class TestGroupMemberManagement:
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.get_user = AsyncMock(return_value=_mock_user())
+        uow.chats.get_user_not_erased = AsyncMock(return_value=_mock_user())
         uow.chats.add_participant = AsyncMock(return_value=False)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.add_participant(chat.id, owner, uuid.uuid4(), "en")
 
         uow.chats.seed_read_receipt.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_add_participant_invalidates_ws_hub_cache_after_commit(self):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        operations: list[str] = []
+        uow.commit.side_effect = lambda: operations.append("commit")
+        invalidate_ws = AsyncMock(
+            side_effect=lambda *_args, **_kwargs: operations.append("ws-hub")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with patch(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache",
+            new=invalidate_ws,
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id),
+            str(chat.id),
+            evict_room=False,
+            raise_on_failure=True,
+        )
+        assert operations == ["commit", "ws-hub"]
+
+    @pytest.mark.asyncio
+    async def test_add_participant_duplicate_does_not_invalidate_ws_hub_cache(self):
+        owner = _mock_user()
+        existing = _mock_user()
+        chat = _mock_chat(owner.id, existing.id, chat_type="group", created_by=owner.id)
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=existing)
+        uow.chats.add_participant = AsyncMock(return_value=False)
+        invalidate_ws = AsyncMock()
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with patch(
+            "app.services.ws_hub_client.invalidate_ws_hub_cache",
+            new=invalidate_ws,
+        ):
+            await svc.add_participant(chat.id, owner, existing.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_add_participant_succeeds_and_logs_when_ws_hub_invalidation_fails(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(side_effect=ConnectionError("ws-hub unavailable"))
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id), str(chat.id), evict_room=False, raise_on_failure=True
+        )
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_defers_hub_invalidation_when_jetstream_unavailable(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(
+            side_effect=RuntimeError("NATS JetStream not available")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_logs_failure_with_real_invalidate_helper(self):
+        from app.core.config import settings
+        from app.services import ws_hub_client
+
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+        broker_stub = MagicMock(
+            publish=AsyncMock(side_effect=ConnectionError("broker down"))
+        )
+
+        with (
+            patch.object(settings, "ws_hub_internal_secret", uuid.uuid4().hex),
+            patch("app.core.nats_broker.broker", broker_stub),
+        ):
+            real_client = ws_hub_client.WsHubClient()
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch.object(ws_hub_client, "_get_client", return_value=real_client),
+            patch.object(ws_hub_client.asyncio, "sleep", new=AsyncMock()),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_succeeds_and_logs_on_nats_api_error(self):
+        from nats.js.errors import APIError
+
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(
+            side_effect=APIError(code=503, err_code=10008, description="boom")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id), str(chat.id), evict_room=False, raise_on_failure=True
+        )
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_reraises_unexpected_hub_invalidation_runtime_error(
+        self,
+    ):
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(side_effect=RuntimeError("boom"))
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+            pytest.raises(RuntimeError, match="boom"),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        assert events == []
 
     @pytest.mark.asyncio
     async def test_add_participant_non_participant_forbidden(self):
@@ -1202,10 +1375,10 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, member, member.id, "en")
 
         uow.chats.remove_participant.assert_awaited_once()
@@ -1224,37 +1397,67 @@ class TestGroupMemberManagement:
         uow.chats.select_group_heir = AsyncMock(return_value=heir)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
-        # The heir is chosen after the owner's row is gone, excluding the owner.
+        # The heir is chosen under the lock, excluding the leaving owner.
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
         uow.chats.set_group_owner.assert_awaited_once_with(chat.id, heir)
         uow.commit.assert_awaited_once()
         calls = [call[0] for call in uow.chats.mock_calls]
-        assert calls.index("remove_participant") < calls.index("select_group_heir")
-        assert calls.index("select_group_heir") < calls.index("set_group_owner")
+        assert calls.index("select_group_heir") < calls.index("remove_participant")
+        assert calls.index("remove_participant") < calls.index("set_group_owner")
 
     @pytest.mark.asyncio
-    async def test_an_owner_still_leaves_when_no_heir_is_found(self):
-        # The roster is locked, so a remaining member normally guarantees an
-        # heir. Without one no owner is written and the removal still commits.
+    async def test_owner_leaving_selects_heir_without_any_account_not_erased(
+        self,
+    ) -> None:
+        owner = _mock_user()
+        heir = uuid.uuid4()
+        chat = _mock_chat(
+            owner.id, heir, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_messages = AsyncMock(return_value=([], False, None))
+        uow.chats.delete_chat = AsyncMock()
+        uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=heir)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with _patch_member_caches():
+            await svc.remove_participant(chat.id, owner, owner.id, "en")
+
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.set_group_owner.assert_awaited_once_with(chat.id, heir)
+        uow.chats.delete_chat.assert_not_awaited()
+        uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_owner_leaving_deletes_group_when_select_group_heir_returns_none(
+        self,
+    ) -> None:
         owner = _mock_user()
         chat = _mock_chat(
             owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
         )
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_messages = AsyncMock(return_value=([], False, None))
+        uow.chats.delete_chat = AsyncMock()
         uow.chats.remove_participant = AsyncMock(return_value=1)
         uow.chats.select_group_heir = AsyncMock(return_value=None)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.delete_chat.assert_awaited_once_with(chat.id)
+        uow.chats.remove_participant.assert_not_awaited()
         uow.chats.set_group_owner.assert_not_awaited()
         uow.commit.assert_awaited_once()
 
@@ -1266,14 +1469,18 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, member, member.id, "en")
             await svc.remove_participant(chat.id, owner, member.id, "en")
 
-        uow.chats.select_group_heir.assert_not_awaited()
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        assert uow.chats.select_group_heir.await_args_list == [
+            call(chat.id, member.id),
+            call(chat.id, member.id),
+        ]
         uow.chats.set_group_owner.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1286,11 +1493,11 @@ class TestGroupMemberManagement:
         uow.chats.delete_chat = AsyncMock()
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
         # Nobody else is in the group: it goes, so there is nothing to inherit.
+        uow.chats.any_account_not_erased.assert_not_awaited()
         uow.chats.delete_chat.assert_awaited_once_with(chat.id)
         uow.chats.select_group_heir.assert_not_awaited()
         uow.chats.set_group_owner.assert_not_awaited()
@@ -1298,19 +1505,20 @@ class TestGroupMemberManagement:
     @pytest.mark.asyncio
     async def test_leaving_when_already_gone_does_not_reassign_the_group(self):
         owner = _mock_user()
-        chat = _mock_chat(
-            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
-        )
+        other_id = uuid.uuid4()
+        chat = _mock_chat(owner.id, other_id, chat_type="group", created_by=owner.id)
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=0)
+        uow.chats.select_group_heir = AsyncMock(return_value=other_id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, owner.id, "en")
 
-        uow.chats.select_group_heir.assert_not_awaited()
+        uow.chats.any_account_not_erased.assert_not_awaited()
+        uow.chats.select_group_heir.assert_awaited_once_with(chat.id, owner.id)
+        uow.chats.remove_participant.assert_awaited_once_with(chat.id, owner.id)
         uow.chats.set_group_owner.assert_not_awaited()
 
     @pytest.mark.asyncio
@@ -1325,12 +1533,10 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         operations = []
         uow.chats.add.side_effect = lambda item: operations.append(("add", item))
         uow.commit.side_effect = lambda: operations.append(("commit", None))
-        invalidate_caches = AsyncMock(
-            side_effect=lambda *args: operations.append(("cache", args))
-        )
 
         def record_immediate_eviction(*args, **kwargs):
             operations.append(("ws-hub", args, kwargs))
@@ -1341,10 +1547,6 @@ class TestGroupMemberManagement:
 
         with (
             captured_log_events(cs_module) as events,
-            patch(
-                "app.services.chat.command_service.invalidate_participant_caches_strict",
-                new=invalidate_caches,
-            ),
             patch(
                 "app.services.ws_hub_client.invalidate_ws_hub_cache",
                 new=invalidate_ws,
@@ -1359,9 +1561,7 @@ class TestGroupMemberManagement:
 
         assert [operation[0] for operation in operations] == [
             "add",
-            "add",
             "commit",
-            "cache",
             "ws-hub",
         ]
         stored_event = operations[0][1]
@@ -1372,12 +1572,6 @@ class TestGroupMemberManagement:
         assert stored_event.payload == {
             "chat_id": str(chat.id),
             "user_id": str(member.id),
-        }
-        cache_event = operations[1][1]
-        assert cache_event.event_type == "chat.participant_cache_invalidation"
-        assert set(cache_event.payload["participant_ids"]) == {
-            str(owner.id),
-            str(member.id),
         }
         assert operations[-1][1:] == (
             (str(member.id), str(chat.id)),
@@ -1418,40 +1612,6 @@ class TestGroupMemberManagement:
         ]
 
     @pytest.mark.asyncio
-    async def test_remove_participant_attempts_eviction_when_cache_invalidation_fails(
-        self,
-    ):
-        owner = _mock_user()
-        member = _mock_user()
-        chat = _mock_chat(owner.id, member.id, chat_type="group", created_by=owner.id)
-        uow = _mock_uow()
-        uow.chats.get_by_id = AsyncMock(return_value=chat)
-        uow.chats.remove_participant = AsyncMock(return_value=1)
-        invalidate_caches = AsyncMock(side_effect=ConnectionError("cache unavailable"))
-        invalidate_ws = AsyncMock()
-        svc = ChatMaintenanceService(uow, _mock_attachment_service())
-
-        with (
-            patch(
-                "app.services.chat.command_service.invalidate_participant_caches_strict",
-                new=invalidate_caches,
-            ),
-            patch(
-                "app.services.ws_hub_client.invalidate_ws_hub_cache",
-                new=invalidate_ws,
-            ),
-        ):
-            await svc.remove_participant(chat.id, owner, member.id, "en")
-
-        invalidate_caches.assert_awaited_once()
-        invalidate_ws.assert_awaited_once_with(
-            str(member.id),
-            str(chat.id),
-            evict_room=True,
-            event_id=str(uow.chats.add.call_args_list[0].args[0].id),
-        )
-
-    @pytest.mark.asyncio
     async def test_remove_other_by_non_owner_forbidden(self):
         owner = _mock_user()
         member1 = _mock_user()
@@ -1477,10 +1637,10 @@ class TestGroupMemberManagement:
         uow = _mock_uow()
         uow.chats.get_by_id = AsyncMock(return_value=chat)
         uow.chats.remove_participant = AsyncMock(return_value=1)
+        uow.chats.select_group_heir = AsyncMock(return_value=owner.id)
         svc = ChatMaintenanceService(uow, _mock_attachment_service())
 
-        p1, p2, p3, p4 = _patch_member_caches()
-        with p1, p2, p3, p4:
+        with _patch_member_caches():
             await svc.remove_participant(chat.id, owner, member_id, "en")
 
         uow.chats.remove_participant.assert_awaited_once()
@@ -1501,6 +1661,148 @@ class TestGroupMemberManagement:
 
         uow.chats.rename_chat.assert_awaited_once_with(chat.id, "Renamed Group")
         uow.commit.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_remove_participant_deletes_removed_members_chat_notifications(
+        self, db_session, user_factory
+    ):
+        owner = await user_factory()
+        kept = await user_factory()
+        removed = await user_factory()
+        chat = Chat(
+            chat_type="group",
+            name="Team",
+            created_by=owner.id,
+            participants=[owner, kept, removed],
+        )
+        other_chat = Chat(
+            chat_type="group",
+            name="Other",
+            created_by=owner.id,
+            participants=[owner, removed],
+        )
+        db_session.add_all([chat, other_chat])
+        await db_session.commit()
+
+        here = chat_notification_url(chat.id)
+        elsewhere = chat_notification_url(other_chat.id)
+
+        def entry(user_id, kind, url, dedupe_key):
+            return Notification(
+                user_id=user_id,
+                title="Alice",
+                body="preview",
+                type=kind,
+                url=url,
+                dedupe_key=dedupe_key,
+            )
+
+        doomed = [
+            entry(
+                removed.id,
+                CHAT_MESSAGE_NOTIFICATION_TYPE,
+                here,
+                chat_message_dedupe_key(uuid.uuid4()),
+            ),
+            entry(
+                removed.id,
+                CHAT_REPLY_NOTIFICATION_TYPE,
+                here,
+                chat_reply_dedupe_key(uuid.uuid4()),
+            ),
+        ]
+        untouched = [
+            entry(
+                kept.id,
+                CHAT_MESSAGE_NOTIFICATION_TYPE,
+                here,
+                chat_message_dedupe_key(uuid.uuid4()),
+            ),
+            entry(
+                kept.id,
+                CHAT_REPLY_NOTIFICATION_TYPE,
+                here,
+                chat_reply_dedupe_key(uuid.uuid4()),
+            ),
+            entry(removed.id, "news", here, "news:1"),
+            entry(
+                removed.id,
+                CHAT_MESSAGE_NOTIFICATION_TYPE,
+                elsewhere,
+                chat_message_dedupe_key(uuid.uuid4()),
+            ),
+        ]
+        db_session.add_all([*doomed, *untouched])
+        await db_session.commit()
+        untouched_ids = {item.id for item in untouched}
+
+        svc = ChatMaintenanceService(
+            uow_from_session(db_session), _mock_attachment_service()
+        )
+        with _patch_member_caches():
+            await svc.remove_participant(chat.id, owner, removed.id, "en")
+
+        remaining = set(
+            (await db_session.execute(select(Notification.id))).scalars().all()
+        )
+        assert remaining == untouched_ids
+        assert (
+            await db_session.scalar(
+                select(func.count())
+                .select_from(chat_participants)
+                .where(
+                    chat_participants.c.chat_id == chat.id,
+                    chat_participants.c.user_id == removed.id,
+                )
+            )
+            == 0
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("account_state", "added"), [("deactivated", True), ("erased", False)]
+    )
+    async def test_add_participant_refuses_only_an_erased_account(
+        self, db_session, user_factory, account_state, added
+    ):
+        owner = await user_factory()
+        member = await user_factory()
+        target = await user_factory()
+        chat = Chat(
+            chat_type="group",
+            name="Team",
+            created_by=owner.id,
+            participants=[owner, member],
+        )
+        db_session.add(chat)
+        values: dict[str, object] = {"is_active": False}
+        if account_state == "erased":
+            values["hashed_password"] = ANONYMIZED_USER_CREDENTIAL
+        await db_session.execute(
+            update(User).where(User.id == target.id).values(**values)
+        )
+        await db_session.commit()
+        await db_session.refresh(owner)
+        chat_id = chat.id
+        target_id = target.id
+
+        svc = ChatMaintenanceService(
+            uow_from_session(db_session), _mock_attachment_service()
+        )
+        refusal = contextlib.nullcontext() if added else pytest.raises(HTTPException)
+        with _patch_member_caches(), refusal as exc:
+            await svc.add_participant(chat_id, owner, target_id, "en")
+
+        if not added:
+            assert exc.value.status_code == 404
+        assert await db_session.scalar(
+            select(func.count())
+            .select_from(chat_participants)
+            .where(
+                chat_participants.c.chat_id == chat_id,
+                chat_participants.c.user_id == target_id,
+            )
+        ) == int(added)
 
 
 # ---------------------------------------------------------------------------
@@ -1689,17 +1991,7 @@ async def test_admin_maintenance_reads_as_a_current_participant(
     uow, user, chat, service = _maintenance_setup(member=member, role=role)
     expected_reader = user.id if member else chat.participants[0].id
 
-    with (
-        patch(
-            "app.services.chat.command_service.invalidate_chat_participants_cache",
-            AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.command_service.invalidate_presence_audience_cache",
-            AsyncMock(),
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()):
         await _invoke_maintenance(service, operation, chat.id, uuid.uuid4(), user)
 
     assert uow.chats.get_messages.await_args.kwargs["user_id"] == expected_reader
@@ -1805,7 +2097,7 @@ async def test_membership_changes_need_a_member_of_an_existing_group(
 
 async def test_an_unknown_person_cannot_be_added() -> None:
     uow, user, chat, service = _maintenance_setup()
-    uow.chats.get_user = AsyncMock(return_value=None)
+    uow.chats.get_user_not_erased = AsyncMock(return_value=None)
 
     await _assert_refused(
         service.add_participant(chat.id, user, uuid.uuid4(), "ru"),
@@ -1848,19 +2140,9 @@ async def test_deleting_a_chat_counts_every_page_and_tells_every_member() -> Non
             (page("https://f.test/c"), False, None),
         ]
     )
-    participants_cache, hub = AsyncMock(), AsyncMock()
+    hub = AsyncMock()
 
-    with (
-        patch(
-            "app.services.chat.command_service.invalidate_chat_participants_cache",
-            participants_cache,
-        ),
-        patch(
-            "app.services.chat.command_service.invalidate_presence_audience_cache",
-            new_callable=AsyncMock,
-        ),
-        patch("app.services.ws_hub_client.invalidate_ws_hub_cache", hub),
-    ):
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", hub):
         result = await service.delete_chat(chat.id, admin, "en")
 
     assert (result.deleted_messages, result.deleted_attachments) == (3, 3)
@@ -1882,7 +2164,174 @@ async def test_deleting_a_chat_counts_every_page_and_tells_every_member() -> Non
         if event not in deletions
         for url in event.payload["attachment_urls"]
     ) == ["https://f.test/a", "https://f.test/b", "https://f.test/c"]
-    participants_cache.assert_awaited_once_with(chat.id)
     assert [item.args for item in hub.await_args_list] == [
         (str(member), str(chat.id)) for member in roster
+    ]
+
+
+class TestSoftDeleteMessageAttachments:
+    @pytest.mark.asyncio
+    async def test_soft_delete_message_deletes_attachments_and_stages_cleanup_event(
+        self, db_session, user_factory
+    ):
+        author = await user_factory()
+        peer = await user_factory()
+        chat = Chat(chat_type="dm", participants=[author, peer])
+        db_session.add(chat)
+        await db_session.flush()
+
+        message = Message(
+            chat_id=chat.id,
+            sender_id=author.id,
+            content="see attached",
+        )
+        db_session.add(message)
+        await db_session.flush()
+
+        attachment_url = f"https://objects.example/chat_uploads/chat_{chat.id}/file.pdf"
+        db_session.add(
+            Attachment(
+                message_id=message.id,
+                url=attachment_url,
+                file_type="file",
+                filename="file.pdf",
+                size=128,
+            )
+        )
+        await db_session.commit()
+
+        svc = ChatMaintenanceService(
+            uow_from_session(db_session), _mock_attachment_service()
+        )
+        await svc.soft_delete_message(chat.id, message.id, author, "en")
+
+        remaining_attachments = list(
+            (
+                await db_session.execute(
+                    select(Attachment).where(Attachment.message_id == message.id)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        cleanup_events = list(
+            (
+                await db_session.execute(
+                    select(StoredEvent).where(
+                        StoredEvent.event_type == AttachmentCleanupRequested.EVENT_TYPE
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        stored_message = await db_session.get(Message, message.id)
+
+        assert stored_message is not None
+        assert stored_message.deleted_at is not None
+        assert stored_message.content == ""
+        assert remaining_attachments == []
+        assert len(cleanup_events) == 1
+        assert cleanup_events[0].payload["attachment_urls"] == [attachment_url]
+        assert cleanup_events[0].payload["chat_id"] == str(chat.id)
+
+    @pytest.mark.asyncio
+    async def test_repeat_soft_delete_raises_not_found_without_duplicate_event(
+        self, db_session, user_factory
+    ) -> None:
+        author = await user_factory()
+        peer = await user_factory()
+        chat = Chat(chat_type="dm", participants=[author, peer])
+        db_session.add(chat)
+        await db_session.flush()
+
+        message = Message(
+            chat_id=chat.id,
+            sender_id=author.id,
+            content="see attached",
+        )
+        db_session.add(message)
+        await db_session.flush()
+
+        attachment_url = f"https://objects.example/chat_uploads/chat_{chat.id}/file.pdf"
+        db_session.add(
+            Attachment(
+                message_id=message.id,
+                url=attachment_url,
+                file_type="file",
+                filename="file.pdf",
+                size=128,
+            )
+        )
+        await db_session.commit()
+        chat_id = chat.id
+        message_id = message.id
+
+        svc = ChatMaintenanceService(
+            uow_from_session(db_session), _mock_attachment_service()
+        )
+        await svc.soft_delete_message(chat_id, message_id, author, "ru")
+
+        with pytest.raises(HTTPException) as exc_info:
+            await svc.soft_delete_message(chat_id, message_id, author, "ru")
+
+        assert (exc_info.value.status_code, exc_info.value.detail) == _MESSAGE_NOT_FOUND
+        cleanup_events = list(
+            (
+                await db_session.execute(
+                    select(StoredEvent).where(
+                        StoredEvent.event_type == AttachmentCleanupRequested.EVENT_TYPE
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(cleanup_events) == 1
+
+    @pytest.mark.asyncio
+    async def test_soft_delete_rolls_back_when_attachment_delete_fails(self) -> None:
+        uow, user, chat, service = _maintenance_setup()
+        message_id = uuid.uuid4()
+        uow.chats.delete_message_attachments = AsyncMock(
+            side_effect=RuntimeError("attachment delete failed")
+        )
+
+        with pytest.raises(RuntimeError, match="attachment delete failed"):
+            await service.soft_delete_message(chat.id, message_id, user, "en")
+
+        uow.rollback.assert_awaited_once()
+        uow.commit.assert_not_awaited()
+
+    @pytest.mark.asyncio
+    async def test_soft_delete_logs_rollback_failure_and_preserves_error(
+        self,
+    ) -> None:
+        uow, user, chat, service = _maintenance_setup()
+        message_id = uuid.uuid4()
+        uow.chats.delete_message_attachments = AsyncMock(
+            side_effect=OSError("delete lost")
+        )
+        uow.rollback = AsyncMock(side_effect=OSError("rollback lost"))
+
+        with (
+            patch("app.services.chat.command_service.logger") as log,
+            pytest.raises(OSError, match="delete lost"),
+        ):
+            await service.soft_delete_message(chat.id, message_id, user, "en")
+
+        log.warning.assert_called_once_with("chat_soft_delete_rollback_failed")
+
+
+@pytest.mark.asyncio
+async def test_delete_chat_requests_room_eviction_from_ws_hub() -> None:
+    _, admin, chat, service = _maintenance_setup(role="admin")
+    roster = [admin.id, chat.participants[1].id]
+    hub = AsyncMock()
+
+    with patch("app.services.ws_hub_client.invalidate_ws_hub_cache", hub):
+        await service.delete_chat(chat.id, admin, "en")
+
+    assert hub.await_args_list == [
+        call(str(member), str(chat.id), evict_room=True) for member in roster
     ]

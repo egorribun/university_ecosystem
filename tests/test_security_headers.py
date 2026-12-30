@@ -117,24 +117,13 @@ async def test_security_headers_production_mode(monkeypatch):
                 continue
         return False
 
-    assert check_csp_host("fcm.googleapis.com")
-    assert check_csp_host("fcmregistrations.googleapis.com")
-
-    # Check for wildcard domain properly
-    wildcard_found = False
-    for token in csp_tokens:
-        if token == "https://*.push.services.mozilla.com":
-            wildcard_found = True
-            break
-        try:
-            # Also check if it's the exact host if wildcard wasn't literal
-            parsed = urllib.parse.urlparse(token)
-            if parsed.hostname == "push.services.mozilla.com":
-                wildcard_found = True
-                break
-        except ValueError:
-            pass
-    assert wildcard_found
+    assert check_csp_host("api.open-meteo.com")
+    assert check_csp_host("tiles.openfreemap.org")
+    assert not check_csp_host("fcm.googleapis.com")
+    assert not check_csp_host("fcmregistrations.googleapis.com")
+    assert "https://*.push.services.mozilla.com" not in csp_tokens
+    assert "https://updates.push.services.mozilla.com" not in csp_tokens
+    assert "https://*.push.apple.com" not in csp_tokens
 
     # In production (report_only=False) both enforcing CSP and a
     # shadow Content-Security-Policy-Report-Only header are emitted. The CSPRO
@@ -145,7 +134,7 @@ async def test_security_headers_production_mode(monkeypatch):
 
     trusted_types = directives.get("trusted-types", [])
     assert "app" in trusted_types
-    assert "dompurify-news" in trusted_types
+    assert "dompurify-news" not in trusted_types
     assert "goog#html" in trusted_types
     assert "'allow-duplicates'" in trusted_types
 
@@ -199,7 +188,7 @@ async def test_security_headers_development_report_only(monkeypatch):
 
     trusted_types = directives.get("trusted-types", [])
     assert "app" in trusted_types
-    assert "dompurify-news" in trusted_types
+    assert "dompurify-news" not in trusted_types
     assert "goog#html" in trusted_types
     assert "'allow-duplicates'" in trusted_types
 

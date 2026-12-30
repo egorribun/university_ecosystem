@@ -8,7 +8,6 @@ import { LoginCredentialForm } from "./LoginCredentialForm"
 
 const translation = vi.hoisted(() => {
   const t = vi.fn((key: string, options?: Record<string, unknown>) => {
-    if (key === "auth:actions.holdReveal") return undefined
     if (key === "auth:actions.showPassword") {
       return undefined
     }
@@ -52,7 +51,6 @@ function Harness(): ReactNode {
     submitError: undefined,
     onSubmit: vi.fn(),
     pendingMfa: null,
-    savedEmail: "",
   } as FormStub
   return <LoginCredentialForm form={form} />
 }

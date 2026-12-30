@@ -2,15 +2,24 @@
 
 from __future__ import annotations
 
+from datetime import time
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
 
-from app.core.exceptions.domain import EntityNotFound, PermissionDenied
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
+from app.core.exceptions.domain import (
+    BusinessRuleViolation,
+    EntityNotFound,
+    PermissionDenied,
+)
+from app.models.enums import UserRole
 from app.schemas import schemas
 from app.services.user.profile_service import UserProfileService
+
+_ACTIVE_ACCOUNT_DIGEST = "stored-active-digest"
 
 
 @pytest.fixture
@@ -206,6 +215,77 @@ async def test_admin_update_user_raises_when_orm_user_is_missing(profile_service
 
 
 @pytest.mark.asyncio
+async def test_admin_update_user_rejects_erased_user_group_update(
+    profile_service, monkeypatch
+):
+    target_id = uuid4()
+    db_user = SimpleNamespace(
+        id=target_id,
+        email=f"deleted+{target_id}@deleted.example.com",
+        role=UserRole.STUDENT,
+        group_id=uuid4(),
+        is_active=False,
+        hashed_password=ANONYMIZED_USER_CREDENTIAL,
+        profile=SimpleNamespace(status="deleted"),
+    )
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = SimpleNamespace(id=target_id)
+    data = MagicMock()
+    data.model_dump.return_value = {"group_id": uuid4()}
+    sync_group = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.user.profile_service.sync_group_participant", sync_group
+    )
+
+    with pytest.raises(EntityNotFound):
+        await profile_service.admin_update_user(
+            target_id, data, MagicMock(), SimpleNamespace(role="admin")
+        )
+
+    sync_group.assert_not_awaited()
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.flush.assert_not_awaited()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_admin_update_user_allows_inactive_non_erased_user_with_deleted_status(
+    profile_service, monkeypatch
+) -> None:
+    target_id = uuid4()
+    old_group_id = uuid4()
+    new_group_id = uuid4()
+    db_user = SimpleNamespace(
+        id=target_id,
+        email="member@example.com",
+        role=UserRole.STUDENT,
+        group_id=old_group_id,
+        is_active=False,
+        hashed_password=_ACTIVE_ACCOUNT_DIGEST,
+        profile=SimpleNamespace(status="deleted"),
+    )
+    updated_user = SimpleNamespace(id=target_id, group_id=new_group_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = MagicMock()
+    data.model_dump.return_value = {"group_id": new_group_id}
+    sync_group = AsyncMock()
+    monkeypatch.setattr(
+        "app.services.user.profile_service.sync_group_participant", sync_group
+    )
+
+    result = await profile_service.admin_update_user(
+        target_id, data, MagicMock(), SimpleNamespace(role="admin")
+    )
+
+    assert result is updated_user
+    assert db_user.group_id == new_group_id
+    profile_service.uow.flush.assert_awaited_once()
+    profile_service.uow.commit.assert_awaited_once()
+    sync_group.assert_awaited_once_with(target_id, old_group_id, new_group_id)
+
+
+@pytest.mark.asyncio
 async def test_admin_update_user_denies_non_admin(profile_service):
     with pytest.raises(PermissionDenied):
         await profile_service.admin_update_user(
@@ -267,6 +347,8 @@ async def test_admin_reset_returns_fresh_mfa_dto_and_commits_notification_first(
     db_user = SimpleNamespace(
         id=user_id,
         group_id=None,
+        is_active=True,
+        profile=None,
         mfa_required=True,
         mfa_default_method="totp",
         email_mfa_enabled_at=MagicMock(),
@@ -338,7 +420,7 @@ async def test_admin_reset_commit_failure_rolls_back_retaining_redis_revocation(
     profile_service,
 ) -> None:
     user_id = uuid4()
-    db_user = SimpleNamespace(id=user_id, group_id=None)
+    db_user = SimpleNamespace(id=user_id, group_id=None, is_active=True, profile=None)
     updated_user = SimpleNamespace(id=user_id)
     profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
     profile_service.repo._to_dto.return_value = updated_user
@@ -519,3 +601,166 @@ def test_only_a_clash_on_the_address_counts_as_an_email_conflict(
     )
 
     assert check(error) is email_conflict
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_clearing_dnd_start_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_start=None)
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_clearing_dnd_end_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_end=None)
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_rejects_nested_clearing_dnd_start_while_enabled(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(
+        preferences=schemas.UserPreferencesBase(dnd_start=None)
+    )
+
+    with (
+        patch(
+            "app.services.user.profile_service.attach_pending_email",
+            new=AsyncMock(return_value=updated_user),
+        ),
+        pytest.raises(BusinessRuleViolation) as exc_info,
+    ):
+        await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert exc_info.value.message == "validation.dnd.times_required"
+    assert preferences.dnd_enabled is True
+    assert preferences.dnd_start == time(22, 0)
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_not_called()
+    profile_service.uow.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_update_user_profile_allows_clearing_dnd_start_when_disabling(
+    profile_service,
+) -> None:
+    user_id = uuid4()
+    preferences = SimpleNamespace(
+        dnd_enabled=True,
+        dnd_start=time(22, 0),
+        dnd_end=time(7, 0),
+        timezone="UTC",
+    )
+    db_user = SimpleNamespace(
+        id=user_id,
+        preferences=preferences,
+        profile=None,
+        education_path=None,
+    )
+    updated_user = SimpleNamespace(id=user_id)
+    profile_service.repo.get_orm_for_update_with_relations.return_value = db_user
+    profile_service.repo._to_dto.return_value = updated_user
+    data = schemas.UserProfileUpdate(dnd_enabled=False, dnd_start=None)
+
+    with patch(
+        "app.services.user.profile_service.attach_pending_email",
+        new=AsyncMock(return_value=updated_user),
+    ):
+        result = await profile_service.update_user_profile(
+            SimpleNamespace(id=user_id), data, MagicMock()
+        )
+
+    assert result is updated_user
+    assert preferences.dnd_enabled is False
+    assert preferences.dnd_start is None
+    assert preferences.dnd_end == time(7, 0)
+    profile_service.repo.add.assert_called_once_with(db_user)
+    profile_service.uow.commit.assert_awaited_once()

@@ -1,7 +1,7 @@
 """Tests for response hardening middleware (app/core/middleware/response_hardening.py).
 
-Validates the _ensure_vary_header helper and the http_response_hardening
-middleware function for Cache-Control and CORS Vary header injection, and that
+Validates the _ensure_vary_header helper and the ResponseHardeningMiddleware
+middleware class for Cache-Control and CORS Vary header injection, and that
 the single API version never advertises a deprecation, sunset or successor.
 """
 
@@ -14,8 +14,8 @@ from httpx import ASGITransport, AsyncClient
 from starlette.responses import Response
 
 from app.core.middleware.response_hardening import (
+    ResponseHardeningMiddleware,
     _ensure_vary_header,
-    http_response_hardening,
 )
 
 # ---------------------------------------------------------------------------
@@ -78,7 +78,7 @@ class TestEnsureVaryHeader:
 
 
 # ---------------------------------------------------------------------------
-# http_response_hardening integration tests
+# ResponseHardeningMiddleware integration tests
 # ---------------------------------------------------------------------------
 
 
@@ -95,7 +95,7 @@ def _build_test_app(*, cors_origins: list[str] | None = None) -> FastAPI:
             allow_headers=["*"],
         )
 
-    test_app.middleware("http")(http_response_hardening)
+    test_app.add_middleware(ResponseHardeningMiddleware)
 
     @test_app.get("/static/avatar.png")
     async def static_avatar() -> Response:
@@ -291,3 +291,103 @@ async def test_pure_asgi_response_hardening_streams_and_passes_non_http():
     headers_no_acrh = {k.lower(): v for k, v in emitted_no_acrh[0]["headers"]}
     assert b"Access-Control-Request-Method" in headers_no_acrh[b"vary"]
     assert b"Access-Control-Request-Headers" not in headers_no_acrh[b"vary"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/v1/users",
+        "/api/v1/users/123",
+        "/api/v1/admin",
+        "/api/v1/admin/audit",
+        "/api/v1/push/admin",
+        "/api/v1/push/admin/topics/123",
+        "/api/v1/search",
+        "/api/v1/search/",
+    ],
+)
+async def test_sensitive_routes_default_to_private_no_store(path: str):
+    """User and admin routes default to private, no-store Cache-Control."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send):
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg):
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": path, "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, no-store"
+
+
+@pytest.mark.asyncio
+async def test_sensitive_routes_error_responses_default_to_private_no_store() -> None:
+    """An error answer on a sensitive route stays uncached as well."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 404,
+                "headers": [],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg) -> None:
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": "/api/v1/users/123", "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, no-store"
+
+
+@pytest.mark.asyncio
+async def test_sensitive_route_preserves_explicit_cache_control() -> None:
+    """An explicit Cache-Control header on a sensitive route is not overwritten."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"cache-control", b"private, max-age=60")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg) -> None:
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": "/api/v1/users/me", "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, max-age=60"

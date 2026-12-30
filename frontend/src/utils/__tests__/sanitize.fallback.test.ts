@@ -31,7 +31,9 @@ it("returns a text-only fallback when browser WASM initialization fails", async 
   vi.mocked(initializeWasmSanitizer).mockRejectedValueOnce(
     new Error("CSP blocked WASM compilation")
   )
-  await expect(sanitizeNewsText("<p>safe summary</p>")).resolves.toBe("safe summary")
+  await expect(sanitizeNewsText("List<String> and x <y <p>safe summary</p>")).resolves.toBe(
+    "List<String> and x <y safe summary"
+  )
   expect(strip_html).not.toHaveBeenCalled()
 })
 

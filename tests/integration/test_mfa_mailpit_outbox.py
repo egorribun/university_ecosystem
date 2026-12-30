@@ -15,7 +15,7 @@ from uuid import uuid4
 
 import httpx
 import pytest
-from fastapi import BackgroundTasks, HTTPException, Request, Response
+from fastapi import HTTPException, Request, Response
 from sqlalchemy import select, update
 
 import app.core.config as config
@@ -277,7 +277,6 @@ async def test_email_mfa_handler_outbox_smtp_retry_and_resend(
                         ),
                         Response(),
                         http_request,
-                        BackgroundTasks(),
                         login_service,
                         db,
                     )
@@ -292,7 +291,6 @@ async def test_email_mfa_handler_outbox_smtp_retry_and_resend(
                     ),
                     Response(),
                     http_request,
-                    BackgroundTasks(),
                     login_service,
                     db,
                 )

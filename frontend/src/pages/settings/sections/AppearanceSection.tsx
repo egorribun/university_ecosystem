@@ -17,9 +17,7 @@ import {
   type ThemeMode,
 } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
-
-export function AppearanceSection(_props: SettingsSectionProps) {
+export function AppearanceSection() {
   const { t } = useTranslation(["settings", "common"])
   const { language, setLanguage, available: availableLanguages } = useLanguage()
   const { theme, setTheme, resolvedTheme: resolvedColorScheme } = useTheme()
@@ -50,8 +48,8 @@ export function AppearanceSection(_props: SettingsSectionProps) {
     <div className="flex w-full flex-col gap-5 sm:gap-6">
       <SectionCard component="section">
         <div className="flex flex-col gap-2 mb-4">
-          <SectionTitle variant="subtitle1">{t("settings:appearance.title")}</SectionTitle>
-          <SectionSubtitle variant="body2">{t("settings:appearance.subtitle")}</SectionSubtitle>
+          <SectionTitle>{t("settings:appearance.title")}</SectionTitle>
+          <SectionSubtitle>{t("settings:appearance.subtitle")}</SectionSubtitle>
         </div>
 
         <ul className="flex flex-col gap-3 list-none m-0 p-0">
@@ -62,6 +60,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
             >
               <RadioGroup
                 name="language"
+                aria-label={t("settings:appearance.language.title")}
                 value={language}
                 onChange={handleLanguageChange}
                 className="flex flex-col gap-1.5"
@@ -87,6 +86,7 @@ export function AppearanceSection(_props: SettingsSectionProps) {
             >
               <RadioGroup
                 name="theme"
+                aria-label={t("settings:appearance.theme.title")}
                 value={theme}
                 onChange={handleThemeChange}
                 className="flex flex-col gap-1.5"

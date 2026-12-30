@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   bookmarksKey,
+  chatReplayCheckpointKey,
   clearAccountLocalStorage,
+  clearAccountSessionStorage,
   clearRetiredLocalStorage,
-  eventQrKey,
   eventRegistrationKey,
   eventsListLegacyKey,
   isStaleLessonNoteKey,
@@ -16,6 +17,7 @@ import {
 afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 const seed = (owner: string) => {
@@ -24,7 +26,7 @@ const seed = (owner: string) => {
   localStorage.setItem(newsListKey(owner, "en"), "[]")
   localStorage.setItem(newsListKey(owner, "ru"), "[]")
   localStorage.setItem(eventRegistrationKey("event-1", owner), "1")
-  localStorage.setItem(eventQrKey("event-1", owner), "token")
+  localStorage.setItem(`event:qr:event-1:${owner}`, "token")
 }
 
 const remainingKeys = () =>
@@ -38,8 +40,9 @@ describe("account local storage keys", () => {
     expect(newsListKey("12", "ru")).toBe("news:list:account:12:ru")
     expect(newsListKey("a:b/c", "en")).toBe("news:list:account:a%3Ab%2Fc:en")
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
-    expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
-    expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
+    expect(eventsListLegacyKey("12", "ru", "active")).toBe("events:list:account:12:ru:active")
+    expect(eventsListLegacyKey("a:b/c", "en", "all")).toBe("events:list:account:a%3Ab%2Fc:en:all")
+    expect(pushEducationDismissKey(7)).toBe("ecosystem.push.education.dismissedAt:7")
   })
 })
 
@@ -50,7 +53,7 @@ describe("clearAccountLocalStorage", () => {
     localStorage.setItem("ue:recent-searches", "[]")
     localStorage.setItem("news:bookmarks", "[]")
     localStorage.setItem("spotify:now-playing:last", "{}")
-    localStorage.setItem(eventQrKey("event-1", undefined), "anon-token")
+    localStorage.setItem("event:qr:event-1:anon", "anon-token")
     localStorage.setItem("theme", "dark")
 
     clearAccountLocalStorage(null)
@@ -83,7 +86,7 @@ describe("clearAccountLocalStorage", () => {
         newsListKey("12", "en"),
         newsListKey("12", "ru"),
         eventRegistrationKey("event-1", "12"),
-        eventQrKey("event-1", "12"),
+        "event:qr:event-1:12",
       ].sort()
     )
   })
@@ -204,7 +207,7 @@ describe("clearAccountLocalStorage", () => {
       localStorage.setItem(pushEducationDismissKey("A"), "1700000000000")
       localStorage.setItem(pushEducationDismissKey("B"), "1700000000001")
 
-      clearAccountLocalStorage("B")
+      expect(clearAccountLocalStorage("B")).toBe(true)
 
       expect(localStorage.getItem(pushEducationDismissKey("A"))).toBeNull()
       expect(localStorage.getItem(pushEducationDismissKey("B"))).toBe("1700000000001")
@@ -337,6 +340,7 @@ describe("clearAccountLocalStorage", () => {
       "null",
       "42",
       "{}",
+      JSON.stringify({ perUser: null }),
       JSON.stringify({ perUser: "bad" }),
       JSON.stringify({ perUser: [] }),
     ])("removes malformed push last topics payload %s", (raw) => {
@@ -478,5 +482,47 @@ describe("isStaleLessonNoteKey", () => {
   it("ignores keys that are not lesson notes", () => {
     expect(isStaleLessonNoteKey("reactQuery:v2:A", null)).toBe(false)
     expect(isStaleLessonNoteKey(7, null)).toBe(false)
+  })
+})
+
+describe("clearAccountSessionStorage", () => {
+  it("encodes the owner segment in chatReplayCheckpointKey", () => {
+    expect(chatReplayCheckpointKey("a:b/c")).toBe("university.chat.replay.v2:a%3Ab%2Fc")
+  })
+
+  it("clears all checkpoint keys and returns true when keepOwner is null while leaving unrelated keys intact", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
+    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[]}')
+    sessionStorage.setItem("unrelated-key", "keep")
+
+    expect(clearAccountSessionStorage(null)).toBe(true)
+
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-a"))).toBeNull()
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-b"))).toBeNull()
+    expect(sessionStorage.getItem("unrelated-key")).toBe("keep")
+  })
+
+  it("keeps only keepOwner's key and returns true when stale keys exist, then false when nothing is stale", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[["c1",1,"t1"]]}')
+    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[["c2",2,"t2"]]}')
+    sessionStorage.setItem("unrelated-key", "keep")
+
+    expect(clearAccountSessionStorage("user-b")).toBe(true)
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-a"))).toBeNull()
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-b"))).toBe(
+      '{"entries":[["c2",2,"t2"]]}'
+    )
+    expect(sessionStorage.getItem("unrelated-key")).toBe("keep")
+
+    expect(clearAccountSessionStorage("user-b")).toBe(false)
+  })
+
+  it("returns false without throwing when sessionStorage throws", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
+    vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+
+    expect(clearAccountSessionStorage(null)).toBe(false)
   })
 })

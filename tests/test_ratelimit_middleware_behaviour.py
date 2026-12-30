@@ -603,7 +603,7 @@ async def test_exceeded_response_localizes_problem_sets_reset_and_logs_warning(
     problem = httpx.Response(status_code=status, content=body).json()
     assert problem["title"] == "Лимит запросов исчерпан"
     assert problem["detail"] == "Слишком много запросов"
-    assert problem["instance"] == "http://testserver/api/v1/items"
+    assert problem["instance"] == "/api/v1/items"
     assert logs == [
         {
             "event": "Rate limit exceeded: identifier=%s, path=%s, limit=%d",
@@ -675,3 +675,109 @@ async def test_fallback_limiter_holds_uncounted_requests_without_counting_them(
     assert counted == [200, 200, 429]
     assert after_budget == 429
     assert _fallback_count(reason) == before + 10
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["circuit_open", "redis_unavailable"])
+async def test_fallback_reports_effective_halved_limit_in_headers_and_logs(
+    monkeypatch: pytest.MonkeyPatch,
+    mode: str,
+) -> None:
+    breaker = RedisCircuitBreaker(
+        failure_threshold=1 if mode == "circuit_open" else 10,
+        recovery_timeout=60.0,
+    )
+    if mode == "circuit_open":
+        breaker.record_failure()
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+
+    middleware = RateLimitMiddleware(
+        _ok_app, storage_backend="redis", limit=10, window_seconds=60
+    )
+    if mode == "redis_unavailable":
+        middleware._strategy = _FailingStrategy(OSError("redis down"))
+
+    first_status, first_headers, _b1 = await _call_middleware(middleware, _http_scope())
+    assert first_status == 200
+    assert first_headers[b"x-ratelimit-limit"] == b"5"
+    assert first_headers[b"x-ratelimit-remaining"] == b"4"
+
+    for _ in range(4):
+        status, headers, _body = await _call_middleware(middleware, _http_scope())
+        assert status == 200
+        assert headers[b"x-ratelimit-limit"] == b"5"
+
+    with captured_log_events(middleware_module) as logs:
+        limited_status, limited_headers, _b6 = await _call_middleware(
+            middleware, _http_scope()
+        )
+
+    assert limited_status == 429
+    assert limited_headers[b"x-ratelimit-limit"] == b"5"
+    assert limited_headers[b"x-ratelimit-remaining"] == b"0"
+
+    exceeded_warnings = [
+        entry
+        for entry in logs
+        if entry.get("log_level") == "warning"
+        and entry.get("event")
+        == "Rate limit exceeded: identifier=%s, path=%s, limit=%d"
+    ]
+    assert len(exceeded_warnings) == 1
+    assert exceeded_warnings[0]["positional_args"][-1] == 5
+
+
+class _BudgetStrategy:
+    def __init__(self, budget: int) -> None:
+        self._budget = budget
+        self._counts: dict[str, int] = {}
+        self.calls: list[tuple[str, int, int, bool]] = []
+
+    async def check(
+        self,
+        key: str,
+        limit: int,
+        window_seconds: int,
+        *,
+        record: bool = True,
+    ) -> RateLimitInfo:
+        self.calls.append((key, limit, window_seconds, record))
+        used = self._counts.get(key, 0)
+        if used >= self._budget:
+            return RateLimitInfo(allowed=False, remaining=0, retry_after=window_seconds)
+        if record:
+            used += 1
+            self._counts[key] = used
+        return RateLimitInfo(
+            allowed=True,
+            remaining=max(self._budget - used, 0),
+            retry_after=0,
+        )
+
+
+@pytest.mark.asyncio
+async def test_redis_healthy_path_peeks_uncounted_requests_without_consuming_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    breaker = RedisCircuitBreaker(failure_threshold=5, recovery_timeout=60.0)
+    monkeypatch.setattr(middleware_module, "get_circuit_breaker", lambda: breaker)
+    strategy = _BudgetStrategy(budget=2)
+    middleware = RateLimitMiddleware(
+        _ok_app,
+        storage_backend="redis",
+        limit=2,
+        window_seconds=60,
+        endpoint_limits=(EndpointRateLimit("/", 2, 60),),
+        uncounted=_is_lookup,
+    )
+    middleware._strategy = strategy
+
+    statuses = [
+        (await _call_middleware(middleware, _http_scope(path="/lookup")))[0]
+        for _ in range(5)
+    ]
+
+    assert statuses == [200] * 5
+    assert len(strategy.calls) == 5
+    assert all(record is False for _, _, _, record in strategy.calls)
+    assert breaker.state is CircuitState.CLOSED

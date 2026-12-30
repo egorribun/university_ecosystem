@@ -126,6 +126,17 @@ def test_proxy_trust_reaches_the_gateway_and_hub_in_both_stacks(
         )
 
 
+def test_allowed_origins_match_between_gateway_and_ws_hub_in_both_stacks(
+    renders: dict[str, dict[str, Any]],
+) -> None:
+    for name in ("three", "four"):
+        model = renders[name]
+        gateway_origins = _service(model, "gateway")["environment"]["ALLOWED_ORIGINS"]
+        ws_hub_origins = _service(model, "ws-hub")["environment"]["ALLOWED_ORIGINS"]
+        assert gateway_origins == ws_hub_origins, name
+        assert "localhost" not in gateway_origins, name
+
+
 @pytest.mark.parametrize(
     "missing", ["GATEWAY_TRUSTED_PROXIES", "WS_HUB_TRUSTED_PROXIES"]
 )
@@ -155,7 +166,6 @@ def test_the_environment_difference_from_the_three_file_stack_is_exactly_the_tls
             "dropped": {
                 "INTERNAL_HMAC_SECRET",
                 "FILE_PROCESSING_CAPABILITY_SECRET",
-                "OTEL_EXPORTER_OTLP_INSECURE",
             },
             "added": {
                 "GRPC_CA_FILE",
@@ -512,6 +522,10 @@ def test_observability_and_backup_alerts_overlays_keep_production_tempo_on_tls(
     backend = _service(model, "backend")["environment"]
     assert backend["OTEL_EXPORTER_OTLP_ENDPOINT"] == "https://tempo:4317"
     assert backend["OTEL_EXPORTER_OTLP_CERTIFICATE"] == CA_SECRET
+    assert (
+        _service(model, "ws-hub")["environment"]["WS_HUB_METRICS_ADDR"]
+        == "ws-hub-metrics:9108"
+    )
 
 
 def test_base_with_observability_overlay_keeps_plaintext_tempo_ports_and_digest(
@@ -804,26 +818,87 @@ def test_the_deployment_guides_document_the_four_file_command_and_tls_steps(
         )
 
 
-@pytest.mark.parametrize("observability_first", [False, True])
-def test_observability_keeps_tempo_on_its_tls_configuration(
-    tmp_path: Path, observability_first: bool
-) -> None:
+def test_observability_keeps_tempo_on_its_tls_configuration(tmp_path: Path) -> None:
     """A plaintext receiver would refuse every exporter of the TLS stack."""
-    observability = "docker-compose.observability.yml"
-    files = (
-        (*THREE_FILES, observability, PROD_TLS)
-        if observability_first
-        else (*FOUR_FILES, observability)
-    )
-    tempo = _rendered(
+    model = _rendered(
         tmp_path,
         "tls-observed",
-        *files,
+        *FOUR_FILES,
+        OBSERVABILITY,
         profiles=("prod",),
         environment_overrides=_overrides(tmp_path),
-    )["services"]["tempo"]
+    )
+    tempo = _service(model, "tempo")
 
     assert tempo["command"] == ["-config.file=/etc/tempo.yaml"]
     mounts = {volume["target"]: volume["source"] for volume in tempo["volumes"]}
     assert Path(mounts["/etc/tempo.yaml"]).name == "tempo-tls.yaml"
     assert mounts["/var/tempo"] == "tempo_data"
+    assert (
+        _service(model, "ws-hub")["environment"]["WS_HUB_METRICS_ADDR"]
+        == "ws-hub-metrics:9108"
+    )
+
+
+@pytest.mark.parametrize("document", ["docs/DEPLOY.en.md", "docs/DEPLOY.md"])
+def test_deployment_guides_cover_all_prod_secret_files_and_temporal_acls(
+    document: str,
+) -> None:
+    prod_compose = (ROOT / PROD).read_text(encoding="utf-8")
+    secrets_start = prod_compose.index("\nsecrets:\n")
+    services_start = prod_compose.index("\nservices:\n", secrets_start)
+    secrets_block = prod_compose[secrets_start:services_start]
+    required_sources = set(
+        re.findall(r"\$\{([A-Z0-9_]+_SOURCE_FILE):\?", secrets_block)
+    )
+    assert len(required_sources) >= 25
+    assert "UE_BACKUP_DB_PASSWORD_SOURCE_FILE" in required_sources
+
+    text = (ROOT / document).read_text(encoding="utf-8")
+    bootstrap_fence = "```bash\nset -eu"
+    assert bootstrap_fence in text, document
+    overview, remainder = text.split(bootstrap_fence, 1)
+    missing_sources = sorted(name for name in required_sources if name not in overview)
+    assert not missing_sources, (
+        f"{document} omits secret source variables before the bootstrap script: "
+        f"{missing_sources}"
+    )
+
+    assert "\n```\n" in remainder, document
+    _, after_script = remainder.split("\n```\n", 1)
+    assert "\n### Tenant" in after_script, document
+    acl_section = after_script.split("\n### Tenant", 1)[0]
+    normalized_acl = " ".join(acl_section.split())
+
+    for target in (".secrets/jwt_rs256.pub.pem", ".secrets/temporal_api_key"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:65532:r\b[^`;&]*{re.escape(target)}",
+            normalized_acl,
+        ), f"{document} omits UID 65532 read ACL for {target}"
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:65532:x\b[^`;&]*\.secrets\b",
+        normalized_acl,
+    ) or re.search(
+        r"(?:execute\s*\(`x`\)|право\s+выполнения\s*\(`x`\))(?:(?!\.\s).)*\.secrets\b",
+        normalized_acl,
+    ), f"{document} omits execute ACL on .secrets for UID 65532"
+
+    for target in (".secrets/temporal_api_key", ".temporal-bootstrap/profile.toml"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:1000:r\b[^`;&]*{re.escape(target)}",
+            normalized_acl,
+        ), f"{document} omits UID 1000 read ACL for {target}"
+
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:10001:r\b[^`;&]*\.secrets/jwt_rs256\.pem\b",
+        normalized_acl,
+    ), f"{document} omits UID 10001 read ACL for .secrets/jwt_rs256.pem"
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:10001:x\b[^`;&]*\.secrets(?![/\w-])",
+        normalized_acl,
+    ), f"{document} omits UID 10001 execute ACL on .secrets"
+    for target in (".secrets", ".temporal-bootstrap"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:1000:x\b[^`;&]*{re.escape(target)}(?![/\w-])",
+            normalized_acl,
+        ), f"{document} omits UID 1000 execute ACL on {target}"

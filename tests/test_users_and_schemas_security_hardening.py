@@ -341,7 +341,11 @@ async def test_sec_006_be_svc_002_admin_email_change_clears_verification_and_ema
 async def test_be_svc_002_admin_update_user_maps_integrity_errors() -> None:
     user_id = uuid4()
     db_user = SimpleNamespace(
-        id=user_id, email="old@example.com", role=UserRole.STUDENT, group_id=None
+        id=user_id,
+        email="old@example.com",
+        role=UserRole.STUDENT,
+        group_id=None,
+        is_active=True,
     )
     repo = MagicMock()
     repo.db = AsyncMock()
@@ -723,10 +727,9 @@ async def test_be_svc_007_confirm_email_change_flushes_before_redis_revocation_a
         call_order.append("lock_user")
         return await real_lock_user(uid)
 
-    async def tracked_get_token(token_hash, *, with_for_update: bool = False):
-        if with_for_update:
-            call_order.append("lock_token")
-        return await real_get_token(token_hash, with_for_update=with_for_update)
+    async def tracked_get_token(token_hash):
+        call_order.append("lock_token")
+        return await real_get_token(token_hash)
 
     monkeypatch.setattr(user_repo, "get_orm_for_update", tracked_lock_user)
     monkeypatch.setattr(auth_repo, "get_valid_email_change_token", tracked_get_token)
@@ -804,9 +807,14 @@ def test_admin_update_limits_the_name_to_its_column() -> None:
 
     assert schemas.UserAdminUpdate(full_name=None).full_name is None
     assert schemas.UserAdminUpdate(full_name="x" * limit).full_name == "x" * limit
-    assert _only_error(
-        lambda: schemas.UserAdminUpdate(full_name="x" * (limit + 1))
-    ) == ("string_too_long", ("full_name",))
+    assert limit == 256
+    with pytest.raises(ValidationError) as exc_info:
+        schemas.UserAdminUpdate(full_name="x" * (limit + 1))
+    [error] = exc_info.value.errors()
+    assert error["type"] == "string_too_long"
+    assert error["loc"] == ("full_name",)
+    assert error["msg"] == "String should have at most 256 characters"
+    assert error["ctx"] == {"max_length": 256}
 
 
 def test_new_account_time_zone_follows_the_profile_rule() -> None:

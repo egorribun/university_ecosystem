@@ -67,6 +67,13 @@ class _NewsInput(BaseModel):
             raise ValueError("News content must not exceed 50000 characters")
         return value
 
+    @field_validator("content_en", mode="after", check_fields=False)
+    @classmethod
+    def _normalize_blank_content_en(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        return value
+
     @field_validator("image_url", mode="after", check_fields=False)
     @classmethod
     def _validate_image_url_bounds(cls, value: str | None) -> str | None:

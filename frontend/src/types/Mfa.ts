@@ -11,8 +11,6 @@ import type {
 
 export type { PendingMfaResponse }
 
-export type MfaMethod = "totp" | "email_otp" | "recovery_code"
-
 export type MfaTotpEnrollment = MfaTotpEnrollmentOut
 
 export type TotpEnrollmentStart = TotpEnrollmentStartOut

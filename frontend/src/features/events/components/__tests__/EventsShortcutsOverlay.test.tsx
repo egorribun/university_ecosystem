@@ -8,7 +8,7 @@
  * 4. Clicking the backdrop closes the overlay.
  * 5. Input elements do NOT trigger the overlay toggle (guard logic).
  */
-import { render, screen, fireEvent, within } from "@testing-library/react"
+import { act, render, screen, fireEvent, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest"
 import { EventsShortcutsOverlay } from "../EventsShortcutsOverlay"
 
@@ -112,6 +112,70 @@ describe("EventsShortcutsOverlay", () => {
     fireEvent.keyDown(button, { key: "?" })
 
     expect(screen.queryByRole("dialog")).toBe(dialog)
+  })
+
+  it("ignores shortcut keys originating inside an alert dialog", () => {
+    const { container } = renderOverlay()
+    const alertDialog = document.createElement("div")
+    alertDialog.setAttribute("role", "alertdialog")
+    const button = document.createElement("button")
+    button.type = "button"
+    button.textContent = "Cancel"
+    alertDialog.appendChild(button)
+    container.appendChild(alertDialog)
+
+    fireEvent.keyDown(button, { key: "?" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    fireEvent.keyDown(button, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores keydown events whose target is not an Element", () => {
+    renderOverlay()
+
+    expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("ignores '?' and Escape keydown events that are already defaultPrevented", () => {
+    renderOverlay()
+
+    const openEvent = new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })
+    openEvent.preventDefault()
+    expect(openEvent.defaultPrevented).toBe(true)
+    act(() => {
+      document.body.dispatchEvent(openEvent)
+    })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const closeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    closeEvent.preventDefault()
+    expect(closeEvent.defaultPrevented).toBe(true)
+    act(() => {
+      document.body.dispatchEvent(closeEvent)
+    })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("opens when '?' is pressed on a non-HTML Element such as SVG", () => {
+    const { container } = renderOverlay()
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    container.appendChild(svg)
+
+    fireEvent.keyDown(svg, { key: "?" })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
   })
 
   // ── content ────────────────────────────────────────────────────────────────

@@ -9,7 +9,8 @@ import re
 from collections.abc import Callable
 from html.entities import html5
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
+from typing import Any
 
 import nh3
 import pytest
@@ -20,6 +21,7 @@ from app.schemas.news import NewsCreate, NewsUpdate
 from app.services.notification_templates import _clean_text as template_clean_text
 from app.services.notifications.core import _plain_text as core_plain_text
 from app.utils import sanitization
+from app.utils.edit_version import edit_needs_write, edit_version
 from app.utils.sanitization import sanitize_rich_text
 from tests.test_bound_text_columns_migration import _statements
 
@@ -614,3 +616,339 @@ def test_reading_unclosed_angles_takes_work_in_proportion_to_the_length(
         return sum(read)
 
     assert work(400) <= 2.5 * work(200)
+
+
+@pytest.mark.parametrize(
+    ("text", "escaped"),
+    [
+        ("List<A>", "List&lt;A>"),
+        ("List<B>", "List&lt;B>"),
+        ("List<I>", "List&lt;I>"),
+        ("List<S>", "List&lt;S>"),
+        ("List<U>", "List&lt;U>"),
+        ("List<P>", "List&lt;P>"),
+        ("List<Q>", "List&lt;Q>"),
+        ("List<a>", "List&lt;a>"),
+        ("List<b>", "List&lt;b>"),
+        ("List<i>", "List&lt;i>"),
+        ("List<s>", "List&lt;s>"),
+        ("List<u>", "List&lt;u>"),
+        ("List<p>", "List&lt;p>"),
+        ("List<q>", "List&lt;q>"),
+        ("Type<Em>", "Type&lt;Em>"),
+        ("Box<StRoNg>", "Box&lt;StRoNg>"),
+        ("Node<Code>", "Node&lt;Code>"),
+        ("Список<A>", "Список&lt;A>"),
+        ("Vec2<B>", "Vec2&lt;B>"),
+        ("my_list<I>", "my_list&lt;I>"),
+        ("Pair<List<A>, Map<P, Q>>", "Pair&lt;List&lt;A>, Map&lt;P, Q>>"),
+        ("List<B> and List<B>", "List&lt;B> and List&lt;B>"),
+    ],
+)
+def test_unclosed_generic_type_angles_stay_as_text(text: str, escaped: str) -> None:
+    assert sanitize_rich_text(text) == text
+    assert sanitize_rich_text(sanitize_rich_text(text)) == text
+    assert sanitization.escape_text_angles(text) == escaped
+    assert core_plain_text(text) == text
+    assert template_clean_text(text) == text
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("<b>bold</b>", "<b>bold</b>"),
+        ("<i>italic</i>", "<i>italic</i>"),
+        ("<B>Bold</B>", "<b>Bold</b>"),
+        ("foo<b>bar</b>", "foo<b>bar</b>"),
+        ("List<B> and <b>bold</b>", "List<B> and <b>bold</b>"),
+        (
+            "<b>Use List<B> and <i>List<I></i></b>",
+            "<b>Use List<B> and <i>List<I></i></b>",
+        ),
+        ("<p>Type List<P> here</p>", "<p>Type List<P> here</p>"),
+        ("Hello<br>World", "Hello<br>World"),
+        ("<b>unclosed bold", "<b>unclosed bold</b>"),
+    ],
+)
+def test_ordinary_formatting_tags_and_br_keep_working(
+    typed: str, expected: str
+) -> None:
+    cleaned = sanitize_rich_text(typed)
+    assert cleaned == expected
+    assert sanitize_rich_text(cleaned) == expected
+
+
+def test_generic_like_tags_with_attributes_are_never_kept_as_literal_text() -> None:
+    js_link = sanitize_rich_text('List<A href="javascript:alert(1)">x</a>')
+    assert "javascript:" not in js_link.lower()
+    assert "href=" not in js_link.lower()
+
+    onclick = sanitize_rich_text('List<B onclick="alert(1)">x')
+    assert "onclick" not in onclick.lower()
+
+    onmouseover = sanitize_rich_text('List<A ONMOUSEOVER="alert(1)">')
+    assert "onmouseover" not in onmouseover.lower()
+
+    styled = sanitize_rich_text('List<B style="color:red">x')
+    assert "style=" not in styled.lower()
+
+    titled = sanitize_rich_text('List<A title="x">')
+    assert titled == 'List<a title="x" rel="noopener noreferrer"></a>'
+
+    safe_link = sanitize_rich_text('List<A href="https://example.com">link</a>')
+    assert (
+        safe_link
+        == 'List<a href="https://example.com" rel="noopener noreferrer">link</a>'
+    )
+
+
+def test_nested_and_broken_tags_after_words_remain_safe() -> None:
+    nested_script = sanitize_rich_text("List<A<script>alert(1)</script>>")
+    assert "<script" not in nested_script.lower()
+    assert nested_script == "Listalert(1)>"
+
+    script_after = sanitize_rich_text("List<B><script>alert(1)</script>")
+    assert "<script" not in script_after.lower()
+    assert "alert(1)" not in script_after
+    assert "List<B>" in script_after
+
+    img_after = sanitize_rich_text("List<B><img src=x onerror=alert(1)>")
+    assert "<img" not in img_after.lower()
+    assert "onerror" not in img_after.lower()
+    assert "List<B>" in img_after
+
+    broken_b_close = sanitize_rich_text("List<B></b")
+    assert broken_b_close == "List<B>"
+
+    broken_a_close = sanitize_rich_text("List<A></a &lt;x>")
+    assert broken_a_close == "List<A></a &lt;x>"
+    assert sanitize_rich_text(broken_a_close) == broken_a_close
+
+    for dangerous in (
+        "foo<script>alert(1)</script>",
+        "foo<svg onload=1>",
+        "foo<iframe src=x>",
+    ):
+        assert sanitize_rich_text(dangerous) == "foo"
+
+
+@pytest.mark.parametrize(
+    ("typed", "escaped", "expected_cleaned"),
+    [
+        (
+            'List<B> <i title="</b>">ok</i>',
+            'List&lt;B> <i title="</b>">ok</i>',
+            'List<B> <i title="&lt;/b>">ok</i>',
+        ),
+        (
+            'List<B> <div title="</b>">ok</div>',
+            'List&lt;B> <div title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<A> <a title="</b>" href="https://example.com">link</a>',
+            'List&lt;A> <a title="</b>" href="https://example.com">link</a>',
+            'List<A> <a title="&lt;/b>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+        (
+            'List<B> <a title="List<A>" href="https://example.com">link</a>',
+            'List&lt;B> <a title="List<A>" href="https://example.com">link</a>',
+            'List<B> <a title="List&lt;A>" href="https://example.com" rel="noopener noreferrer">link</a>',
+        ),
+    ],
+)
+def test_closing_tag_inside_quoted_attribute_does_not_drop_word_tag_text(
+    typed: str, escaped: str, expected_cleaned: str
+) -> None:
+    assert sanitization.escape_text_angles(typed) == escaped
+    assert sanitize_rich_text(typed) == expected_cleaned
+
+
+@pytest.mark.parametrize(
+    ("typed", "escaped", "expected_cleaned"),
+    [
+        (
+            'List<B> <div\n  hidden title="</b>">ok</div>',
+            'List&lt;B> <div\n  hidden title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<B> <div\n  data-x=1 title="</b>">ok</div>',
+            'List&lt;B> <div\n  data-x=1 title="</b>">ok</div>',
+            "List<B> ok",
+        ),
+        (
+            'List<B> <custom-tag title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            "List<B> <!-- </b> -->ok",
+            "List&lt;B> <!-- </b> -->ok",
+            "List<B> ok",
+        ),
+        (
+            'List<B> <script>var s="</b>"</script>ok',
+            'List&lt;B> <script>var s="</b>"</script>ok',
+            "List<B> ok",
+        ),
+        (
+            "List<B> <style>/* </b> */</style>",
+            "List&lt;B> <style>/* </b> */</style>",
+            None,
+        ),
+        (
+            "List<B> <textarea></b></textarea>",
+            "List&lt;B> <textarea></b></textarea>",
+            None,
+        ),
+        (
+            "List<B> <!-- </b>",
+            "List&lt;B> <!-- </b>",
+            None,
+        ),
+        (
+            "List<B> <script></b>",
+            "List&lt;B> <script></b>",
+            None,
+        ),
+        (
+            "List<B> <script></b></script >ok",
+            "List&lt;B> <script></b></script >ok",
+            "List<B> ok",
+        ),
+        (
+            "List<B> <script></b></script ",
+            "List&lt;B> <script></b></script ",
+            None,
+        ),
+        (
+            "List<B> <plaintext></b>",
+            "List&lt;B> <plaintext></b>",
+            None,
+        ),
+        (
+            'List<B> <custom-tag hidden title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag hidden title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            'List<B> <custom-tag data-x=1 title="</b>">ok</custom-tag>',
+            'List&lt;B> &lt;custom-tag data-x=1 title="</b>">ok&lt;/custom-tag>',
+            None,
+        ),
+        (
+            "List<B> <custom-tag data-x=1 title='</b>'>ok</custom-tag>",
+            "List&lt;B> &lt;custom-tag data-x=1 title='</b>'>ok&lt;/custom-tag>",
+            None,
+        ),
+        (
+            "List<B> <custom-tag data-x=1>ok</custom-tag>",
+            "List&lt;B> &lt;custom-tag data-x=1>ok&lt;/custom-tag>",
+            None,
+        ),
+    ],
+)
+def test_closing_tag_in_attributes_comments_and_raw_text_preserves_word_tag(
+    typed: str, escaped: str, expected_cleaned: str | None
+) -> None:
+    assert sanitization.escape_text_angles(typed) == escaped
+    cleaned = sanitize_rich_text(typed)
+    assert "List<B>" in cleaned
+    assert "<b>" not in cleaned.replace("List<B>", "", 1).lower()
+    assert "</b>" not in cleaned.lower()
+    assert "<script" not in cleaned.lower()
+    assert "<style" not in cleaned.lower()
+    assert "<textarea" not in cleaned.lower()
+    if expected_cleaned is not None:
+        assert cleaned == expected_cleaned
+    assert sanitize_rich_text(cleaned) == cleaned
+
+
+@pytest.mark.parametrize("sample", ["List<A> ", "List<B> "])
+def test_generic_type_angles_take_work_in_proportion_to_the_length(
+    monkeypatch: pytest.MonkeyPatch, sample: str
+) -> None:
+    pattern = sanitization._ATTRIBUTE
+
+    def work(size: int) -> int:
+        read: list[int] = []
+        monkeypatch.setattr(sanitization, "_ATTRIBUTE", _CountedPattern(pattern, read))
+        sanitization.escape_text_angles(sample * size)
+        return sum(read)
+
+    assert work(400) <= 2.5 * work(200)
+
+
+class _CountedQuoteSearches(str):
+    """A text that counts how many characters are searched for a quote."""
+
+    searched = 0
+
+    def find(self, sub: str, start: Any = 0, end: Any = None, /) -> int:
+        stop = len(self) if end is None else end
+        found = super().find(sub, start, stop)
+        if sub in ('"', "'"):
+            self.searched += (stop if found == -1 else found) - start
+        return found
+
+
+def test_angles_inside_one_long_name_search_its_attributes_for_a_quote_once() -> None:
+    # Each "<" of the name leads to the same attributes, and no quote ends them.
+    body = _CountedQuoteSearches("<x" * 2000 + " a=1" * 2000 + ">")
+
+    sanitization.escape_text_angles(body)
+
+    assert 0 < body.searched <= 2 * len(body)
+
+
+@pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "whitespace"])
+def test_news_create_normalizes_blank_content_en_to_none(blank: str) -> None:
+    created = NewsCreate(title="Notice", content="Body", content_en=blank)
+    assert created.content_en is None
+
+
+@pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "whitespace"])
+def test_news_update_normalizes_blank_content_en_to_none(blank: str) -> None:
+    updated = NewsUpdate(content_en=blank)
+    assert updated.content_en is None
+
+
+def test_news_create_preserves_non_blank_html_content_en() -> None:
+    created = NewsCreate(title="Notice", content="Body", content_en="<p>Hello</p>")
+    assert created.content_en == "<p>Hello</p>"
+
+
+def test_blank_content_en_keeps_edit_version_and_idempotent_retry() -> None:
+    fields = NewsUpdate.model_fields
+    baseline = SimpleNamespace(
+        title="Notice",
+        content="Body",
+        title_en=None,
+        content_en=None,
+        image_url=None,
+    )
+    initial_version = edit_version(baseline, fields)
+    created_blank = NewsCreate(title="Notice", content="Body", content_en="")
+    created_record = SimpleNamespace(
+        title=created_blank.title,
+        content=created_blank.content,
+        title_en=created_blank.title_en,
+        content_en=created_blank.content_en,
+        image_url=created_blank.image_url,
+    )
+    assert edit_version(created_record, fields) == initial_version
+
+    stored_after_edit = SimpleNamespace(
+        title="Updated",
+        content="Body",
+        title_en=None,
+        content_en=None,
+        image_url=None,
+    )
+    retry_payload = NewsUpdate(title="Updated", content_en="")
+    updates = retry_payload.model_dump(exclude_unset=True)
+    result = edit_needs_write(
+        stored_after_edit, fields, updates, f'"{initial_version}"'
+    )
+    assert result is False

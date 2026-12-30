@@ -87,7 +87,9 @@ export function ScheduleMobileView({
       weekdayBackend.map((_, index) => index).filter((index) => !hiddenWeekdays.includes(index)),
     [weekdayBackend, hiddenWeekdays]
   )
-  const [pickedDayIdx, setActiveDayIdx] = useState<number | null>(null)
+  const [pickedDayIdx, setActiveDayIdx] = useState<number | null>(() =>
+    hasToday && todayIdx >= 0 ? todayIdx : null
+  )
   const selectedDayIdx = pickedDayIdx ?? (hasToday && todayIdx >= 0 ? todayIdx : 0)
   // A view that opens on another week takes today's tab once this week is shown.
   if (pickedDayIdx === null && hasToday && todayIdx >= 0) setActiveDayIdx(selectedDayIdx)

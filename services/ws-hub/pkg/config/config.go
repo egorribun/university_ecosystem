@@ -37,10 +37,6 @@ type Config struct {
 	// BackendURL is the internal base URL of the Python FastAPI service.
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
 	BackendURL string
-	// JWKSURL points to the Python backend's /.well-known/jwks.json endpoint.
-	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
-	// is authenticated by a one-time ticket, not by a token.
-	JWKSURL string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
 	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
@@ -236,6 +232,19 @@ func getEnvIntStrict(key string, defaultValue int) (int, error) {
 	return value, nil
 }
 
+func environmentFromEnv() (string, error) {
+	environment := os.Getenv("VITE_ENVIRONMENT")
+	if environment == "" {
+		return "development", nil
+	}
+	switch strings.ToLower(strings.TrimSpace(environment)) {
+	case "development", "test", "testing", "staging", "production":
+		return environment, nil
+	default:
+		return "", fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+	}
+}
+
 // LoadConfig initializes Config from env vars and fails closed on any configured secret file error.
 func LoadConfig() (*Config, error) {
 	natsURL, err := secretEnvOrDefault("NATS_URL", "nats://nats:4222")
@@ -287,6 +296,10 @@ func LoadConfig() (*Config, error) {
 	if sendBufferSize <= 0 {
 		return nil, fmt.Errorf("WS_SEND_BUFFER_SIZE must be greater than zero")
 	}
+	environment, err := environmentFromEnv()
+	if err != nil {
+		return nil, err
+	}
 	return &Config{
 		Port:          getEnv("WS_HUB_PORT", "8081"),
 		MetricsAddr:   getEnv("WS_HUB_METRICS_ADDR", "127.0.0.1:9108"),
@@ -294,7 +307,7 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
+		Environment:   environment,
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.
@@ -302,7 +315,6 @@ func LoadConfig() (*Config, error) {
 		TrustedProxiesSet:      trustedProxiesSet,
 		TrustedCIDRs:           trustedCIDRs,
 		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
-		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
 		SendBufferSize:         sendBufferSize,
 		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
 		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),

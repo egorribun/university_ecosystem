@@ -73,7 +73,6 @@ func freshClaims(jti string) Claims {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		},
 		UserID:   "user-edge",
-		Role:     "student",
 		IsActive: true,
 	}
 }
@@ -134,7 +133,7 @@ func TestOptional_RS256Configured_RejectsHS256Downgrade(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	// A well-formed HS256 token — a downgrade attempt under RS256 config.
 	hs := createValidToken(testSecret, freshClaims("jti-hs"))
@@ -152,7 +151,7 @@ func TestOptional_RS256Configured_MalformedHeaderUnauthenticated(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, "garbage-not-a-jwt"))
@@ -168,7 +167,7 @@ func TestOptional_RS256Configured_ValidTokenSetsContext(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	token := signRS256(t, priv, freshClaims("jti-ok"))
 	rec := httptest.NewRecorder()
@@ -182,7 +181,7 @@ func TestOptional_NoTokenContinues(t *testing.T) {
 	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil))
@@ -201,7 +200,7 @@ func TestOptional_RevokedSessionContinuesUnauthenticatedHS256(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	token := createValidToken(testSecret, revocableClaims("jti-revoked"))
 	rec := httptest.NewRecorder()
@@ -220,7 +219,7 @@ func TestOptional_ValidSessionSetsContextHS256(t *testing.T) {
 
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 
 	token := createValidToken(testSecret, revocableClaims("jti-live"))
 	rec := httptest.NewRecorder()
@@ -239,7 +238,7 @@ func TestOptional_RejectsOverageIssuedToken(t *testing.T) {
 	m := NewJWTMiddlewareWithConfig(testSecret, "", client, DefaultL1CacheConfig())
 	captured := map[string]any{}
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Optional(), func(c *gin.Context) {
 		captured = map[string]any{}
 		if v, ok := c.Get("user_id"); ok {
 			captured["user_id"] = v
@@ -260,7 +259,6 @@ func TestOptional_RejectsOverageIssuedToken(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
 		},
 		UserID:   "user-edge",
-		Role:     "student",
 		IsActive: true,
 		TenantID: "tenant-edge",
 	}
@@ -294,7 +292,7 @@ func TestValidate_RejectsNonClaimsParserResult(t *testing.T) {
 
 	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
 	router := gin.New()
-	router.GET("/test", m.Validate(context.Background()), func(c *gin.Context) { c.Status(http.StatusOK) })
+	router.GET("/test", m.Validate(), func(c *gin.Context) { c.Status(http.StatusOK) })
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, "synthetic"))
 
@@ -311,7 +309,7 @@ func TestOptional_RejectsNonClaimsParserResult(t *testing.T) {
 	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
 	probe, captured := captureContextHandler()
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), probe)
+	router.GET("/test", m.Optional(), probe)
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, "synthetic"))
 
@@ -348,7 +346,7 @@ func TestOptional_VerifySessionDecisionBranches(t *testing.T) {
 			m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
 			probe, captured := captureContextHandler()
 			router := gin.New()
-			router.GET("/test", m.Optional(context.Background()), probe)
+			router.GET("/test", m.Optional(), probe)
 			token := createValidToken(testSecret, freshClaims("jti-decision"))
 			rec := httptest.NewRecorder()
 			router.ServeHTTP(rec, bearerRequest(t, token))
@@ -386,7 +384,7 @@ func TestShouldRefreshProbabilistic_ZeroRandomFactorIsSafe(t *testing.T) {
 
 func TestValidate_RejectsTokenWithExpiredIssuedAt(t *testing.T) {
 	m := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	router := createTestRouter(m.Validate(context.Background()))
+	router := createTestRouter(m.Validate())
 	claims := revocableClaims("jti-expired-iat")
 	claims.IssuedAt = jwt.NewNumericDate(time.Now().Add(-jwtMaxTokenAge - time.Minute))
 	token := createValidToken(testSecret, claims)
@@ -462,4 +460,53 @@ func TestStartJWKSRefresher_EqualKeyNoRotation(t *testing.T) {
 	assert.True(t, currentKey.Equal(initialKey), "equal-key poll must preserve the active public key material")
 	assert.Equal(t, rotationsBefore, testutil.ToFloat64(jwksKeyRotations), "equal-key polls must not increment rotation counter")
 	assert.NotContains(t, logBuf.String(), "JWKS key rotated successfully")
+}
+
+// commandContextHook reports the context of every Redis command.
+type commandContextHook func(context.Context)
+
+func (h commandContextHook) DialHook(next redis.DialHook) redis.DialHook { return next }
+
+func (h commandContextHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook {
+	return func(ctx context.Context, cmd redis.Cmder) error {
+		h(ctx)
+		return next(ctx, cmd)
+	}
+}
+
+func (h commandContextHook) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return next
+}
+
+// The revocation check belongs to the request it protects: it carries the
+// request's own values, and a client that gives up does not turn it into a
+// Redis failure.
+func TestSessionCheckUsesTheContextOfTheRequest(t *testing.T) {
+	type traceKey struct{}
+	server := miniredis.RunT(t)
+	rdb := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = rdb.Close() })
+	var seen []any
+	rdb.AddHook(commandContextHook(func(ctx context.Context) { seen = append(seen, ctx.Value(traceKey{})) }))
+	require.NoError(t, rdb.Ping(t.Context()).Err()) // The handshake of the connection is not the check.
+	m := NewJWTMiddlewareWithConfig(testSecret, "", rdb, DefaultL1CacheConfig())
+
+	for name, handler := range map[string]gin.HandlerFunc{"validate": m.Validate(), "optional": m.Optional()} {
+		t.Run(name, func(t *testing.T) {
+			seen = nil
+			probe, captured := captureContextHandler()
+			router := gin.New()
+			router.GET("/test", handler, probe)
+			ctx, cancel := context.WithCancel(context.WithValue(t.Context(), traceKey{}, name))
+			cancel()
+			failuresBefore := testutil.ToFloat64(redisErrors)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, bearerRequest(t, createValidToken(testSecret, freshClaims("jti-"+name))).WithContext(ctx))
+
+			assert.Equal(t, http.StatusOK, rec.Code)
+			assert.Contains(t, *captured, "user_id")
+			assert.Equal(t, []any{name}, seen)
+			assert.Equal(t, failuresBefore, testutil.ToFloat64(redisErrors))
+		})
+	}
 }

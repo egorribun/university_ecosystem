@@ -3,6 +3,7 @@ import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import enCommon from "@/i18n/locales/en/common.json"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
+import { AVATAR_PLACEHOLDER_URL } from "@/constants/placeholders"
 import { Alert, Avatar, Snackbar } from "@/components/settings/ui/Feedback"
 
 afterEach(() => {
@@ -41,6 +42,19 @@ describe("Feedback primitives behavioral contracts", () => {
       expect(candidate).toMatch(/^\/api\/v1\/img\/media\/avatars\/student\.jpg\?w=\d+ \d+w$/u)
     }
     expect(image.getAttribute("sizes")).toBeTruthy()
+  })
+
+  it("falls back to the avatar placeholder when the image fails to load", () => {
+    render(<Avatar src="/media/avatars/missing.jpg" alt="Missing avatar" />)
+
+    const image = screen.getByRole("img", { name: "Missing avatar" })
+    fireEvent.error(image)
+
+    expect(image).toHaveAttribute(
+      "src",
+      new URL(AVATAR_PLACEHOLDER_URL, window.location.origin).href
+    )
+    expect(image).not.toHaveAttribute("srcset")
   })
 
   describe("Snackbar auto-hide timer reactivity", () => {
@@ -132,6 +146,35 @@ describe("Feedback primitives behavioral contracts", () => {
         vi.advanceTimersByTime(1000)
       })
       expect(thirdClose).not.toHaveBeenCalled()
+    })
+
+    it("restarts the auto-hide timer when message and severity change while open", () => {
+      const onClose = vi.fn()
+      const { rerender } = render(
+        <Snackbar open message="First" severity="success" onClose={onClose} autoHideDuration={1000}>
+          First
+        </Snackbar>
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(800)
+      })
+
+      rerender(
+        <Snackbar open message="Second" severity="error" onClose={onClose} autoHideDuration={1000}>
+          Second
+        </Snackbar>
+      )
+
+      act(() => {
+        vi.advanceTimersByTime(999)
+      })
+      expect(onClose).not.toHaveBeenCalled()
+
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(onClose).toHaveBeenCalledOnce()
     })
 
     it("keeps a persistent snackbar open without autoHideDuration and announces default info severity politely", () => {

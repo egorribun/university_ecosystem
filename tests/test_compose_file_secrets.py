@@ -298,11 +298,15 @@ def test_production_profile_renders_only_file_backed_secret_sources(
             assert environment["ENVIRONMENT"] == "production"
             assert environment["SPICEDB_ENDPOINT"] == overrides["SPICEDB_ENDPOINT"]
             assert str(environment["EVENT_FILE_SCANNER_ENABLED"]).lower() == "true"
-            assert (
-                environment["EVENT_FILE_SCANNER_HOST"]
-                == (overrides["EVENT_FILE_SCANNER_HOST"])
-            )
-            assert str(environment["EVENT_FILE_SCANNER_PORT"]) == "3310"
+            if service_name == "backend":
+                assert (
+                    environment["EVENT_FILE_SCANNER_HOST"]
+                    == overrides["EVENT_FILE_SCANNER_HOST"]
+                )
+                assert str(environment["EVENT_FILE_SCANNER_PORT"]) == "3310"
+            else:
+                assert "EVENT_FILE_SCANNER_HOST" not in environment
+                assert "EVENT_FILE_SCANNER_PORT" not in environment
             assert not set(_SECRET_PLAINTEXT_ENVIRONMENT).intersection(environment)
 
     for service_name, expected_environment in _SERVICE_FILE_ENVIRONMENT.items():

@@ -1777,17 +1777,6 @@ class _Outbox:
 
 
 @pytest.mark.asyncio
-async def test_token_resolves_to_its_owner(
-    service: EmailOtpService, db_session: AsyncSession, test_user: User
-) -> None:
-    issued, _, _ = await _issued_challenge(service, db_session, test_user)
-
-    owner = await service._user_id_from_token(db_session, issued.challenge_token)
-
-    assert owner == test_user.id
-
-
-@pytest.mark.asyncio
 async def test_resend_stores_the_new_expiry_and_mails_the_current_address(
     service: EmailOtpService, db_session: AsyncSession, test_user: User
 ) -> None:

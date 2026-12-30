@@ -1,4 +1,4 @@
-"""Behavioural tests for RFC 9562 UUIDv7 generation and timestamp extraction."""
+"""Behavioural tests for RFC 9562 UUIDv7 generation."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
+from app.utils.uuid_v7 import generate_uuid7
 
 
 def test_generate_uuid7_uses_current_utc_time_and_rfc9562_fields() -> None:
@@ -21,8 +21,7 @@ def test_generate_uuid7_uses_current_utc_time_and_rfc9562_fields() -> None:
     assert first != second
     assert first.version == 7
     assert first.variant == uuid.RFC_4122
-    extracted_ms = int(extract_timestamp_from_uuid_v7(first).timestamp() * 1000)
-    assert before_ms <= extracted_ms <= after_ms
+    assert before_ms <= (first.int >> 80) <= after_ms
 
 
 def test_generate_uuid7_matches_exact_bit_layout_for_explicit_timestamp(
@@ -38,5 +37,4 @@ def test_generate_uuid7_matches_exact_bit_layout_for_explicit_timestamp(
     assert str(generated) == "01977392-1d83-7512-9345-6789abcdef01"
     assert generated.version == 7
     assert generated.variant == uuid.RFC_4122
-    assert extract_timestamp_from_uuid_v7(generated) == fixed_dt
-    assert extract_timestamp_from_uuid_v7(str(generated)) == fixed_dt
+    assert generated.int >> 80 == int(fixed_dt.timestamp() * 1000)

@@ -82,15 +82,23 @@ type EventCreateDialogProps = {
   open: boolean
   onClose: () => void
   onCreated: (data: EventDraft, options?: EventCreateSubmitOptions) => void | Promise<void>
+  onDiscardCreatedEvent?: (eventId: string) => void | Promise<void>
   language: "ru" | "en"
 }
 
-export function EventCreateDialog({ open, onClose, onCreated, language }: EventCreateDialogProps) {
+export function EventCreateDialog({
+  open,
+  onClose,
+  onCreated,
+  onDiscardCreatedEvent,
+  language,
+}: EventCreateDialogProps) {
   const { t } = useTranslation(TRANSLATION_NAMESPACES)
   const campusTimezone = useCampusTimezone()
 
   const [draft, setDraft] = useState<EventDraft>(INITIAL_DRAFT)
   const [selectedImage, setSelectedImage] = useState<File | null>(null)
+  const [imageResetKey, setImageResetKey] = useState(0)
   const [preview, setPreview] = useState<string | null>(null)
   const [createdEventId, setCreatedEventId] = useState<string | null>(null)
   const [imageUploadFailed, setImageUploadFailed] = useState(false)
@@ -207,6 +215,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
     cancelUpload()
     setDraft(INITIAL_DRAFT)
     setSelectedImage(null)
+    setImageResetKey((current) => current + 1)
     setCreatedEventId(null)
     setImageUploadFailed(false)
     setCreationFailed(false)
@@ -231,10 +240,12 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
   }
 
   const discardAndClose = () => {
+    const pendingEventId = createdEventId
     setDiscardConfirmationOpen(false)
     cancelUpload()
     handleClose()
     proceedLeave()
+    if (pendingEventId) void onDiscardCreatedEvent?.(pendingEventId)
   }
 
   const formInput = {
@@ -371,6 +382,7 @@ export function EventCreateDialog({ open, onClose, onCreated, language }: EventC
         <DialogContent className="pt-4">
           <EventFormFields
             language={language}
+            imageResetKey={imageResetKey}
             values={{
               title: draft[draftKey("title")],
               event_type: draft[draftKey("event_type")],

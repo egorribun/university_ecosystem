@@ -339,7 +339,7 @@ async def test_content_created_outbox_replay_is_idempotent(
     worker = outbox_module.OutboxWorker()
 
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -411,7 +411,7 @@ async def test_comment_outbox_process_batch_retries_and_acknowledges_durable_del
     )
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -482,7 +482,7 @@ async def test_legacy_news_created_without_locale_reaches_notifications(
     event_handlers.configure_event_handlers()
     worker = outbox_module.OutboxWorker()
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(side_effect=AssertionError("push remains behind its outbox event")),
     )
 
@@ -568,7 +568,7 @@ async def test_notification_transaction_failure_recovers_on_outbox_replay(
     )
     monkeypatch.setattr(outbox_module, "event_bus", bus)
     monkeypatch.setattr(
-        "app.services.notifications.delivery.send_web_push",
+        "app.services.webpush.send_web_push",
         AsyncMock(
             side_effect=AssertionError("push must remain behind its outbox event")
         ),
@@ -881,7 +881,6 @@ async def test_delivery_outbox_concurrent_sessions_send_successful_pair_once(
         )
         expected_delivery = (notification_id, subscription_id, "webpush", "sent", 201)
         assert actual_delivery == expected_delivery
-        assert delivery.delivered_at is not None
         journal_identity = (delivery.id, delivery.attempted_at)
         notification = (
             await reader.scalars(
@@ -963,9 +962,7 @@ async def test_delivery_outbox_partial_failure_commits_before_recipient_retry(
         by_subscription = {row.subscription_id: row for row in deliveries}
         assert set(by_subscription) == {first_subscription_id, second_subscription_id}
         assert by_subscription[first_subscription_id].status == "sent"
-        assert by_subscription[first_subscription_id].delivered_at is not None
         assert by_subscription[second_subscription_id].status == "error"
-        assert by_subscription[second_subscription_id].delivered_at is None
         assert by_subscription[second_subscription_id].status_code == 503
         journal_identities = {
             row.subscription_id: (row.id, row.attempted_at) for row in deliveries
@@ -988,10 +985,7 @@ async def test_delivery_outbox_partial_failure_commits_before_recipient_retry(
         }
         assert persisted_identities == journal_identities
         assert all(
-            row.channel == "webpush"
-            and row.status == "sent"
-            and row.status_code == 201
-            and row.delivered_at is not None
+            row.channel == "webpush" and row.status == "sent" and row.status_code == 201
             for row in deliveries
         )
         assert all(
@@ -1890,7 +1884,6 @@ def _grade_delivery_harness(
             processor_pids.append(pid)
             yield session
 
-    assert notifications_delivery.send_web_push is webpush_module.send_web_push
     monkeypatch.setattr(webpush_module, "_send_push_async", fake_provider)
     monkeypatch.setattr(webpush_module, "async_session", observed_processor_sessions)
     monkeypatch.setattr(event_handlers, "async_session", real_sessions)
@@ -1987,7 +1980,6 @@ async def _assert_grade_commit_and_replay(
             )
             expected_pair = (notification_id, subscription_id, "webpush", "sent", 201)
             assert actual_pair == expected_pair
-            assert delivery.delivered_at is not None
             journal_identity = (delivery.id, delivery.attempted_at)
 
     expected_calls = [(subscription_id, notification_id)]

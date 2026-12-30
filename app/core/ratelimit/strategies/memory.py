@@ -17,7 +17,7 @@ _LOCK_SHARD_COUNT = 256
 _memory_locks: list[threading.Lock] = [
     threading.Lock() for _ in range(_LOCK_SHARD_COUNT)
 ]
-_memory_windows: dict[str, collections.deque[float]] = {}
+_memory_windows: dict[str, _MemoryWindow] = {}
 
 
 def _shard_lock(key: str) -> threading.Lock:
@@ -68,10 +68,8 @@ class MemorySlidingWindowStrategy:
 
         with _shard_lock(key):
             window = _memory_windows.get(key)
-            if not isinstance(window, _MemoryWindow):
-                window = _MemoryWindow(
-                    window if window is not None else (), window_seconds
-                )
+            if window is None:
+                window = _MemoryWindow((), window_seconds)
                 _memory_windows[key] = window
             else:
                 window.retention_seconds = max(window.retention_seconds, window_seconds)

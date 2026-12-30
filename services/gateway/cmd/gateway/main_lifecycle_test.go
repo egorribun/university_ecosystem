@@ -98,7 +98,7 @@ func TestSetupRouter_OptionalRouteAbortStopsProxy(t *testing.T) {
 		optionalAuthHandlerFunc = old
 		hooksMu.Unlock()
 	})
-	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware, context.Context) gin.HandlerFunc {
+	optionalAuthHandlerFunc = func(*middleware.JWTMiddleware) gin.HandlerFunc {
 		return func(c *gin.Context) { c.AbortWithStatus(http.StatusTeapot) }
 	}
 	hooksMu.Unlock()

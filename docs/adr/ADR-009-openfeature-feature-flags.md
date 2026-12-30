@@ -2,7 +2,13 @@
 
 ## Status
 
-Accepted (2026-08-17)
+Superseded (2026-12-27). Owner decision: feature flags are removed completely. No flag
+had ever been registered, so no behaviour depended on one. The OpenFeature wrapper,
+the flagd provider and workload, `GET` and `PATCH /admin/feature-flags` (and their
+`/api/v1` equivalents) and the diagnostics page are gone; the text below records the
+former design.
+
+Previously: Accepted (2026-08-17)
 
 Status note (2026-12-26): `k8s/backend/configmap.yaml`, listed below, was removed with the raw backend
 Deployment. The chart sets the flagd endpoint from `backend.config.flagdHost` and `flagdPort`.
@@ -23,7 +29,7 @@ replica shared.
 
 flagd is an evaluation engine, not a durable distributed flag-management API.
 The authoritative definitions in this deployment are version-controlled in
-[`k8s/flagd/flags.json`](../../k8s/flagd/flags.json). Kustomize generates the
+`k8s/flagd/flags.json`. Kustomize generates the
 Kubernetes ConfigMap from that same file, and Docker Compose mounts it directly.
 
 ## Decision Drivers

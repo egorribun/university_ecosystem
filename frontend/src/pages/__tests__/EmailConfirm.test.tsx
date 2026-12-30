@@ -97,7 +97,8 @@ describe("EmailConfirm", () => {
       token: "mailed-token",
     })
     await waitFor(() => expect(mocks.refreshUser).toHaveBeenCalledWith(mocks.isCurrent))
-    expect(screen.getByRole("link")).toHaveAttribute("href", "/settings?tab=security")
+    expect(screen.queryByRole("link")).not.toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "auth:actions.signIn" })).toBeInTheDocument()
   })
 
   it("removes the token from the address bar so it stays out of history", async () => {
@@ -353,5 +354,15 @@ describe("EmailConfirm", () => {
 
     expect(mocks.captureOperation).toHaveBeenCalled()
     expect(mocks.post).not.toHaveBeenCalled()
+  })
+
+  it("does not offer a direct settings link on confirmation success because all sessions were revoked", async () => {
+    render(<EmailConfirm />)
+
+    expect(await screen.findByText("settings:emailConfirm.success.title")).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "auth:actions.signIn" })).toBeInTheDocument()
+    expect(
+      screen.queryByRole("link", { name: "settings:emailConfirm.toSecurity" })
+    ).not.toBeInTheDocument()
   })
 })

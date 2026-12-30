@@ -14,7 +14,7 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.core.events import ChatParticipantCacheInvalidation, ChatParticipantRemoved
+from app.core.events import ChatParticipantRemoved
 from app.models import Message
 from app.models.domain_events import StoredEvent
 from app.models.users import User
@@ -38,18 +38,6 @@ def _require_postgres(session: AsyncSession) -> None:
 
 
 def _patch_fast_effects(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_participant_caches_strict",
-        AsyncMock(return_value="shared"),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
     monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
@@ -91,12 +79,7 @@ async def _events(
             (
                 await observer.scalars(
                     select(StoredEvent).where(
-                        StoredEvent.event_type.in_(
-                            [
-                                ChatParticipantRemoved.EVENT_TYPE,
-                                ChatParticipantCacheInvalidation.EVENT_TYPE,
-                            ]
-                        ),
+                        StoredEvent.event_type == ChatParticipantRemoved.EVENT_TYPE,
                         StoredEvent.payload["chat_id"].as_string() == str(chat_id),
                     )
                 )
@@ -183,16 +166,6 @@ async def test_concurrent_membership_change_waits_and_preserves_events(
     assert [row.event_type for row in rows].count(
         ChatParticipantRemoved.EVENT_TYPE
     ) == 1
-    cache_rows = [
-        row
-        for row in rows
-        if row.event_type == ChatParticipantCacheInvalidation.EVENT_TYPE
-    ]
-    assert len(cache_rows) == 1
-    assert set(cache_rows[0].payload["participant_ids"]) == {
-        str(owner.id),
-        str(member_id),
-    }
 
 
 async def test_failed_commit_rolls_back_membership_and_cache_jobs(
@@ -239,7 +212,7 @@ async def test_lost_commit_ack_owner_retry_does_not_duplicate_jobs(
                 uow, ChatAttachmentService()
             ).remove_participant(chat_id, owner, member_id, "en")
     before = await _events(factory, chat_id)
-    assert len(before) == 2
+    assert len(before) == 1
     async with factory() as session:
         await ChatMaintenanceService(
             uow_from_session(session), ChatAttachmentService()

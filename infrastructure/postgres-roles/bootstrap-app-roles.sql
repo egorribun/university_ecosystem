@@ -3,9 +3,8 @@
 -- service as the bootstrap superuser before every `alembic upgrade head`, so
 -- fresh and pre-existing volumes converge on the same grants.
 --
--- Mounted from infrastructure/postgres-roles, NOT infrastructure/postgres-init:
--- files in the initdb directory run automatically at first start without the
--- psql variables below.
+-- Mounted from infrastructure/postgres-roles (never /docker-entrypoint-initdb.d):
+-- initdb scripts run automatically at first start without the psql variables below.
 --
 -- Roles and authority:
 --   ue_rls_bypass  NOLOGIN. Membership is the only database authority that lifts

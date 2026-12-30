@@ -23,6 +23,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
 	"github.com/university-ecosystem/file-processor/internal/config"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
@@ -186,7 +187,9 @@ func TestAuthFunc_ValidTokenPutsSubInContext(t *testing.T) {
 	ctx, err := fn(metadataCtx(token))
 	require.NoError(t, err)
 	require.NotNil(t, ctx)
-	assert.Equal(t, "grpc-user", ctx.Value(userIDKey))
+	identity, ok := pb.ProcessingIdentityFromContext(ctx)
+	require.True(t, ok)
+	assert.Equal(t, "grpc-user", identity.UserID)
 }
 
 // As above, this exercises verifier behavior, not current token minting.
@@ -218,7 +221,9 @@ func TestAuthFunc_ValidRS256PutsSubInContext(t *testing.T) {
 	ctx, err := authFuncWithOptions("", &rsaKey.PublicKey, testLogger(), jwtAuthOptions{RequireRS256: true})(metadataCtx(rs))
 	require.NoError(t, err)
 	require.NotNil(t, ctx)
-	assert.Equal(t, "user-42", ctx.Value(userIDKey))
+	identity, ok := pb.ProcessingIdentityFromContext(ctx)
+	require.True(t, ok)
+	assert.Equal(t, "user-42", identity.UserID)
 }
 
 func TestAuthFunc_TenantContextUsesSignedClaimOnly(t *testing.T) {
@@ -241,11 +246,15 @@ func TestAuthFunc_TenantContextUsesSignedClaimOnly(t *testing.T) {
 		),
 	))
 	require.NoError(t, err)
-	assert.Equal(t, "claim-tenant", withMetadata.Value(tenantIDKey))
+	withMetadataIdentity, ok := pb.ProcessingIdentityFromContext(withMetadata)
+	require.True(t, ok)
+	assert.Equal(t, "claim-tenant", withMetadataIdentity.TenantID)
 
 	claimOnly, err := fn(metadataCtx(token))
 	require.NoError(t, err)
-	assert.Equal(t, "claim-tenant", claimOnly.Value(tenantIDKey))
+	claimOnlyIdentity, ok := pb.ProcessingIdentityFromContext(claimOnly)
+	require.True(t, ok)
+	assert.Equal(t, "claim-tenant", claimOnlyIdentity.TenantID)
 
 	claimlessToken := signedToken(
 		t,
@@ -261,7 +270,9 @@ func TestAuthFunc_TenantContextUsesSignedClaimOnly(t *testing.T) {
 		),
 	))
 	require.NoError(t, err)
-	assert.Nil(t, claimless.Value(tenantIDKey))
+	claimlessIdentity, ok := pb.ProcessingIdentityFromContext(claimless)
+	require.True(t, ok)
+	assert.Empty(t, claimlessIdentity.TenantID)
 }
 
 func TestAuthFunc_InvalidTokenUnauthenticated(t *testing.T) {
@@ -281,7 +292,9 @@ func TestAuthFunc_MissingSubRejected(t *testing.T) {
 	controlToken := signedToken(t, jwt.SigningMethodHS256, []byte("grpc-secret"), validAuthClaims("grpc-user", "grpc-session-control"))
 	controlCtx, err := fn(metadataCtx(controlToken))
 	require.NoError(t, err)
-	assert.Equal(t, "grpc-user", controlCtx.Value(userIDKey))
+	controlIdentity, ok := pb.ProcessingIdentityFromContext(controlCtx)
+	require.True(t, ok)
+	assert.Equal(t, "grpc-user", controlIdentity.UserID)
 
 	for _, tc := range []struct {
 		name   string
@@ -333,9 +346,10 @@ func TestAuthFunc_MissingMetadataErrors(t *testing.T) {
 
 func TestSetupGRPCServer_BuildsServer(t *testing.T) {
 	cfg := &config.Config{JWTSecret: "smoke-secret"} // pragma: allowlist secret
-	srv, err := setupGRPCServer(context.Background(), cfg, nil, nil, testLogger())
+	srv, healthSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, testLogger())
 	require.NoError(t, err)
 	require.NotNil(t, srv)
+	require.NotNil(t, healthSrv)
 	info := srv.GetServiceInfo()
 	assert.Contains(t, info, "file_processor.v1.FileProcessingService")
 	assert.Contains(t, info, "grpc.health.v1.Health")

@@ -25,7 +25,6 @@ import { Route as PublicLoginRouteImport } from "./routes/_public/login"
 import { Route as PublicRegisterRouteImport } from "./routes/_public/register"
 import { Route as PublicResetPasswordRouteImport } from "./routes/_public/reset-password"
 import { Route as AdminAdminAuditRouteImport } from "./routes/_admin/admin.audit"
-import { Route as AdminAdminFeatureFlagsRouteImport } from "./routes/_admin/admin.feature-flags"
 import { Route as AdminAdminNotificationsRouteImport } from "./routes/_admin/admin.notifications"
 import { Route as AdminAdminStoriesRouteImport } from "./routes/_admin/admin.stories"
 import { Route as AdminAdminUsersRouteImport } from "./routes/_admin/admin.users"
@@ -114,11 +113,6 @@ const AdminAdminAuditRoute = AdminAdminAuditRouteImport.update({
   path: "/admin/audit",
   getParentRoute: () => AdminRoute,
 } as any)
-const AdminAdminFeatureFlagsRoute = AdminAdminFeatureFlagsRouteImport.update({
-  id: "/admin/feature-flags",
-  path: "/admin/feature-flags",
-  getParentRoute: () => AdminRoute,
-} as any)
 const AdminAdminNotificationsRoute = AdminAdminNotificationsRouteImport.update({
   id: "/admin/notifications",
   path: "/admin/notifications",
@@ -186,7 +180,6 @@ export interface FileRoutesByFullPath {
   "/register": typeof PublicRegisterRoute
   "/reset-password": typeof PublicResetPasswordRouteWithChildren
   "/admin/audit": typeof AdminAdminAuditRoute
-  "/admin/feature-flags": typeof AdminAdminFeatureFlagsRoute
   "/admin/notifications": typeof AdminAdminNotificationsRoute
   "/admin/stories": typeof AdminAdminStoriesRoute
   "/admin/users": typeof AdminAdminUsersRoute
@@ -212,7 +205,6 @@ export interface FileRoutesByTo {
   "/register": typeof PublicRegisterRoute
   "/reset-password": typeof PublicResetPasswordRouteWithChildren
   "/admin/audit": typeof AdminAdminAuditRoute
-  "/admin/feature-flags": typeof AdminAdminFeatureFlagsRoute
   "/admin/notifications": typeof AdminAdminNotificationsRoute
   "/admin/stories": typeof AdminAdminStoriesRoute
   "/admin/users": typeof AdminAdminUsersRoute
@@ -242,7 +234,6 @@ export interface FileRoutesById {
   "/_public/register": typeof PublicRegisterRoute
   "/_public/reset-password": typeof PublicResetPasswordRouteWithChildren
   "/_admin/admin/audit": typeof AdminAdminAuditRoute
-  "/_admin/admin/feature-flags": typeof AdminAdminFeatureFlagsRoute
   "/_admin/admin/notifications": typeof AdminAdminNotificationsRoute
   "/_admin/admin/stories": typeof AdminAdminStoriesRoute
   "/_admin/admin/users": typeof AdminAdminUsersRoute
@@ -270,7 +261,6 @@ export interface FileRouteTypes {
     | "/register"
     | "/reset-password"
     | "/admin/audit"
-    | "/admin/feature-flags"
     | "/admin/notifications"
     | "/admin/stories"
     | "/admin/users"
@@ -296,7 +286,6 @@ export interface FileRouteTypes {
     | "/register"
     | "/reset-password"
     | "/admin/audit"
-    | "/admin/feature-flags"
     | "/admin/notifications"
     | "/admin/stories"
     | "/admin/users"
@@ -325,7 +314,6 @@ export interface FileRouteTypes {
     | "/_public/register"
     | "/_public/reset-password"
     | "/_admin/admin/audit"
-    | "/_admin/admin/feature-flags"
     | "/_admin/admin/notifications"
     | "/_admin/admin/stories"
     | "/_admin/admin/users"
@@ -459,13 +447,6 @@ declare module "@tanstack/react-router" {
       preLoaderRoute: typeof AdminAdminAuditRouteImport
       parentRoute: typeof AdminRoute
     }
-    "/_admin/admin/feature-flags": {
-      id: "/_admin/admin/feature-flags"
-      path: "/admin/feature-flags"
-      fullPath: "/admin/feature-flags"
-      preLoaderRoute: typeof AdminAdminFeatureFlagsRouteImport
-      parentRoute: typeof AdminRoute
-    }
     "/_admin/admin/notifications": {
       id: "/_admin/admin/notifications"
       path: "/admin/notifications"
@@ -541,7 +522,6 @@ declare module "@tanstack/react-router" {
 
 interface AdminRouteChildren {
   AdminAdminAuditRoute: typeof AdminAdminAuditRoute
-  AdminAdminFeatureFlagsRoute: typeof AdminAdminFeatureFlagsRoute
   AdminAdminNotificationsRoute: typeof AdminAdminNotificationsRoute
   AdminAdminStoriesRoute: typeof AdminAdminStoriesRoute
   AdminAdminUsersRoute: typeof AdminAdminUsersRoute
@@ -549,7 +529,6 @@ interface AdminRouteChildren {
 
 const AdminRouteChildren: AdminRouteChildren = {
   AdminAdminAuditRoute: AdminAdminAuditRoute,
-  AdminAdminFeatureFlagsRoute: AdminAdminFeatureFlagsRoute,
   AdminAdminNotificationsRoute: AdminAdminNotificationsRoute,
   AdminAdminStoriesRoute: AdminAdminStoriesRoute,
   AdminAdminUsersRoute: AdminAdminUsersRoute,

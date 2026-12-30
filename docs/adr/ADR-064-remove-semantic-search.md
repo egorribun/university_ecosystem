@@ -53,3 +53,8 @@ Semantic search is removed completely.
 - `compliance_service.py` is changed only by the owner. Until then the model
   keeps `cover_url` as a constant `None`, and
   `cleanup_anonymized_profile_media` accepts it.
+
+Status note (2026-12-30): `cover_url` has since been removed from
+`app/models/users.py`, `app/services/user/compliance_service.py`, and
+`UserMediaService.cleanup_anonymized_profile_media` (which now accepts only
+`avatar_url`).

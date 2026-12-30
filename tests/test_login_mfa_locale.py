@@ -134,7 +134,7 @@ async def test_sign_in_step(locale, route, failure, status_code, key):
     service = AsyncMock()
     service.perform_login.side_effect = failure
     request = _request(locale, service)
-    arguments = {"response": MagicMock(), "request": request, "bg_tasks": MagicMock()}
+    arguments = {"response": MagicMock(), "request": request}
     if route == "login":
         arguments["form_data"] = MagicMock(username="u@example.com", password="x")
         arguments["trust_device"] = False
@@ -166,7 +166,6 @@ async def _verify_directly(request, **consume):
             payload=payload,
             response=MagicMock(),
             request=request,
-            bg_tasks=MagicMock(),
         )
     return caught.value
 

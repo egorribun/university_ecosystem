@@ -669,7 +669,15 @@ const savePushOptInAndTopics = async (
   await expect(pushSwitch).toBeVisible()
   await expect(pushSwitch).not.toBeChecked()
   await expect(chatTopicSwitch).toBeChecked()
+  const topicsSaved = page.waitForResponse(
+    (response) =>
+      response.request().method() === "PATCH" &&
+      new URL(response.url()).pathname === "/api/v1/push/subscribe/topics",
+    { timeout: PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS }
+  )
   await chatTopicSwitch.click()
+  const topicsResponse = await topicsSaved
+  expect(topicsResponse.status(), "the selected delivery topics persist without push").toBe(204)
   await expect(chatTopicSwitch).not.toBeChecked()
 
   const subscriptionSaved = page.waitForResponse(
@@ -678,20 +686,12 @@ const savePushOptInAndTopics = async (
       new URL(response.url()).pathname === "/api/v1/push/subscribe",
     { timeout: PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS }
   )
-  const topicsSaved = page.waitForResponse(
-    (response) =>
-      response.request().method() === "PATCH" &&
-      new URL(response.url()).pathname === "/api/v1/push/subscribe/topics",
-    { timeout: PUSH_SUBSCRIBE_SAVE_TIMEOUT_MS }
-  )
   await pushSwitch.click()
   const subscriptionResponse = await subscriptionSaved
   expect(
     subscriptionResponse.status(),
     "the explicit Settings action saves native push opt-in"
   ).toBe(200)
-  const topicsResponse = await topicsSaved
-  expect(topicsResponse.status(), "the selected delivery topics persist for the endpoint").toBe(200)
   await expect(pushSwitch).toBeChecked()
 
   const subscriptionReceipt = (await subscriptionResponse.json()) as {
@@ -1543,6 +1543,8 @@ test("news, events, schedule changes and system releases reach the opted-in Chro
       "saturday",
     ]
     const scheduleStart = new Date(Date.now() + 8 * 24 * 60 * 60 * 1000)
+    // Lessons run Monday to Saturday: a Sunday start moves on to the Monday.
+    if (scheduleStart.getUTCDay() === 0) scheduleStart.setUTCDate(scheduleStart.getUTCDate() + 1)
     scheduleStart.setUTCHours(10, 0, 0, 0)
     const scheduleEnd = new Date(scheduleStart.getTime() + 50 * 60 * 1000)
     const scheduleTeacher = `Live teacher ${uniqueMarker}`

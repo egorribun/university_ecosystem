@@ -16,6 +16,7 @@ from app.auth.mfa.lifecycle import (
     retire_push_subscriptions,
 )
 from app.models import User, UserProfile
+from app.models.chat import chat_participants
 from app.models.user_loaders import (
     USER_AUTH_WITH_MFA_OPTIONS,
 )
@@ -194,6 +195,9 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
                 # here would conflict with contains_eager on the same ORM path
                 # (raises InvalidRequestError), and the JOIN avoids extra round-trips.
                 contains_eager(User.profile),
+                selectinload(User.preferences),
+                selectinload(User.education_path),
+                selectinload(User.totp_enrollments),
             )
         )
         if filters.group_id:
@@ -406,7 +410,15 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
             .returning(User.mfa_epoch)
         )
         epoch = result.scalar_one_or_none()
-        return int(epoch) if epoch is not None else None
+        if epoch is None:
+            return None
+        await self.db.execute(
+            delete(models.MfaTotpEnrollment)
+            .where(models.MfaTotpEnrollment.user_id == user_id)
+            .where(models.MfaTotpEnrollment.confirmed_at.is_(None))
+            .where(models.MfaTotpEnrollment.revoked_at.is_(None))
+        )
+        return int(epoch)
 
     async def update(
         self, id: uuid.UUID | str, obj_in: Any | dict[str, Any]
@@ -496,7 +508,6 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         if invite_code:
             invite_code.is_used = True
             invite_code.is_active = False
-            invite_code.used_by_user_id = user.id
             self.db.add(invite_code)
 
         # As in create(), the aggregate is returned as built; the invite update
@@ -545,12 +556,11 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         await self.db.execute(
             delete(models.Notification).where(models.Notification.user_id == user_id)
         )
+        # Records of what this person looked at stay until retention removes them:
+        # they concern other people, and the account they name is anonymous now.
         await self.db.execute(
             delete(models.DataAccessLog).where(
-                or_(
-                    models.DataAccessLog.actor_user_id == user_id,
-                    models.DataAccessLog.subject_user_id == user_id,
-                )
+                models.DataAccessLog.subject_user_id == user_id
             )
         )
         await self.db.execute(
@@ -589,6 +599,24 @@ class UserRepository(BaseRepository[User, UserDTO, schemas.UserCreate, dict[str,
         )
         await self.db.execute(
             delete(models.RecoveryCode).where(models.RecoveryCode.user_id == user_id)
+        )
+        # Clear direct-chat pair keys that embed the erased account's identifier.
+        user_key = str(user_id)
+        await self.db.execute(
+            update(models.Chat)
+            .where(
+                models.Chat.dm_key.is_not(None),
+                or_(
+                    models.Chat.id.in_(
+                        select(chat_participants.c.chat_id).where(
+                            chat_participants.c.user_id == user_id
+                        )
+                    ),
+                    models.Chat.dm_key.like(f"{user_key}:%"),
+                    models.Chat.dm_key.like(f"%:{user_key}"),
+                ),
+            )
+            .values(dm_key=None)
         )
         # A group of which this account was the last member goes with its history,
         # in the transaction of the erasure. Imported here as above.

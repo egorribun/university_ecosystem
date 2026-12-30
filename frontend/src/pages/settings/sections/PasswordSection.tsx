@@ -3,9 +3,7 @@ import { useTranslation } from "react-i18next"
 import { PasswordRequirements } from "@/components/auth/PasswordRequirements"
 import { Button, TextField, CircularProgress, AccordionSection } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
-
-interface PasswordSectionProps extends SettingsSectionProps {
+interface PasswordSectionProps {
   currentPasswordValue: string
   newPasswordValue: string
   confirmPasswordValue: string

@@ -984,21 +984,18 @@ export const resolveSsrInitialInitializing = (hint: SsrAuthHint | undefined): bo
   return !hint?.isAuth
 }
 
-type InitialUserStateOptions = {
-  lhci: boolean
+type InitialUserStateWithoutLhciOptions = {
   isServer: boolean
   signingKey: string | null
   ssrAuthHint?: SsrAuthHint
 }
-
-type InitialUserStateWithoutLhciOptions = Omit<InitialUserStateOptions, "lhci">
 
 /**
  * Resolve the first non-LHCI client/server user snapshot without React
  * effects. The no-LHCI seam is what lets the production initializer retain a
  * compile-time LHCI guard while sharing every cache/SSR branch with tests.
  */
-const resolveInitialUserStateWithoutLhci = ({
+export const resolveInitialUserStateWithoutLhci = ({
   isServer,
   signingKey,
   ssrAuthHint,
@@ -1051,19 +1048,13 @@ const resolveInitialUserStateWithoutLhci = ({
   } as User
 }
 
-/** Public contract wrapper retained for direct LHCI and cache branch tests. */
-export const resolveInitialUserState = (options: InitialUserStateOptions): UserState => {
-  if (options.lhci) return buildLhciMockUser()
-  return resolveInitialUserStateWithoutLhci(options)
-}
-
 type InitializingStateOptions = {
   isServer: boolean
   ssrAuthHint?: SsrAuthHint
   userState: UserState
 }
 
-/** Resolve the initial loading flag alongside `resolveInitialUserState`. */
+/** Resolve the initial loading flag alongside `resolveInitialUserStateWithoutLhci`. */
 export const resolveInitialInitializingStateWithoutLhci = ({
   isServer,
   ssrAuthHint,
@@ -1411,9 +1402,9 @@ export const useProfileSync = (
     let active = true
     const syncFromCache = async () => {
       const key = sessionSigningKeyRef.current
-      // Reading deletes an envelope this tab cannot verify. A tab that shows nobody
-      // and has no key, or whose session another tab replaced, must not judge it.
-      if ((key === null && userStateRef.current === null) || hasStaleBrowserSessionBinding()) return
+      // Reading cannot verify an envelope without a signing key, and a tab whose
+      // session another tab replaced must not judge shared storage.
+      if (key === null || hasStaleBrowserSessionBinding()) return
       const revision = profileRevisionRef.current
       const actionSequence = profileRevisionSequenceRef.current
       const sessionEpoch = getSessionEpoch()

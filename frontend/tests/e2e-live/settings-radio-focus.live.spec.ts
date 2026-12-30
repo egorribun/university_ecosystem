@@ -60,9 +60,7 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
     host.setAttribute("aria-hidden", "true")
     host.style.cssText =
       "position:fixed;left:-10000px;top:0;width:1px;height:1px;pointer-events:none"
-    const dashboard = document.querySelector(".dashboard-theme")
-    const scope = dashboard ?? document.body
-    scope.append(host)
+    document.body.append(host)
     try {
       const read = (property: string, value: string) => {
         const probe = document.createElement("div")
@@ -74,18 +72,12 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           probe.remove()
         }
       }
-      const panelBase = colorScheme === "dark" ? "var(--color-graphite-900)" : "white"
       const dark = colorScheme === "dark"
       const mix = (color: string, percentage: number) =>
         `color-mix(in srgb, ${color} ${percentage}%, transparent)`
       const shadow = (geometry: string, color: string, percentage: number) =>
         `${geometry} ${mix(color, percentage)}`
       const cases = [
-        {
-          name: "bg-surface-tint",
-          property: "background-color",
-          expected: mix("var(--primary-main)", 5),
-        },
         {
           name: "error-bg",
           property: "background-color",
@@ -95,11 +87,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "raw-shadow-sm",
           property: "box-shadow",
           expected: [shadow("0 1px 3px", "black", 10), shadow("0 1px 2px", "black", 5)].join(", "),
-        },
-        {
-          name: "msg-header-bg",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-graphite-900)" : "white", 90),
         },
         // Remaining numeric-alpha inventory in semantics.css; percentages are
         // independent reference literals, not values read from alpha tokens.
@@ -112,26 +99,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           name: "raw-shadow-md",
           property: "box-shadow",
           expected: [shadow("0 4px 12px", "black", 10), shadow("0 2px 4px", "black", 5)].join(", "),
-        },
-        {
-          name: "shadow-glow-error",
-          property: "box-shadow",
-          expected: shadow("0 0 12px", "var(--error-text)", 20),
-        },
-        {
-          name: "shadow-glow-warning",
-          property: "box-shadow",
-          expected: shadow("0 0 12px", "var(--warning-text)", 20),
-        },
-        {
-          name: "shadow-glow-success",
-          property: "box-shadow",
-          expected: shadow("0 0 12px", "var(--success-text)", 20),
-        },
-        {
-          name: "msg-online-pulse",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-emerald-400)" : "var(--success-text)", 30),
         },
         {
           name: "primary-subtle",
@@ -148,39 +115,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           property: "background-color",
           expected: dark ? mix("var(--color-amber-500)", 20) : "var(--color-amber-100)",
         },
-        {
-          name: "msg-sidebar-active",
-          property: "background-color",
-          expected: dark ? mix("var(--primary-main)", 10) : "var(--color-blue-50)",
-        },
-        // This numeric-alpha declaration exists only in the dark scope.
-        ...(dark
-          ? [
-              {
-                name: "overlay-bg",
-                property: "background-color",
-                expected: mix("black", 80),
-              },
-            ]
-          : []),
-      ]
-      // These declarations belong to the real lazy-loaded dashboard scope.
-      const dashboardCases = [
-        {
-          name: "dash-hero-radial-top",
-          property: "background-color",
-          expected: mix("var(--primary-main)", dark ? 15 : 20),
-        },
-        {
-          name: "dash-hero-highlight",
-          property: "background-color",
-          expected: mix(dark ? "var(--color-indigo-400)" : "var(--color-indigo-500)", 10),
-        },
-        {
-          name: "dash-hero-highlight-soft",
-          property: "background-color",
-          expected: mix("var(--primary-main)", dark ? 6 : 5),
-        },
       ]
       return {
         cohort: cases.map(({ name, property, expected }) => ({
@@ -189,27 +123,6 @@ async function readSemanticTokens(page: Page, scheme: "light" | "dark") {
           actual: read(property, `var(--${name})`),
           expected: read(property, expected),
         })),
-        dashboardCohort: dashboard
-          ? dashboardCases.map(({ name, property, expected }) => ({
-              name,
-              actual: read(property, `var(--${name})`),
-              expected: read(property, expected),
-            }))
-          : [],
-        dashboardOrb: dashboard ? read("background-color", "var(--dash-hero-orb)") : null,
-        dashboardOrbExpected: dashboard
-          ? read("background-color", mix("var(--primary-main)", dark ? 18 : 15))
-          : null,
-        panel: read("background-color", "var(--bg-panel)"),
-        panelExpected: read(
-          "background-color",
-          `color-mix(in srgb, ${panelBase} 70%, transparent)`
-        ),
-        glow: read("box-shadow", "var(--shadow-glow-error)"),
-        glowExpected: read(
-          "box-shadow",
-          "0 0 12px color-mix(in srgb, var(--error-text) 20%, transparent)"
-        ),
         opacity: read("opacity", "var(--opacity-dim)"),
         focus: read("box-shadow", "var(--raw-shadow-focus)"),
         focusExpected: read(
@@ -239,21 +152,15 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
       await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
       await expect(systemRadio).toBeChecked()
       const tokens = await readSemanticTokens(page, scheme)
-      expect(tokens.cohort).toHaveLength(scheme === "dark" ? 15 : 14)
+      expect(tokens.cohort).toHaveLength(7)
 
       // Controls establish the real stylesheet, theme, and independent expected values.
       expect(tokens.opacity).toBe("0.2")
-      expect(tokens.panelExpected).not.toBe("")
-      expect(tokens.panelExpected).not.toBe("rgba(0, 0, 0, 0)")
-      for (const shadow of [tokens.glowExpected, tokens.focusExpected]) {
-        expect(shadow).not.toBe("")
-        expect(shadow).not.toBe("none")
-      }
+      expect(tokens.focusExpected).not.toBe("")
+      expect(tokens.focusExpected).not.toBe("none")
       expect(tokens.focus).toBe(tokens.focusExpected)
       expect(tokens.focus).not.toBe("none")
 
-      expect.soft(tokens.panel, `${scheme} panel percentage`).toBe(tokens.panelExpected)
-      expect.soft(tokens.glow, `${scheme} glow percentage`).toBe(tokens.glowExpected)
       for (const probe of tokens.cohort) {
         const label = `${scheme} ${probe.name} percentage`
         expect(probe.expected, label).not.toBe("")
@@ -263,31 +170,6 @@ test("Semantic tokens preserve percentage alpha in both themes", async ({ page }
           expect(probe.expected, label).not.toBe("none")
         }
         expect.soft(probe.actual, label).toBe(probe.expected)
-      }
-    }
-
-    // Dashboard CSS is lazy-loaded. Observe its real route scope rather than
-    // adding a theme class or stylesheet to the Settings document.
-    await page.goto("/dashboard")
-    await page.waitForFunction(() => window.__APP_HYDRATED === true)
-    await expect(page.locator(".dashboard-theme")).toBeVisible()
-    for (const scheme of ["light", "dark"] as const) {
-      await page.emulateMedia({ colorScheme: scheme, reducedMotion: "reduce" })
-      await expect(page.locator("html")).toHaveAttribute("data-color-scheme", scheme)
-      await expect(page.locator("body")).toHaveAttribute("data-color-scheme", scheme)
-      const tokens = await readSemanticTokens(page, scheme)
-      const label = `${scheme} dash-hero-orb percentage`
-      expect(tokens.opacity, label).toBe("0.2")
-      expect(tokens.dashboardOrbExpected, label).not.toBeNull()
-      expect(tokens.dashboardOrbExpected, label).not.toBe("")
-      expect(tokens.dashboardOrbExpected, label).not.toBe("rgba(0, 0, 0, 0)")
-      expect.soft(tokens.dashboardOrb, label).toBe(tokens.dashboardOrbExpected)
-      expect(tokens.dashboardCohort).toHaveLength(3)
-      for (const probe of tokens.dashboardCohort) {
-        const probeLabel = `${scheme} ${probe.name} percentage`
-        expect(probe.expected, probeLabel).not.toBe("")
-        expect(probe.expected, probeLabel).not.toBe("rgba(0, 0, 0, 0)")
-        expect.soft(probe.actual, probeLabel).toBe(probe.expected)
       }
     }
   } finally {
@@ -316,7 +198,7 @@ test("Settings Snackbar content receives a real pointer click on Profile", async
     // Scroll and finish normal actionability checks before pausing app timers.
     await email.click({ trial: true })
 
-    const feedback = page.getByTestId("profile-save-feedback")
+    const feedback = page.locator("body > .fixed.z-toast")
     const toasts = feedback.getByRole("status").or(feedback.getByRole("alert"))
     // The unmocked clipboard decides the outcome: a copied address is a polite
     // status, and a write the browser refuses is an error alert. Either way the

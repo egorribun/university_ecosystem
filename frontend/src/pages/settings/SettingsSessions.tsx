@@ -10,10 +10,9 @@ import type { SetSnackbar } from "./types"
 interface SettingsSessionsProps {
   setSnackbar: SetSnackbar
   openStepUpFor: (action: () => Promise<void>) => void
-  isActive: boolean
 }
 
-export function SettingsSessions({ setSnackbar, openStepUpFor, isActive }: SettingsSessionsProps) {
+export function SettingsSessions({ setSnackbar, openStepUpFor }: SettingsSessionsProps) {
   const { t } = useTranslation(["settings"])
   const identityPending = useConfirmedIdentityPending()
   const {
@@ -27,7 +26,7 @@ export function SettingsSessions({ setSnackbar, openStepUpFor, isActive }: Setti
     revokeSessionBusy,
     revokeAllSessionsBusy,
     formatSessionTimestamp,
-  } = useSessionManagement({ setSnackbar, tabActive: isActive, openStepUpFor })
+  } = useSessionManagement({ setSnackbar, openStepUpFor })
 
   const sessionsErrorMessage = useMemo(
     () =>
@@ -38,7 +37,6 @@ export function SettingsSessions({ setSnackbar, openStepUpFor, isActive }: Setti
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">
       <SessionsSection
-        setSnackbar={setSnackbar}
         sessions={sessions}
         sortedSessions={sortedSessions}
         sessionsFetching={sessionsFetching}

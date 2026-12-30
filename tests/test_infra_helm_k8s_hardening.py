@@ -121,7 +121,11 @@ def test_helm_rbac_maps_camelcase_values_and_assigns_job_service_accounts() -> N
         "partitionMaintenance",
     ):
         assert f'"{key}"' in rbac
-    assert "rules: []" in rbac
+    assert "kind: Role" not in rbac
+    assert "kind: RoleBinding" not in rbac
+    assert "backend-role" not in rbac
+    assert "rules: []" not in rbac
+    assert "automountServiceAccountToken: false" in rbac
     assert '"partition-maintenance"' in rbac
 
     # migration-job is a Helm pre-install/pre-upgrade hook that runs before
@@ -160,10 +164,6 @@ def test_prometheus_and_gateway_alert_rules_use_valid_queries_and_runbooks() -> 
         for rule in group.get("rules", [])
     ]
     by_alert = {rule["alert"]: rule for rule in rules if "alert" in rule}
-    assert (
-        'grpc_server_handling_seconds_bucket{job="spicedb"}'
-        in by_alert["SpiceDBLatencyHigh"]["expr"]
-    )
     assert (
         "rate(redis_evicted_keys_total[5m])" in by_alert["ValkeyEvictionSpike"]["expr"]
     )
@@ -216,7 +216,7 @@ def test_chaos_manifests_target_university_ecosystem_namespace_and_helm_labels()
             ), path.name
 
 
-def test_spire_and_flagd_manifests_hardening() -> None:
+def test_spire_manifests_hardening() -> None:
     spire_agent = _load_yaml_docs("k8s/spire/spire-agent.yaml")
     daemonset = next(d for d in spire_agent if d.get("kind") == "DaemonSet")
     pod_spec = daemonset["spec"]["template"]["spec"]
@@ -232,10 +232,6 @@ def test_spire_and_flagd_manifests_hardening() -> None:
         statefulset["spec"]["template"]["spec"]["containers"][0]["imagePullPolicy"]
         == "Always"
     )
-
-    flagd = _load_yaml_docs("k8s/flagd/deployment.yaml")[0]
-    spread = flagd["spec"]["template"]["spec"]["topologySpreadConstraints"][0]
-    assert spread["whenUnsatisfiable"] == "ScheduleAnyway"
 
 
 def test_start_docker_core_services_and_hygiene_fixes() -> None:

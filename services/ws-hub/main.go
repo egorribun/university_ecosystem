@@ -42,7 +42,6 @@ var (
 	newSpiffeClientFunc      = spiffe.NewClient
 	closeRedisFunc           = func(client *redis.Client) error { return client.Close() }
 	closeSpiffeClientFunc    = func(client *spiffe.Client) error { return client.Close() }
-	setupJWKSFunc            = func(h *hub.Hub, ctx context.Context, url string) error { return h.SetupJWKS(ctx, url) }
 	subscribeNATSFunc        = func(h *hub.Hub, ctx context.Context) error { return h.SubscribeToNATS(ctx) }
 	configureAuthSPIFFEFunc  = func(client *hub.InternalAPIAuthClient, spiffeClient *spiffe.Client, serverID string) error {
 		return client.WithSPIFFE(spiffeClient, serverID)
@@ -55,7 +54,6 @@ var (
 		}
 		return client.Ping(ctx).Err()
 	}
-	healthJWKSReadyFunc = func(h *hub.Hub) bool { return h.HasJWKSCache() }
 	// a replica whose cache.revoke replay is still draining is not ready.
 	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
 	shutdownHTTPServerFunc         = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
@@ -132,14 +130,17 @@ func run() error {
 }
 
 func validateInternalAuthToken(cfg *config.Config) error {
-	environment := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if environment != "staging" && environment != "production" {
+	switch strings.ToLower(strings.TrimSpace(cfg.Environment)) {
+	case "", "development", "test", "testing":
 		return nil
+	case "staging", "production":
+		if strings.TrimSpace(cfg.InternalAuthToken) == "" {
+			return errors.New("INTERNAL_AUTH_TOKEN is not set for staging/production")
+		}
+		return nil
+	default:
+		return errors.New("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
 	}
-	if strings.TrimSpace(cfg.InternalAuthToken) == "" {
-		return errors.New("INTERNAL_AUTH_TOKEN is not set for staging/production")
-	}
-	return nil
 }
 
 func validateListenPorts(cfg *config.Config) error {
@@ -374,7 +375,6 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 			return nil, fmt.Errorf("configure backend auth SPIFFE mTLS: %w", err)
 		}
 	}
-	authClient.StartEviction(ctx)
 	// revocationRDB holds the one-time upgrade tickets and the revoked sessions;
 	// rdb is the cache Redis.
 	//nolint:contextcheck
@@ -391,14 +391,6 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 		if err := h.StartSessionRevocationListener(ctx); err != nil {
 			h.Stop() //nolint:contextcheck // Hub.Stop cancels its own lifecycle context.
 			return nil, fmt.Errorf("start session revocation listener: %w", err)
-		}
-	}
-
-	if cfg.JWKSURL != "" {
-		if err := setupJWKSFunc(h, ctx, cfg.JWKSURL); err != nil {
-			logger.ErrorContext(ctx, "Failed to setup JWKS", "err", err)
-			h.Stop() //nolint:contextcheck // Hub.Stop cancels its own lifecycle context.
-			return nil, err
 		}
 	}
 
@@ -485,11 +477,10 @@ func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *re
 		if status := revCache.ping(r.Context(), revocationRDB, readinessRedisCacheTTL); status != "" {
 			checks["revocation_redis"] = status
 		}
-		if !healthJWKSReadyFunc(h) {
-			checks["jwks"] = "not initialized"
-		}
-		// a replica whose revocation replay is still draining is not ready.
-		if healthRevocationCatchingUpFunc(h) {
+		// a shutting-down or still-draining replica is not ready.
+		if h.IsStopping() {
+			checks["hub"] = "shutting down"
+		} else if healthRevocationCatchingUpFunc(h) {
 			checks["revocation_replay"] = "catching up"
 		}
 		if len(checks) > 0 {
@@ -520,7 +511,7 @@ func setupHandlers(mux *http.ServeMux, h *hub.Hub, cfg *config.Config, logger *s
 
 	// Separated liveness from readiness.
 	// /health/live — always returns 200 if the process is running (K8s liveness).
-	// /health/ready — checks NATS, Redis, and JWKS (K8s readiness).
+	// /health/ready — checks NATS, Redis and revocation replay (K8s readiness).
 	// /health — backward-compatible alias for /health/live.
 	mux.Handle("/health/live", otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewEncoder(w).Encode(map[string]string{"status": "alive"}); err != nil {
@@ -616,10 +607,16 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 	runErr := waitForShutdown(quit, errChan, logger)
 
 	logger.InfoContext(context.Background(), "Shutting down...")
+	h.MarkStopping()
+	var stopWG sync.WaitGroup
+	stopWG.Add(1)
+	hub.StartTrackedGoroutine(func() {
+		defer stopWG.Done()
+		h.Stop()
+	})
+
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer shutdownCancel()
-
-	h.Stop()
 	if err := shutdownHTTPServerFunc(server, shutdownCtx); err != nil {
 		logger.ErrorContext(context.Background(), "Server forced to shutdown", "err", err)
 	}
@@ -628,5 +625,6 @@ func runServer(cfg *config.Config, logger *slog.Logger, h *hub.Hub, mux *http.Se
 			logger.ErrorContext(context.Background(), "Metrics listener forced to shutdown", "err", err)
 		}
 	}
+	stopWG.Wait()
 	return runErr
 }

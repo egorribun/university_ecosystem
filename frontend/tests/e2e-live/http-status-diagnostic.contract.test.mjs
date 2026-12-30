@@ -242,11 +242,7 @@ test("HTTP diagnostics emit only fixed project/check labels and integer status b
       for (const check of [
         "student-users-denied",
         "teacher-users-denied",
-        "student-feature-flags-denied",
-        "teacher-feature-flags-denied",
         "admin-users",
-        "admin-feature-flags",
-        "admin-feature-flags-ui",
         "password-reset-replay",
         "auth-login",
         "auth-logout",
@@ -485,7 +481,7 @@ test("retry diagnostics deduplicate and cap at thirty-two records", () => {
 
 test("HTTP diagnostics retain a differing replay status after eight initial records", () => {
   const initial = ["desktop", "mobile"].flatMap((project) =>
-    ["admin-users", "admin-feature-flags", "admin-feature-flags-ui", "password-reset-replay"].map(
+    ["admin-users", "auth-login", "messenger-message-send", "password-reset-replay"].map(
       (check) => [project, check, check === "password-reset-replay" ? 400 : 200]
     )
   )
@@ -554,8 +550,8 @@ test("the real Playwright list reporter preserves stdout protocol without browse
       process.stdout.write("private-body https://private.invalid/?token=private-token\\n");
       process.stderr.write("private-credential private-browser-state\\n");
       reportLiveHttpStatus(testInfo.project.name, "admin-users", 403);
-      reportLiveHttpStatus(testInfo.project.name, "admin-feature-flags", 503);
-      reportLiveHttpStatus(testInfo.project.name, "admin-feature-flags-ui", 502);
+      reportLiveHttpStatus(testInfo.project.name, "auth-login", 503);
+      reportLiveHttpStatus(testInfo.project.name, "messenger-message-send", 502);
       throw new Error("private-error");
     });`
   )
@@ -570,11 +566,11 @@ test("the real Playwright list reporter preserves stdout protocol without browse
     .filter((line) => line.startsWith("UE_LIVE_HTTP_STATUS_V1 "))
   assert.deepEqual(records, [
     "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-users status=403",
-    "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-feature-flags status=503",
-    "UE_LIVE_HTTP_STATUS_V1 project=desktop check=admin-feature-flags-ui status=502",
+    "UE_LIVE_HTTP_STATUS_V1 project=desktop check=auth-login status=503",
+    "UE_LIVE_HTTP_STATUS_V1 project=desktop check=messenger-message-send status=502",
     "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-users status=403",
-    "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-feature-flags status=503",
-    "UE_LIVE_HTTP_STATUS_V1 project=mobile check=admin-feature-flags-ui status=502",
+    "UE_LIVE_HTTP_STATUS_V1 project=mobile check=auth-login status=503",
+    "UE_LIVE_HTTP_STATUS_V1 project=mobile check=messenger-message-send status=502",
   ])
   assert.match(result.stdout, /private-title|private-body/u)
   assert.match(result.stderr, /private-credential/u)
@@ -736,10 +732,7 @@ test("login failure diagnostics cannot replace the original failure if stdout th
 test("role-denial probes report status before preserving the strict forbidden assertions", async () => {
   const source = await readFile(new URL("./auth-roles.live.spec.ts", import.meta.url), "utf8")
   const denial = source.slice(source.indexOf('for (const role of ["student", "teacher"] as const)'))
-  for (const [variable, check] of [
-    ["users", "users"],
-    ["featureFlags", "feature-flags"],
-  ]) {
+  for (const [variable, check] of [["users", "users"]]) {
     const diagnostic = denial.indexOf("`${role}-" + check + "-denied`")
     const assertion = denial.indexOf("expect(" + variable + ".status(),")
     assert.ok(diagnostic >= 0 && diagnostic < assertion)

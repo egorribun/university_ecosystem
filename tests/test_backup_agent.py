@@ -19,11 +19,11 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, ReadTimeoutError
 from prometheus_client import CollectorRegistry, generate_latest
 
 from scripts import backup_agent as agent
-from scripts.backup_db import BackupArtifactError
+from scripts.backup_db import BackupArtifactError, _require_empty_restore_bucket
 
 DATABASES = ("university", "spicedb", "temporal", "temporal_visibility")
 STAMP = "20261222T020000Z"
@@ -423,13 +423,39 @@ def test_a_restore_uploads_every_object_with_its_headers_into_an_empty_bucket(
     asyncio.run(agent.snapshot_files(config))
     original = dict(stack.source.objects)
 
-    with pytest.raises(BackupArtifactError, match="not empty"):
+    with pytest.raises(
+        BackupArtifactError,
+        match=r"Restore object target prefix must be empty",
+    ):
         asyncio.run(agent.restore_files(config, stack.files, None))
 
     stack.source.objects.clear()
     asyncio.run(agent.restore_files(config, stack.files, None))
 
     assert stack.source.objects == original
+
+
+def test_require_empty_restore_bucket_reports_truncated_first_object() -> None:
+    class TruncatedClient:
+        async def list_objects_v2(self, **_request: Any) -> dict[str, Any]:
+            return {
+                "KeyCount": 1,
+                "IsTruncated": True,
+                "Contents": [{"Key": "a"}],
+                "NextContinuationToken": "1",
+            }
+
+        async def list_object_versions(self, **_request: Any) -> dict[str, Any]:
+            return {"Versions": [], "DeleteMarkers": [], "IsTruncated": False}
+
+        async def list_multipart_uploads(self, **_request: Any) -> dict[str, Any]:
+            return {"Uploads": [], "IsTruncated": False}
+
+    with pytest.raises(
+        BackupArtifactError,
+        match=r"^Restore object target prefix must be empty$",
+    ):
+        asyncio.run(_require_empty_restore_bucket(TruncatedClient(), "uploads", ""))
 
 
 def test_a_restore_refuses_a_damaged_blob_before_the_first_upload(
@@ -666,6 +692,46 @@ def test_a_fetched_blob_must_match_its_name(stack: Stack, tmp_path: Path) -> Non
 
     with pytest.raises(BackupArtifactError, match=r"files/blobs/.* fails its checksum"):
         asyncio.run(agent.fetch_offhost(config, tmp_path / "fetched"))
+
+
+def test_fetch_offhost_handles_read_timeout_and_cleans_partial_file(
+    stack: Stack, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _local_backup(stack)
+    config = stack.config(offhost=True)
+    asyncio.run(agent.copy_offhost(config))
+    destination = tmp_path / "fetched"
+    failing_relative = f"databases/spicedb-{STAMP}.dump"
+    failing_key = f"university-backup/{failing_relative}"
+    real_download = agent._download
+
+    async def timeout_on_one_object(
+        client: Any, bucket: str, key: str, target: Path | None
+    ) -> str:
+        if key == failing_key:
+            assert target is not None
+            target.write_bytes(b"partial")
+            raise ReadTimeoutError(endpoint_url="https://s3.example.test")
+        return await real_download(client, bucket, key, target)
+
+    monkeypatch.setattr(agent, "_download", timeout_on_one_object)
+
+    with pytest.raises(agent.DamagedBackup) as exc_info:
+        asyncio.run(agent.fetch_offhost(config, destination))
+
+    assert failing_relative in str(exc_info.value)
+    assert list(destination.rglob("*.partial")) == []
+    for key, (expected_data, _) in stack.remote.objects.items():
+        if key == failing_key:
+            assert not (destination / failing_relative).exists()
+            continue
+        relative = key.removeprefix("university-backup/")
+        parts = relative.split("/")
+        if parts[:2] == ["files", "blobs"] and len(parts) == 3:
+            fetched_path = agent.blob_path(destination / "files", parts[2])
+        else:
+            fetched_path = destination.joinpath(*parts)
+        assert fetched_path.read_bytes() == expected_data
 
 
 # ----------------------------------------------------- schedule and visibility

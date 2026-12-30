@@ -327,6 +327,54 @@ describe("useNewsInteraction — the reader's comment beyond the loaded pages", 
     }
   )
 
+  it.each(["like", "edit", "delete"] as const)(
+    "keeps reading past the offline copy for the new session when an older %s finishes later",
+    async (change) => {
+      const server = fakeServer(1)
+      const view = await open()
+      await view.reload()
+      const noStore = { headers: { "Cache-Control": "no-store" } }
+      const commentId1 = view.id("Comment 1")
+      const pending = deferred<AxiosResponse<{ ok: boolean }>>()
+      let oldWrite!: Promise<unknown>
+
+      if (change === "like") {
+        vi.mocked(api.post).mockReturnValueOnce(pending.promise)
+        await act(async () => {
+          oldWrite = view.result.current.toggleLikeAsync()
+        })
+        await waitFor(() => expect(api.post).toHaveBeenCalledOnce())
+      } else if (change === "edit") {
+        vi.mocked(api.patch).mockReturnValueOnce(pending.promise)
+        await act(async () => {
+          oldWrite = view.result.current.updateCommentAsync(commentId1, "from-a")
+        })
+        await waitFor(() => expect(api.patch).toHaveBeenCalledOnce())
+      } else {
+        vi.mocked(api.delete).mockReturnValueOnce(pending.promise)
+        await act(async () => {
+          oldWrite = view.result.current.deleteCommentAsync(commentId1)
+        })
+        await waitFor(() => expect(api.delete).toHaveBeenCalledOnce())
+      }
+
+      act(() => invalidateSessionEpoch())
+      await act(() => view.result.current.addComment("session-b"))
+      await act(() => view.client.refetchQueries({ queryKey: KEY }))
+      expect(server.get.mock.calls.at(-1)![1]).toMatchObject(noStore)
+
+      await act(async () => {
+        pending.resolve(respond({ ok: true }))
+        await oldWrite
+      })
+      const before = server.get.mock.calls.length
+      await view.reload()
+
+      expect(server.get.mock.calls.length).toBeGreaterThan(before)
+      expect(server.get.mock.calls.at(-1)![1]).toMatchObject(noStore)
+    }
+  )
+
   it.each(["like", "edit"] as const)(
     "keeps using normal reads after a failed %s",
     async (change) => {

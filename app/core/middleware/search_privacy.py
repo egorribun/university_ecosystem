@@ -38,7 +38,9 @@ _HIDDEN = r"\1REDACTED"
 _LIMIT = 64 * 1024
 _CUT = "[TRUNCATED]"
 # An address as a browser sends it: the value ends at the next separator.
-_ADDRESS_PARAMETER = re.compile(rf"([?&](?:{_NAMES})=)[^&#\"\s]*", re.IGNORECASE)
+_ADDRESS_PARAMETER = re.compile(
+    rf"([?&](?:{_NAMES})(?:=|%(?:25){{0,3}}3D))[^&#\"\s]*", re.IGNORECASE
+)
 # The same inside a percent-encoded return address: the value ends at that
 # address's own separator, which is encoded too. An address may be encoded
 # again on its way (up to four times here); the value then runs to a separator
@@ -68,7 +70,8 @@ def redact_query(query: str) -> str:
         name, separator, _ = pair.partition("=")
         if separator and unquote_plus(name).lower() in SEARCH_TEXT_PARAMETERS:
             pairs[index] = f"{name}=REDACTED"
-    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, "&".join(pairs)), query)
+    plain = _ADDRESS_PARAMETER.sub(_HIDDEN, f"?{'&'.join(pairs)}")[1:]
+    return _mark_cut(_ENCODED_PARAMETER.sub(_HIDDEN, plain), query)
 
 
 def _hide_addresses(text: str) -> str:

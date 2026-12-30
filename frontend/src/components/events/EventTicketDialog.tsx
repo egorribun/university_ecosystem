@@ -54,9 +54,15 @@ export function EventTicketDialog({ open, onClose, eventId, eventTitle }: EventT
               role="img"
               aria-label={t("events:ticket.qrLabel")}
               // Scanners need dark modules on a light field in either theme.
-              className="rounded-md border border-border-subtle bg-white p-3"
+              className="max-w-full rounded-md border border-border-subtle bg-white p-3"
             >
-              <QRCodeSVG value={ticket.data.qr_token} size={QR_SIZE} level="M" aria-hidden="true" />
+              <QRCodeSVG
+                value={ticket.data.qr_token}
+                size={QR_SIZE}
+                level="M"
+                aria-hidden="true"
+                className="block h-auto max-w-full"
+              />
             </div>
             <dl className="m-0 flex flex-col items-center gap-1">
               <dt className="text-xs font-medium text-text-secondary">
@@ -91,11 +97,11 @@ export function EventTicketDialog({ open, onClose, eventId, eventTitle }: EventT
           <div
             role="status"
             aria-busy="true"
-            className="flex flex-col items-center gap-3 text-sm text-text-secondary"
+            className="flex w-full flex-col items-center gap-3 text-sm text-text-secondary"
           >
             <div
               aria-hidden="true"
-              className="h-64 w-64 animate-pulse rounded-md border border-border-subtle bg-surface-hover"
+              className="aspect-square w-full max-w-64 animate-pulse rounded-md border border-border-subtle bg-surface-hover"
             />
             <span>{t("events:ticket.loading")}</span>
           </div>

@@ -126,8 +126,9 @@ export function EventFileManager({
         // useOptimistic discards the pending placeholder when the action settles.
 
         let message = t("events:detail.messages.fileAddFailed")
-        if (isAxiosError(err) && err.response?.data?.detail) {
-          message = err.response.data.detail
+        const detail: unknown = isAxiosError(err) ? err.response?.data?.detail : undefined
+        if (typeof detail === "string" && detail.trim()) {
+          message = detail.trim()
         }
         onError(message)
         return createUploadErrorState(t("events:detail.upload.errors.failed"))

@@ -104,7 +104,7 @@ const formatExpectedDate = (isoString: string, locale: string) =>
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
-    hour12: false,
+    hourCycle: "h23",
     timeZone: "Europe/Istanbul",
   }).format(new Date(isoString))
 
@@ -235,6 +235,14 @@ describe("EventMarker", () => {
     rerender(<EventMarker event={{ ...EVENT, startsAt: nextStartsAt }} isPopupOpen />)
     expect(screen.getByText(nextDate)).toBeInTheDocument()
     expect(screen.queryByText(initialDate)).not.toBeInTheDocument()
+  })
+
+  it("formats midnight as 00:15 rather than 24:15 in en-US", () => {
+    mocks.language = "en-US"
+    render(<EventMarker event={{ ...EVENT, startsAt: "2026-06-14T21:15:00Z" }} isPopupOpen />)
+
+    expect(screen.getByText(/00:15/)).toBeInTheDocument()
+    expect(screen.queryByText(/24:15/)).not.toBeInTheDocument()
   })
 
   it("forwards popup closure to the owner", () => {

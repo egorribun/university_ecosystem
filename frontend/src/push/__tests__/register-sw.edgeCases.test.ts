@@ -18,7 +18,6 @@ describe("registerServiceWorker edge cases", () => {
   let originalLocation: Location
   let reloadMock: ReturnType<typeof vi.fn>
   const windowListeners: TrackedListener[] = []
-  const documentListeners: TrackedListener[] = []
 
   beforeEach(() => {
     const originalWindowAdd: (
@@ -34,22 +33,6 @@ describe("registerServiceWorker edge cases", () => {
       ) => {
         windowListeners.push({ type, listener })
         originalWindowAdd(type, listener, options)
-      }
-    )
-
-    const originalDocumentAdd: (
-      type: string,
-      listener: EventListenerOrEventListenerObject,
-      options?: boolean | AddEventListenerOptions
-    ) => void = document.addEventListener.bind(document)
-    vi.spyOn(document, "addEventListener").mockImplementation(
-      (
-        type: string,
-        listener: EventListenerOrEventListenerObject,
-        options?: boolean | AddEventListenerOptions
-      ) => {
-        documentListeners.push({ type, listener })
-        originalDocumentAdd(type, listener, options)
       }
     )
 
@@ -72,9 +55,6 @@ describe("registerServiceWorker edge cases", () => {
   afterEach(() => {
     for (const entry of windowListeners.splice(0)) {
       window.removeEventListener(entry.type, entry.listener)
-    }
-    for (const entry of documentListeners.splice(0)) {
-      document.removeEventListener(entry.type, entry.listener)
     }
     clearPendingServiceWorkerUpdate(getPendingServiceWorkerUpdate())
     Object.defineProperty(window, "location", {
@@ -117,30 +97,6 @@ describe("registerServiceWorker edge cases", () => {
     container.controller = waitingWorker
     container.dispatchEvent(new Event("controllerchange"))
     expect(reloadMock).toHaveBeenCalledTimes(1)
-  })
-
-  it("requests queue processing and background sync when navigator.onLine is undefined", async () => {
-    const controller = { postMessage: vi.fn() }
-    const registerSync = vi.fn().mockResolvedValue(undefined)
-    const registration = Object.assign(new EventTarget(), {
-      active: null,
-      waiting: null,
-      installing: null,
-      sync: { register: registerSync },
-    })
-    const container = Object.assign(new EventTarget(), {
-      controller,
-      ready: Promise.resolve(registration),
-      register: vi.fn().mockResolvedValue(registration),
-    })
-    vi.stubGlobal("navigator", { serviceWorker: container })
-
-    await registerServiceWorker("/sw-undefined-online.js")
-
-    expect(controller.postMessage).toHaveBeenCalledWith({
-      type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE,
-    })
-    expect(registerSync).toHaveBeenCalledWith("sync-offline-mutations")
   })
 
   it("ignores subsequent controller transitions and emits no new prompt after reload is requested", async () => {

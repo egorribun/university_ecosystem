@@ -8,8 +8,7 @@ interface EventItem {
 
 /**
  * Vim-style J/K keyboard navigation for events card grid.
- * J = next, K = previous, Enter = open event detail, R = register,
- * Esc = deselect.
+ * J = next, K = previous, Enter = open event detail, Esc = deselect.
  * Disabled when search input or dialog is focused.
  * Pattern source: hooks/useNewsKeyboardNav.ts
  */
@@ -46,7 +45,7 @@ export function useEventsKeyboardNav(items: EventItem[]) {
       if (!target) return
       const tag = target.tagName
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return
-      if (target.closest("[role='dialog']")) return
+      if (target.closest("dialog, [role='dialog'], [role='alertdialog']")) return
       if (target instanceof HTMLElement && target.isContentEditable) return
       if (e.key === "Enter" && target.closest("button, a, [role='button'], [role='link']")) {
         return
@@ -85,8 +84,6 @@ export function useEventsKeyboardNav(items: EventItem[]) {
           setActiveIndex(-1)
           break
         }
-        // R = register — handled by card component itself via click simulation
-        // We just provide the active index, card handles the action
       }
     }
 

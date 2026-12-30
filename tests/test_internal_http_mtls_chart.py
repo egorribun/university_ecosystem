@@ -273,7 +273,11 @@ def test_flag_on_wires_backend_listener_probes_and_spiffe_clients() -> None:
     assert "SPIFFE_ENABLED" not in gateway_env, (
         "gRPC file-processor transport must keep its own contract"
     )
-    assert gateway_env["JWKS_ENDPOINT"].startswith("https://")
+    # The public address leads back to the gateway itself, which is not ready
+    # before it has the keys: only the backend can hand them out.
+    assert gateway_env["JWKS_ENDPOINT"] == (
+        "https://university-ecosystem-backend:8000/.well-known/jwks.json"
+    )
     socket_volume = _volume(gateway, "spiffe-workload-api")
     assert socket_volume == {
         "name": "spiffe-workload-api",
@@ -289,10 +293,7 @@ def test_flag_on_wires_backend_listener_probes_and_spiffe_clients() -> None:
         ws_hub_env["BACKEND_INTERNAL_URL"]
         == "https://university-ecosystem-backend:8000"
     )
-    assert (
-        ws_hub_env["JWKS_URL"]
-        == "https://university-ecosystem-backend:8000/.well-known/jwks.json"
-    )
+    assert "JWKS_URL" not in ws_hub_env
     assert ws_hub_env["SPIFFE_ENABLED"] == "true"
     assert ws_hub_env["SPIFFE_ENDPOINT_SOCKET"] == SPIFFE_SOCKET
     assert ws_hub_env["SPIFFE_MY_ID"] == staging["wsHubSpiffeID"]
@@ -675,3 +676,35 @@ def test_gateway_pod_annotations_are_optional_and_rendered() -> None:
     before = plain["spec"]["template"]["metadata"]["annotations"]
     after = annotated["spec"]["template"]["metadata"]["annotations"]
     assert after == {**before, pool: '["a-pool"]'}
+
+
+def test_flag_on_does_not_require_external_gateway_jwks_cidrs_in_production() -> None:
+    resources = _render_staging(
+        *_enabled_args(
+            "--set-string",
+            "global.environment=production",
+            "--set-string",
+            "ingress.issuer.kind=ClusterIssuer",
+            "--set-string",
+            "ingress.issuer.name=letsencrypt-prod",
+        ),
+        gateway_jwks_cidr=None,
+    )
+    gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
+    assert not any(
+        port.get("port") in (443, "443")
+        for rule in gateway_policy.get("egress", [])
+        for port in rule.get("ports", [])
+    )
+
+
+def test_flag_on_omits_gateway_external_jwks_egress_even_when_cidrs_are_supplied() -> (
+    None
+):
+    resources = _render_staging(*_enabled_args())
+    gateway_policy = _network_policy(resources, "-gateway-policy")["spec"]
+    assert not any(
+        port.get("port") in (443, "443")
+        for rule in gateway_policy.get("egress", [])
+        for port in rule.get("ports", [])
+    )

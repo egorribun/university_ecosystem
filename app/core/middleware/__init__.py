@@ -19,7 +19,6 @@ __all__ = [
     "ResponseHardeningMiddleware",
     "_ensure_vary_header",
     "configure_middleware",
-    "http_response_hardening",
     "request_id_ctx",
 ]
 
@@ -29,21 +28,15 @@ def __getattr__(name: str) -> Any:
         from .content_size import ContentSizeLimitMiddleware
 
         return ContentSizeLimitMiddleware
-    if name in {
-        "ResponseHardeningMiddleware",
-        "_ensure_vary_header",
-        "http_response_hardening",
-    }:
+    if name in {"ResponseHardeningMiddleware", "_ensure_vary_header"}:
         from .response_hardening import (
             ResponseHardeningMiddleware,
             _ensure_vary_header,
-            http_response_hardening,
         )
 
         return {
             "ResponseHardeningMiddleware": ResponseHardeningMiddleware,
             "_ensure_vary_header": _ensure_vary_header,
-            "http_response_hardening": http_response_hardening,
         }[name]
     if name == "configure_middleware":
         from .setup import configure_middleware

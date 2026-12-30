@@ -23,6 +23,7 @@ from app.repositories.event_repository import EventRepository
 from app.services import attendance_tokens
 from app.services.event_service import EventService
 from tests.conftest import dishka_overrides
+from tests.helpers.issued_token import read_issued_token
 from tests.helpers.token_clock import set_token_clock
 
 
@@ -205,15 +206,17 @@ async def test_old_etag_cannot_replay_expired_qr_from_server_payload_cache(
     assert new_token != old_token
     attendance = await EventRepository(db_session).get_attendance(event.id, owner.id)
     assert attendance is not None
-    with pytest.raises(attendance_tokens.AttendanceTokenExpired):
-        attendance_tokens.verify_token(old_token, attendance, now=clock[0])
-    attendance_tokens.verify_token(new_token, attendance, now=clock[0])
+    old_window = read_issued_token(old_token, attendance)
+    new_window = read_issued_token(new_token, attendance)
+    assert old_window.expires_at <= int(clock[0].timestamp()) < new_window.expires_at
 
 
 @pytest.mark.asyncio
 async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
-    async_client, db_session, user_factory, monkeypatch
+    async_client, db_session, user_factory, monkeypatch, mock_spicedb_permissions
 ) -> None:
+    mock_spicedb_permissions.check_permission.side_effect = None
+    mock_spicedb_permissions.check_permission.return_value = False
     password = f"{uuid.uuid4().hex}Aa1!"
     owner = await user_factory(
         hashed_password=await get_password_hash(password), is_active=True
@@ -255,7 +258,7 @@ async def test_detail_never_loads_unexposed_attachments_on_200_or_304(
     assert conditional.status_code == 304
     attendance = await EventRepository(db_session).get_attendance(event.id, owner.id)
     assert attendance is not None
-    attendance_tokens.verify_token(fresh.json()["my_qr_token"], attendance, now=now)
+    read_issued_token(fresh.json()["my_qr_token"], attendance)
     assert file_selects == []
 
 
@@ -479,4 +482,4 @@ async def test_revoke_and_reregister_are_observed_before_conditional_response(
     assert item["is_registered"] is True
     attendance = await EventRepository(db_session).get_attendance(event.id, owner.id)
     assert attendance is not None
-    attendance_tokens.verify_token(item["my_qr_token"], attendance)
+    read_issued_token(item["my_qr_token"], attendance)

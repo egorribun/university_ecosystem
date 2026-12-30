@@ -10,18 +10,17 @@ def test_default_policy_generates_production_directives_with_nonce() -> None:
 
     assert policy == (
         "default-src 'self'; "
-        "script-src 'self' 'nonce-n-123' 'strict-dynamic' "
-        "https://accounts.google.com 'report-sample'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "script-src 'self' 'nonce-n-123' 'strict-dynamic' 'report-sample'; "
+        "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "connect-src 'self'; "
-        "font-src 'self' data: https://fonts.gstatic.com; "
+        "font-src 'self' data:; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
         "upgrade-insecure-requests; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "require-trusted-types-for 'script'"
     )
 
@@ -32,18 +31,17 @@ def test_development_policy_includes_local_connect_origins_and_trusted_types() -
     assert policy == (
         "default-src 'self' http://localhost:5173; "
         "script-src 'self' 'unsafe-inline' "
-        "http://localhost:5173 ws://localhost:5173 "
-        "https://accounts.google.com 'report-sample'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "http://localhost:5173 ws://localhost:5173 'report-sample'; "
+        "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "connect-src 'self' http://127.0.0.1:8000 "
         "http://localhost:5173 http://localhost:8081 ws://localhost:5173; "
-        "font-src 'self' data: https://fonts.gstatic.com; "
+        "font-src 'self' data:; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "require-trusted-types-for 'script'"
     )
 
@@ -53,18 +51,17 @@ def test_report_only_mode_omits_require_trusted_types_directive() -> None:
 
     assert policy == (
         "default-src 'self'; "
-        "script-src 'self' 'nonce-n-123' 'strict-dynamic' "
-        "https://accounts.google.com 'report-sample'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "script-src 'self' 'nonce-n-123' 'strict-dynamic' 'report-sample'; "
+        "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data: blob:; "
         "connect-src 'self'; "
-        "font-src 'self' data: https://fonts.gstatic.com; "
+        "font-src 'self' data:; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
         "upgrade-insecure-requests; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'"
+        "trusted-types app goog#html 'allow-duplicates'"
     )
 
 
@@ -87,9 +84,8 @@ def test_connect_src_extra_merges_deduplicates_skips_empty_and_sorts() -> None:
 
 def test_missing_nonce_removes_nonce_tokens_without_double_spaces() -> None:
     prod_policy = ContentSecurityPolicy().generate(nonce=None)
-    assert (
-        "script-src 'self' 'strict-dynamic' https://accounts.google.com 'report-sample'"
-        in prod_policy.split("; ")
+    assert "script-src 'self' 'strict-dynamic' 'report-sample'" in prod_policy.split(
+        "; "
     )
 
     custom_policy = ContentSecurityPolicy(
@@ -142,3 +138,30 @@ def test_report_uri_appending_and_existing_directive_detection() -> None:
         token_named_report_uri
         == "default-src 'self'; report-to report-uri; report-uri /csp-report"
     )
+
+
+def test_default_policies_omit_unused_google_and_dompurify_news_tokens() -> None:
+    from app.core.config.mixins.csp_settings import CspSettingsMixin
+
+    unused_tokens = (
+        "dompurify-news",
+        "accounts.google.com",
+        "fonts.googleapis.com",
+        "fonts.gstatic.com",
+    )
+    for is_dev in (False, True):
+        policy = ContentSecurityPolicy(is_development=is_dev).generate(nonce="n-1")
+        for token in unused_tokens:
+            assert token not in policy, f"Unexpected {token} in policy (dev={is_dev})"
+
+    connect_sources = CspSettingsMixin().security_connect_src_values
+    unused_push_hosts = (
+        "fcm.googleapis.com",
+        "fcmregistrations.googleapis.com",
+        "push.services.mozilla.com",
+        "push.apple.com",
+    )
+    for host in unused_push_hosts:
+        assert not any(host in source for source in connect_sources), (
+            f"Unexpected push endpoint {host} in security_connect_src_values"
+        )

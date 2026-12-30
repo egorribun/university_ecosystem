@@ -24,19 +24,16 @@ func TestReadinessFailsWhileRevocationReplayDrains(t *testing.T) {
 	oldNATS := healthNATSConnectedFunc
 	oldRedisConfigured := healthRedisConfiguredFunc
 	oldRedisPing := healthRedisPingFunc
-	oldJWKS := healthJWKSReadyFunc
 	oldDraining := healthRevocationCatchingUpFunc
 	t.Cleanup(func() {
 		healthNATSConnectedFunc = oldNATS
 		healthRedisConfiguredFunc = oldRedisConfigured
 		healthRedisPingFunc = oldRedisPing
-		healthJWKSReadyFunc = oldJWKS
 		healthRevocationCatchingUpFunc = oldDraining
 	})
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
 	healthRedisConfiguredFunc = func(*goredis.Client) bool { return true }
 	healthRedisPingFunc = func(context.Context, *goredis.Client) error { return nil }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 	handler := newReadinessHandler(h, logger, nil, nil, nil)
 
 	healthRevocationCatchingUpFunc = func(*hub.Hub) bool { return true }
@@ -50,4 +47,34 @@ func TestReadinessFailsWhileRevocationReplayDrains(t *testing.T) {
 	handler.ServeHTTP(drained, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
 	require.Equal(t, http.StatusOK, drained.Code)
 	require.NotContains(t, drained.Body.String(), "revocation_replay")
+}
+
+// TestReadinessHandler_Returns503WhenHubStopped verifies that
+// readiness fails closed once Stop begins while the dependencies still answer.
+func TestReadinessHandler_Returns503WhenHubStopped(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	h := mustNewTestHub(t, nil, logger, nil, &config.Config{}, nil, nil)
+	h.Stop()
+
+	oldNATS := healthNATSConnectedFunc
+	oldRedisConfigured := healthRedisConfiguredFunc
+	oldRedisPing := healthRedisPingFunc
+	oldDraining := healthRevocationCatchingUpFunc
+	t.Cleanup(func() {
+		healthNATSConnectedFunc = oldNATS
+		healthRedisConfiguredFunc = oldRedisConfigured
+		healthRedisPingFunc = oldRedisPing
+		healthRevocationCatchingUpFunc = oldDraining
+	})
+	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
+	healthRedisConfiguredFunc = func(*goredis.Client) bool { return true }
+	healthRedisPingFunc = func(context.Context, *goredis.Client) error { return nil }
+	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
+
+	handler := newReadinessHandler(h, logger, nil, nil, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
+	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Contains(t, rec.Body.String(), `"hub":"shutting down"`)
+	require.NotContains(t, rec.Body.String(), "revocation_replay")
 }

@@ -40,7 +40,7 @@ from sqlalchemy.exc import DBAPIError
 from app.core.chat_notification_keys import CHAT_MESSAGE_NOTIFICATION_TYPE
 from app.core.config import settings
 from app.core.database import async_session
-from app.core.localization import resolve_locale, translate
+from app.core.localization import DEFAULT_LOCALE, translate
 from app.core.logging import get_logger
 from app.core.ssrf import (
     is_blocked_ip,
@@ -277,7 +277,7 @@ class _NoRedirectWebPushSession(requests.Session):
         started = time.monotonic()
         ends_at = started + _PUSH_SEND_DEADLINE_SECONDS
         given = kwargs.get("timeout")
-        if isinstance(given, int | float):
+        if isinstance(given, int | float) and not isinstance(given, bool):
             ends_at = min(ends_at, started + given)
         if self.ends_at is not None:
             ends_at = min(ends_at, self.ends_at)
@@ -816,17 +816,16 @@ def _webpush_replacement_header(
         material = json.dumps([topic, str(recipient), "announcement", announcement])
     else:
         return _webpush_topic_header(topic)
-    # The symmetric secret_key, which every worker has. settings.SECRET_KEY
-    # is the JWT signing key, whose file only the API process mounts.
+    # The symmetric secret_key, which every worker has.
+    # settings.jwt_signing_active_secret is the JWT signing key, whose file only
+    # the API process mounts.
     key = hmac.digest(settings.secret_key.encode(), _TOPIC_KEY_PURPOSE, "sha256")
     digest = hmac.digest(key, material.encode(), "sha256")
     return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]
 
 
 def send_web_push(sub: PushSubscription, data: dict[str, Any]) -> WebPushResult:
-    user = getattr(sub, "user", None)
-    locale = resolve_locale(user=user)
-    normalized_payload, meta = _normalize_payload(data, locale=locale)
+    normalized_payload, meta = _normalize_payload(data, locale=DEFAULT_LOCALE)
     ttl = _resolve_ttl(meta)
     headers: dict[str, str | int | float] = {"TTL": str(ttl)}
     urgency = meta.get("urgency")
@@ -1165,13 +1164,7 @@ def coalesce_push_results(results: Sequence[object]) -> list[WebPushResult]:
             order.append(subscription_id)
             selected[subscription_id] = result
             continue
-        previous_raw_status = previous.status
-        previous_status = (
-            previous_raw_status
-            if isinstance(previous_raw_status, str) and previous_raw_status in priority
-            else "error"
-        )
-        if priority[status] > priority[previous_status]:
+        if priority[status] > priority[previous.status]:
             selected[subscription_id] = result
     return [selected[subscription_id] for subscription_id in order]
 

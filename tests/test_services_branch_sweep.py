@@ -17,7 +17,7 @@ Covers:
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -201,7 +201,7 @@ async def test_event_register_attendance_integrity_error_retries():
 
     mock_event_locked = MagicMock()
     mock_event_locked.is_active = True
-    mock_event_locked.ends_at = None
+    mock_event_locked.ends_at = datetime.now(UTC) + timedelta(hours=1)
 
     existing_record = MagicMock()
     existing_record.registered_at = datetime.now(UTC)

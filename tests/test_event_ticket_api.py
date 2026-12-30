@@ -16,6 +16,7 @@ import app.models as models
 from app.auth.security import get_password_hash
 from app.core.localization import translate
 from app.services import attendance_tokens
+from tests.helpers.issued_token import read_issued_token
 from tests.helpers.token_clock import set_token_clock
 
 SHORT_CODE_PATTERN = re.compile(r"^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}$")
@@ -102,7 +103,7 @@ def test_ticket_matches_issued_token_and_window_end() -> None:
     )
     assert ticket.short_code == attendance_tokens.issue_short_code(attendance)
     assert ticket.refresh_at == datetime(2026, 12, 7, 10, 5, tzinfo=UTC)
-    payload = attendance_tokens.verify_token(ticket.token, attendance, now=moment)
+    payload = read_issued_token(ticket.token, attendance)
     assert payload.expires_at == int(ticket.refresh_at.timestamp())
 
 
@@ -205,9 +206,7 @@ async def test_registered_attendee_gets_private_ticket(
     assert set(body) == {"event_id", "qr_token", "short_code", "refresh_at"}
     assert body["event_id"] == str(event.id)
     attendance = await _attendance_row(db_session, event.id, student.id)
-    payload = attendance_tokens.verify_token(
-        body["qr_token"], attendance, now=frozen_now
-    )
+    payload = read_issued_token(body["qr_token"], attendance)
     assert str(payload.user_id) == str(student.id)
     assert body["short_code"] == attendance_tokens.issue_short_code(attendance)
     refresh_at = datetime.fromisoformat(body["refresh_at"].replace("Z", "+00:00"))
@@ -332,7 +331,7 @@ async def test_ticket_repairs_legacy_secret_material(
     assert attendance.qr_secret == legacy_material
     assert attendance.qr_hmac == attendance_tokens.compute_secret_hmac(legacy_material)
     body = response.json()
-    attendance_tokens.verify_token(body["qr_token"], attendance, now=frozen_now)
+    read_issued_token(body["qr_token"], attendance)
     assert body["short_code"] == attendance_tokens.issue_short_code(attendance)
 
 

@@ -24,7 +24,7 @@ const renderSection = () =>
     <QueryClientProvider client={new QueryClient()}>
       <ThemeProvider>
         <LanguageProvider>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>
@@ -77,5 +77,26 @@ describe("AppearanceSection preferences", () => {
 
     await waitFor(() => expect(window.localStorage.getItem("ue-mode")).toBe("dark"))
     expect(document.documentElement.dataset.colorScheme).toBe("dark")
+  })
+
+  it("labels the language and theme radio groups in English", () => {
+    window.localStorage.setItem("ue:language", "en")
+    renderSection()
+    openAccordion("Interface language")
+    openAccordion("Theme")
+
+    expect(screen.getByRole("radiogroup", { name: "Interface language" })).toBeInTheDocument()
+    expect(screen.getByRole("radiogroup", { name: "Theme" })).toBeInTheDocument()
+  })
+
+  it("labels the language and theme radio groups in Russian", async () => {
+    window.localStorage.setItem("ue:language", "ru")
+    await i18n.changeLanguage("ru")
+    renderSection()
+    openAccordion("Язык интерфейса")
+    openAccordion("Тема")
+
+    expect(screen.getByRole("radiogroup", { name: "Язык интерфейса" })).toBeInTheDocument()
+    expect(screen.getByRole("radiogroup", { name: "Тема" })).toBeInTheDocument()
   })
 })

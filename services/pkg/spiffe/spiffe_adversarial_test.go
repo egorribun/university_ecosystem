@@ -11,13 +11,15 @@ import (
 func TestMissingSocketBehavior(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := Config{
-		Enabled:        true,
-		SocketPath:     "/tmp/nonexistent_spire_agent_socket_for_test.sock",
-		TrustDomain:    "university.ecosystem",
-		ConnectTimeout: 100 * time.Millisecond,
+		Enabled:     true,
+		SocketPath:  "/tmp/nonexistent_spire_agent_socket_for_test.sock",
+		TrustDomain: "university.ecosystem",
 	}
 
-	client, err := NewClient(context.Background(), cfg, logger)
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer cancel()
+
+	client, err := NewClient(ctx, cfg, logger)
 	if err == nil {
 		t.Fatalf("expected error connecting to non-existent SPIRE socket, got nil error")
 	}
@@ -29,10 +31,9 @@ func TestMissingSocketBehavior(t *testing.T) {
 func TestInvalidSelfSPIFFEID(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := Config{
-		Enabled:        true,
-		TrustDomain:    "university.ecosystem",
-		MySpiffeID:     "not-a-spiffe-uri",
-		ConnectTimeout: 100 * time.Millisecond,
+		Enabled:     true,
+		TrustDomain: "university.ecosystem",
+		MySpiffeID:  "not-a-spiffe-uri",
 	}
 
 	_, err := NewClient(context.Background(), cfg, logger)

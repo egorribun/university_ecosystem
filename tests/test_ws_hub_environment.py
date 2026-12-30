@@ -12,7 +12,7 @@ correctly within the dev Docker compose stack:
    polish-v1 Fix E) for Redis AUTH. Without this, ws-hub got
    "NOAUTH Authentication required" startup error, fell back to
    "L2 cache disabled" mode, AND failed OTT (one-time-ticket)
-   validation in handlers.go:195 (redisClient.GetDel for
+   validation in pkg/hub/handlers.go (revocationRedisClient.GetDel for
    "ott:ws:<ticket>") → all real tickets received 401 at WS upgrade.
 
 3. ALLOWED_ORIGINS — ws-hub gorilla/websocket Upgrader.CheckOrigin

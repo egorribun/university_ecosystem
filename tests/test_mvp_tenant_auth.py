@@ -227,7 +227,6 @@ async def test_token_uses_locked_stored_tenant_not_extra_claim(
     mint = MagicMock(return_value="opaque-token")
     monkeypatch.setattr(service, "_mint_jwt", mint)
     monkeypatch.setattr(service, "_enforce_concurrent_limit", AsyncMock())
-    monkeypatch.setattr(service, "_sync_to_redis", AsyncMock())
     token = tenant_id_ctx.set(str(tenant))
     try:
         if stored == "configured":

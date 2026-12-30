@@ -47,9 +47,15 @@ def test_worker_event_without_top_level_stacktrace_keeps_its_shape() -> None:
 
 def test_task_uuid_serializer_accepts_only_uuids() -> None:
     """Task JSON receives the canonical UUID text and nothing else is serialized."""
+
+    class TaggedUUID(uuid.UUID):
+        pass
+
     value = uuid.uuid4()
+    tagged = TaggedUUID(str(value))
 
     assert nats_module._serialize_task_uuid(value) == str(value)
+    assert nats_module._serialize_task_uuid(tagged) == str(tagged)
     with pytest.raises(
         TypeError, match=r"^Object of type object is not JSON serializable$"
     ):

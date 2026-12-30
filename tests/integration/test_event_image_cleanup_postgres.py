@@ -18,6 +18,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import (
+    AsyncScalarResult,
     AsyncSession,
     async_sessionmaker,
     create_async_engine,
@@ -59,14 +60,38 @@ def _name(extension: str = "jpg") -> str:
     return f"event_{uuid.uuid4()}_{uuid.uuid4().hex}.{extension}"
 
 
+class _RecordedScalars:
+    """A streamed result that remembers every value read from it."""
+
+    def __init__(self, found: AsyncScalarResult[Any]) -> None:
+        self._found = found
+        self.values: list[Any] = []
+        self.close = found.close
+
+    async def __aiter__(self) -> AsyncIterator[Any]:
+        async for value in self._found:
+            self.values.append(value)
+            yield value
+
+
 class _Uploads:
     def __init__(self, names: list[str]) -> None:
         old = datetime.now(UTC) - timedelta(days=2)
-        self.objects = [StoredObject(EVENT_IMAGE_PREFIX + name, old) for name in names]
+        # Listed by key, as the storage does.
+        self.objects = [
+            StoredObject(EVENT_IMAGE_PREFIX + name, old) for name in sorted(names)
+        ]
         self.deleted: list[str] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-        return self.objects
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        if limit <= 0:
+            return []
+        items = self.objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url.removeprefix(EVENT_IMAGE_PREFIX))
@@ -131,17 +156,10 @@ async def test_the_job_loads_each_name_once_however_many_rows_hold_it(
         async with _session(rls_schema.admin) as session:
             search = session.stream_scalars
 
-            async def counted(*args: Any, **kwargs: Any) -> Any:
-                found = await search(*args, **kwargs)
-                values: list[Any] = []
-                loaded.append(values)
-
-                async def recorded() -> AsyncIterator[str]:
-                    async for value in found:
-                        values.append(value)
-                        yield value
-
-                return recorded()
+            async def counted(*args: Any, **kwargs: Any) -> _RecordedScalars:
+                found = _RecordedScalars(await search(*args, **kwargs))
+                loaded.append(found.values)
+                return found
 
             monkeypatch.setattr(session, "stream_scalars", counted)
             assert await cleanup_orphan_event_images(db=session, backend=uploads) == 1

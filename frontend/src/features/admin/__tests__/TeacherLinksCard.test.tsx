@@ -7,6 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import api from "@/api/client"
 import { logError } from "@/app/logger"
 import { AuthContext } from "@/contexts/AuthContext"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import enAdmin from "@/i18n/locales/en/admin.json"
 import enCommon from "@/i18n/locales/en/common.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
@@ -51,7 +52,7 @@ function renderCard(user: { id: string } | null = { id: "admin-1" }) {
       </QueryClientProvider>
     </I18nextProvider>
   )
-  return { ...view, client, translated }
+  return { ...view, client, i18n, translated }
 }
 
 beforeEach(() => {
@@ -296,9 +297,187 @@ describe("TeacherLinksCard", () => {
     expect(container).toBeEmptyDOMElement()
   })
 
+  it("resets a selected account when a refetch no longer includes it", async () => {
+    unlinked = [...NAMES, { teacher: "G. Hopper", lessons: 1, groups: ["CS-202"] }]
+    let accounts = ACCOUNTS
+    vi.mocked(api.get).mockImplementation(async (url: string) => ({
+      data: url === "/schedule/unlinked-teachers" ? unlinked : accounts,
+    }))
+    const user = userEvent.setup()
+    const { client } = renderCard()
+
+    const select = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+
+    const otherSelect = screen.getByRole("combobox", { name: "Account for “G. Hopper”" })
+    await user.selectOptions(select, "t-1")
+    await user.selectOptions(otherSelect, "t-2")
+    expect(select).toHaveValue("t-1")
+    expect(linkButton).toBeEnabled()
+
+    accounts = ACCOUNTS.filter((account) => account.id === "t-2")
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await waitFor(() =>
+      expect(
+        within(select).queryByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+      ).not.toBeInTheDocument()
+    )
+    expect(within(select).getByRole("option", { name: "noname@example.com" })).toBeInTheDocument()
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
+    expect(otherSelect).toHaveValue("t-2")
+
+    accounts = ACCOUNTS
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["schedule", "teacher-accounts", "admin-1"] })
+    })
+
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    expect(select).toHaveValue("")
+    expect(select).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(linkButton).toBeDisabled()
+  })
+
+  it("clears a selected account when the signed-in admin changes", async () => {
+    const user = userEvent.setup()
+    const { client, i18n, rerender } = renderCard({ id: "admin-1" })
+
+    const select = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(select).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const linkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+
+    await user.selectOptions(select, "t-1")
+    expect(select).toHaveValue("t-1")
+    expect(linkButton).toBeEnabled()
+
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <AuthContext value={{ user: { id: "admin-2" } } as ContextType<typeof AuthContext>}>
+            <TeacherLinksCard />
+          </AuthContext>
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    await waitFor(() =>
+      expect(client.getQueryState(["schedule", "teacher-accounts", "admin-2"])?.status).toBe(
+        "success"
+      )
+    )
+    const nextSelect = await screen.findByRole("combobox", { name: "Account for “A. Lovelace”" })
+    await within(nextSelect).findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const nextLinkButton = screen.getByRole("button", { name: "Link “A. Lovelace”" })
+    expect(nextSelect).toHaveValue("")
+    expect(nextSelect).toHaveDisplayValue(enAdmin.teacherLinks.choose)
+    expect(nextLinkButton).toBeDisabled()
+  })
+
   it("asks for nothing without an account", async () => {
     await renderCard(null).translated()
 
     expect(api.get).not.toHaveBeenCalled()
+  })
+
+  it("does not focus the heading or invalidate schedule queries when linking succeeds after session epoch invalidation", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client } = renderCard()
+    client.setQueryData(["schedule", "lessons"], [])
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const heading = screen.getByRole("heading")
+    const focusSpy = vi.spyOn(heading, "focus")
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      linkRequest.resolve({ data: { linked: 2 } })
+      await linkRequest.promise
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(focusSpy).not.toHaveBeenCalled()
+    expect(heading).not.toHaveFocus()
+    expect(invalidateSpy).not.toHaveBeenCalled()
+    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(false)
+  })
+
+  it("does not log an error when linking fails after session epoch invalidation", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client } = renderCard()
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    act(() => {
+      invalidateSessionEpoch()
+    })
+    await act(async () => {
+      linkRequest.reject(new Error("late failure"))
+      await linkRequest.promise.catch(() => undefined)
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(logError).not.toHaveBeenCalled()
+  })
+
+  it("invalidates schedule queries without focusing the heading when linking succeeds after unmount in the same session", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client, unmount } = renderCard()
+    client.setQueryData(["schedule", "lessons"], [])
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    const focusSpy = vi.spyOn(screen.getByRole("heading"), "focus")
+    const invalidateSpy = vi.spyOn(client, "invalidateQueries")
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    unmount()
+    await act(async () => {
+      linkRequest.resolve({ data: { linked: 2 } })
+      await linkRequest.promise
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(focusSpy).not.toHaveBeenCalled()
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["schedule"] })
+    expect(client.getQueryState(["schedule", "lessons"])?.isInvalidated).toBe(true)
+  })
+
+  it("logs an error when linking fails after unmount in the same session", async () => {
+    const linkRequest = deferred<{ data: { linked: number } }>()
+    const error = new Error("late failure")
+    vi.mocked(api.post).mockReturnValueOnce(linkRequest.promise)
+    const user = userEvent.setup()
+    const { client, unmount } = renderCard()
+
+    await screen.findByRole("option", { name: "Ada Lovelace (ada@example.com)" })
+    await user.selectOptions(screen.getByRole("combobox"), "t-1")
+    await user.click(screen.getByRole("button", { name: "Link “A. Lovelace”" }))
+
+    unmount()
+    await act(async () => {
+      linkRequest.reject(error)
+      await linkRequest.promise.catch(() => undefined)
+    })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+
+    expect(logError).toHaveBeenCalledWith("Failed to link a teacher name", error)
   })
 })

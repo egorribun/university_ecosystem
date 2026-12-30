@@ -33,9 +33,9 @@ test("the test CSS pipeline compiles Tailwind into a stylesheet JSDOM can parse"
 
     // Compilation retention is a control, not computed custom-property validity.
     const tokenNames = new Set([
-      "--bg-panel",
+      "--success-bg",
       "--raw-shadow-sm",
-      "--shadow-glow-error",
+      "--raw-shadow-md",
       "--opacity-dim",
       "--raw-shadow-focus",
     ])
@@ -49,8 +49,8 @@ test("the test CSS pipeline compiles Tailwind into a stylesheet JSDOM can parse"
       assert.ok(values.length > 0, `Compiled production CSS must retain ${name}`)
     }
     assert.ok(
-      declarations.get("--bg-panel").length >= 2,
-      "Compiled CSS must retain both light and dark panel declarations"
+      declarations.get("--success-bg").length >= 2,
+      "Compiled CSS must retain both light and dark success-bg declarations"
     )
 
     const diagnostics = []

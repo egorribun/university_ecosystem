@@ -1,4 +1,5 @@
 from types import TracebackType
+from typing import cast
 from uuid import UUID
 
 from botocore.exceptions import BotoCoreError, ClientError
@@ -12,6 +13,7 @@ from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.dtos import UserDTO
+from app.services.auth_service import attach_pending_email
 from app.services.user.logic import (
     ProfileMediaKind,
     delete_owned_profile_media,
@@ -116,7 +118,7 @@ class UserMediaService:
         old_url: str | None,
         cleanup_on_failure_url: str | None,
     ) -> None:
-        failure: Exception | None = None
+        failure: BaseException | None = None
         failure_traceback: TracebackType | None = None
         try:
             async with self.uow:
@@ -124,7 +126,9 @@ class UserMediaService:
                     update_user_attributes(db_user, {"avatar_url": new_url})
                     self.repo.add(db_user)
                     await self.uow.commit()
-                except Exception as exc:  # RZ-22-01-JUSTIFIED: cleanup before re-raise
+                except (
+                    BaseException
+                ) as exc:  # RZ-22-01-JUSTIFIED: cleanup before re-raise
                     failure = exc
                     failure_traceback = exc.__traceback__
                     rollback_succeeded = False
@@ -166,20 +170,35 @@ class UserMediaService:
         self, user: UserLike, file: UploadFile, *, locale: str | None = None
     ) -> UserDTO:
         user_identity = extract_user_id(user)
+        file_url = await save_upload(
+            file, "avatars", f"user_{user_identity}_avatar", locale=locale
+        )
         # Fetch the row-locked ORM user WITH profile/preferences/education_path
         # eager-loaded. Required because update_user_attributes() below mutates
         # the profile, and `db_user.profile` is lazy="noload" — a bare _get_orm()
         # reads it as None, so the old-avatar cleanup is skipped AND a duplicate
         # UserProfile is INSERTed -> UNIQUE violation (the noload twin-bug).
         # _to_dto() remains the one private call pending a public to_dto().
-        db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
-        if not db_user:
-            raise EntityNotFound("User", user_identity)
+        try:
+            db_user = await self.repo.get_orm_for_update_with_relations(user_identity)
+            if not db_user or getattr(db_user, "is_active", True) is False:
+                raise EntityNotFound("User", user_identity)
+        except (
+            BaseException
+        ):  # RZ-22-01-JUSTIFIED: clean uncommitted upload before re-raise
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if rollback fails
+                logger.warning("profile_media_rollback_failed")
+            try:
+                await delete_static_file(
+                    file_url, owner_id=user_identity, media_kind="avatar"
+                )
+            except Exception:  # RZ-22-01-JUSTIFIED: preserve original if cleanup fails
+                logger.warning("profile_media_failure_cleanup_failed")
+            raise
 
         old_url = db_user.profile.avatar_url if db_user.profile else None
-        file_url = await save_upload(
-            file, "avatars", f"user_{user_identity}_avatar", locale=locale
-        )
         await self._commit_avatar_change(
             db_user,
             user_identity,
@@ -187,7 +206,8 @@ class UserMediaService:
             old_url=old_url,
             cleanup_on_failure_url=file_url,
         )
-        return self.repo._to_dto(db_user)
+        dto = self.repo._to_dto(db_user)
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))
 
     async def delete_avatar(self, user: UserLike) -> UserDTO:
         user_identity = extract_user_id(user)
@@ -203,4 +223,5 @@ class UserMediaService:
             old_url=old_url,
             cleanup_on_failure_url=old_url,
         )
-        return self.repo._to_dto(db_user)
+        dto = self.repo._to_dto(db_user)
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))

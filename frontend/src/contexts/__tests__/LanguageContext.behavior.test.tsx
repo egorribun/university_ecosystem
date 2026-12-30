@@ -62,6 +62,7 @@ afterEach(async () => {
   document.documentElement.removeAttribute("data-render-mode")
   document.body.removeAttribute("dir")
   Reflect.deleteProperty(window, "__UE_THEME_INIT_SCRIPT_RAN__")
+  Reflect.deleteProperty(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__")
   Reflect.deleteProperty(window, "__UE_SELECTED_LANG__")
   delete globalThis.__ssrI18nGetter__
   await act(async () => {
@@ -139,7 +140,7 @@ describe("LanguageContext cookie parsing and hydration reconciliation", () => {
 
   it("keeps static-spa bootstrap language without deferring to conflicting localStorage", async () => {
     Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
-    document.documentElement.setAttribute("data-render-mode", "static-spa")
+    Reflect.set(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__", true)
     window.__UE_SELECTED_LANG__ = "ru"
     window.localStorage.setItem("ue:language", "en")
 
@@ -159,7 +160,7 @@ describe("LanguageContext cookie parsing and hydration reconciliation", () => {
 
   it("keeps non-fallback static-spa bootstrap language without deferring to localStorage", async () => {
     Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
-    document.documentElement.setAttribute("data-render-mode", "static-spa")
+    Reflect.set(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__", true)
     window.__UE_SELECTED_LANG__ = "en"
     window.localStorage.setItem("ue:language", "ru")
 
@@ -178,13 +179,13 @@ describe("LanguageContext cookie parsing and hydration reconciliation", () => {
 
   it("falls back to ru on static-spa when __UE_SELECTED_LANG__ is unsupported and ignores __UE_SELECTED_LANG__ on non-static-spa", () => {
     Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
-    document.documentElement.setAttribute("data-render-mode", "static-spa")
+    Reflect.set(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__", true)
     Reflect.set(window, "__UE_SELECTED_LANG__", "fr")
     window.localStorage.setItem("ue:language", "en")
 
     expect(resolveInitialLanguage(i18n)).toBe("ru")
 
-    document.documentElement.setAttribute("data-render-mode", "ssr")
+    Reflect.deleteProperty(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__")
     window.__UE_SELECTED_LANG__ = "en"
     expect(resolveInitialLanguage(i18n)).toBe("ru")
   })
@@ -313,6 +314,23 @@ describe("LanguageContext cookie parsing and hydration reconciliation", () => {
       expect(document.cookie).toContain("ue:language=en")
       expect(window.__UE_SELECTED_LANG__).toBe("en")
       expect(i18n.language).toBe("en")
+    })
+  })
+
+  it("honors __UE_SELECTED_LANG__ on static-spa mount after main removes data-render-mode", async () => {
+    Reflect.set(window, "__UE_THEME_INIT_SCRIPT_RAN__", true)
+    Reflect.set(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__", true)
+    document.documentElement.removeAttribute("data-render-mode")
+    window.__UE_SELECTED_LANG__ = "en"
+    window.localStorage.clear()
+
+    expect(resolveInitialLanguage(i18n)).toBe("en")
+
+    render(<LanguageProbe />, { wrapper })
+
+    expect(screen.getByTestId("current-lang")).toHaveTextContent("en")
+    await waitFor(() => {
+      expect(document.documentElement).toHaveAttribute("lang", "en")
     })
   })
 })

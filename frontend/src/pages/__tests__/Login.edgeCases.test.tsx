@@ -14,9 +14,6 @@ import { testUser } from "@/tests/mocks/handlers"
 vi.mock("@/hooks/useDashboardStories", () => ({
   prefetchDashboardStories: vi.fn().mockResolvedValue(undefined),
 }))
-vi.mock("@/hooks/useDashboardNews", () => ({
-  prefetchDashboardNews: vi.fn().mockResolvedValue(undefined),
-}))
 vi.mock("@/hooks/useDashboardEvents", () => ({
   prefetchDashboardEvents: vi.fn().mockResolvedValue(undefined),
 }))

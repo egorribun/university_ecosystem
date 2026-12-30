@@ -58,7 +58,7 @@ models.
 | Campus and grades | `GET /api/v1/campus/config`, `POST /api/v1/grades`, and `PATCH /api/v1/grades/{grade_id}` |
 | Events | `/api/v1/events`, `/api/v1/events/{event_id}`, `/api/v1/events/my`, `/api/v1/events/my/page`, `/api/v1/events/attendance`, the attendee's own check-in ticket at `/api/v1/events/{event_id}/ticket`, and event file/image operations |
 | News | `/api/v1/news`, `/api/v1/news/{id}`, comments, likes, interactions, and image upload operations |
-| Stories | `/api/v1/stories`, `/api/v1/stories/{story_id}`, and cover upload |
+| Stories | `/api/v1/stories`, `/api/v1/stories/all`, `/api/v1/stories/{story_id}`, and cover upload |
 | Schedule | `/api/v1/schedule`, `/api/v1/schedule/{id}`, `/api/v1/schedule/mine`, `/api/v1/schedule/teacher-accounts`, `/api/v1/schedule/unlinked-teachers`, and `POST /api/v1/schedule/teacher-links` |
 | Chats | `/api/v1/chats`, `/api/v1/chats/{chat_id}`, messages, attachments, participants, reactions, read/typing, clear, forward, and group-chat operations |
 | Notifications | `/api/v1/notifications`, read/delete operations, `/api/v1/notifications/read-all`, and `POST /api/v1/notifications/check-schedule` |
@@ -66,9 +66,9 @@ models.
 | Search and statistics | `/api/v1/search`, `/api/v1/stats/{summary,attendance,grades,participation}` |
 | Security and media | `POST /api/v1/csp-report` and `GET /api/v1/img/{path}` |
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
-| Admin read routes | `GET /api/v1/admin/audit` and `GET /api/v1/admin/feature-flags` |
+| Admin read routes | `GET /api/v1/admin/audit` |
 
-Only `/api/v1/admin/*` is mounted. The feature-flags PATCH route at `/api/v1/admin/feature-flags/{name}` is intentionally excluded with `include_in_schema=False`, so it is not listed in the public OpenAPI route index. Internal routes are also excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+Only `/api/v1/admin/*` is mounted. Internal routes are excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md). `GET /api/v1/auth/mfa/totp` is marked deprecated for removal; see [API versioning](../api_versioning.md#marked-for-removal-2026-12-29).
 
 ## Teacher accounts on lessons
 

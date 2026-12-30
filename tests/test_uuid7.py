@@ -1,6 +1,6 @@
 import datetime
 
-from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
+from app.utils.uuid_v7 import generate_uuid7
 
 
 def test_uuid7_edge_cases():
@@ -8,8 +8,7 @@ def test_uuid7_edge_cases():
     dt_aware = datetime.datetime(2026, 1, 1, 12, 0, 0, tzinfo=datetime.UTC)
     u_aware = generate_uuid7(dt=dt_aware)
     assert u_aware.version == 7
-    ts_aware = extract_timestamp_from_uuid_v7(u_aware)
-    assert abs((ts_aware - dt_aware).total_seconds()) < 0.01
+    assert u_aware.int >> 80 == int(dt_aware.timestamp() * 1000)
 
     # 2. dt without timezone (naive)
     dt_naive = datetime.datetime(2026, 1, 1, 12, 0, 0)

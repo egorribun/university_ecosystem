@@ -240,7 +240,7 @@ async def test_active_access_writers_use_verifiable_canonical_signatures(
     assert log is not None
     assert log.signature is not None and log.signature.startswith("v2:")
     assert log.signature == secure_audit._compute_signature(log)
-    assert secure_audit.verify_integrity(log) is True
+    assert secure_audit.signature_status(log).is_valid is True
 
 
 # cleanup_access_logs — retention guard + prune-returns-zero                   #

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import tempfile
+import uuid
 from typing import IO
 
 import pytest
@@ -172,7 +173,7 @@ async def test_invalid_content_length_returns_english_400_problem(
     assert problem["status"] == 400
     assert problem["title"] == "Bad Request"
     assert problem["detail"] == "Invalid Content-Length header"
-    assert problem["instance"] == "http://testserver/api/items"
+    assert problem["instance"] == "/api/items"
 
 
 async def test_invalid_content_length_returns_russian_400_problem() -> None:
@@ -194,7 +195,7 @@ async def test_invalid_content_length_returns_russian_400_problem() -> None:
     assert status == 400
     assert problem["title"] == "Некорректный запрос"
     assert problem["detail"] == "Некорректный заголовок Content-Length"
-    assert problem["instance"] == "http://testserver/api/items"
+    assert problem["instance"] == "/api/items"
 
 
 async def test_valid_ows_padded_content_length_is_accepted() -> None:
@@ -238,7 +239,7 @@ async def test_content_length_exact_limit_passes_and_over_limit_returns_413_mb()
     assert status == 413
     assert problem["title"] == "Bad Request"
     assert problem["detail"] == "Payload Too Large (max 2 MB)"
-    assert problem["instance"] == "http://testserver/upload"
+    assert problem["instance"] == "/upload"
 
     ru_scope = _http_scope(
         path="/upload",
@@ -270,7 +271,7 @@ async def test_sub_mib_limit_rounds_up_to_kilobytes_in_413_problem() -> None:
     status, problem = _parse_problem(sent)
     assert status == 413
     assert problem["detail"] == "Payload Too Large (max 2 KB)"
-    assert problem["instance"] == "http://testserver/upload"
+    assert problem["instance"] == "/upload"
 
     ru_scope = _http_scope(
         path="/upload",
@@ -656,3 +657,34 @@ async def test_non_recording_app_type_check_helper() -> None:
 
     await middleware(_http_scope(method="GET"), _single_chunk_receive(b""), _send)
     assert called_status == [204]
+
+
+@pytest.mark.parametrize(
+    ("headers", "expected_status"),
+    [
+        ([(b"content-length", b"invalid")], 400),
+        ([(b"content-length", b"101")], 413),
+    ],
+)
+async def test_rejection_problem_instance_omits_origin_and_query_string(
+    headers: list[tuple[bytes, bytes]],
+    expected_status: int,
+) -> None:
+    marker = uuid.uuid4().hex
+    request_path = "/upload"
+    middleware, app = _build_middleware(max_bytes=100)
+    scope = _http_scope(path=request_path, headers=headers)
+    scope["query_string"] = f"token={marker}".encode("ascii")
+
+    called, sent, _ = await _run_request(
+        middleware, scope, _single_chunk_receive(b"hello")
+    )
+
+    assert called is False
+    assert app.called is False
+    status, problem = _parse_problem(sent)
+    assert status == expected_status
+    instance = problem["instance"]
+    assert isinstance(instance, str)
+    assert instance == request_path
+    assert marker not in instance

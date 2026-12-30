@@ -47,7 +47,11 @@ const axeViolations = (page: Page, rules: string[], include?: string) =>
           ...document.body.getAnimations({ subtree: true }),
         ]
           .filter((animation) => animation.effect?.getTiming().iterations !== Infinity)
-          .map((animation) => animation.finished)
+          .map((animation) =>
+            animation.finished.catch((error: unknown) => {
+              if (!(error instanceof DOMException && error.name === "AbortError")) throw error
+            })
+          )
       )
       const result = await runner.axe.run(include ? { include: [[include]] } : document, {
         runOnly: { type: "rule", values: rules },
@@ -153,7 +157,13 @@ test.describe("new-password forms", () => {
     await expect(meter).not.toHaveAttribute("data-password-strength", "pending")
     return meter.evaluate(async (element) => {
       // The bar eases to its width and colour; read it once it has settled.
-      await Promise.all(element.getAnimations({ subtree: true }).map((run) => run.finished))
+      await Promise.all(
+        element.getAnimations({ subtree: true }).map((run) =>
+          run.finished.catch((error: unknown) => {
+            if (!(error instanceof DOMException && error.name === "AbortError")) throw error
+          })
+        )
+      )
       const bar = element.querySelector('[role="progressbar"] > div')!
       return {
         text: element.textContent,

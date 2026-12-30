@@ -589,6 +589,9 @@ def record_db_operation(
             logger.debug("Failed to record db operation error", exc_info=True)
 
 
+_SCRAPE_PROBE_TIMEOUT_SECONDS: float = 1.0
+
+
 async def _record_cache_metrics() -> None:
     checks = [
         _CACHE_ENTRIES is None,
@@ -603,7 +606,8 @@ async def _record_cache_metrics() -> None:
     if isinstance(backend, TieredCache):
         backend = backend.l2
     if isinstance(backend, RedisCache):
-        try:
+
+        async def _probe_redis() -> tuple[Any, Any]:
             client: Any = await backend._get_client()
             start = time.perf_counter()
             pong = await client.ping()
@@ -611,6 +615,12 @@ async def _record_cache_metrics() -> None:
             record_redis_command("ping", latency, success=bool(pong))
             info = await client.info(section="memory")
             size = await client.dbsize()
+            return info, size
+
+        try:
+            info, size = await asyncio.wait_for(
+                _probe_redis(), timeout=_SCRAPE_PROBE_TIMEOUT_SECONDS
+            )
             if _CACHE_ENTRIES is not None:
                 _CACHE_ENTRIES.set(float(size))
             if _CACHE_MEMORY_BYTES is not None:
@@ -666,14 +676,17 @@ async def _record_db_metrics() -> None:
     if all(db_checks):
         return
 
+    async def _probe_db() -> None:
+        async with engine.connect() as conn:
+            await conn.execute(text("SELECT 1"))
+
     # Record pool metrics first
     _record_pool_metrics()
 
     start = time.perf_counter()
     success = False
     try:
-        async with engine.connect() as conn:
-            await conn.execute(text("SELECT 1"))
+        await asyncio.wait_for(_probe_db(), timeout=_SCRAPE_PROBE_TIMEOUT_SECONDS)
         success = True
     except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
         success = False

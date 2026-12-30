@@ -88,7 +88,29 @@ _HTML_ELEMENTS: frozenset[str] = frozenset(
 )
 # Formatting names that also serve as variables, as in "x <b".
 _COMPARABLE_ELEMENTS: frozenset[str] = ALLOWED_RICH_TEXT_TAGS | {"q"}
+# Non-void comparable tags that can appear bare right after a word, as in "List<A>".
+_WORD_TEXT_ELEMENTS: frozenset[str] = _COMPARABLE_ELEMENTS - {"br"}
 _OTHER_ELEMENTS = _HTML_ELEMENTS - _COMPARABLE_ELEMENTS
+# HTML elements whose content is raw text or RCDATA until their matching end tag.
+_RAW_TEXT_ELEMENTS: frozenset[str] = frozenset(
+    {
+        "script",
+        "style",
+        "textarea",
+        "title",
+        "xmp",
+        "iframe",
+        "noembed",
+        "noframes",
+        "noscript",
+        "plaintext",
+    }
+)
+_RAW_TEXT_END_PATTERNS: dict[str, re.Pattern[str]] = {
+    tag: re.compile(rf"</{tag}[\t\n\f\r />]", re.ASCII | re.IGNORECASE)
+    for tag in _RAW_TEXT_ELEMENTS
+    if tag != "plaintext"
+}
 _LETTER_ANGLE = re.compile(r"<(?=(/?)[A-Za-z])")
 _NAME_END = re.compile(r"[\t\n\f\r />]")
 # The name of one attribute and its "=", read as an HTML tokenizer reads them.
@@ -101,6 +123,8 @@ _ATTRIBUTE = re.compile(
 _VALUE_END = re.compile(r"[\t\n\f\r >]")
 # What closes a tag after its last attribute.
 _TAG_END = re.compile(r"[\t\n\f\r /]*>")
+# What closes an HTML comment once its opening marker is read.
+_COMMENT_END = re.compile(r"--!?>")
 # A blank line ends a paragraph: what seems to be one tag across it is prose.
 _BLANK_LINE = re.compile(r"\n[\t\f\r ]*\n")
 # Another "<", typed or already a reference, as no real tag has outside quotes.
@@ -160,6 +184,8 @@ class _Attributes(NamedTuple):
     angled: bool  # another "<" stands outside quotes
     multiline: bool  # a line break stands before ">"
     ended: bool  # ">" ends the tag before a blank line
+    closed: bool  # ">" ends the tag (even across a blank line)
+    end: int  # position immediately after ">" (or where scanning stopped)
 
 
 def _value_end(source: str, start: int, value_ends: list[int]) -> int:
@@ -195,12 +221,12 @@ def _read_attributes(
         if attribute is None:  # ">" or the end of the text
             end = _TAG_END.match(source, position)
             gap_end = end.end() if end is not None else position
-            ended = (
-                end is not None
-                and _BLANK_LINE.search(source, position, gap_end) is None
-            )
+            closed = end is not None
+            ended = closed and _BLANK_LINE.search(source, position, gap_end) is None
             multiline = source.find("\n", position, gap_end) != -1
-            seen[position] = _Attributes(False, False, True, False, multiline, ended)
+            seen[position] = _Attributes(
+                False, False, True, False, multiline, ended, closed, gap_end
+            )
             break
         after = attribute.end()
         if attribute[2] is not None:
@@ -237,9 +263,57 @@ def _read_attributes(
             angled=found.angled or angled,
             multiline=found.multiline or source.find("\n", start, lines_end) != -1,
             ended=found.ended and _BLANK_LINE.search(source, start, blank_end) is None,
+            closed=found.closed,
+            end=found.end,
         )
         seen[start] = found
     return found
+
+
+def _is_word_char_before(source: str, offset: int) -> bool:
+    """True when the character directly before ``offset`` is a word character."""
+    return offset > 0 and (source[offset - 1].isalnum() or source[offset - 1] == "_")
+
+
+def _advance_past_comments(
+    source: str, offset: int, word_tag_end: int, comment_search: int
+) -> tuple[int, int]:
+    """Skip HTML comments starting before ``offset`` without rescanning."""
+    if comment_search < word_tag_end:
+        comment_search = word_tag_end
+    while comment_search < offset:
+        comment_start = source.find("<!--", comment_search)
+        if comment_start == -1:
+            comment_search = len(source)
+            break
+        if comment_start >= offset:
+            comment_search = comment_start
+            break
+        body_start = comment_start + 4
+        if source.startswith(">", body_start):
+            word_tag_end = body_start + 1
+        elif source.startswith("->", body_start):
+            word_tag_end = body_start + 2
+        else:
+            end_match = _COMMENT_END.search(source, body_start)
+            if end_match is None:
+                return len(source), len(source)
+            word_tag_end = end_match.end()
+        comment_search = word_tag_end
+    return word_tag_end, comment_search
+
+
+def _raw_text_end(source: str, name: str, start: int) -> int:
+    """Position immediately after the closing tag of a raw-text element."""
+    if name == "plaintext":
+        return len(source)
+    match = _RAW_TEXT_END_PATTERNS[name].search(source, start)
+    if match is None:
+        return len(source)
+    if source[match.end() - 1] == ">":
+        return match.end()
+    close = source.find(">", match.end())
+    return len(source) if close == -1 else close + 1
 
 
 def _text_angles(source: str) -> dict[int, bool]:
@@ -255,10 +329,22 @@ def _text_angles(source: str) -> dict[int, bool]:
     angles: dict[int, bool] = {}
     seen: dict[int, _Attributes] = {}
     value_ends: list[int] = []
+    real_open: dict[str, int] = {}
+    word_open: dict[str, list[int]] = {}
+    word_tag_end = 0
+    comment_search = 0
     visible_end = len(source.rstrip(" \t\n\f\r"))
     name_end = -1
     other_in_name = -1
+    # Every "<" inside one long name asks about the same attributes: search them
+    # for a quote once.
+    quoteless_name_end = -1
     for angle in _LETTER_ANGLE.finditer(source):
+        offset = angle.start()
+        if offset >= word_tag_end:
+            word_tag_end, comment_search = _advance_past_comments(
+                source, offset, word_tag_end, comment_search
+            )
         closing = bool(angle[1])
         start = angle.end(1)
         if start > name_end:
@@ -280,12 +366,39 @@ def _text_angles(source: str) -> dict[int, bool]:
             or start <= other_in_name
             or name.startswith(_DANGEROUS_SCHEMES)
         ):
+            if (
+                name in _OTHER_ELEMENTS
+                and not closing
+                and start > other_in_name
+                and offset >= word_tag_end
+            ):
+                read = _read_attributes(source, name_end, seen, value_ends)
+                if read.closed:
+                    word_tag_end = (
+                        _raw_text_end(source, name, read.end)
+                        if name in _RAW_TEXT_ELEMENTS
+                        else read.end
+                    )
             continue
         acts = False
         if name not in _COMPARABLE_ELEMENTS:
             # The attributes of an end tag have no effect.
             if not closing:
                 read = _read_attributes(source, name_end, seen, value_ends)
+                if (
+                    offset >= word_tag_end
+                    and name_end != quoteless_name_end
+                    and read.ended
+                    and not read.angled
+                    and read.valued
+                ):
+                    if (
+                        source.find('"', name_end, read.end) != -1
+                        or source.find("'", name_end, read.end) != -1
+                    ):
+                        word_tag_end = read.end
+                    else:
+                        quoteless_name_end = name_end
                 if read.active and read.ended and not read.angled:
                     continue
                 acts = read.active
@@ -293,6 +406,16 @@ def _text_angles(source: str) -> dict[int, bool]:
             read = _read_attributes(source, name_end, seen, value_ends)
             # A closer with nothing after it hides no text.
             if (read.ended and not read.angled) or name_end >= visible_end:
+                if (
+                    offset >= word_tag_end
+                    and read.ended
+                    and not read.angled
+                    and name in _WORD_TEXT_ELEMENTS
+                ):
+                    if real_open.get(name, 0) > 0:
+                        real_open[name] -= 1
+                    elif word_open.get(name):
+                        del angles[word_open[name].pop()]
                 continue
         else:
             read = _read_attributes(source, name_end, seen, value_ends)
@@ -301,10 +424,23 @@ def _text_angles(source: str) -> dict[int, bool]:
                 and not read.angled
                 and (not read.multiline or read.active or read.quoted)
             ):
+                if offset >= word_tag_end:
+                    word_tag_end = read.end
+                    if name in _WORD_TEXT_ELEMENTS:
+                        is_bare_after_word = (
+                            name_end < len(source)
+                            and source[name_end] == ">"
+                            and _is_word_char_before(source, offset)
+                        )
+                        if is_bare_after_word:
+                            word_open.setdefault(name, []).append(offset)
+                            angles[offset] = False
+                        else:
+                            real_open[name] = real_open.get(name, 0) + 1
                 continue
             # "q" is no allowed element, so it may not carry any value.
             acts = read.active or (read.valued and name not in ALLOWED_RICH_TEXT_TAGS)
-        angles[angle.start()] = acts
+        angles[offset] = acts
     return angles
 
 
@@ -650,17 +786,18 @@ def sanitize_optional_text(value: Any) -> str | None:
         return None
     if isinstance(value, bytes | bytearray):
         try:
-            decoded = value.decode("utf-8")
+            text = value.decode("utf-8")
         except (
             UnicodeDecodeError,
             ValueError,
         ):  # RZ-22-01: narrowed — bytes decode errors
-            decoded = value.decode("utf-8", "ignore")
-        return decoded if decoded.strip() else None
-    if isinstance(value, str):
-        return value if value.strip() else None
-    text = str(value)
-    return text if text.strip() else None
+            text = value.decode("utf-8", "ignore")
+    elif isinstance(value, str):
+        text = value
+    else:
+        text = str(value)
+    cleaned = strip_control_chars(text)
+    return cleaned if cleaned.strip() else None
 
 
 __all__ = [

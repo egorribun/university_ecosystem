@@ -55,7 +55,7 @@ release_args=()
 if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production" ]]; then
   release_required=(
     DEPLOYMENT_URL FRONTEND_HOST API_HOST
-    TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME FLAGD_HOST
+    TLS_SECRET_NAME CERT_MANAGER_ISSUER_NAME
     OTLP_ENDPOINT MINIO_ENDPOINT TEMPORAL_HOST REDIS_IMAGE_DIGEST
     REDIS_METRICS_IMAGE_DIGEST NATS_IMAGE_DIGEST SMTP_HOST MAIL_FROM
   )
@@ -80,7 +80,6 @@ if [[ "$DEPLOY_ENVIRONMENT" == "staging" || "$DEPLOY_ENVIRONMENT" == "production
     --set-string "nats.image.repository=nats"
     --set-string "nats.container.image.registry=docker.io"
     --set-string "nats.container.image.repository=nats"
-    --set-string "backend.config.flagdHost=$FLAGD_HOST"
     --set-string "backend.config.storageS3EndpointURL=https://$MINIO_ENDPOINT"
     --set-string "gateway.config.otelEndpoint=$OTLP_ENDPOINT"
     --set-string "wsHub.config.allowedOrigins[0]=https://$FRONTEND_HOST"

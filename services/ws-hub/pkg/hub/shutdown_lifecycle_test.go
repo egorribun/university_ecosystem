@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/gorilla/websocket"
 	"github.com/nats-io/nats.go"
 	"github.com/prometheus/client_golang/prometheus/testutil"
+	goredis "github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -127,8 +129,10 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 		return &nats.Subscription{}, nil
 	}}
 	const room = "detached-replay-stop-room"
-	replayCtx, state := client.prepareRoomReplay(ctx, room)
-	client.runRoomReplay(replayCtx, room, 0, "", state)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(ctx, room)
+	h.mu.Unlock()
+	client.runRoomReplay(state.ctx, room, 0, state)
 	require.Eventually(t, func() bool {
 		select {
 		case <-pullStarted:
@@ -170,7 +174,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 	require.True(t, h.stopped.Load(), "late replay setup must observe sealed shutdown admission")
 	require.NoError(t, lateParentCtx.Err(), "late replay caller must remain live to exercise shutdown admission")
 	require.NoError(t, lateStateContext.Err(), "prepared replay state must remain live before admission")
-	client.runRoomReplay(lateParentCtx, room+"-late", 0, "", lateState)
+	client.runRoomReplay(lateParentCtx, room+"-late", 0, lateState)
 	client.replayMu.Lock()
 	_, retainedLateState := client.replays[room+"-late"]
 	client.replayMu.Unlock()
@@ -193,7 +197,7 @@ func TestHubStopWaitsForDetachedReplayWorker(t *testing.T) {
 
 	cancelledReplayContext, cancelReplay := context.WithCancel(context.Background())
 	cancelReplay()
-	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0, "")
+	_, completed := client.replayOfflineMessagesContext(cancelledReplayContext, room, 0)
 	require.False(t, completed, "cancelled replay must stop before creating a pull subscription")
 	require.Equal(t, int32(1), pullCalls.Load(), "a replay cancelled before setup must not create another pull subscription")
 	require.False(t, stopReturnedBeforeReplayCleanup, "Stop returned while a detached replay worker still owned its PullSubscribe setup")
@@ -1430,7 +1434,7 @@ func (s *replyMockNatsServer) handlePub(c net.Conn, reader *bufio.Reader, fields
 	return true
 }
 
-func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *testing.T) {
+func TestHubStop_DrainedChatMessagesAreNotBroadcastOrAcked(t *testing.T) {
 	oldAck := jetStreamAckFunc
 	t.Cleanup(func() { jetStreamAckFunc = oldAck })
 	var acks atomic.Int64
@@ -1467,7 +1471,7 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			return json.Unmarshal(data, v)
 		}
 
-		sub, err := nc.Subscribe("chat.room-drain", h.handleChat(context.Background()))
+		sub, err := nc.Subscribe("chat.room-drain", h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil))
 		require.NoError(t, err)
 		h.subs = append(h.subs, sub)
 		require.NoError(t, nc.Flush())
@@ -1519,66 +1523,6 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 		}
 	})
 
-	t.Run("in-flight notification during Stop is not broadcast or acked", func(t *testing.T) {
-		acks.Store(0)
-		server := newReplyMockNatsServer(t)
-		nc, err := nats.Connect(server.Addr())
-		require.NoError(t, err)
-		t.Cleanup(nc.Close)
-
-		h := setupTestHub()
-		h.Nats = nc
-		h.enableJetStream = true
-
-		var entered atomic.Bool
-		notifEntered := make(chan struct{})
-		releaseNotif := make(chan struct{})
-		var releaseOnce sync.Once
-		release := func() { releaseOnce.Do(func() { close(releaseNotif) }) }
-		t.Cleanup(release)
-
-		oldUnmarshal := hubJSONUnmarshalFunc
-		t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
-		hubJSONUnmarshalFunc = func(data []byte, v any) error {
-			if entered.CompareAndSwap(false, true) {
-				close(notifEntered)
-				<-releaseNotif
-			}
-			return json.Unmarshal(data, v)
-		}
-
-		sub, err := nc.Subscribe("notifications.user-1", h.handleNotifications(context.Background()))
-		require.NoError(t, err)
-		h.subs = append(h.subs, sub)
-		require.NoError(t, nc.Flush())
-
-		require.NoError(t, nc.PublishMsg(&nats.Msg{
-			Subject: "notifications.user-1",
-			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.58.58.1700000000000000000.0",
-			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
-		}))
-		require.NoError(t, nc.Flush())
-
-		waitForSignal(t, notifEntered, "notification to enter unmarshal")
-
-		stopDone := make(chan struct{})
-		go func() {
-			h.Stop()
-			close(stopDone)
-		}()
-		require.Eventually(t, func() bool { return h.stopped.Load() }, 2*time.Second, time.Millisecond)
-
-		release()
-		select {
-		case <-stopDone:
-		case <-time.After(2 * time.Second):
-			t.Fatal("Hub.Stop did not finish after releasing notification")
-		}
-
-		assert.Empty(t, h.Broadcast)
-		assert.Zero(t, acks.Load())
-	})
-
 	t.Run("direct callbacks after Stop are not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
@@ -1590,21 +1534,15 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.56.56.1700000000000000000.0",
 			Data:    []byte(`{"type":"new_message","room":"room-drain","payload":{"type":"new_message","chat_id":"room-drain","content":"late"}}`),
 		}
-		notifMsg := &nats.Msg{
-			Subject: "notifications.user-1",
-			Reply:   "$JS.ACK.NOTIFICATIONS.ws-hub-notif.1.57.57.1700000000000000000.0",
-			Data:    []byte(`{"type":"notification","to":"user-1","payload":{"id":"n-1"}}`),
-		}
 
-		h.handleChat(context.Background())(chatMsg)
-		h.handleNotifications(context.Background())(notifMsg)
+		h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(chatMsg)
 
 		assert.Empty(t, h.Broadcast)
 		assert.Zero(t, acks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
 
-	t.Run("enqueueChatDelivery after Stop is not broadcast or acked", func(t *testing.T) {
+	t.Run("enqueueChatDeliveryFor after Stop is not broadcast or acked", func(t *testing.T) {
 		acks.Store(0)
 		h := setupTestHub()
 		h.enableJetStream = true
@@ -1621,10 +1559,59 @@ func TestHubStop_DrainedChatAndNotificationMessagesAreNotBroadcastOrAcked(t *tes
 			MessageReplayMetadata: &MessageReplayMetadata{Seq: 59, Stream: "CHAT_EVENTS"},
 		}
 
-		h.enqueueChatDelivery(context.Background(), chatMsg, wsMsg, "msg-stopped", true)
+		h.enqueueChatDeliveryFor(context.Background(), chatMsg, wsMsg, "msg-stopped", true, nil)
 
 		assert.Empty(t, h.Broadcast)
 		assert.Zero(t, acks.Load())
 		assert.Zero(t, h.lastChatSeq.Load())
 	})
+}
+
+func TestHandleWebSocket_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	ticket := strings.Repeat("a", 64)
+	ticketKey := wsTicketKeyPrefix + ticket
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	h.Stop()
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/ws?ticket="+ticket, nil)
+	h.HandleWebSocket(rec, req, cfg)
+
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
+}
+
+func TestAuthorizePostOriginUpgrade_StoppedHubPreservesTicket(t *testing.T) {
+	mr := miniredis.RunT(t)
+	redisClient := goredis.NewClient(&goredis.Options{Addr: mr.Addr()})
+	t.Cleanup(func() { require.NoError(t, redisClient.Close()) })
+
+	validTicket := strings.Repeat("b", 64)
+	ticketKey := wsTicketKeyPrefix + validTicket
+	expiresAt := strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+	require.NoError(t, mr.Set(ticketKey, "user-1:550e8400-e29b-41d4-a716-446655440000:"+expiresAt))
+
+	cfg := &config.Config{SendBufferSize: 1}
+	h := mustNewTestHub(t, nil, newTestLogger(), nil, cfg, nil, redisClient)
+	t.Cleanup(func() {
+		if h.UpgradeLimiter != nil {
+			h.UpgradeLimiter.Stop()
+		}
+	})
+	h.stopped.Store(true)
+
+	rec := httptest.NewRecorder()
+	_, ok := h.authorizePostOriginUpgrade(context.Background(), rec, validTicket)
+
+	assert.False(t, ok)
+	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	assert.True(t, mr.Exists(ticketKey), "stopped hub must refuse before consuming the upgrade ticket")
 }

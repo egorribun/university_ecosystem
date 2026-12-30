@@ -58,19 +58,9 @@ async def test_create_chat_returns_oldest_dm_when_duplicates_exist(
     assert alice_reloaded is not None
     cache, _client, lock = _fake_cache()
     service = ChatCreationService(uow_from_session(db_session), db_session, cache)
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     ):
         result = await service.create_chat(alice_reloaded, bob_id, "en")
 
@@ -128,19 +118,9 @@ async def test_dm_creation_lock_timeout_exceeds_async_timeout(db_session, user_f
     assert alice_reloaded is not None
     cache, client, _lock = _fake_cache()
     service = ChatCreationService(uow_from_session(db_session), db_session, cache)
-    with (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    with patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     ):
         await service.create_chat(alice_reloaded, bob_id, "en")
 

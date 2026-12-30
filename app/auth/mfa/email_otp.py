@@ -208,6 +208,7 @@ class IssuedEmailOtp:
     expires_at: datetime
     resend_available_at: datetime
     delivery_hint: str
+    attempt_count: int = 0
 
 
 def _b64encode(raw: bytes) -> str:
@@ -631,17 +632,6 @@ class EmailOtpService:
             raise MfaOtpRejected()
         return challenge
 
-    async def _user_id_from_token(
-        self, db: AsyncSession, challenge_token: str
-    ) -> uuid.UUID:
-        challenge_id = _parse_challenge_id(challenge_token)
-        user_id = await db.scalar(
-            select(MfaChallenge.user_id).where(MfaChallenge.id == challenge_id)
-        )
-        if user_id is None:
-            raise MfaOtpRejected()
-        return user_id
-
     async def verify_opaque(
         self,
         db: AsyncSession,
@@ -953,6 +943,7 @@ class EmailOtpService:
             raise MfaOtpRejected()
         if (
             challenge.state != ChallengeState.PENDING
+            or _aware(challenge.expires_at) <= rotated_at
             or challenge.attempt_count >= OTP_MAX_FAILED_ATTEMPTS
         ):
             raise MfaOtpRejected()
@@ -994,6 +985,7 @@ class EmailOtpService:
                     MfaChallenge.id == challenge.id,
                     MfaChallenge.revision == old_revision,
                     MfaChallenge.state == ChallengeState.PENDING,
+                    MfaChallenge.expires_at > rotated_at,
                 )
                 .values(
                     revision=revision,
@@ -1006,6 +998,7 @@ class EmailOtpService:
                     resend_available_at=resend_available_at,
                 )
                 .returning(MfaChallenge.id)
+                .execution_options(synchronize_session=False)
             )
         ).one_or_none()
         if won is None:
@@ -1031,6 +1024,8 @@ class EmailOtpService:
         challenge.recipient_digest = recipient_digest
         challenge.otp_digest = otp_digest
         challenge.otp_key_id = self._active_hmac_key_id
+        challenge.expires_at = expires_at
+        challenge.resend_available_at = resend_available_at
         delivery = self._build_delivery(
             challenge=challenge,
             revision=revision,
@@ -1050,6 +1045,7 @@ class EmailOtpService:
             expires_at=expires_at,
             resend_available_at=resend_available_at,
             delivery_hint=mask_email(recipient),
+            attempt_count=challenge.attempt_count,
         )
 
     @staticmethod

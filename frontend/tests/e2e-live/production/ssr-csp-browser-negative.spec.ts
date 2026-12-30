@@ -203,14 +203,12 @@ test.describe("SSR document CSP in a browser", () => {
     expect(directiveTokens(served.csp, "trusted-types")).toEqual([
       "trusted-types",
       "app",
-      "dompurify-news",
       "goog#html",
       "'allow-duplicates'",
     ])
     expect(directiveTokens(served.reportOnlyCsp, "trusted-types")).toEqual([
       "trusted-types",
       "app",
-      "dompurify-news",
       "goog#html",
       "'allow-duplicates'",
     ])

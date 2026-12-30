@@ -5,7 +5,6 @@ import type { Event } from "@/types/Event"
 import type { StoryItem } from "@/types/Story"
 import type { NewsItem } from "@/api/news"
 import type {
-  MfaMethod,
   MfaMethodChallenge,
   MfaTotpEnrollment,
   MfaVerifyPayload,
@@ -54,70 +53,27 @@ const createTotpEnrollment = (overrides: Partial<MfaTotpEnrollment> = {}): MfaTo
 
 const createChallengeExpiresAt = () => new Date(Date.now() + 5 * 60 * 1000).toISOString()
 
-type ChallengeAttemptOverrides = {
-  limit?: number | null
-  count?: number
-}
-
-type ChallengeOptions = {
-  includeTotp?: boolean
-  defaultMethod?: PendingMfaResponse["default_method"]
-  sessionId?: number | string | null
-  attempts?: Partial<Record<MfaMethod, ChallengeAttemptOverrides>>
-}
-
-const resolveAttemptMeta = (
-  method: MfaMethod,
-  overrides?: Partial<Record<MfaMethod, ChallengeAttemptOverrides>>
-) => {
-  const config = overrides?.[method]
-  const defaultLimit = 5
-  const limit =
-    config && Object.prototype.hasOwnProperty.call(config, "limit")
-      ? (config.limit ?? null)
-      : defaultLimit
-  const countRaw = config?.count ?? 0
-  const count = Number.isFinite(countRaw) ? Math.max(0, Math.floor(countRaw)) : 0
-  const remaining = typeof limit === "number" ? Math.max(limit - count, 0) : null
-  return {
-    attempt_limit: limit,
-    attempt_count: count,
-    remaining_attempts: remaining,
-  }
-}
-
-const createMfaChallenge = ({
-  includeTotp = true,
-  defaultMethod = includeTotp ? "totp" : null,
-  sessionId = "session-1",
-  attempts,
-}: ChallengeOptions = {}): PendingMfaResponse => {
-  const methods: PendingMfaResponse["methods"] = []
-  if (includeTotp) {
-    const attemptMeta = resolveAttemptMeta("totp", attempts)
-    methods.push({
+const createMfaChallenge = (sessionId: string): PendingMfaResponse => ({
+  status: "mfa_required",
+  user_id: testUser.id,
+  session_id: sessionId,
+  default_method: "totp",
+  methods: [
+    {
       method: "totp",
       challenge_token: "totp-challenge-token-32-characters-long",
       challenge_expires_at: createChallengeExpiresAt(),
-      ...attemptMeta,
-    })
-  }
-  return {
-    status: "mfa_required",
-    user_id: testUser.id,
-    session_id: typeof sessionId === "number" ? `session-${sessionId}` : sessionId,
-    default_method: defaultMethod,
-    methods,
-  }
-}
+      attempt_limit: 5,
+      attempt_count: 0,
+      remaining_attempts: 5,
+    },
+  ],
+})
 
 let totpDraft: TotpEnrollmentStart | null = null
 let totpEnrollmentCounter = 1
 let loginChallenge: PendingMfaResponse | null = null
-let stepUpChallenge: PendingMfaResponse | null = createMfaChallenge({
-  includeTotp: true,
-  sessionId: "session-42",
-})
+let stepUpChallenge: PendingMfaResponse | null = createMfaChallenge("session-42")
 
 const resetUserEnrollments = () => {
   testUser.totp_enrollments!.splice(0, testUser.totp_enrollments!.length)
@@ -127,10 +83,7 @@ export const resetTestMfa = () => {
   totpDraft = null
   totpEnrollmentCounter = 1
   loginChallenge = null
-  stepUpChallenge = createMfaChallenge({
-    includeTotp: true,
-    sessionId: "session-42",
-  })
+  stepUpChallenge = createMfaChallenge("session-42")
   testUser.mfa_required = false
   testUser.mfa_default_method = null
   testUser.mfa_last_verified_at = null
@@ -426,10 +379,7 @@ export const handlers = [
   }),
   http.post("*/auth/mfa/step-up", () => {
     if (!stepUpChallenge) {
-      stepUpChallenge = createMfaChallenge({
-        includeTotp: true,
-        sessionId: "session-42",
-      })
+      stepUpChallenge = createMfaChallenge("session-42")
     }
     return HttpResponse.json(stepUpChallenge, { status: 202 })
   }),
@@ -469,10 +419,7 @@ export const handlers = [
       loginChallenge = null
     }
     if (matchedStepUp) {
-      stepUpChallenge = createMfaChallenge({
-        includeTotp: true,
-        sessionId: "session-42",
-      })
+      stepUpChallenge = createMfaChallenge("session-42")
     }
 
     return HttpResponse.json({
@@ -496,10 +443,6 @@ export const handlers = [
   }),
   http.get("*/events", ({ request }) => {
     const url = new URL(request.url)
-    if (url.pathname.endsWith("/events/my")) {
-      return HttpResponse.json(testEvents.slice(0, 3))
-    }
-
     const limitRaw = Number(url.searchParams.get("limit") ?? "")
     const limit = Number.isFinite(limitRaw) && limitRaw > 0 ? limitRaw : 20
     const cursorParam = url.searchParams.get("cursor")
@@ -568,11 +511,7 @@ export const handlers = [
     }
 
     if (username === "mfa@example.com" && password === "Password123") {
-      loginChallenge = createMfaChallenge({
-        includeTotp: true,
-        defaultMethod: "totp",
-        sessionId: "session-84",
-      })
+      loginChallenge = createMfaChallenge("session-84")
       testUser.mfa_required = true
       testUser.mfa_default_method = "totp"
       return HttpResponse.json(loginChallenge, { status: 202 })

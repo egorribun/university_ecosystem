@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
+from botocore.exceptions import ClientError, ReadTimeoutError
 from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -19,6 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.core.config import settings
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
+from app.services import quarantine as quarantine_module
 from app.services.quarantine import (
     QuarantineInventoryIncomplete,
     QuarantineQuotaExceeded,
@@ -33,6 +35,7 @@ from app.services.storage import (
     StaticFSStorage,
     UnsafeQuarantineInventoryKey,
 )
+from tests.helpers.log_events import captured_log_events
 
 
 @pytest.fixture
@@ -423,6 +426,122 @@ async def test_unsafe_s3_inventory_blocks_admission_but_does_not_starve_known_cl
     assert await _reservations(ledger_factory) == []
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "error",
+    [
+        RuntimeError("Quarantine inventory scan limit exceeded"),
+        FileNotFoundError("/private/host/path/quarantine/removed"),
+        ValueError("Invalid quarantine inventory cursor"),
+        ClientError({"Error": {"Code": "AccessDenied"}}, "ListObjectsV2"),
+        ReadTimeoutError(endpoint_url="https://s3.internal.example"),
+    ],
+)
+async def test_sweep_reclaims_expired_rows_when_inventory_scan_fails(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    error: Exception,
+) -> None:
+    class FailingInventoryStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            del cursor, limit
+            raise error
+
+    backing_file = tmp_path / "quarantine" / "expired.bin"
+    backing_file.parent.mkdir(parents=True)
+    backing_file.write_bytes(b"old")
+    backend = FailingInventoryStorage(tmp_path)
+    service = _service(backend, ledger_factory)
+    async with ledger_factory() as session, session.begin():
+        session.add(QuarantineStorageScope(scope_id=service.scope_id))
+        await session.flush()
+        session.add(
+            QuarantineReservation(
+                scope_id=service.scope_id,
+                object_key="quarantine/expired.bin",
+                size_bytes=3,
+                status="stored",
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+        )
+
+    with captured_log_events(quarantine_module) as events:
+        deleted = await service.sweep_once()
+
+    assert deleted == 1
+    assert not backing_file.exists()
+    assert await _reservations(ledger_factory) == []
+    warning_events = [
+        entry
+        for entry in events
+        if entry.get("log_level") == "warning"
+        and "inventory" in str(entry.get("event", "")).lower()
+        and "reconcil" in str(entry.get("event", "")).lower()
+    ]
+    assert warning_events
+    assert any(
+        type(error).__name__ in entry.get("positional_args", ())
+        or type(error).__name__ in str(entry)
+        for entry in warning_events
+    )
+    assert all(
+        "/private/host/path" not in str(entry)
+        and "s3.internal.example" not in str(entry)
+        for entry in events
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("cursor", ["c" * 4097, "same"])
+async def test_sweep_reclaims_expired_rows_when_inventory_cursor_is_invalid(
+    tmp_path: Path,
+    ledger_factory: async_sessionmaker[AsyncSession],
+    cursor: str,
+) -> None:
+    invalid_cursor = cursor
+
+    class CursorFailingStorage(StaticFSStorage):
+        async def list_quarantine_page(
+            self, cursor: str | None, *, limit: int
+        ) -> QuarantineStoragePage:
+            del cursor, limit
+            return QuarantineStoragePage((), invalid_cursor)
+
+    backing_file = tmp_path / "quarantine" / "expired.bin"
+    backing_file.parent.mkdir(parents=True)
+    backing_file.write_bytes(b"old")
+    backend = CursorFailingStorage(tmp_path)
+    service = _service(backend, ledger_factory)
+    async with ledger_factory() as session, session.begin():
+        session.add(QuarantineStorageScope(scope_id=service.scope_id))
+        await session.flush()
+        session.add(
+            QuarantineReservation(
+                scope_id=service.scope_id,
+                object_key="quarantine/expired.bin",
+                size_bytes=3,
+                status="stored",
+                expires_at=datetime.now(UTC) - timedelta(seconds=1),
+            )
+        )
+
+    with captured_log_events(quarantine_module) as events:
+        deleted = await service.sweep_once()
+
+    assert deleted == 1
+    assert not backing_file.exists()
+    assert await _reservations(ledger_factory) == []
+    assert any(
+        entry.get("log_level") == "warning"
+        and "inventory" in str(entry.get("event", "")).lower()
+        and "reconcil" in str(entry.get("event", "")).lower()
+        and "RuntimeError" in str(entry.get("positional_args", ()))
+        for entry in events
+    )
+
+
 def test_storage_scope_is_stable_and_configurable(tmp_path: Path) -> None:
     first = StaticFSStorage(tmp_path)
     same = StaticFSStorage(tmp_path / ".")
@@ -637,6 +756,20 @@ async def test_unsupported_database_dialect_fails_before_inventory(
 
 
 @pytest.mark.asyncio
+async def test_sweep_fails_closed_on_unsupported_database_dialect(
+    tmp_path: Path,
+) -> None:
+    service = QuarantineService(
+        StaticFSStorage(tmp_path), session_factory=_EmptySessionFactory("mysql")
+    )
+
+    with pytest.raises(
+        RuntimeError, match=r"^Quarantine reservations require PostgreSQL or SQLite$"
+    ):
+        await service.sweep_once()
+
+
+@pytest.mark.asyncio
 async def test_inventory_rejects_oversized_and_repeated_cursors(
     tmp_path: Path,
     ledger_factory: async_sessionmaker[AsyncSession],
@@ -730,6 +863,46 @@ async def test_s3_versioning_is_checked_before_storage_or_import(
     client.get_bucket_versioning.assert_awaited_once_with(Bucket="quarantine-test")
     client.list_objects_v2.assert_not_awaited()
     client.put_object.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("seed_due_row", [True, False])
+async def test_sweep_fails_closed_when_s3_versioning_is_enabled_with_incomplete_inventory(
+    ledger_factory: async_sessionmaker[AsyncSession],
+    seed_due_row: bool,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    client = AsyncMock()
+    client.get_bucket_versioning.return_value = {"Status": "Enabled"}
+    backend = S3Storage(bucket="quarantine-test", client=client)
+    service = QuarantineService(
+        backend,
+        session_factory=ledger_factory,
+        explicit_scope_id=f"versioned-sweep-{seed_due_row}",
+    )
+    if seed_due_row:
+        async with ledger_factory() as session, session.begin():
+            session.add(QuarantineStorageScope(scope_id=service.scope_id))
+            await session.flush()
+            session.add(
+                QuarantineReservation(
+                    scope_id=service.scope_id,
+                    object_key="quarantine/expired.bin",
+                    size_bytes=3,
+                    status="stored",
+                    expires_at=datetime.now(UTC) - timedelta(seconds=1),
+                )
+            )
+
+    with pytest.raises(RuntimeError, match="unversioned S3 bucket"):
+        await service.sweep_once()
+
+    client.list_objects_v2.assert_not_awaited()
+    client.delete_object.assert_not_awaited()
+    if seed_due_row:
+        rows = await _reservations(ledger_factory)
+        assert len(rows) == 1 and rows[0].status == "stored"
 
 
 def test_storage_scope_identifies_s3_bucket_and_rejects_unknown_backend() -> None:

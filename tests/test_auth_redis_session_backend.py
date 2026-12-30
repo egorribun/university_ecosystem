@@ -12,7 +12,6 @@ The Lua happy-path is intentionally not unit-tested (no Lua under fakeredis).
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -52,41 +51,13 @@ class _EvalFailRedis:
     async def get(self, key):
         return await self._inner.get(key)
 
+    async def exists(self, *names):
+        return await self._inner.exists(*names)
+
     async def publish(self, channel, message):
         if self._publish_error:
             raise ConnectionError("pub/sub unavailable")
         return await self._inner.publish(channel, message)
-
-
-# --------------------------------------------------------------------------- #
-# register_session
-# --------------------------------------------------------------------------- #
-@pytest.mark.asyncio
-async def test_register_session_sets_key_with_positive_ttl():
-    fake = FakeRedis(decode_responses=True)
-    backend = rs.RedisSessionBackend(fake)
-    jti = "jti-register"
-    expires = datetime.now(UTC) + timedelta(seconds=120)
-
-    await backend.register_session("user-1", jti, expires, metadata={"ip": "10.0.0.1"})
-
-    raw = await fake.get(f"session:{jti}")
-    assert raw is not None
-    payload = json.loads(raw)
-    assert payload["user_id"] == "user-1"
-    assert payload["ip"] == "10.0.0.1"
-    assert await fake.ttl(f"session:{jti}") > 0
-
-
-@pytest.mark.asyncio
-async def test_register_session_skips_when_already_expired():
-    fake = FakeRedis(decode_responses=True)
-    backend = rs.RedisSessionBackend(fake)
-    jti = "jti-expired"
-    expires = datetime.now(UTC) - timedelta(seconds=5)  # ttl <= 0 → early return
-
-    await backend.register_session("user-1", jti, expires)
-    assert await fake.get(f"session:{jti}") is None
 
 
 # --------------------------------------------------------------------------- #
@@ -96,12 +67,13 @@ async def test_register_session_skips_when_already_expired():
 async def test_revoke_session_pipeline_writes_tombstone_when_ttl_positive():
     inner = FakeRedis(decode_responses=True)
     jti = "jti-revoke"
-    await inner.set(f"session:{jti}", "v", ex=100)  # ttl > 0
+    await inner.hset(f"session:v2:{jti}", mapping={"user_id": "1", "is_active": "1"})
+    await inner.expire(f"session:v2:{jti}", 100)  # ttl > 0
     backend = rs.RedisSessionBackend(_EvalFailRedis(inner))
 
     await backend.revoke_session(jti)
 
-    assert await inner.get(f"session:{jti}") is None  # session deleted
+    assert await inner.exists(f"session:v2:{jti}") == 0  # session deleted
     assert await inner.get(f"revoked:jti:{jti}") == "1"  # tombstone set
 
 
@@ -123,7 +95,8 @@ async def test_revoke_session_writes_security_state_to_dedicated_client():
     cache = FakeRedis(decode_responses=True)
     revocation = FakeRedis(decode_responses=True)
     jti = "jti-dedicated"
-    await cache.set(f"session:{jti}", "v", ex=100)
+    await cache.hset(f"session:v2:{jti}", mapping={"user_id": "1", "is_active": "1"})
+    await cache.expire(f"session:v2:{jti}", 100)
     backend = rs.RedisSessionBackend(
         _EvalFailRedis(cache),
         revocation_redis_client=revocation,
@@ -133,7 +106,7 @@ async def test_revoke_session_writes_security_state_to_dedicated_client():
         jti, expires_at=datetime.now(UTC) + timedelta(minutes=5)
     )
 
-    assert await cache.get(f"session:{jti}") is None
+    assert await cache.exists(f"session:v2:{jti}") == 0
     assert await cache.get(f"revoked:jti:{jti}") is None
     assert await revocation.get(f"revoked:jti:{jti}") == "1"
 
@@ -142,12 +115,13 @@ async def test_revoke_session_writes_security_state_to_dedicated_client():
 async def test_revoke_session_swallows_publish_failure():
     inner = FakeRedis(decode_responses=True)
     jti = "jti-publish-fail"
-    await inner.set(f"session:{jti}", "v", ex=50)
+    await inner.hset(f"session:v2:{jti}", mapping={"user_id": "1", "is_active": "1"})
+    await inner.expire(f"session:v2:{jti}", 50)
     backend = rs.RedisSessionBackend(_EvalFailRedis(inner, publish_error=True))
 
     # publish raises ConnectionError → logged + swallowed, no propagation.
     await backend.revoke_session(jti)
-    assert await inner.get(f"session:{jti}") is None
+    assert await inner.exists(f"session:v2:{jti}") == 0
 
 
 # --------------------------------------------------------------------------- #
@@ -195,7 +169,6 @@ async def test_get_session_backend_non_redis_backend_returns_null(monkeypatch):
 
     backend = await rs.get_session_backend()
     assert isinstance(backend, rs.NullSessionBackend)
-    await backend.register_session("u", "j", datetime.now(UTC))  # no-op
     # Cache-free backend still writes to the durable revocation store.
     await backend.revoke_session("j")
     revocations = await rs.get_revocation_redis_client()
@@ -233,19 +206,12 @@ async def test_get_session_backend_redis_unavailable_in_testing_falls_through(
 async def test_session_backend_abstract_methods() -> None:
     # Coverage for pass statements in SessionBackend abstract base class
     class DummyBackend(rs.SessionBackend):
-        async def register_session(self, user_id, jti, expires_at, metadata=None):
-            await super().register_session(user_id, jti, expires_at, metadata)
-
         async def revoke_session(self, jti, expires_at=None):
             await super().revoke_session(jti, expires_at=expires_at)
 
-    # A backend has to provide these two operations and nothing else.
-    assert rs.SessionBackend.__abstractmethods__ == {
-        "register_session",
-        "revoke_session",
-    }
+    # A backend has to provide this operation and nothing else.
+    assert rs.SessionBackend.__abstractmethods__ == {"revoke_session"}
     dummy = DummyBackend()
-    await dummy.register_session("user-1", "jti", datetime.now(UTC))
     await dummy.revoke_session("jti")
 
 
@@ -293,30 +259,6 @@ async def test_service_cache_invalidation_discards_only_the_requested_session() 
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(("lifetime", "cached"), [(0.5, False), (1.5, True)])
-async def test_register_session_caches_only_a_session_with_a_whole_second_left(
-    lifetime, cached
-):
-    client = FakeRedis(decode_responses=True)
-    expires_at = datetime.now(UTC) + timedelta(seconds=lifetime)
-
-    await rs.RedisSessionBackend(client).register_session(
-        "user-1", "jti-ttl", expires_at, {"ip": "192.0.2.1"}
-    )
-
-    stored = await client.get("session:jti-ttl")
-    if not cached:
-        assert stored is None
-        return
-    assert json.loads(stored) == {
-        "user_id": "user-1",
-        "expires_at": expires_at.isoformat(),
-        "ip": "192.0.2.1",
-    }
-    assert await client.ttl("session:jti-ttl") == 1
-
-
-@pytest.mark.asyncio
 async def test_service_revocation_removes_the_cached_session(monkeypatch) -> None:
     cache_url = "redis://session-cache.test/0"
     cache = FakeRedis(decode_responses=True)
@@ -352,3 +294,29 @@ async def test_the_null_backend_revokes_with_the_expiry_of_the_session(monkeypat
     await rs.NullSessionBackend().revoke_session("session-jti", expires_at=expires_at)
 
     revoke.assert_awaited_once_with("session-jti", expires_at=expires_at)
+
+
+@pytest.mark.asyncio
+async def test_revoke_session_removes_v2_cached_session_without_wrongtype() -> None:
+    cache = FakeRedis(decode_responses=True)
+    revocation = FakeRedis(decode_responses=True)
+    set_rate_limit_client_factory(lambda redis_url: cache)
+    service = service_rs.RedisSessionService(redis_url="redis://session-cache.test/0")
+    jti = "jti-v2-revoke"
+
+    try:
+        await service.create_session(jti, uuid4(), None, None)
+        assert await cache.exists(f"session:v2:{jti}") == 1
+
+        await rs.RedisSessionBackend(
+            _EvalFailRedis(cache),
+            revocation_redis_client=revocation,
+        ).revoke_session(jti, expires_at=datetime.now(UTC) + timedelta(minutes=5))
+
+        assert await service.get_session(jti) is None
+        assert await cache.exists(f"session:v2:{jti}") == 0
+        assert await revocation.get(f"revoked:jti:{jti}") == "1"
+    finally:
+        set_rate_limit_client_factory(None)
+        await cache.aclose()
+        await revocation.aclose()

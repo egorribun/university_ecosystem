@@ -112,44 +112,39 @@ describe("service-worker api session state edge cases", () => {
 
   it("validates session hash presence, whitespace, and the 128-character length boundary", () => {
     api.setSessionHash("")
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     api.setSessionHash("   \t\n  ")
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     const exactLimitHash = "a".repeat(128)
     api.setSessionHash(exactLimitHash)
-    expect(api.getSessionHash()).toBe(exactLimitHash)
-    expect(api.getSessionCacheScope()?.startsWith(`${exactLimitHash}:`)).toBe(true)
+    expect(api.captureSessionFence().scope?.startsWith(`${exactLimitHash}:`)).toBe(true)
 
     const overLimitHash = "b".repeat(129)
     api.setSessionHash(overLimitHash)
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("validates restoredScope hash prefix and the 256-character length boundary", () => {
     api.setSessionHash("hash-a", "hash-b:nonce-1")
-    expect(api.getSessionHash()).toBe("hash-a")
-    expect(api.getSessionCacheScope()).not.toBe("hash-b:nonce-1")
-    expect(api.getSessionCacheScope()?.startsWith("hash-a:")).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe("hash-b:nonce-1")
+    expect(api.captureSessionFence().scope?.startsWith("hash-a:")).toBe(true)
 
     api.setSessionHash("hash-c", "hash-c-missing-colon")
-    expect(api.getSessionCacheScope()).not.toBe("hash-c-missing-colon")
-    expect(api.getSessionCacheScope()?.startsWith("hash-c:")).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe("hash-c-missing-colon")
+    expect(api.captureSessionFence().scope?.startsWith("hash-c:")).toBe(true)
 
     const exactPrefix = "hash-d:"
     const exact256Scope = exactPrefix + "x".repeat(256 - exactPrefix.length)
     api.setSessionHash("hash-d", exact256Scope)
-    expect(api.getSessionCacheScope()).toBe(exact256Scope)
+    expect(api.captureSessionFence().scope).toBe(exact256Scope)
 
     const overPrefix = "hash-e:"
     const over256Scope = overPrefix + "y".repeat(257 - overPrefix.length)
     api.setSessionHash("hash-e", over256Scope)
-    expect(api.getSessionCacheScope()).not.toBe(over256Scope)
-    expect(api.getSessionCacheScope()?.startsWith(overPrefix)).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe(over256Scope)
+    expect(api.captureSessionFence().scope?.startsWith(overPrefix)).toBe(true)
   })
 
   it("preserves scope and lineage on idempotent setSessionHash calls and rotates on a new scope", async () => {
@@ -199,11 +194,11 @@ describe("service-worker api session state edge cases", () => {
 
     await expect(identityPromise).resolves.toBe(false)
     expect(postMessage).not.toHaveBeenCalled()
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("rejects a late ensureSessionIdentity reply when clearSessionCaches runs from a cold worker", async () => {
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     const replyPortDeferred = deferred<{ postMessage: (data: unknown) => void }>()
     const postMessage = vi.fn(
@@ -227,8 +222,7 @@ describe("service-worker api session state edge cases", () => {
     })
 
     await expect(identityPromise).resolves.toBe(false)
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("never reuses a prior session lineage across repeated clears and same-scope login", async () => {
@@ -345,7 +339,7 @@ describe("service-worker api session state edge cases", () => {
       void api.clearSessionCaches()
       api.setSessionHash("hash-a", "hash-a:scope-1")
 
-      expect(api.getSessionCacheScope()).toBe(fence.scope)
+      expect(api.captureSessionFence().scope).toBe(fence.scope)
       await expect(waiting).resolves.toBe(false)
     })
   })
@@ -404,15 +398,14 @@ describe("service-worker api session state edge cases", () => {
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(false)
       expect(worker.postMessage).not.toHaveBeenCalled()
-      expect(api.getSessionHash()).toBeNull()
+      expect(api.captureSessionFence().scope).toBeNull()
     })
 
     it("adopts the identity a window publishes and answers true", async () => {
       stubWorkerClient(answeringWindow({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" }))
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(true)
-      expect(api.getSessionHash()).toBe("hash-a")
-      expect(api.getSessionCacheScope()).toBe("hash-a:scope-1")
+      expect(api.captureSessionFence().scope).toBe("hash-a:scope-1")
     })
 
     it.each([
@@ -431,8 +424,7 @@ describe("service-worker api session state edge cases", () => {
 
       expect(await settlesWithin(identity)).toBe(true)
       await expect(identity).resolves.toBe(false)
-      expect(api.getSessionHash()).toBe("hash-a")
-      expect(api.getSessionCacheScope()).toBe("hash-a:scope-1")
+      expect(api.captureSessionFence().scope).toBe("hash-a:scope-1")
     })
 
     it("does not confirm a scope beyond the length limit, which is replaced by a fresh one", async () => {
@@ -440,7 +432,7 @@ describe("service-worker api session state edge cases", () => {
       stubWorkerClient(answeringWindow({ sessionHash: "hash-b", sessionScope: longScope }))
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(false)
-      expect(api.getSessionCacheScope()).not.toBe(longScope)
+      expect(api.captureSessionFence().scope).not.toBe(longScope)
     })
 
     it("leaves no timer behind once a window has answered", async () => {
@@ -491,5 +483,337 @@ describe("service-worker api session state edge cases", () => {
 
       expect([...closed].sort()).toEqual(["port1", "port2"])
     })
+  })
+})
+
+interface CapturedRouteMatchOptions {
+  url: URL
+  request: Request
+  event: ExtendableEvent
+  sameOrigin: boolean
+}
+
+interface CapturedRouteHandlerOptions {
+  url: URL
+  request: Request
+  event: ExtendableEvent
+}
+
+interface CapturedApiRoute {
+  match: (options: CapturedRouteMatchOptions) => unknown
+  handler: (options: CapturedRouteHandlerOptions) => Promise<Response>
+}
+
+function createTrackedCaches() {
+  const names = new Set<string>()
+  const match = vi.fn(async () => undefined)
+  const put = vi.fn(async () => undefined)
+  const del = vi.fn(async () => true)
+  const cache = { match, put, delete: del }
+  return {
+    cache,
+    keys: vi.fn(async () => [...names]),
+    delete: vi.fn(async (name: string) => names.delete(name)),
+    match: vi.fn(async () => undefined),
+    open: vi.fn(async (name: string) => {
+      names.add(name)
+      return cache
+    }),
+  }
+}
+
+function createFetchEvent(request: Request, clientId = "client-a") {
+  const waitUntilTasks: Array<Promise<unknown>> = []
+  const event = Object.assign(new Event("fetch"), {
+    clientId,
+    request,
+    waitUntil: (promise: Promise<unknown>) => {
+      waitUntilTasks.push(promise)
+    },
+  })
+  return { event, waitUntilTasks }
+}
+
+function createNavigateRequest(href: string): Request {
+  const request = new Request(href, { method: "GET" })
+  Object.defineProperty(request, "mode", { value: "navigate", configurable: true })
+  return request
+}
+
+async function flushMicrotasks(turns = 20): Promise<void> {
+  for (let index = 0; index < turns; index += 1) {
+    await Promise.resolve()
+  }
+}
+
+describe("service-worker precaching and route bypass", () => {
+  let trackedCaches: ReturnType<typeof createTrackedCaches>
+  let registeredApiRoutes: CapturedApiRoute[]
+  let registeredNavigationRoutes: unknown[]
+  let windowClient: {
+    type: "window"
+    postMessage: ReturnType<typeof vi.fn>
+  }
+
+  beforeEach(() => {
+    vi.resetModules()
+    trackedCaches = createTrackedCaches()
+    registeredApiRoutes = []
+    registeredNavigationRoutes = []
+    windowClient = {
+      type: "window",
+      postMessage: vi.fn(
+        (_message: unknown, ports: Array<{ postMessage: (data: unknown) => void }>) => {
+          ports[0]?.postMessage({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" })
+        }
+      ),
+    }
+
+    vi.stubGlobal("caches", trackedCaches)
+    vi.stubGlobal("MessageChannel", TestMessageChannel)
+    vi.stubGlobal("self", {
+      __WB_MANIFEST: [],
+      caches: trackedCaches,
+      clients: { get: vi.fn(async () => windowClient) },
+      location: new URL("https://app.test/"),
+      addEventListener: vi.fn(),
+    })
+
+    vi.doMock("workbox-precaching", () => ({
+      precacheAndRoute: vi.fn(),
+      cleanupOutdatedCaches: vi.fn(),
+      matchPrecache: vi.fn(
+        async () => new Response("<html>shell</html>", { headers: { "Content-Type": "text/html" } })
+      ),
+    }))
+
+    vi.doMock("workbox-routing", async () => {
+      const actual = await vi.importActual<typeof import("workbox-routing")>("workbox-routing")
+      return {
+        ...actual,
+        registerRoute: vi.fn(
+          (
+            capture:
+              | ((options: CapturedRouteMatchOptions) => unknown)
+              | InstanceType<typeof actual.NavigationRoute>,
+            handler?: (options: CapturedRouteHandlerOptions) => Promise<Response>
+          ) => {
+            if (capture instanceof actual.NavigationRoute) {
+              registeredNavigationRoutes.push(capture)
+            } else if (typeof handler === "function") {
+              registeredApiRoutes.push({ match: capture, handler })
+            }
+            return capture
+          }
+        ),
+      }
+    })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.doUnmock("workbox-routing")
+    vi.doUnmock("workbox-precaching")
+    vi.resetModules()
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  it("excludes API file downloads from NavigationRoute while still matching SPA routes", async () => {
+    const { NavigationRoute } = await import("workbox-routing")
+    const { initPrecaching } = await import("../precaching")
+
+    initPrecaching()
+
+    const navRoute = registeredNavigationRoutes[0]
+    expect(navRoute).toBeInstanceOf(NavigationRoute)
+    if (!(navRoute instanceof NavigationRoute)) {
+      throw new Error("Expected NavigationRoute")
+    }
+
+    const dashboardUrl = new URL("https://app.test/dashboard")
+    const dashboardRequest = createNavigateRequest(dashboardUrl.href)
+    const dashboardEvent = createFetchEvent(dashboardRequest).event
+    expect(
+      navRoute.match({
+        url: dashboardUrl,
+        request: dashboardRequest,
+        event: dashboardEvent,
+        sameOrigin: true,
+      })
+    ).toBe(true)
+
+    const nestedApiSpaUrl = new URL("https://app.test/docs/api/guide")
+    const nestedApiSpaRequest = createNavigateRequest(nestedApiSpaUrl.href)
+    const nestedApiSpaEvent = createFetchEvent(nestedApiSpaRequest).event
+    expect(
+      navRoute.match({
+        url: nestedApiSpaUrl,
+        request: nestedApiSpaRequest,
+        event: nestedApiSpaEvent,
+        sameOrigin: true,
+      })
+    ).toBe(true)
+
+    const apiPrefixSpaUrl = new URL("https://app.test/api-docs")
+    const apiPrefixSpaRequest = createNavigateRequest(apiPrefixSpaUrl.href)
+    const apiPrefixSpaEvent = createFetchEvent(apiPrefixSpaRequest).event
+    expect(
+      navRoute.match({
+        url: apiPrefixSpaUrl,
+        request: apiPrefixSpaRequest,
+        event: apiPrefixSpaEvent,
+        sameOrigin: true,
+      })
+    ).toBe(true)
+
+    const apiFileUrl = new URL("https://app.test/api/v1/events/123/files/report.pdf")
+    const apiFileRequest = createNavigateRequest(apiFileUrl.href)
+    const apiFileEvent = createFetchEvent(apiFileRequest).event
+    expect(
+      navRoute.match({
+        url: apiFileUrl,
+        request: apiFileRequest,
+        event: apiFileEvent,
+        sameOrigin: true,
+      })
+    ).toBe(false)
+
+    const chatFileUrl = new URL("https://app.test/api/v1/chats/chat-1/attachments/file.pdf")
+    const chatFileRequest = createNavigateRequest(chatFileUrl.href)
+    const chatFileEvent = createFetchEvent(chatFileRequest).event
+    expect(
+      navRoute.match({
+        url: chatFileUrl,
+        request: chatFileRequest,
+        event: chatFileEvent,
+        sameOrigin: true,
+      })
+    ).toBe(false)
+  })
+
+  it.each(["/api/v1/chats/123/attachments/photo.png", "/api/v1/events/123/files/doc.pdf"])(
+    "bypasses CacheStorage and the 6s timeout for private file %s",
+    async (pathname) => {
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
+      const pendingFetch = deferred<Response>()
+      const fetchMock = vi.fn().mockReturnValueOnce(pendingFetch.promise)
+      vi.stubGlobal("fetch", fetchMock)
+
+      const api = await import("../api")
+      api.initApiCaching()
+      const route = registeredApiRoutes[0]
+      expect(route).toBeDefined()
+
+      const url = new URL(`https://app.test${pathname}`)
+      const request = new Request(url.href, { method: "GET" })
+      const { event, waitUntilTasks } = createFetchEvent(request)
+      expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+
+      let settled = false
+      const handlerPromise = route!.handler({ url, request, event }).then((response) => {
+        settled = true
+        return response
+      })
+
+      try {
+        await flushMicrotasks()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+
+        await vi.advanceTimersByTimeAsync(6_500)
+        expect(settled).toBe(false)
+        expect(trackedCaches.open).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.put).not.toHaveBeenCalled()
+
+        pendingFetch.resolve(new Response("file-bytes", { status: 200 }))
+        const response = await handlerPromise
+        expect(response.status).toBe(200)
+        expect(await response.text()).toBe("file-bytes")
+
+        await Promise.allSettled(waitUntilTasks)
+        expect(trackedCaches.open).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.put).not.toHaveBeenCalled()
+      } finally {
+        pendingFetch.resolve(new Response("cleanup", { status: 200 }))
+      }
+    }
+  )
+
+  it.each(["/api/v1/chats/123/attachments/photo.png", "/api/v1/events/123/files/doc.pdf"])(
+    "fences private file %s with Response.error() when the session ends in flight",
+    async (pathname) => {
+      const pendingFetch = deferred<Response>()
+      const fetchMock = vi.fn().mockReturnValueOnce(pendingFetch.promise)
+      vi.stubGlobal("fetch", fetchMock)
+
+      const api = await import("../api")
+      api.initApiCaching()
+      const route = registeredApiRoutes[0]
+      expect(route).toBeDefined()
+
+      const url = new URL(`https://app.test${pathname}`)
+      const request = new Request(url.href, { method: "GET" })
+      const { event, waitUntilTasks } = createFetchEvent(request)
+      expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+
+      const handlerPromise = route!.handler({ url, request, event })
+      try {
+        await flushMicrotasks()
+        expect(fetchMock).toHaveBeenCalledTimes(1)
+
+        await api.clearSessionCaches()
+        pendingFetch.resolve(new Response("private-bytes", { status: 200 }))
+
+        const response = await handlerPromise
+        expect(response.type).toBe("error")
+
+        await Promise.allSettled(waitUntilTasks)
+        expect(trackedCaches.open).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+        expect(trackedCaches.cache.put).not.toHaveBeenCalled()
+      } finally {
+        pendingFetch.resolve(new Response("cleanup", { status: 200 }))
+      }
+    }
+  )
+
+  it.each([
+    "/api/v1/search/",
+    "/api/v1/users",
+    "/api/v1/users/123",
+    "/api/v1/admin",
+    "/api/v1/admin/audit",
+    "/api/v1/push/admin",
+    "/api/v1/push/admin/topics/123",
+  ])("never reads from or writes to CacheStorage for bypass path %s", async (pathname) => {
+    const fetchMock = vi.fn(
+      async () =>
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        })
+    )
+    vi.stubGlobal("fetch", fetchMock)
+
+    const api = await import("../api")
+    api.initApiCaching()
+    const route = registeredApiRoutes[0]
+    expect(route).toBeDefined()
+
+    const url = new URL(`https://app.test${pathname}`)
+    const request = new Request(url.href, { method: "GET" })
+    const { event, waitUntilTasks } = createFetchEvent(request)
+
+    expect(route!.match({ url, request, event, sameOrigin: true })).toBe(true)
+    const response = await route!.handler({ url, request, event })
+    expect(response.status).toBe(200)
+    await Promise.allSettled(waitUntilTasks)
+
+    expect(trackedCaches.open).not.toHaveBeenCalled()
+    expect(trackedCaches.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.match).not.toHaveBeenCalled()
+    expect(trackedCaches.cache.put).not.toHaveBeenCalled()
   })
 })

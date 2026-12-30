@@ -28,8 +28,8 @@ export type NavbarGo = (to: string, search?: NavbarSearch) => void
 
 /**
  * How long the account menu waits for a sign-out before it reports it as not
- * finished. The sign-out's offline discard, push release and request each have
- * a shorter timeout of their own, so this only catches a stalled sign-out.
+ * finished. The sign-out's push release and request each have a shorter
+ * timeout of their own, so this only catches a stalled sign-out.
  */
 const LOGOUT_TIMEOUT_MS = 15_000
 

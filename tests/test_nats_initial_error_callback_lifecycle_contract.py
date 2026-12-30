@@ -88,7 +88,7 @@ async def test_transient_connect_callback_returns_and_allows_initialization(
         assert client.connected is True
         assert broker._nc is client
         assert broker._js is client.jetstream_context
-        assert len(client.jetstream_context.added_streams) == 5
+        assert len(client.jetstream_context.added_streams) == 3
         assert client.connect_options["max_reconnect_attempts"] == -1
         assert client.connect_options["connect_timeout"] == 2
     finally:
@@ -216,9 +216,9 @@ class _LateInitializationFailure(RuntimeError):
 class _LateFailJetStream(_FakeJetStream):
     async def add_stream(self, *, config: StreamConfig) -> None:
         await super().add_stream(config=config)
-        if len(self.added_streams) == 5:
+        if len(self.added_streams) == 3:
             raise _LateInitializationFailure(
-                "stream provisioning failed after four successful streams"
+                "stream provisioning failed after three successful streams"
             )
 
 
@@ -247,11 +247,11 @@ async def test_late_initialization_failure_cleans_up_after_timeout_scope_exits(
 
     with pytest.raises(
         _LateInitializationFailure,
-        match="stream provisioning failed after four successful streams",
+        match="stream provisioning failed after three successful streams",
     ):
         await broker.connect()
 
-    assert len(client.jetstream_context.added_streams) == 5
+    assert len(client.jetstream_context.added_streams) == 3
     assert client.close_count == 1
     assert client.initialization_deadline_active_when_closed is False
     assert broker._nc is None

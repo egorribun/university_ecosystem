@@ -31,7 +31,6 @@ development/diagnostic operations; they do not replace the Helm release.
 - `gateway-api/gatewayclass.yaml` - Explicit Envoy GatewayClass bootstrap for the opt-in Helm route mode
 - `backend/` - Vault `ClusterSecretStore` and the service account it authenticates with
 - `external-secrets/` - `ExternalSecret` manifests that fill the Secrets the staging chart reads
-- `flagd/` - OpenFeature feature flag daemon
 - `kyverno/` - Kyverno admission control and security policies
 - `monitoring/` - Prometheus alert rules
 - `chaos/` - Chaos Mesh scenarios for the nightly gate and the live pod-failure proof
@@ -95,9 +94,8 @@ kubectl create namespace university-ecosystem
 
 In `university-ecosystem`, the registry policy allows the exact first-party
 publisher path `ghcr.io/egorribun/university_ecosystem/` for only `backend`,
-`frontend`, `gateway`, `ws-hub`, and `file-processor`, plus the exact pinned
-`ghcr.io/open-feature/flagd:v0.17.0@sha256:c9f21380dfe51d3ad662a116bc350c7692dead7a8d1e640aa0f6b40cd3d966df`
-image, the three owner-approved Docker Hub references above, the two
+`frontend`, `gateway`, `ws-hub`, and `file-processor`, plus the three
+owner-approved Docker Hub references above, the two
 digest-pinned Temporal images of the chart values (`temporal.server.image` and
 `temporal.server.adminToolsImage`), the two digest-pinned backup images (`backup.postgresImage` and `backup.s3ClientImage`) and the existing digest-pinned Bitnami
 dependency patterns. The release
@@ -201,4 +199,4 @@ must use the Helm chart.
 
 - Kubernetes 1.33–1.36 (SPIRE workload attestation requires KubeletFineGrainedAuthz on every kubelet, default-on in v1.36; see [spire/README.md](spire/README.md))
 - PostgreSQL database (external or as StatefulSet)
-- Redis instance (external or as Deployment)
+- Redis instance (external or as StatefulSet)

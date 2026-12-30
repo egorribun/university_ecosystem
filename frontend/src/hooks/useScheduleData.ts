@@ -219,7 +219,7 @@ export function useScheduleData() {
 
   // ── TanStack Query: Schedule ───────────────────────
   const activeGroupId = isIdentityUnconfirmed ? null : selectedGroup
-  const scheduleKey = useMemo(
+  const scheduleGroupKey = useMemo(
     () =>
       activeGroupId == null
         ? null
@@ -228,11 +228,28 @@ export function useScheduleData() {
           : scheduleQueryKey(activeGroupId),
     [activeGroupId, anonymous]
   )
+  const scheduleKey = useMemo(
+    () => (scheduleGroupKey ? ([...scheduleGroupKey, translation.language] as const) : null),
+    [scheduleGroupKey, translation.language]
+  )
   const scheduleOptions = pageScheduleQueryOptions(activeGroupId, anonymous, translation.language)
   const scheduleQuery = useQuery({
     ...scheduleOptions,
     queryFn: (context) => runScopedQuery(() => scheduleOptions.queryFn(context)),
+    placeholderData: () => {
+      if (!scheduleGroupKey) return undefined
+      let latestData: Lesson[] | undefined
+      let latestUpdatedAt = -Infinity
+      for (const query of queryClient.getQueryCache().findAll({ queryKey: scheduleGroupKey })) {
+        if (query.state.data !== undefined && query.state.dataUpdatedAt > latestUpdatedAt) {
+          latestUpdatedAt = query.state.dataUpdatedAt
+          latestData = query.state.data as Lesson[]
+        }
+      }
+      return latestData
+    },
   })
+  const { isPlaceholderData } = scheduleQuery
   const scheduleQueryScope = useMemo<ScheduleQueryScope | null>(() => {
     if (!scheduleKey) return null
 
@@ -391,25 +408,42 @@ export function useScheduleData() {
   // ── Optimistic updates ─────────────────────────────
   const captureScheduleReceipt = useCallback(():
     Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
-    if (!scheduleKey) return undefined
+    if (!scheduleGroupKey || !scheduleKey) return undefined
+    // Only a signed-in person edits lessons, and never before hydration.
+    if (!isHydrated || anonymous || localEpoch !== getSessionEpoch()) return undefined
+    const ownsSession = captureSessionEpoch()
     const scope = scheduleQueryScope
     const revision = scope?.revision()
     if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined
     if (scope && revision !== undefined && !scope.isCurrent(revision)) return undefined
     return {
-      isCurrent: () => Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
+      isCurrent: () =>
+        ownsSession() && Boolean(scope && revision !== undefined && scope.isCurrent(revision)),
       invalidate: async () => {
-        if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return
+        if (!ownsSession() || !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) {
+          return
+        }
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey: scheduleKey, exact: true }),
+          queryClient.invalidateQueries({ queryKey: scheduleGroupKey }),
           queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY }),
         ])
       },
     }
-  }, [scheduleKey, queryClient, scheduleQueryScope, isHydrated, anonymous, confirmedOwner])
+  }, [
+    scheduleGroupKey,
+    scheduleKey,
+    queryClient,
+    scheduleQueryScope,
+    isHydrated,
+    anonymous,
+    confirmedOwner,
+    localEpoch,
+  ])
 
   const applyScheduleUpdate = useCallback(
     (updater: (prev: Lesson[]) => Lesson[]): ScheduleUpdateReceipt | undefined => {
+      // Kept lessons of another language are on screen: this key holds nothing to edit yet.
+      if (isPlaceholderData) return undefined
       const receipt = captureScheduleReceipt()
       if (!receipt) return undefined
       const schedule = queryClient.setQueryData<Lesson[]>(scheduleKey!, (prev) => {
@@ -423,30 +457,32 @@ export function useScheduleData() {
         ...receipt,
       }
     },
-    [captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
+    [isPlaceholderData, captureScheduleReceipt, scheduleKey, queryClient, normalizeLessons]
   )
 
   const refresh = useCallback(() => {
     if (
+      (isHydrated && localEpoch !== getSessionEpoch()) ||
       !isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner) ||
       (scheduleQueryScope && !scheduleQueryScope.isCurrent(scheduleQueryScope.revision()))
     ) {
       return
     }
     queryClient.invalidateQueries({ queryKey: groupsQueryKey })
-    if (scheduleKey) {
-      queryClient.invalidateQueries({ queryKey: scheduleKey })
+    if (scheduleGroupKey) {
+      queryClient.invalidateQueries({ queryKey: scheduleGroupKey })
       // A teacher finds the same lessons in search, through a query of its own.
       queryClient.invalidateQueries({ queryKey: OWN_LESSONS_QUERY_KEY })
     }
   }, [
     queryClient,
     groupsQueryKey,
-    scheduleKey,
+    scheduleGroupKey,
     scheduleQueryScope,
     isHydrated,
     anonymous,
     confirmedOwner,
+    localEpoch,
   ])
 
   // True while the schedule on screen is the signed-in student's own group. Any
@@ -457,7 +493,8 @@ export function useScheduleData() {
     Boolean(visibleUser.group_id) &&
     activeGroupId === visibleUser.group_id
 
-  const isScheduleSettled = scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle"
+  const isScheduleSettled =
+    scheduleQuery.isSuccess && scheduleQuery.fetchStatus === "idle" && !isPlaceholderData
 
   // ── Public API (unchanged from pre-refactor) ───────
   return {
@@ -495,6 +532,7 @@ export function useScheduleData() {
     defaultLessonType: config.defaultLessonType,
     getLessonTypeColor: config.getLessonTypeColor,
     toBackendLessonType: config.toBackendLessonType,
+    toLessonTypeId: config.toLessonTypeId,
 
     // Time/State (from useScheduleTime)
     todayIdx: shownTodayIdx,

@@ -149,16 +149,37 @@ describe("ConfirmDialog focus lifecycle", () => {
   })
 
   it("keeps focus contained when Escape arrives from outside the dialog", async () => {
-    const user = userEvent.setup()
-    render(<Harness />)
-    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const onCancel = vi.fn()
+    render(
+      <>
+        <ConfirmDialog
+          open
+          title="Delete item?"
+          message="This cannot be undone."
+          cancelText="Cancel"
+          confirmText="Delete"
+          onCancel={onCancel}
+          onConfirm={vi.fn()}
+        />
+        <button type="button">Outside action</button>
+      </>
+    )
     const cancel = screen.getByRole("button", { name: "Cancel" })
     await waitFor(() => expect(cancel).toHaveFocus())
 
     act(() => cancel.blur())
-    fireEvent.keyDown(document.body, { key: "Escape" })
-    act(() => screen.getByRole("button", { name: "Outside action" }).focus())
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => {
+      document.body.dispatchEvent(escape)
+    })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(onCancel).toHaveBeenCalledOnce()
 
+    act(() => screen.getByRole("button", { name: "Outside action" }).focus())
     await waitFor(() =>
       expect(screen.getByRole("alertdialog").contains(document.activeElement)).toBe(true)
     )
@@ -281,6 +302,71 @@ describe("ConfirmDialog focus lifecycle", () => {
     )
     expect(dialog).toHaveFocus()
     expect(dialog.contains(document.activeElement)).toBe(true)
+  })
+
+  it("moves focus to the dialog and swallows document Escape while loading", async () => {
+    const user = userEvent.setup()
+    const onCancel = vi.fn()
+    const onConfirm = vi.fn()
+    render(<LoadingOutcomeHarness onCancel={onCancel} onConfirm={onConfirm} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    const confirm = screen.getByRole("button", { name: "Delete" })
+    await user.click(confirm)
+    await waitFor(() => expect(confirm).toBeDisabled())
+
+    const dialog = screen.getByRole("alertdialog")
+    expect(dialog).toHaveFocus()
+
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => {
+      document.dispatchEvent(escape)
+    })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
+    expect(dialog).toBeInTheDocument()
+    expect(dialog).toHaveFocus()
+  })
+
+  it("keeps focus on the dialog without refocusing when loading starts while it is focused", async () => {
+    const user = userEvent.setup()
+    const view = render(<LoadingOutcomeHarness loading={false} />)
+    await user.click(screen.getByRole("button", { name: "Open confirmation" }))
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
+
+    act(() => dialog.focus())
+    expect(dialog).toHaveFocus()
+    const focusSpy = vi.spyOn(dialog, "focus")
+
+    view.rerender(<LoadingOutcomeHarness loading />)
+    expect(dialog).toHaveFocus()
+    expect(focusSpy).not.toHaveBeenCalled()
+    focusSpy.mockRestore()
+  })
+
+  it("does not pull focus to the dialog when reopening after closing while loading", async () => {
+    const view = render(<LoadingOutcomeHarness loading openOverride />)
+    const dialog = screen.getByRole("alertdialog")
+    await waitFor(() => expect(dialog).toHaveFocus())
+
+    view.rerender(<LoadingOutcomeHarness loading openOverride={false} />)
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    const opener = screen.getByRole("button", { name: "Open confirmation" })
+    act(() => opener.focus())
+    expect(opener).toHaveFocus()
+
+    view.rerender(<LoadingOutcomeHarness loading={false} openOverride />)
+    const reopenedDialog = screen.getByRole("alertdialog")
+    expect(reopenedDialog).not.toHaveFocus()
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus())
   })
 })
 

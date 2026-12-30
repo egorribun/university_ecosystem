@@ -75,7 +75,7 @@ const LESSONS = [
 function renderSchedule() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, [{ id: GROUP_ID, name: "ZI-301" }])
-  client.setQueryData(pageScheduleQueryOptions(GROUP_ID).queryKey, LESSONS)
+  client.setQueryData(pageScheduleQueryOptions(GROUP_ID, false, "en").queryKey, LESSONS)
   const i18n = createSyncI18n(
     { en: { schedule: enSchedule, common: enCommon } },
     { language: "en", ns: ["schedule", "common"], defaultNS: "common" }

@@ -26,6 +26,7 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "пз": "practice",
     "практика": "practice",
     "практическоезанятие": "practice",
+    "practicalclass": "practice",
     "семинар": "seminar",
     "семинарское": "seminar",
     "семинарскоезанятие": "seminar",
@@ -34,10 +35,12 @@ _LESSON_TYPE_ALIASES: Mapping[str, str] = {
     "лаб": "lab",
     "лабораторная": "lab",
     "лабораторнаяработа": "lab",
+    "labwork": "lab",
     "консультация": "consultation",
     "consultation": "consultation",
     "project": "project",
     "проектнаядеятельность": "project",
+    "проектнаяработа": "project",
     "projectwork": "project",
 }
 
@@ -73,7 +76,6 @@ def translate(
     *,
     locale: str | None = None,
     request: Any = None,
-    user: Any = None,
     default: str | None = None,
     **kwargs: Any,
 ) -> str:
@@ -86,7 +88,7 @@ def translate(
 
     from .core import DEFAULT_LOCALE, resolve_locale
 
-    resolved = resolve_locale(locale=locale, request=request, user=user)
+    resolved = resolve_locale(locale=locale, request=request)
     entry = TRANSLATIONS.get(translation_key)
 
     text: str | None = None

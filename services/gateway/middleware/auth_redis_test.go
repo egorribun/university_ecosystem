@@ -171,7 +171,6 @@ func revocableClaims(jti string) Claims {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
 		},
 		UserID:   "user-1",
-		Role:     "student",
 		IsActive: true,
 	}
 }
@@ -191,7 +190,7 @@ func TestValidate_RevokedSessionRejected(t *testing.T) {
 	url, stop := startMockRedis(t, mockRedisConfig{existsReply: ":1\r\n"}) // jti is revoked
 	defer stop()
 	m := newRedisMiddleware(t, url)
-	router := createTestRouter(m.Validate(context.Background()))
+	router := createTestRouter(m.Validate())
 
 	token := createValidToken(testSecret, revocableClaims("jti-revoked"))
 	rec := httptest.NewRecorder()
@@ -208,7 +207,7 @@ func TestValidate_ActiveSessionPasses(t *testing.T) {
 
 	handlerCalled := false
 	router := gin.New()
-	router.GET("/test", m.Validate(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Validate(), func(c *gin.Context) {
 		handlerCalled = true
 		c.Status(http.StatusOK)
 	})
@@ -225,7 +224,7 @@ func TestValidate_MissingJTIRejected(t *testing.T) {
 	url, stop := startMockRedis(t, mockRedisConfig{existsReply: ":0\r\n"})
 	defer stop()
 	m := newRedisMiddleware(t, url)
-	router := createTestRouter(m.Validate(context.Background()))
+	router := createTestRouter(m.Validate())
 
 	// FIX-JTI-01: a token without a jti cannot be correlated with a session →
 	// treated as invalid even though signature + iat + exp are all fine.
@@ -242,7 +241,7 @@ func TestValidate_RedisDownFailsSecure(t *testing.T) {
 	m := newRedisMiddleware(t, url)
 	stop() // kill the server BEFORE the request → checkSessionInRedis errors
 
-	router := createTestRouter(m.Validate(context.Background()))
+	router := createTestRouter(m.Validate())
 	token := createValidToken(testSecret, revocableClaims("jti-x"))
 	rec := httptest.NewRecorder()
 	router.ServeHTTP(rec, bearerRequest(t, token))
@@ -259,7 +258,7 @@ func TestValidate_CookieTokenExtraction(t *testing.T) {
 
 	handlerCalled := false
 	router := gin.New()
-	router.GET("/test", m.Validate(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Validate(), func(c *gin.Context) {
 		handlerCalled = true
 		c.Status(http.StatusOK)
 	})
@@ -286,7 +285,7 @@ func TestOptional_RevokedSessionContinuesUnauthenticated(t *testing.T) {
 	var sawUserID bool
 	nextCalled := false
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Optional(), func(c *gin.Context) {
 		nextCalled = true
 		_, sawUserID = c.Get("user_id")
 		c.Status(http.StatusOK)
@@ -309,7 +308,7 @@ func TestOptional_RedisDownFailsOpenUnauthenticated(t *testing.T) {
 	var sawUserID bool
 	nextCalled := false
 	router := gin.New()
-	router.GET("/test", m.Optional(context.Background()), func(c *gin.Context) {
+	router.GET("/test", m.Optional(), func(c *gin.Context) {
 		nextCalled = true
 		_, sawUserID = c.Get("user_id")
 		c.Status(http.StatusOK)

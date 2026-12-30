@@ -67,13 +67,13 @@ beforeEach(() => {
 })
 
 describe("SettingsSessions", () => {
-  it("forwards active state and session actions", () => {
+  it("forwards session actions", () => {
     const openStepUpFor = vi.fn()
-    render(<SettingsSessions setSnackbar={vi.fn()} openStepUpFor={openStepUpFor} isActive />)
+    render(<SettingsSessions setSnackbar={vi.fn()} openStepUpFor={openStepUpFor} />)
 
     expect(screen.getByTestId("sessions-section")).toBeInTheDocument()
     expect(mocks.useSessionManagement).toHaveBeenCalledWith(
-      expect.objectContaining({ tabActive: true, openStepUpFor })
+      expect.objectContaining({ openStepUpFor })
     )
     fireEvent.click(screen.getByRole("button", { name: "revoke-session" }))
     fireEvent.click(screen.getByRole("button", { name: "revoke-all" }))
@@ -99,7 +99,7 @@ describe("SettingsSessions", () => {
     [{}, "settings:sessions.error"],
   ])("normalizes a session error [case %#]", (sessionsError, expected) => {
     mocks.state = { ...makeState(), sessionsIsError: true, sessionsError }
-    render(<SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive={false} />)
+    render(<SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByTestId("sessions-error")).toHaveTextContent(expected)
   })
 
@@ -109,9 +109,7 @@ describe("SettingsSessions", () => {
     ["still-loading account", "user-1", true],
   ])("disables session revocation for %s until identity is confirmed", (_, id, loading) => {
     mocks.auth = { user: { id }, loading }
-    const renderView = () => (
-      <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />
-    )
+    const renderView = () => <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />
     const { rerender } = render(renderView())
     const revoke = screen.getByRole("button", { name: "revoke-session" })
     const revokeAll = screen.getByRole("button", { name: "revoke-all" })

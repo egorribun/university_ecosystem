@@ -12,6 +12,6 @@ from app.services import attendance_tokens
 def set_token_clock(
     monkeypatch: pytest.MonkeyPatch, moment: Callable[[], datetime]
 ) -> None:
-    """Make ``moment()`` the time at which tokens are issued and verified."""
+    """Make ``moment()`` the time at which tokens are issued."""
     clock = SimpleNamespace(time=lambda: moment().timestamp())
     monkeypatch.setattr(attendance_tokens, "time", clock)

@@ -561,7 +561,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/api/events.ts", 50], // timeout guard weight
   ["src/api/hooks/activity.ts", 120], // timeout guard weight
   ["src/api/hooks/adminAudit.ts", 60], // timeout guard weight
-  ["src/api/hooks/adminFeatureFlags.ts", 60], // timeout guard weight
   ["src/api/hooks/adminUsers.ts", 120], // timeout guard weight
   ["src/api/hooks/sessions.ts", 60], // timeout guard weight
   ["src/api/hooks/weather.ts", 101], // timeout guard weight
@@ -577,7 +576,6 @@ const firstAttemptSourceCostWeights = new Map([
   ["src/api/mfa.ts", 18], // 37 mutants / 18 tests
   ["src/api/news.ts", 14], // 65 mutants / 14 tests
   ["src/api/notifications.ts", 47], // 110 mutants / 47 tests
-  ["src/api/offlineSession.ts", 5], // timeout guard weight
   ["src/api/schemas/wsMessage.ts", 71], // 151 mutants / 71 tests
   ["src/api/stories.ts", 12], // 16 mutants / 12 tests
   ["src/api/validation.ts", 46], // 20 mutants / 46 tests

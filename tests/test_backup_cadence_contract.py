@@ -13,6 +13,8 @@ the restore drill's default interval and the places that document the cadence.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import re
 from itertools import pairwise
 from pathlib import Path
@@ -22,6 +24,7 @@ import pytest
 import yaml
 
 from scripts import restore_drill
+from tests.test_ci_fail_closed import _bash
 from tests.test_helm_staging_contract import _render_staging, _values
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -145,6 +148,108 @@ def test_schedule_stays_overridable_through_values() -> None:
     )
     cronjob = next(item for item in resources if item.get("kind") == "CronJob")
     assert cronjob["spec"]["schedule"] == "30 6 * * *"
+
+
+async def _run_script(command: list[str], env: dict[str, str]) -> tuple[int, str]:
+    process = await asyncio.create_subprocess_exec(
+        *command,
+        env=env,
+        stdin=asyncio.subprocess.DEVNULL,
+        stdout=asyncio.subprocess.DEVNULL,
+        stderr=asyncio.subprocess.PIPE,
+    )
+    _, stderr = await asyncio.wait_for(process.communicate(), timeout=30)
+    assert process.returncode is not None
+    return process.returncode, stderr.decode("utf-8", errors="replace")
+
+
+@pytest.mark.parametrize(
+    ("url", "argument", "password"),
+    [
+        (
+            "postgresql://ue_backup:p%40ss%25w\\d:x@db.internal:5432/app?sslmode=require",
+            "postgresql://ue_backup@db.internal:5432/app?sslmode=require",
+            "p@ss%w\\d:x",
+        ),
+        (
+            "postgresql://ue_backup@db.internal/app",
+            "postgresql://ue_backup@db.internal/app",
+            "",
+        ),
+        (
+            "postgresql://db.internal/app?user=ue_backup",
+            "postgresql://db.internal/app?user=ue_backup",
+            "",
+        ),
+        # libpq ends the user part at "@" or "/" only, so "?" belongs to the password.
+        (
+            "postgresql://ue_backup:pa?ss@db.internal/app",
+            "postgresql://ue_backup@db.internal/app",
+            "pa?ss",
+        ),
+    ],
+    ids=[
+        "password",
+        "user-only",
+        "no-userinfo",
+        "question-mark-in-password",
+    ],
+)
+def test_rendered_dump_keeps_the_password_out_of_the_process_arguments(
+    url: str, argument: str, password: str, tmp_path: Path
+) -> None:
+    resources = _render_staging(
+        "--set-string",
+        "global.environment=development",
+        "--set",
+        "backup.enabled=true",
+        release_name="backup-arguments",
+    )
+    cronjob = next(item for item in resources if item.get("kind") == "CronJob")
+    pod = cronjob["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+    dump = pod["initContainers"][0]
+    interpreter, options = dump["command"]
+    assert options == "-ec"
+    # A file keeps the backslashes: Git Bash on Windows rewrites them in arguments.
+    script = tmp_path / "dump.sh"
+    script.write_text(dump["args"][0], encoding="utf-8", newline="\n")
+
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    stub = bin_dir / "pg_dump"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'printf "%s\\n" "$@" > "$RECORD/arguments"\n'
+        'printf "%s" "${PGPASSWORD-}" > "$RECORD/password"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub.chmod(0o755)
+    env = {
+        key: os.environ[key]
+        for key in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "TMPDIR")
+        if key in os.environ
+    }
+    env["PATH"] = f"{bin_dir}{os.pathsep}{os.environ['PATH']}"
+    env["RECORD"] = tmp_path.as_posix()
+    env["DATABASE_URL"] = url
+
+    returncode, stderr = asyncio.run(
+        _run_script([_bash(), "-e", script.as_posix()], env)
+    )
+
+    assert returncode == 0, stderr
+    arguments = (tmp_path / "arguments").read_text(encoding="utf-8").splitlines()
+    assert arguments == [
+        "--format=custom",
+        "--no-owner",
+        "--no-privileges",
+        "--file=/backup/database.dump",
+        argument,
+    ]
+    assert (tmp_path / "password").read_text(encoding="utf-8") == password
+    # The script is Bash: the image's /bin/sh is dash, which has no `[[`.
+    assert interpreter == "/bin/bash"
 
 
 def _compose_services(compose_file: Path) -> dict[str, Any]:

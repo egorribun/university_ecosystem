@@ -14,7 +14,6 @@ services:
     command: ["postgres", "-c", "max_connections=500"]
     environment:
       POSTGRES_USER: test
-      POSTGRES_PASSWORD: test  # pragma: allowlist secret
       POSTGRES_DB: test
       POSTGRES_HOST_AUTH_METHOD: trust
     ports:
@@ -69,8 +68,6 @@ services:
     image: ghcr.io/chrislusf/seaweedfs:4.48@sha256:4e61d15fd35994cb1e43e1e553dff106794841fd9a99ade2fc8c8bfce4d7872d
     command: ["mini", "-dir=/data", "-s3.port=9000"]
     environment:
-      AWS_ACCESS_KEY_ID: minioadmin
-      AWS_SECRET_ACCESS_KEY: minioadmin  # pragma: allowlist secret
       S3_BUCKET: uploads
     ports:
       - "127.0.0.1:59000:9000"

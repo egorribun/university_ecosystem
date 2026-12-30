@@ -1,5 +1,5 @@
 {{- $jwksEndpoint := printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
-{{- if or (eq .Values.global.environment "staging") (eq .Values.global.environment "production") -}}
+{{- if and (not .Values.internalHttpMTLS.enabled) (or (eq .Values.global.environment "staging") (eq .Values.global.environment "production")) -}}
 {{- $jwksEndpoint = printf "%s/.well-known/jwks.json" (trimSuffix "/" (required "global.jwtIssuer must be set" .Values.global.jwtIssuer)) -}}
 {{- end -}}
 {{- $applicationSecretName := include "university-ecosystem.applicationSecretName" . -}}
@@ -36,9 +36,11 @@ spec:
         {{ printf "%s-revocation-redis-client" .Release.Name }}: "true"
       annotations:
         university-ecosystem.io/source-sha: {{ .Values.global.imageTag | quote }}
+        {{- if and (gt (len (.Values.networkPolicy.prometheus.namespaceSelector | default dict)) 0) (gt (len (.Values.networkPolicy.prometheus.podSelector | default dict)) 0) }}
         prometheus.io/scrape: "true"
         prometheus.io/port: "9102"
         prometheus.io/path: "/metrics"
+        {{- end }}
         {{- with .Values.gateway.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}

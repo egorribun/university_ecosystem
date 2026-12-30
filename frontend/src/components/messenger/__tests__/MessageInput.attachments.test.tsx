@@ -54,6 +54,18 @@ const pick = async (container: HTMLElement, ...files: File[]) => {
   })
 }
 
+const deferredImage = (name: string) => {
+  let resolveText: (value: string) => void = () => undefined
+  const textPromise = new Promise<string>((resolve) => {
+    resolveText = resolve
+  })
+  const file = new File(["png"], name, { type: "image/png" })
+  Object.defineProperty(file, "slice", {
+    value: () => ({ text: () => textPromise }),
+  })
+  return { file, resolve: () => resolveText("png-header") }
+}
+
 describe("screenAttachments", () => {
   it.each(["notes.txt", "scan.PDF", "photo.JPG", "clip.mov", "clip.mp4", "a.b.png"])(
     "takes %s",
@@ -184,6 +196,159 @@ describe("MessageInput attachment notices", () => {
     )
 
     expect(screen.getByRole("alert").textContent).toBe("messenger:svgNotAllowed")
+  })
+
+  it("counts overlapping image selections against the attachment limit", async () => {
+    const { container } = render(<MessageInput onSend={() => {}} />)
+    await pick(
+      container,
+      ...Array.from({ length: CHAT_ATTACHMENT_MAX_FILES - 1 }, (_, i) => fileOfSize(`f${i}.txt`, 1))
+    )
+    const first = deferredImage("first.png")
+    const second = deferredImage("second.png")
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+
+    fireEvent.change(input, { target: { files: [first.file] } })
+    fireEvent.change(input, { target: { files: [second.file] } })
+
+    await act(async () => {
+      first.resolve()
+    })
+    await act(async () => {
+      second.resolve()
+    })
+
+    expect(screen.getAllByRole("button", { name: "messenger:aria.removeAttachment" })).toHaveLength(
+      CHAT_ATTACHMENT_MAX_FILES
+    )
+    expect(screen.getByRole("img", { name: "first.png" })).toBeInTheDocument()
+    expect(screen.queryByRole("img", { name: "second.png" })).toBeNull()
+    expect(screen.getByRole("alert").textContent).toBe(NOTICE)
+  })
+
+  it("frees a slot after removing a file while refusing a file beyond the limit", async () => {
+    const { container } = render(<MessageInput onSend={() => {}} />)
+    await pick(
+      container,
+      ...Array.from({ length: CHAT_ATTACHMENT_MAX_FILES }, (_, i) => fileOfSize(`f${i}.txt`, 1))
+    )
+    const removeButtons = screen.getAllByRole("button", {
+      name: "messenger:aria.removeAttachment",
+    })
+    const replacement = deferredImage("replacement.png")
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [replacement.file] } })
+    fireEvent.click(removeButtons[0]!)
+    await act(async () => {
+      replacement.resolve()
+    })
+
+    expect(screen.getAllByRole("button", { name: "messenger:aria.removeAttachment" })).toHaveLength(
+      CHAT_ATTACHMENT_MAX_FILES
+    )
+    expect(screen.getByRole("img", { name: "replacement.png" })).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    const extra = deferredImage("extra.png")
+    fireEvent.change(input, { target: { files: [extra.file] } })
+    await act(async () => {
+      extra.resolve()
+    })
+
+    expect(screen.getAllByRole("button", { name: "messenger:aria.removeAttachment" })).toHaveLength(
+      CHAT_ATTACHMENT_MAX_FILES
+    )
+    expect(screen.queryByRole("img", { name: "extra.png" })).toBeNull()
+    expect(screen.getByRole("alert").textContent).toBe(NOTICE)
+  })
+
+  it("clears the counted attachments after sending so a new draft can reach the limit", async () => {
+    const onSend = vi.fn()
+    const { container } = render(<MessageInput onSend={onSend} />)
+    await pick(
+      container,
+      ...Array.from({ length: CHAT_ATTACHMENT_MAX_FILES }, (_, i) => fileOfSize(`old-${i}.txt`, 1))
+    )
+
+    fireEvent.click(screen.getByRole("button", { name: "messenger:aria.sendMessage" }))
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryAllByRole("button", { name: "messenger:aria.removeAttachment" })
+    ).toHaveLength(0)
+
+    await pick(
+      container,
+      ...Array.from({ length: CHAT_ATTACHMENT_MAX_FILES - 1 }, (_, i) =>
+        fileOfSize(`new-${i}.txt`, 1)
+      )
+    )
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    const first = deferredImage("first.png")
+    const second = deferredImage("second.png")
+    const input = container.querySelector('input[type="file"]') as HTMLInputElement
+    fireEvent.change(input, { target: { files: [first.file] } })
+    fireEvent.change(input, { target: { files: [second.file] } })
+
+    await act(async () => {
+      first.resolve()
+    })
+    await act(async () => {
+      second.resolve()
+    })
+
+    expect(screen.getAllByRole("button", { name: "messenger:aria.removeAttachment" })).toHaveLength(
+      CHAT_ATTACHMENT_MAX_FILES
+    )
+    expect(screen.getByRole("img", { name: "first.png" })).toBeInTheDocument()
+    expect(screen.queryByRole("img", { name: "second.png" })).toBeNull()
+    expect(screen.getByRole("alert").textContent).toBe(NOTICE)
+  })
+
+  it("sends only the remaining file when removal and send happen in the same tick", async () => {
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL")
+    const onSend = vi.fn()
+    const { container } = render(<MessageInput onSend={onSend} />)
+    const first = fileOfSize("first.txt", 10)
+    const second = fileOfSize("second.txt", 10)
+    await pick(container, first, second)
+
+    const removeButtons = screen.getAllByRole("button", {
+      name: "messenger:aria.removeAttachment",
+    })
+    const sendButton = screen.getByRole("button", { name: "messenger:aria.sendMessage" })
+
+    act(() => {
+      fireEvent.click(removeButtons[0]!)
+      fireEvent.click(sendButton)
+    })
+
+    expect(revokeObjectURL).toHaveBeenCalledWith("blob:attachments-1")
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onSend).toHaveBeenCalledWith("", [second])
+    expect(
+      screen.queryAllByRole("button", { name: "messenger:aria.removeAttachment" })
+    ).toHaveLength(0)
+  })
+
+  it("sends an attached file only once when send is clicked twice in the same tick", async () => {
+    const onSend = vi.fn()
+    const { container } = render(<MessageInput onSend={onSend} />)
+    const file = fileOfSize("report.txt", 10)
+    await pick(container, file)
+
+    const sendButton = screen.getByRole("button", { name: "messenger:aria.sendMessage" })
+
+    act(() => {
+      fireEvent.click(sendButton)
+      fireEvent.click(sendButton)
+    })
+
+    expect(onSend).toHaveBeenCalledTimes(1)
+    expect(onSend).toHaveBeenCalledWith("", [file])
+    expect(
+      screen.queryAllByRole("button", { name: "messenger:aria.removeAttachment" })
+    ).toHaveLength(0)
   })
 })
 

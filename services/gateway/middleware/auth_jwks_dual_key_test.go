@@ -138,7 +138,7 @@ func TestJWKSRotationWindowAcceptsBothKeysAndRetiresRemovedKey(t *testing.T) {
 		cancel()
 		finished := make(chan struct{})
 		go func() {
-			jwksRefreshWG.Wait()
+			middleware.Wait()
 			close(finished)
 		}()
 		select {
@@ -154,12 +154,12 @@ func TestJWKSRotationWindowAcceptsBothKeysAndRetiresRemovedKey(t *testing.T) {
 			expected[kid] = struct{}{}
 		}
 		require.Eventually(t, func() bool {
-			snapshot := middleware.rsaKeys.Load()
-			if snapshot == nil || len(*snapshot) != len(expected) {
+			snapshot := middleware.jwksSnapshot.Load()
+			if snapshot == nil || len(snapshot.keys) != len(expected) {
 				return false
 			}
 			for kid := range expected {
-				if _, ok := (*snapshot)[kid]; !ok {
+				if _, ok := snapshot.keys[kid]; !ok {
 					return false
 				}
 			}
@@ -395,7 +395,7 @@ func TestJWKSBootstrapPEMRemainsBoundedAfterInitialFetchFailure(t *testing.T) {
 	middleware.StartJWKSRefresher(ctx, server.URL, maxJWKSRefreshInterval+time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	workerFinished := make(chan struct{})
 	go func() {
-		jwksRefreshWG.Wait()
+		middleware.Wait()
 		close(workerFinished)
 	}()
 	t.Cleanup(func() {
@@ -538,4 +538,23 @@ func TestJWKSKeyAndFreshnessSnapshotRemainsCoherentDuringConcurrentRefresh(t *te
 	workers.Wait()
 	require.Greater(t, checked.Load(), int64(0), "readers must observe refreshes")
 	require.Zero(t, accepted.Load(), "a stale old key must never be paired with freshness from a newer key set")
+}
+
+func TestJWKSReadyNeedsAFreshSnapshotOnlyWhenAnEndpointIsConfigured(t *testing.T) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	keys := rsaKeySet{"current": &privateKey.PublicKey}
+
+	middleware := &JWTMiddleware{}
+	require.True(t, middleware.JWKSReady(), "without a JWKS endpoint there is nothing to wait for")
+
+	middleware.jwksConfigured.Store(true)
+	middleware.jwksFreshnessLimit.Store(int64(time.Hour))
+	require.False(t, middleware.JWKSReady(), "no snapshot yet")
+
+	middleware.storeRSAKeysAt(keys, time.Now().UTC())
+	require.True(t, middleware.JWKSReady())
+
+	middleware.storeRSAKeysAt(keys, time.Now().UTC().Add(-2*time.Hour))
+	require.False(t, middleware.JWKSReady(), "a stale snapshot verifies nothing")
 }

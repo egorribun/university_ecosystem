@@ -4,7 +4,7 @@ package hub
 // auth client. The existing auth_client_test.go builds every client with a nil
 // *redis.Client, so the L2 read-hit / write-back / Invalidate-delete branches in
 // CanJoinRoom + Invalidate never executed. miniredis gives a real go-redis L2
-// without Docker. Also covers StartEviction (a documented no-op).
+// without Docker.
 
 import (
 	"context"
@@ -33,13 +33,6 @@ func newMiniredisClient(t *testing.T) (*miniredis.Miniredis, *redis.Client) {
 	rc := redis.NewClient(&redis.Options{Addr: mr.Addr()})
 	t.Cleanup(func() { _ = rc.Close() }) //nolint:errcheck // best-effort cleanup
 	return mr, rc
-}
-
-func TestStartEviction_NoOpIsSafe(t *testing.T) {
-	c := mustNewTestAuthClient(t, "http://localhost", "", nil)
-	// StartEviction is a documented no-op because the LRU bounds its own memory.
-	// This control asserts only that the compatibility hook remains safe to call.
-	require.NotPanics(t, func() { c.StartEviction(context.Background()) })
 }
 
 func TestCanJoinRoom_RedisL2Hit(t *testing.T) {

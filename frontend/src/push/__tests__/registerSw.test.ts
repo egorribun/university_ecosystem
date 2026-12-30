@@ -5,77 +5,19 @@ import {
   SERVICE_WORKER_BOOTSTRAP_EVENT,
   type ServiceWorkerBootstrapEventDetail,
 } from "@/app/pwaEvents"
-import {
-  OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-  SERVICE_WORKER_MESSAGE_TYPES,
-} from "@/constants/serviceWorkerMessages"
-import * as webVitals from "@/app/webVitals"
-import * as sessionEpoch from "@/stores/sessionEpoch"
-import { REQUEST_OFFLINE_REPLAY_CREDENTIALS } from "@/sw/replayCredentials"
+import { SERVICE_WORKER_MESSAGE_TYPES } from "@/constants/serviceWorkerMessages"
 import { withExpectedConsole } from "@/tests/strictConsole"
 
-// The container carries controller-change, replay-credential and dead-letter listeners.
+// The container carries controller-change listeners.
 const listenersOfType = (container: any, type: string) =>
   container.addEventListener.mock.calls.filter(([eventType]: unknown[]) => eventType === type)
 const controllerChangeListeners = (container: any) => listenersOfType(container, "controllerchange")
-const messageListeners = (container: any) => listenersOfType(container, "message")
-
-/** Verify both real message handlers, not merely a larger listener count. */
-function expectSingleReplayMessageHandlers(container: {
-  controller: unknown
-  addEventListener: ReturnType<typeof vi.fn>
-}): void {
-  const listeners = messageListeners(container).map(([, listener]: unknown[]) => {
-    expect(listener).toEqual(expect.any(Function))
-    return listener as (event: MessageEvent) => void
-  })
-  expect(listeners).toHaveLength(2)
-  expect(new Set(listeners).size).toBe(2)
-
-  const originalController = container.controller
-  const controller = originalController ?? { postMessage: vi.fn() }
-  const reply = vi.fn()
-  const session = vi.spyOn(sessionEpoch, "isCurrentBrowserSession").mockReturnValue(false)
-  const report = vi.spyOn(webVitals, "reportOfflineDeadLetter").mockReturnValue(false)
-  container.controller = controller
-  try {
-    for (const listener of listeners) {
-      listener({
-        data: { type: REQUEST_OFFLINE_REPLAY_CREDENTIALS },
-        source: controller,
-        ports: [{ postMessage: reply }],
-      } as unknown as MessageEvent)
-      listener({
-        data: {
-          type: OFFLINE_DEAD_LETTER_MESSAGE_TYPE,
-          store: "pending-reports",
-          reason: "status-403",
-        },
-        source: controller,
-        ports: [],
-      } as unknown as MessageEvent)
-    }
-    expect(reply).toHaveBeenCalledExactlyOnceWith(null)
-    expect(report).toHaveBeenCalledExactlyOnceWith({
-      store: "pending-reports",
-      reason: "status-403",
-    })
-  } finally {
-    container.controller = originalController
-    session.mockRestore()
-    report.mockRestore()
-  }
-}
 
 describe("registerServiceWorker", () => {
-  let addEventListenerSpy: any
-  let documentAddEventListenerSpy: any
   let dispatchEventSpy: any
   let originalLocation: any
 
   beforeEach(() => {
-    addEventListenerSpy = vi.spyOn(window, "addEventListener")
-    documentAddEventListenerSpy = vi.spyOn(document, "addEventListener")
     dispatchEventSpy = vi.spyOn(window, "dispatchEvent")
 
     originalLocation = window.location
@@ -96,15 +38,6 @@ describe("registerServiceWorker", () => {
   })
 
   afterEach(() => {
-    if (addEventListenerSpy && typeof addEventListenerSpy.mockRestore === "function") {
-      addEventListenerSpy.mockRestore()
-    }
-    if (
-      documentAddEventListenerSpy &&
-      typeof documentAddEventListenerSpy.mockRestore === "function"
-    ) {
-      documentAddEventListenerSpy.mockRestore()
-    }
     if (dispatchEventSpy && typeof dispatchEventSpy.mockRestore === "function") {
       dispatchEventSpy.mockRestore()
     }
@@ -178,55 +111,20 @@ describe("registerServiceWorker", () => {
     })
 
     let bootstrapDetail: ServiceWorkerBootstrapEventDetail | undefined
-    let queueListenersReadyAtSignal = false
     window.addEventListener(
       SERVICE_WORKER_BOOTSTRAP_EVENT,
       (event) => {
         bootstrapDetail = (event as CustomEvent<ServiceWorkerBootstrapEventDetail>).detail
-        queueListenersReadyAtSignal =
-          addEventListenerSpy.mock.calls.some((call: unknown[]) => call[0] === "online") &&
-          documentAddEventListenerSpy.mock.calls.some(
-            (call: unknown[]) => call[0] === "visibilitychange"
-          )
       },
       { once: true }
     )
     const reg = await registerServiceWorker("/custom-sw.js")
     expect(reg).toBe(mockRegistration)
     expect(bootstrapDetail).toEqual({ status: "ready" })
-    expect(queueListenersReadyAtSignal).toBe(true)
     expect(mockServiceWorkerContainer.register).toHaveBeenCalledWith("/custom-sw.js", {
       scope: "/",
       updateViaCache: "none",
     })
-
-    // Verify queue processing requested on controller
-    expect(mockController.postMessage).toHaveBeenCalledWith({
-      type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE,
-    })
-
-    // Verify online event setup
-    expect(window.addEventListener).toHaveBeenCalledWith("online", expect.any(Function))
-
-    // Trigger online event listener
-    const onlineHandler = (window.addEventListener as any).mock.calls.find(
-      (c: any) => c[0] === "online"
-    )[1]
-    mockController.postMessage.mockClear()
-    onlineHandler()
-    expect(mockController.postMessage).toHaveBeenCalledTimes(1)
-
-    const visibilityHandler = documentAddEventListenerSpy.mock.calls.find(
-      (call: any[]) => call[0] === "visibilitychange"
-    )?.[1]
-    expect(visibilityHandler).toEqual(expect.any(Function))
-    mockController.postMessage.mockClear()
-    visibilityHandler()
-    expect(mockController.postMessage).toHaveBeenCalledTimes(1)
-    const visibilitySpy = vi.spyOn(document, "visibilityState", "get").mockReturnValue("hidden")
-    visibilityHandler()
-    expect(mockController.postMessage).toHaveBeenCalledTimes(1)
-    visibilitySpy.mockRestore()
 
     // Trigger update found listener setup check
     expect(mockRegistration.addEventListener).toHaveBeenCalledWith(
@@ -329,7 +227,6 @@ describe("registerServiceWorker", () => {
     await expect(retryAttempt).resolves.toBe(mockRegistration)
     expect(mockServiceWorkerContainer.register).toHaveBeenCalledTimes(2)
     expect(controllerChangeListeners(mockServiceWorkerContainer)).toHaveLength(1)
-    expectSingleReplayMessageHandlers(mockServiceWorkerContainer)
     expect(mockRegistration.addEventListener).toHaveBeenCalledOnce()
     expect(swListeners["controllerchange"]).toEqual(expect.any(Function))
   })
@@ -383,7 +280,6 @@ describe("registerServiceWorker", () => {
     await expect(retainedDefaultPathTask).resolves.toBe(defaultRegistration)
     expect(mockServiceWorkerContainer.register).toHaveBeenCalledTimes(2)
     expect(controllerChangeListeners(mockServiceWorkerContainer)).toHaveLength(1)
-    expectSingleReplayMessageHandlers(mockServiceWorkerContainer)
     expect(defaultRegistration.addEventListener).toHaveBeenCalledOnce()
 
     const retriedCustomPathTask = registerServiceWorker("/custom-sw.js")
@@ -403,7 +299,6 @@ describe("registerServiceWorker", () => {
       updateViaCache: "none",
     })
     expect(controllerChangeListeners(mockServiceWorkerContainer)).toHaveLength(2)
-    expectSingleReplayMessageHandlers(mockServiceWorkerContainer)
     expect(defaultRegistration.addEventListener).toHaveBeenCalledOnce()
     expect(retriedCustomRegistration.addEventListener).toHaveBeenCalledOnce()
   })
@@ -490,7 +385,6 @@ describe("registerServiceWorker", () => {
     expect(mockServiceWorkerContainer.register).toHaveBeenCalledOnce()
     expect(mockRegistration.addEventListener).toHaveBeenCalledOnce()
     expect(controllerChangeListeners(mockServiceWorkerContainer)).toHaveLength(1)
-    expectSingleReplayMessageHandlers(mockServiceWorkerContainer)
 
     const updateEvent = dispatchEventSpy.mock.calls
       .map((call: unknown[]) => call[0] as Event)
@@ -506,121 +400,6 @@ describe("registerServiceWorker", () => {
     swListeners["controllerchange"]()
     await updateEvent!.detail.update()
     expect(window.location.reload).toHaveBeenCalledOnce()
-  })
-
-  it("handles online status when controller is absent but active SW exists", async () => {
-    const mockActive = {
-      postMessage: vi.fn(),
-    }
-    const mockRegistration: any = {
-      active: mockActive,
-      addEventListener: vi.fn(),
-      ready: Promise.resolve(),
-    }
-    const mockServiceWorkerContainer = {
-      controller: null,
-      ready: Promise.resolve(mockRegistration),
-      register: vi.fn().mockResolvedValue(mockRegistration),
-      addEventListener: vi.fn(),
-    }
-    vi.stubGlobal("navigator", {
-      serviceWorker: mockServiceWorkerContainer,
-      onLine: true,
-    })
-
-    await registerServiceWorker()
-    expect(mockActive.postMessage).toHaveBeenCalledWith({
-      type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE,
-    })
-  })
-
-  it("tolerates a controller that cannot receive queue messages", async () => {
-    const mockRegistration: any = {
-      active: null,
-      addEventListener: vi.fn(),
-    }
-    const mockServiceWorkerContainer = {
-      controller: {},
-      ready: Promise.resolve(mockRegistration),
-      register: vi.fn().mockResolvedValue(mockRegistration),
-      addEventListener: vi.fn(),
-    }
-    vi.stubGlobal("navigator", {
-      serviceWorker: mockServiceWorkerContainer,
-      onLine: true,
-    })
-
-    await expect(registerServiceWorker()).resolves.toBe(mockRegistration)
-  })
-
-  it.each([null, {}])(
-    "waits safely when no controller or message-capable active worker exists (%s)",
-    async (active) => {
-      const registration = { active, addEventListener: vi.fn() }
-      vi.stubGlobal("navigator", {
-        serviceWorker: {
-          controller: null,
-          ready: Promise.resolve(registration),
-          register: vi.fn().mockResolvedValue(registration),
-          addEventListener: vi.fn(),
-        },
-        onLine: true,
-      })
-      await expect(registerServiceWorker()).resolves.toBe(registration)
-    }
-  )
-
-  it("does not request queue processing when offline", async () => {
-    const mockActive = {
-      postMessage: vi.fn(),
-    }
-    const mockRegistration: any = {
-      active: mockActive,
-      addEventListener: vi.fn(),
-      ready: Promise.resolve(),
-    }
-    const mockServiceWorkerContainer = {
-      controller: null,
-      ready: Promise.resolve(mockRegistration),
-      register: vi.fn().mockResolvedValue(mockRegistration),
-      addEventListener: vi.fn(),
-    }
-    vi.stubGlobal("navigator", {
-      serviceWorker: mockServiceWorkerContainer,
-      onLine: false,
-    })
-
-    await registerServiceWorker()
-    expect(mockActive.postMessage).not.toHaveBeenCalled()
-  })
-
-  it("swallows background-sync registration failures", async () => {
-    const registerSync = vi.fn().mockRejectedValue(new Error("sync unavailable"))
-    const mockRegistration: any = {
-      active: { postMessage: vi.fn() },
-      sync: { register: registerSync },
-      addEventListener: vi.fn(),
-      ready: Promise.resolve(),
-    }
-    const mockServiceWorkerContainer = {
-      controller: null,
-      ready: Promise.resolve(mockRegistration),
-      register: vi.fn().mockResolvedValue(mockRegistration),
-      addEventListener: vi.fn(),
-    }
-    vi.stubGlobal("navigator", {
-      serviceWorker: mockServiceWorkerContainer,
-      onLine: true,
-    })
-
-    await registerServiceWorker()
-
-    const onlineHandler = addEventListenerSpy.mock.calls.find(
-      (call: unknown[]) => call[0] === "online"
-    )?.[1] as (() => Promise<void>) | undefined
-    expect(onlineHandler).toEqual(expect.any(Function))
-    await onlineHandler?.()
-    expect(registerSync).toHaveBeenCalledWith("sync-offline-mutations")
   })
 
   it("does not reload a tab that did not accept the update, regardless of window.name", async () => {
@@ -1062,7 +841,6 @@ describe("registerServiceWorker", () => {
       waiting: null,
       active: { postMessage: vi.fn() } as { postMessage: () => void } | null,
       addEventListener: vi.fn(),
-      sync: { register: vi.fn().mockResolvedValue(undefined) },
     })
 
     const stubPage = (ready: object, register: ReturnType<typeof vi.fn>) => {
@@ -1080,6 +858,8 @@ describe("registerServiceWorker", () => {
       const fresh = liveRegistration()
       const register = vi.fn().mockResolvedValueOnce(removed).mockResolvedValueOnce(fresh)
       const container = stubPage(removed, register)
+      const addEventListenerSpy = vi.spyOn(container, "addEventListener")
+      const removeEventListenerSpy = vi.spyOn(container, "removeEventListener")
       container.controller = removed.active
       const prompts: Event[] = []
       const recordPrompt = (event: Event) => prompts.push(event)
@@ -1088,18 +868,19 @@ describe("registerServiceWorker", () => {
       await expect(registerServiceWorker("/removed.js")).resolves.toBe(removed)
       await expect(registerServiceWorker("/removed.js")).resolves.toBe(removed)
       expect(register).toHaveBeenCalledTimes(1)
+      const firstControllerChangeListener = addEventListenerSpy.mock.calls.find(
+        ([type]) => type === "controllerchange"
+      )?.[1]
+      expect(firstControllerChangeListener).toEqual(expect.any(Function))
 
       removed.active = null
       container.controller = null
       await expect(registerServiceWorker("/removed.js")).resolves.toBe(fresh)
       expect(register).toHaveBeenCalledTimes(2)
-
-      removed.sync.register.mockClear()
-      fresh.sync.register.mockClear()
-      window.dispatchEvent(new Event("online"))
-      document.dispatchEvent(new Event("visibilitychange"))
-      expect(removed.sync.register).not.toHaveBeenCalled()
-      expect(fresh.sync.register).toHaveBeenCalledTimes(2)
+      expect(removeEventListenerSpy).toHaveBeenCalledExactlyOnceWith(
+        "controllerchange",
+        firstControllerChangeListener
+      )
 
       // The first claim of the new worker is not an update of the dead one.
       container.controller = fresh.active

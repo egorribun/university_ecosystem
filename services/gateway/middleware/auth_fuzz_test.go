@@ -19,7 +19,7 @@ func FuzzJWTValidation(f *testing.F) {
 	gin.SetMode(gin.TestMode)
 	// Create middleware without redis to isolate JWT parsing logic
 	m := NewJWTMiddlewareWithConfig("test-secret-at-least-32-bytes-long!", "", nil, DefaultL1CacheConfig())
-	handler := m.Validate(context.Background())
+	handler := m.Validate()
 
 	f.Fuzz(func(t *testing.T, authHeader string) {
 		w := httptest.NewRecorder()
