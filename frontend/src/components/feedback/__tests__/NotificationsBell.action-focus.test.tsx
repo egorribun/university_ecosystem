@@ -1,3 +1,4 @@
+import type { ReactNode } from "react"
 import { act, render, screen, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
@@ -320,5 +321,104 @@ describe("NotificationsBell action focus and error alert", () => {
 
     expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+  })
+
+  it("moves focus to the panel when retrying a failed mark-all removes the retry button", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const retryMutationFailure = vi.fn().mockImplementation(async () => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          mutationFailures: [],
+          retryMutationFailure,
+        })
+      )
+      rerenderView(<NotificationsBell />)
+    })
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        mutationFailures: [
+          {
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: JSON.stringify(["user-1", 1, "mark-all", null]),
+            attemptId: 1,
+            mutationSequence: 1,
+            operation: "mark-all",
+          },
+        ],
+        retryMutationFailure,
+      })
+    )
+
+    const { rerender } = render(<NotificationsBell />)
+    rerenderView = rerender
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+    const retryButton = screen.getByRole("button", { name: "Try again: Mark all as read" })
+    act(() => {
+      retryButton.focus()
+    })
+    expect(retryButton).toHaveFocus()
+
+    await user.keyboard("{Enter}")
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(retryMutationFailure).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole("button", { name: "Try again: Mark all as read" })
+    ).not.toBeInTheDocument()
+    expect(panel.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(panel)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it("moves focus to the panel when retrying a first-load error starts refetching", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const refetch = vi.fn().mockImplementation(() => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          isError: true,
+          isRefetching: true,
+          refetch,
+        })
+      )
+      rerenderView(<NotificationsBell />)
+    })
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        isError: true,
+        isRefetching: false,
+        refetch,
+      })
+    )
+
+    const { rerender } = render(<NotificationsBell />)
+    rerenderView = rerender
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+    const retryButton = screen.getByRole("button", { name: "Try again" })
+    act(() => {
+      retryButton.focus()
+    })
+    expect(retryButton).toHaveFocus()
+
+    await user.keyboard("{Enter}")
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+    expect(panel.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(panel)
+    expect(document.activeElement).not.toBe(document.body)
   })
 })
