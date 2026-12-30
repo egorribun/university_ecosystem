@@ -914,6 +914,7 @@ class NatsTaskBroker:
                     args = payload.args
                     kwargs = payload.kwargs
                     trace_context = payload.trace_context
+                    failure_error: str | None = None
 
                     try:
                         # Extract trace context
@@ -937,98 +938,100 @@ class NatsTaskBroker:
                                 _logger.error(
                                     "No handler registered for task: %s", task_name
                                 )
-                                await self._retry_or_dead_letter(
-                                    msg,
-                                    payload,
-                                    f"no handler registered for task: {task_name}",
-                                    before_settle=stop_heartbeat,
+                                failure_error = (
+                                    f"no handler registered for task: {task_name}"
                                 )
-                                continue
+                            else:
+                                # Use the module-level _app reference set via
+                                # set_app() instead of importing app.main here, which
+                                # would create a circular import at import time.
+                                dishka_container = getattr(
+                                    getattr(_app, "state", None),
+                                    "dishka_container",
+                                    None,
+                                )
 
-                            # Use the module-level _app reference set via
-                            # set_app() instead of importing app.main here, which
-                            # would create a circular import at import time.
-                            dishka_container = getattr(
-                                getattr(_app, "state", None), "dishka_container", None
-                            )
+                                from dishka.integrations.base import wrap_injection
 
-                            from dishka.integrations.base import wrap_injection
+                                # P1-W5-08: Wrap execution with a per-task timeout so a
+                                # stuck handler cannot block the entire worker loop.
+                                async def _execute(
+                                    _handler: Callable[..., Any] = handler,
+                                    _args: list[Any] = args,
+                                    _kwargs: dict[str, Any] = kwargs,
+                                    _dishka_container: Any = dishka_container,
+                                ) -> None:
+                                    if request_container_param := _dishka_container:
+                                        async with (
+                                            request_container_param() as request_container
+                                        ):
+                                            if inspect.iscoroutinefunction(_handler):
+                                                wrapped = wrap_injection(
+                                                    func=_handler,
+                                                    container_getter=lambda _, __: (
+                                                        request_container
+                                                    ),
+                                                    remove_depends=True,
+                                                    is_async=True,
+                                                )
+                                                await wrapped(*_args, **_kwargs)
+                                            else:
+                                                import anyio
 
-                            # P1-W5-08: Wrap execution with a per-task timeout so a
-                            # stuck handler cannot block the entire worker loop.
-                            async def _execute() -> None:
-                                if request_container_param := dishka_container:  # noqa: B023
-                                    async with (
-                                        request_container_param() as request_container
-                                    ):
-                                        if inspect.iscoroutinefunction(handler):  # noqa: B023
-                                            wrapped = wrap_injection(
-                                                func=handler,  # noqa: B023
-                                                container_getter=lambda _, __: (
-                                                    request_container
-                                                ),
-                                                remove_depends=True,
-                                                is_async=True,
-                                            )
-                                            await wrapped(*args, **kwargs)  # noqa: B023
+                                                wrapped = wrap_injection(
+                                                    func=_handler,
+                                                    container_getter=lambda _, __: (
+                                                        request_container
+                                                    ),
+                                                    remove_depends=True,
+                                                )
+                                                await anyio.to_thread.run_sync(
+                                                    functools.partial(
+                                                        wrapped,
+                                                        *_args,
+                                                        **_kwargs,
+                                                    ),
+                                                    abandon_on_cancel=True,
+                                                )
+                                    else:
+                                        if inspect.iscoroutinefunction(_handler):
+                                            await _handler(*_args, **_kwargs)
                                         else:
                                             import anyio
 
-                                            wrapped = wrap_injection(
-                                                func=handler,  # noqa: B023
-                                                container_getter=lambda _, __: (
-                                                    request_container
-                                                ),
-                                                remove_depends=True,
-                                            )
                                             await anyio.to_thread.run_sync(
                                                 functools.partial(
-                                                    wrapped,
-                                                    *args,  # noqa: B023
-                                                    **kwargs,  # noqa: B023
+                                                    _handler, *_args, **_kwargs
                                                 ),
                                                 abandon_on_cancel=True,
                                             )
-                                else:
-                                    if inspect.iscoroutinefunction(handler):  # noqa: B023
-                                        await handler(*args, **kwargs)  # noqa: B023
-                                    else:
-                                        import anyio
 
-                                        await anyio.to_thread.run_sync(
-                                            functools.partial(handler, *args, **kwargs),  # noqa: B023
-                                            abandon_on_cancel=True,
-                                        )
-
-                            try:
-                                async with asyncio.timeout(_DEFAULT_TASK_TIMEOUT_S):
-                                    await _execute()
-                            except TimeoutError:
-                                _logger.error(
-                                    "nats_task_timeout: task=%s id=%s timeout=%.0fs",
-                                    task_name,
-                                    payload.id,
-                                    _DEFAULT_TASK_TIMEOUT_S,
-                                )
-                                await self._retry_or_dead_letter(
-                                    msg,
-                                    payload,
-                                    "task timed out",
-                                    before_settle=stop_heartbeat,
-                                )
-                                continue
-
-                        stop_heartbeat()
-                        await msg.ack()
-                        await self._erase_auth_email_message(msg)
+                                try:
+                                    async with asyncio.timeout(_DEFAULT_TASK_TIMEOUT_S):
+                                        await _execute()
+                                except TimeoutError:
+                                    _logger.error(
+                                        "nats_task_timeout: task=%s id=%s timeout=%.0fs",
+                                        task_name,
+                                        payload.id,
+                                        _DEFAULT_TASK_TIMEOUT_S,
+                                    )
+                                    failure_error = "task timed out"
                     except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — NAKs message for JetStream retry
                         _log_worker_task_failure(task_name, exc)
+                        failure_error = safe_error_text(exc)
+
+                    if failure_error is not None:
                         await self._retry_or_dead_letter(
                             msg,
                             payload,
-                            safe_error_text(exc),
+                            failure_error,
                             before_settle=stop_heartbeat,
                         )
+                    else:
+                        stop_heartbeat()
+                        await msg.ack()
+                        await self._erase_auth_email_message(msg)
             except nats.errors.TimeoutError:
                 continue
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — worker loop must survive any error

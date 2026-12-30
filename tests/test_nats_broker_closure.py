@@ -1807,3 +1807,119 @@ async def test_parked_task_is_reported_with_its_delivery_count() -> None:
             "log_level": "error",
         }
     ]
+
+
+async def test_run_worker_does_not_dead_letter_succeeded_task_when_ack_loses_connection() -> (
+    None
+):
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    failed_client = _client(js)
+    reconnected_client = _client(js)
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    js.pull_subscribe.side_effect = [sub1, sub2]
+    message = _message(_payload("closure.ack_closed"))
+    message.metadata = SimpleNamespace(num_delivered=nats_broker_module._MAX_DELIVERIES)
+    message.ack.side_effect = nats.errors.ConnectionClosedError()
+    message.term.side_effect = nats.errors.ConnectionClosedError()
+    sub1.fetch.return_value = [message]
+    sub2.fetch.side_effect = asyncio.CancelledError()
+    broker._nc = failed_client
+    broker._js = js
+    dead_letter = AsyncMock(return_value=True)
+    executed = 0
+
+    @broker.task(name="closure.ack_closed")
+    async def ok_handler() -> None:
+        nonlocal executed
+        executed += 1
+
+    async def _sleep(delay: float) -> None:
+        if delay == nats_broker_module._IN_PROGRESS_INTERVAL_S:
+            await asyncio.Event().wait()
+
+    with (
+        patch.object(broker, "_dead_letter", new=dead_letter),
+        patch.object(nats_broker_module, "NATS", return_value=reconnected_client),
+        patch.object(nats_broker_module.asyncio, "sleep", new=_sleep),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await broker.run_worker()
+
+    assert executed == 1
+    assert message.ack.await_count == 1
+    dead_letter.assert_not_awaited()
+    message.term.assert_not_awaited()
+    message.nak.assert_not_awaited()
+    failed_client.close.assert_awaited_once()
+    assert js.pull_subscribe.await_count == 2
+
+
+async def test_run_worker_does_not_nak_succeeded_task_when_ack_hits_outbound_buffer_limit() -> (
+    None
+):
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    sub1 = AsyncMock()
+    js.pull_subscribe.return_value = sub1
+    message = _message(_payload("closure.ack_buffer"))
+    message.metadata = SimpleNamespace(num_delivered=1)
+    message.ack.side_effect = nats.errors.OutboundBufferLimitError()
+    sub1.fetch.side_effect = [[message], asyncio.CancelledError()]
+    broker._js = js
+    executed = 0
+
+    @broker.task(name="closure.ack_buffer")
+    async def ok_handler() -> None:
+        nonlocal executed
+        executed += 1
+
+    async def _sleep(delay: float) -> None:
+        if delay == nats_broker_module._IN_PROGRESS_INTERVAL_S:
+            await asyncio.Event().wait()
+
+    with (
+        patch.object(nats_broker_module.asyncio, "sleep", new=_sleep),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await broker.run_worker()
+
+    assert executed == 1
+    assert message.ack.await_count == 1
+    message.term.assert_not_awaited()
+    message.nak.assert_not_awaited()
+
+
+async def test_run_worker_settles_missing_handler_once_when_nak_loses_connection() -> (
+    None
+):
+    broker = NatsTaskBroker()
+    js = AsyncMock()
+    failed_client = _client(js)
+    reconnected_client = _client(js)
+    sub1 = AsyncMock()
+    sub2 = AsyncMock()
+    js.pull_subscribe.side_effect = [sub1, sub2]
+    message = _message(_payload("closure.unregistered_closed"))
+    message.metadata = SimpleNamespace(num_delivered=1)
+    message.nak.side_effect = nats.errors.ConnectionClosedError()
+    sub1.fetch.return_value = [message]
+    sub2.fetch.side_effect = asyncio.CancelledError()
+    broker._nc = failed_client
+    broker._js = js
+
+    async def _sleep(delay: float) -> None:
+        if delay == nats_broker_module._IN_PROGRESS_INTERVAL_S:
+            await asyncio.Event().wait()
+
+    with (
+        patch.object(nats_broker_module, "NATS", return_value=reconnected_client),
+        patch.object(nats_broker_module.asyncio, "sleep", new=_sleep),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await broker.run_worker()
+
+    assert message.nak.await_count == 1
+    failed_client.close.assert_awaited_once()
+    assert js.pull_subscribe.await_count == 2
