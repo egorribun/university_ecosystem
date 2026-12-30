@@ -149,3 +149,13 @@ describe("startsTextAngle attribute folding and nested angle boundaries", () => 
     }
   )
 })
+
+describe("escapeTextAngles comment and nested-name boundaries", () => {
+  it("closes a word-preceded tag after a comment with a quote-led attribute", () => {
+    expect(escapeTextAngles('x<b><!-- a="1 --></b>">')).toBe('x<b><!-- a="1 --></b>">')
+  })
+
+  it("pairs a closing tag with a nested tag having a quoteless valued attribute", () => {
+    expect(escapeTextAngles("x<b><a<b v=1></b>")).toBe("x&lt;b>&lt;a<b v=1></b>")
+  })
+})
