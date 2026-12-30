@@ -946,6 +946,48 @@ func TestEncodedSpacesInURLPathAndFragmentSecretsAreRedacted(t *testing.T) {
 	}
 }
 
+func TestRedactTextBoundsNestedURLDepthAndWork(t *testing.T) {
+	path50 := strings.Repeat("http://h/", 50)
+	path500 := strings.Repeat("http://h/", 500)
+	gotPath50 := redactString(path50)
+	gotPath500 := redactString(path500)
+	if gotPath50 != gotPath500 {
+		t.Fatalf("nested path redaction differed: len50=%d len500=%d", len(gotPath50), len(gotPath500))
+	}
+	if !strings.Contains(gotPath500, "REDACTED") || (!strings.HasSuffix(gotPath500, "[REDACTED]") && !strings.HasSuffix(gotPath500, "%5BREDACTED%5D")) {
+		t.Fatalf("nested path redaction missing trailing marker: %q", gotPath500)
+	}
+	if gotCount, wantCount := strings.Count(gotPath500, "http://h/"), maxNestedURLDepth+1; gotCount != wantCount {
+		t.Fatalf("nested path depth count = %d, want %d (%q)", gotCount, wantCount, gotPath500)
+	}
+
+	frag50 := strings.Repeat("http://h#", 50)
+	frag500 := strings.Repeat("http://h#", 500)
+	gotFrag50 := redactString(frag50)
+	gotFrag500 := redactString(frag500)
+	if gotFrag50 != gotFrag500 {
+		t.Fatalf("nested fragment redaction differed: len50=%d len500=%d", len(gotFrag50), len(gotFrag500))
+	}
+	if !strings.Contains(gotFrag500, "REDACTED") || (!strings.HasSuffix(gotFrag500, "[REDACTED]") && !strings.HasSuffix(gotFrag500, "%5BREDACTED%5D")) {
+		t.Fatalf("nested fragment redaction missing trailing marker: %q", gotFrag500)
+	}
+	if gotCount, wantCount := strings.Count(gotFrag500, "http://h"), maxNestedURLDepth+1; gotCount != wantCount {
+		t.Fatalf("nested fragment depth count = %d, want %d (%q)", gotCount, wantCount, gotFrag500)
+	}
+
+	atLimit := strings.Repeat("http://h/", maxNestedURLDepth) + "http://h"
+	gotAtLimit := redactString(atLimit)
+	if strings.Contains(gotAtLimit, "#") || strings.Contains(gotAtLimit, "REDACTED") {
+		t.Fatalf("empty fragment at depth limit mutated: %q", gotAtLimit)
+	}
+
+	allocs50 := testing.AllocsPerRun(1, func() { _ = redactString(path50) })
+	allocs500 := testing.AllocsPerRun(1, func() { _ = redactString(path500) })
+	if allocs500 > allocs50*2+50 {
+		t.Fatalf("nested path allocations grew unboundedly: allocs50=%v allocs500=%v", allocs50, allocs500)
+	}
+}
+
 func TestQuerySeparatorPayloadCombinationsNeverLeak(t *testing.T) {
 	emailUser := "al" + "ex"
 	emailHost := "sample.invalid"

@@ -236,6 +236,12 @@ func redactText(value string) string {
 }
 
 func redactTextDepth(value string, depth int) (string, bool) {
+	if value == "" {
+		return "", false
+	}
+	if depth > maxNestedURLDepth {
+		return redactedValue, true
+	}
 	matches := embeddedURLPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
 		redacted := redactPlainText(value)
