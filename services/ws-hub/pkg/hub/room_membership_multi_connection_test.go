@@ -57,7 +57,7 @@ func TestRoomRevocationCoversEveryUserConnectionReconnectAndShutdown(t *testing.
 
 	recipients := h.collectRecipients(&Message{Type: "new_message", Room: roomID}, nil)
 	require.Len(t, recipients, 1)
-	assert.Same(t, other, recipients[0].client, "room broadcasts must no longer include either removed connection")
+	assert.Same(t, other, recipients[0], "room broadcasts must no longer include either removed connection")
 
 	reconnected := newRegisteredClient("removed-user-reconnected", removedUser)
 	reconnected.handleJoin(ctx, Message{Type: "join", Room: roomID})

@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -190,23 +191,45 @@ func TestHub_CollectRecipients(t *testing.T) {
 
 	h.handleRegister(ctx, client1)
 	h.handleRegister(ctx, client2)
+	client1.JoinRoom("room1")
+	client2.JoinRoom("room2")
 
 	_, span := otel.Tracer("test").Start(ctx, "test")
 	defer span.End()
 
-	// Test To specific client
-	msgTo := &Message{To: "client1"}
-	recipientsTo := h.collectRecipients(msgTo, span)
-	if len(recipientsTo) != 1 || recipientsTo[0].client.ID != "client1" {
-		t.Errorf("Expected 1 recipient client1 for direct message")
-	}
+	recipients := h.collectRecipients(&Message{Room: "room1"}, span)
+	require.Len(t, recipients, 1)
+	assert.Equal(t, "client1", recipients[0].ID)
 
-	// Test Broadcast to all
-	msgAll := &Message{}
-	recipientsAll := h.collectRecipients(msgAll, span)
-	if len(recipientsAll) != 2 {
-		t.Errorf("Expected 2 recipients for global broadcast, got %d", len(recipientsAll))
+	assert.Nil(t, h.collectRecipients(&Message{}, span))
+}
+
+func TestHub_BroadcastDropsMessageWithoutRoom(t *testing.T) {
+	h := setupTestHub()
+	var logBuf bytes.Buffer
+	h.Logger = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	ctx := context.Background()
+
+	alice := &Client{
+		ID:    "alice",
+		Rooms: make(map[string]bool),
+		Send:  make(chan []byte, 1),
+		Hub:   h,
+		ctx:   ctx,
 	}
+	h.handleRegister(ctx, alice)
+	alice.JoinRoom("room-1")
+
+	_, span := otel.Tracer("test").Start(ctx, "missing-room")
+	defer span.End()
+
+	dropsBefore := testutil.ToFloat64(BroadcastDropsTotal)
+	h.broadcastMessage(ctx, &Message{Type: "no-room", Payload: []byte(`{}`)})
+	assert.Empty(t, alice.Send, "message without a room must not be delivered")
+	assert.Equal(t, dropsBefore+1, testutil.ToFloat64(BroadcastDropsTotal))
+	assert.Contains(t, logBuf.String(), "Broadcast message missing room, dropping")
+
+	assert.Nil(t, h.collectRecipients(&Message{}, span))
 }
 
 func TestHub_LimiterCleanup(t *testing.T) {

@@ -138,9 +138,9 @@ func TestChatAudienceLiveFilterIntersectsCurrentRoomMembership(t *testing.T) {
 
 	recipients := h.collectRecipients(delivered, nil)
 	require.Len(t, recipients, 1)
-	assert.Same(t, allowed, recipients[0].client)
-	assert.NotContains(t, recipients, recipient{client: stale})
-	assert.NotContains(t, recipients, recipient{client: outsideRoom}, "audience cannot create a room membership")
+	assert.Same(t, allowed, recipients[0])
+	assert.NotContains(t, recipients, stale)
+	assert.NotContains(t, recipients, outsideRoom, "audience cannot create a room membership")
 
 	encoded, err := json.Marshal(delivered)
 	require.NoError(t, err)
@@ -398,7 +398,7 @@ func TestChatAudienceDeliveryStillRechecksCurrentRoomMembership(t *testing.T) {
 	h.mu.Lock()
 	delete(h.Rooms["room"], client)
 	h.mu.Unlock()
-	h.deliverBroadcastRecipient(context.Background(), message, []byte(`{"room":"room"}`), recipients[0])
+	h.deliverBroadcastRecipient(message, []byte(`{"room":"room"}`), recipients[0])
 	assert.Empty(t, client.Send, "membership lost after recipient collection must still block delivery")
 }
 

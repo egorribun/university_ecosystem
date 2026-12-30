@@ -222,15 +222,15 @@ func TestHubRun_DropsWhenWorkerQueueIsFull(t *testing.T) {
 	done := make(chan struct{})
 	go func() { h.Run(ctx); close(done) }()
 	require.Eventually(t, func() bool { return hubLifecycleContext(h) != nil }, time.Second, time.Millisecond)
-	h.Broadcast <- &Message{Type: "first"}
+	h.Broadcast <- &Message{Type: "first", Room: "room-1"}
 	select {
 	case <-started:
 	case <-time.After(time.Second):
 		t.Fatal("worker did not receive the first message")
 	}
 	before := testutil.ToFloat64(BroadcastDropsTotal)
-	h.Broadcast <- &Message{Type: "queued"}
-	h.Broadcast <- &Message{Type: "dropped"}
+	h.Broadcast <- &Message{Type: "queued", Room: "room-1"}
+	h.Broadcast <- &Message{Type: "dropped", Room: "room-1"}
 	require.Eventually(t, func() bool { return testutil.ToFloat64(BroadcastDropsTotal) >= before+1 }, time.Second, time.Millisecond)
 	close(release)
 	cancel()
@@ -458,13 +458,14 @@ func TestFailRoomClientsFencesInFlightAuthorizedJoin(t *testing.T) {
 func TestHubBroadcast_TraceAndMarshalErrorBranches(t *testing.T) {
 	h := setupTestHub()
 	_, span := otel.Tracer("hub-lifecycle").Start(context.Background(), "lifecycle")
-	assert.Nil(t, h.collectRecipients(&Message{To: "missing"}, span))
+	assert.Nil(t, h.collectRecipients(&Message{Room: "missing"}, span))
+	assert.Nil(t, h.collectRecipients(&Message{}, span))
 	span.End()
 
 	oldMarshal := hubJSONMarshalFunc
 	t.Cleanup(func() { hubJSONMarshalFunc = oldMarshal })
 	hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New("marshal failed") }
-	h.broadcastMessage(context.Background(), &Message{})
+	h.broadcastMessage(context.Background(), &Message{Room: "room-1"})
 }
 
 func TestHubNATSHandlers_RecoverPanicsAndContainHMACFailures(t *testing.T) {

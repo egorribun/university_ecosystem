@@ -1434,9 +1434,6 @@ func (c *Client) enqueueRoomBroadcast(msg *Message, data []byte) roomEnqueueResu
 	if c.ctx != nil && c.ctx.Err() != nil {
 		return roomEnqueueReplayFatal
 	}
-	if msg == nil || msg.Room == "" {
-		return enqueueDirectBroadcast(c.Send, data)
-	}
 	personalized, err := c.personalizeRoomBroadcast(msg, data)
 	if err != nil {
 		return roomEnqueueReplayFatal

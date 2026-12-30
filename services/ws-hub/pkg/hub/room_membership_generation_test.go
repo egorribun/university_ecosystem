@@ -717,12 +717,7 @@ func TestReplayFailureReleasesMembershipLockBeforeClosingTransport(t *testing.T)
 	writeLocked := true
 	deliveryDone := make(chan struct{})
 	go func() {
-		h.deliverBroadcastRecipient(
-			ctx,
-			&Message{Type: "new_message", Room: roomID},
-			[]byte("{}"),
-			recipient{client: client},
-		)
+		h.deliverBroadcastRecipient(&Message{Type: "new_message", Room: roomID}, []byte("{}"), client)
 		close(deliveryDone)
 	}()
 	membershipLock.Unlock()

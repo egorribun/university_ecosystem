@@ -88,6 +88,7 @@ func TestSafeJetStreamAckNak_HandlesNilAndCoreMessages(t *testing.T) {
 // TestBroadcastMessage_ClientEvictOnShutdown covers the case when the Hub is shut down while evicting a client on full buffer.
 func TestBroadcastMessage_ClientEvictOnShutdown(t *testing.T) {
 	h := setupTestHub()
+	enableSecureReplayForTest(h)
 
 	// Shut down the hub immediately
 	h.ctx, h.ctxCancel = context.WithCancel(context.Background())
@@ -96,26 +97,30 @@ func TestBroadcastMessage_ClientEvictOnShutdown(t *testing.T) {
 	c := &Client{
 		ID:     "evicted-client",
 		UserID: "user-1",
+		Rooms:  make(map[string]bool),
 		Hub:    h,
 		ctx:    context.Background(),
 		Send:   make(chan []byte, 1), // buffer size 1
 	}
 
-	// Register client in the h.Clients map (so evictOnFull is true in collectRecipients default case)
+	// Register client in h.Clients and room-1 for sequenced room broadcast
 	h.mu.Lock()
 	h.Clients[c.ID] = c
+	h.Rooms["room-1"] = map[*Client]bool{c: true}
 	h.mu.Unlock()
+	c.mu.Lock()
+	c.Rooms["room-1"] = true
+	c.mu.Unlock()
 
 	// Fill client's buffer
 	c.Send <- []byte("initial")
 
-	// Trigger broadcast which will try to send but fail because client Send buffer is full
-	// Leaving Room and To empty makes it a broadcast to all h.Clients
+	// Trigger sequenced room broadcast which will try to send but fail because client Send buffer is full
 	msg := &Message{
-		Type:    "message",
-		Room:    "",
-		To:      "",
-		Payload: json.RawMessage([]byte(`"hello world"`)),
+		Type:                  "new_message",
+		Room:                  "room-1",
+		Payload:               json.RawMessage([]byte(`"hello world"`)),
+		MessageReplayMetadata: &MessageReplayMetadata{Seq: 1, Stream: h.streamChat},
 	}
 
 	var closed int32

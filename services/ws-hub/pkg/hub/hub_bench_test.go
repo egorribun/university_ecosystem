@@ -117,51 +117,74 @@ func BenchmarkCollectRecipients_Room(b *testing.B) {
 	}
 }
 
-// BenchmarkCollectRecipients_DirectMessage measures recipient collection for a
-// direct (To) message.
-func BenchmarkCollectRecipients_DirectMessage(b *testing.B) {
+// BenchmarkCollectRecipients_TwoParticipantChat measures recipient collection
+// for a two-participant chat room with 100 registered clients.
+func BenchmarkCollectRecipients_TwoParticipantChat(b *testing.B) {
 	h := benchHub()
 	ctx := context.Background()
 
 	const totalClients = 100
+	const chatParticipants = 2
+	roomName := "direct-chat"
 	for i := range totalClients {
 		c := benchClient(i)
 		c.Hub = h
 		h.handleRegister(ctx, c)
+		if i < chatParticipants {
+			c.JoinRoom(roomName)
+		}
 	}
 
-	msg := &Message{To: "client-50"}
+	msg := &Message{Room: roomName}
 	tracer := noop.NewTracerProvider().Tracer("bench")
-	_, span := tracer.Start(context.Background(), "bench")
+	_, span := tracer.Start(context.Background(), "bench-two-participant-chat")
 	defer span.End()
 
 	b.ResetTimer()
 	for range b.N {
-		h.collectRecipients(msg, span)
+		recipients := h.collectRecipients(msg, span)
+		if len(recipients) != chatParticipants {
+			b.Fatalf("expected %d recipients, got %d", chatParticipants, len(recipients))
+		}
 	}
 }
 
-// BenchmarkCollectRecipients_Broadcast measures recipient collection for a
-// global broadcast (no room, no To) across 100 clients.
-func BenchmarkCollectRecipients_Broadcast(b *testing.B) {
+// BenchmarkCollectRecipients_LargeChatMultiConnection measures recipient
+// collection for a large audience-filtered chat room with multiple connections
+// per user.
+func BenchmarkCollectRecipients_LargeChatMultiConnection(b *testing.B) {
 	h := benchHub()
 	ctx := context.Background()
 
-	const totalClients = 100
-	for i := range totalClients {
-		c := benchClient(i)
-		c.Hub = h
-		h.handleRegister(ctx, c)
+	const usersInChat = 50
+	const connectionsPerUser = 4
+	const expectedRecipients = usersInChat * connectionsPerUser
+	roomName := "large-chat"
+
+	audience := make(map[string]struct{}, usersInChat)
+	for u := range usersInChat {
+		audience[fmt.Sprintf("user-%d", u)] = struct{}{}
 	}
 
-	msg := &Message{Type: "message"}
+	for i := range expectedRecipients {
+		c := benchClient(i)
+		c.UserID = fmt.Sprintf("user-%d", i/connectionsPerUser)
+		c.Hub = h
+		h.handleRegister(ctx, c)
+		c.JoinRoom(roomName)
+	}
+
+	msg := &Message{Room: roomName, audienceUserIDs: audience, audiencePresent: true}
 	tracer := noop.NewTracerProvider().Tracer("bench")
-	_, span := tracer.Start(context.Background(), "bench")
+	_, span := tracer.Start(context.Background(), "bench-large-chat-multi-connection")
 	defer span.End()
 
 	b.ResetTimer()
 	for range b.N {
-		h.collectRecipients(msg, span)
+		recipients := h.collectRecipients(msg, span)
+		if len(recipients) != expectedRecipients {
+			b.Fatalf("expected %d recipients, got %d", expectedRecipients, len(recipients))
+		}
 	}
 }
 
@@ -272,27 +295,50 @@ func BenchmarkJWTVerify(b *testing.B) {
 	}
 }
 
-// BenchmarkBroadcastTo1000Clients measures recipient collection for a global
-// broadcast across 1000 connected clients — a stress test for the hub's hot
-// path under realistic peak load.  The setup cost is excluded from b.N.
-func BenchmarkBroadcastTo1000Clients(b *testing.B) {
+// BenchmarkChatDelivery_1000Connections measures room broadcast delivery to
+// 1000 connected clients in one chat room, excluding setup and drain from
+// timing.
+func BenchmarkChatDelivery_1000Connections(b *testing.B) {
 	const totalClients = 1000
+	const batchLimit = 64
+	roomName := "chat-1000"
 	h := benchHub()
 	ctx := context.Background()
 
+	clients := make([]*Client, totalClients)
 	for i := range totalClients {
 		c := benchClient(i)
 		c.Hub = h
+		c.ctx = ctx
 		h.handleRegister(ctx, c)
+		c.JoinRoom(roomName)
+		clients[i] = c
 	}
 
-	msg := &Message{Type: "broadcast"}
-	tracer := noop.NewTracerProvider().Tracer("bench")
-	_, span := tracer.Start(context.Background(), "bench-broadcast-1000")
-	defer span.End()
+	msg := &Message{Type: "message", Room: roomName, Payload: json.RawMessage(`{"text":"hello room"}`)}
 
 	b.ResetTimer()
-	for range b.N {
-		h.collectRecipients(msg, span)
+	for completed := 0; completed < b.N; {
+		batchSize := min(batchLimit, b.N-completed)
+		for range batchSize {
+			h.broadcastMessage(ctx, msg)
+		}
+		completed += batchSize
+
+		b.StopTimer()
+		delivered := 0
+		for _, c := range clients {
+			for range batchSize {
+				select {
+				case <-c.Send:
+					delivered++
+				default:
+				}
+			}
+		}
+		if expected := totalClients * batchSize; delivered != expected {
+			b.Fatalf("expected %d delivered frames, got %d", expected, delivered)
+		}
+		b.StartTimer()
 	}
 }
