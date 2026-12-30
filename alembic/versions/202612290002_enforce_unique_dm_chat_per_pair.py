@@ -3,7 +3,7 @@
 Revision ID: 202612290002
 Revises: 202612290001
 
-Adds the nullable ``chats.dm_key`` (``character varying(73)``) column, a
+Adds the nullable ``chats.dm_key`` (``character varying``) column, a
 ``CHECK (dm_key IS NULL OR chat_type = 'dm')`` constraint, the partial unique
 index ``uq_chats_dm_key`` over non-null keys, and a batched backfill that
 assigns canonical pair keys to existing direct chats.
@@ -140,7 +140,7 @@ def upgrade() -> None:
     _set_timeouts()
     op.execute(_REQUIRE_UNFILTERED_ROLE)
     op.execute(
-        "ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS dm_key character varying(73)"
+        "ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS dm_key character varying"
     )
     op.execute("ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key")
     op.execute(

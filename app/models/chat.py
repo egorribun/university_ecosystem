@@ -121,7 +121,7 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     # Canonical pair key "<lower_uuid>:<higher_uuid>" for 1-on-1 DMs.
     # NULL for groups, legacy duplicate DMs, and erased accounts.
     # Internal to persistence; never exposed in DTOs, responses, logs, or events.
-    dm_key: Mapped[str | None] = mapped_column(String(73), nullable=True)
+    dm_key: Mapped[str | None] = mapped_column(String, nullable=True)
 
     __table_args__ = (
         CheckConstraint("chat_type IN ('dm', 'group')", name="ck_chats_chat_type"),

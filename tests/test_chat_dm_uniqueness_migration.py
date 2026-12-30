@@ -61,7 +61,7 @@ def test_upgrade_orders_rls_check_column_not_valid_check_concurrent_index_and_ba
     assert "ALTER TABLE" not in rls_guard
 
     assert statements[3:10] == [
-        "ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS dm_key character varying(73)",
+        "ALTER TABLE public.chats ADD COLUMN IF NOT EXISTS dm_key character varying",
         "ALTER TABLE public.chats DROP CONSTRAINT IF EXISTS ck_chats_dm_key",
         "ALTER TABLE public.chats ADD CONSTRAINT ck_chats_dm_key "
         "CHECK (dm_key IS NULL OR chat_type = 'dm') NOT VALID",
@@ -182,7 +182,7 @@ def test_downgrade_resets_session_timeouts_if_drop_index_fails(
 def test_model_declares_dm_key_check_and_partial_unique_index() -> None:
     table = Chat.__table__
     column = table.c.dm_key
-    assert isinstance(column.type, sa.String) and column.type.length == 73
+    assert isinstance(column.type, sa.String) and column.type.length is None
     assert column.nullable is True
     assert column.default is None
     assert column.server_default is None

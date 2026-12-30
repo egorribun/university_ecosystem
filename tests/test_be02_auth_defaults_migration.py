@@ -125,7 +125,6 @@ def test_baseline_revision_remains_the_graph_root(
         "202612290002_enforce_unique_dm_chat_per_pair.py",
         "202612290003_restrict_schedule_weekday_mon_sat.py",
         "202612290004_drop_superfluous_schema_objects.py",
-        "202612290005_add_notification_deliveries_created_at_index.py",
     ]
 
 

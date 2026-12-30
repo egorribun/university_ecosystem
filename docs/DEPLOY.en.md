@@ -695,7 +695,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   ([retention runbook](runbooks/event-image-retention.md#abandoned-event-drafts)).
   Downgrade drops the column; stop the upgraded application first.
 - Revision `202612290002` adds the nullable column `chats.dm_key`
-  (`varchar(73)`) without rewriting the table and enforces
+  (`varchar`) without rewriting the table and enforces
   `CHECK (dm_key IS NULL OR chat_type = 'dm')`, added `NOT VALID` and validated
   in its own step. The partial unique index `uq_chats_dm_key` is built
   concurrently, so writes continue, and then a batched backfill under
@@ -745,12 +745,6 @@ reconciliation proof, and an explicit rollout applies the new values.
   entries (`ON ONLY`) of the four indexes on the partitioned notification tables
   in a transaction, then builds fourteen ordinary indexes and the index of each
   partition concurrently outside it and attaches the latter to their parents.
-- Revision `202612290005` adds an index on
-  `notification_deliveries.notification_created_at`. Each partition gets its own
-  index concurrently (reads and writes continue; lock waits fail after 10
-  seconds, statement timeout 15 minutes) and then joins the parent index. After
-  an interruption run the upgrade again: it drops the unfinished index and
-  builds it anew. Downgrade drops the index.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,

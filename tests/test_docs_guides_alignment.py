@@ -185,14 +185,6 @@ def test_deploy_guides_match_mfa_shrink_live_proxy_secrets_tls_core_and_headings
 
 
 def test_runbooks_and_observability_readme_match_sources() -> None:
-    migration_path = ROOT / (
-        "alembic/versions/202612290005_add_notification_deliveries_created_at_index.py"
-    )
-    assert migration_path.exists()
-    assert 'revision: str = "202612290005"' in migration_path.read_text(
-        encoding="utf-8"
-    )
-
     observability_compose = _read("docker-compose.observability.yml")
     assert "GRAFANA_ADMIN_PASSWORD" in observability_compose
     assert "METRICS_BASIC_AUTH_PASSWORD" in observability_compose

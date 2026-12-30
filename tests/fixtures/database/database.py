@@ -553,11 +553,6 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
             )
         """
         )
-        await conn.exec_driver_sql(
-            "CREATE INDEX IF NOT EXISTS "
-            "ix_notification_deliveries_notification_created_at ON "
-            "notification_deliveries(notification_created_at)"
-        )
 
         # Events table
         await conn.exec_driver_sql(
