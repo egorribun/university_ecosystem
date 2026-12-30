@@ -365,8 +365,13 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel bool) (string, boo
 			end++
 		}
 		part := raw[index:end]
-		key, value, hasValue := strings.Cut(part, "=")
-		if hasValue {
+		if schemeIdx := strings.Index(part, "://"); schemeIdx >= 0 && !strings.ContainsAny(part[:schemeIdx], "?#=") {
+			sanitized, valueChanged := redactQueryValue(part, depth)
+			if valueChanged {
+				changed = true
+			}
+			redacted.WriteString(sanitized)
+		} else if key, value, hasValue := strings.Cut(part, "="); hasValue {
 			redacted.WriteString(key)
 			redacted.WriteByte('=')
 			sensitive, _ := classifyQueryKey(key)

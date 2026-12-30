@@ -886,4 +886,25 @@ func TestRedactQueryAndTextHideRelativeURLsWithSchemeAndNestedVariants(t *testin
 			t.Fatalf("RedactQuery(%q) = %q, want %q", benign, got, benign)
 		}
 	})
+
+	t.Run("bare_urls_embedded_in_query_strings", func(t *testing.T) {
+		user := "alice" + "user"
+		pass := "cred" + "9182"
+		marker := "tok" + "5544"
+		rawCases := []string{
+			"redirect=a%3D1%26https%3A%2F%2F" + user + "%3A" + pass + "%40host",
+			"redirect=a%3D1%3Bhttps%3A%2F%2F" + user + "%3A" + pass + "%40host",
+			"redirect=a%3D1%26https%3A%2F%2F" + user + "%3A" + pass + "%40host%3Ftoken%3D" + marker,
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, user, pass, marker)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, user, pass, marker)
+		}
+		benign := "redirect=a%3D1%26https%3A%2F%2Fpublic.example%2Fok"
+		if got := RedactQuery(benign); got != benign {
+			t.Fatalf("RedactQuery(%q) = %q, want %q", benign, got, benign)
+		}
+	})
 }
