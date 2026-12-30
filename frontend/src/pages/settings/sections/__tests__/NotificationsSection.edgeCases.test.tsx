@@ -21,6 +21,10 @@ import { useAuthStore } from "@/stores/useAuthStore"
 import { testUser } from "@/tests/mocks/handlers"
 import type { PushTopicsResponse } from "@/types/notifications"
 
+type NotificationsApiModule = typeof import("@/api/notifications")
+type PushSubscribeModule = typeof import("@/push/subscribe")
+type UsePushPreferencesModule = typeof import("@/hooks/usePushPreferences")
+
 const pushMocks = vi.hoisted(() => ({
   pushSupported: true,
   notificationPermission: "default" as NotificationPermission,
@@ -47,12 +51,12 @@ const realPushMocks = vi.hoisted(() => ({
 }))
 
 vi.mock("@/api/notifications", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/api/notifications")>()
+  const actual = await importOriginal<NotificationsApiModule>()
   return { ...actual, fetchPushTopics: realPushMocks.fetchPushTopics }
 })
 
 vi.mock("@/push/subscribe", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/push/subscribe")>()
+  const actual = await importOriginal<PushSubscribeModule>()
   return {
     ...actual,
     isPushSupported: realPushMocks.isPushSupported,
@@ -271,9 +275,8 @@ describe("NotificationsSection edge cases", () => {
     realPushMocks.getOwnedPushSubscription.mockReturnValue(ownedSubscription.promise)
     realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload([fingerprint]))
 
-    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
-      typeof import("@/hooks/usePushPreferences")
-    >("@/hooks/usePushPreferences")
+    const { usePushPreferences: useRealPushPreferences } =
+      await vi.importActual<UsePushPreferencesModule>("@/hooks/usePushPreferences")
     const instance = createLazyI18n(
       {
         settings: enSettings,
@@ -347,9 +350,8 @@ describe("NotificationsSection edge cases", () => {
       .mockResolvedValueOnce(topicsPayload(["other-device"]))
       .mockImplementationOnce(() => freshRefetch.promise)
 
-    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
-      typeof import("@/hooks/usePushPreferences")
-    >("@/hooks/usePushPreferences")
+    const { usePushPreferences: useRealPushPreferences } =
+      await vi.importActual<UsePushPreferencesModule>("@/hooks/usePushPreferences")
     const instance = createLazyI18n(
       {
         settings: enSettings,
@@ -414,9 +416,8 @@ describe("NotificationsSection edge cases", () => {
     realPushMocks.getOwnedPushSubscription.mockReturnValue(ownedSubscription.promise)
     realPushMocks.fetchPushTopics.mockResolvedValue(topicsPayload([fingerprint]))
 
-    const { usePushPreferences: useRealPushPreferences } = await vi.importActual<
-      typeof import("@/hooks/usePushPreferences")
-    >("@/hooks/usePushPreferences")
+    const { usePushPreferences: useRealPushPreferences } =
+      await vi.importActual<UsePushPreferencesModule>("@/hooks/usePushPreferences")
     const instance = createLazyI18n(
       {
         settings: enSettings,
