@@ -88,10 +88,11 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   const [sessionEpoch, sessionGeneration] = useSessionIdentity()
   const pushTopicsQuery = useQuery({
     queryKey: ["notifications", "push-topics", confirmedUserId],
-    queryFn: async (): Promise<PushTopicsResponse> => {
+    queryFn: async ({ signal }): Promise<PushTopicsResponse> => {
       const isSessionCurrent = captureSessionEpoch(sessionEpoch)
       const startedAtBindSeq = subscriptionBindSeqRef.current
-      const response = await fetchPushTopics()
+      const response = await fetchPushTopics(signal)
+      if (signal.aborted) return response
       // The session answered for whoever is signed in now; never store that
       // answer under the account this query was started for.
       if (getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId || !isSessionCurrent()) {
@@ -130,6 +131,9 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   // them would otherwise overwrite it, and the next PATCH would resend it.
   const [topicWriteCount, setTopicWriteCount] = useState(0)
   const topicStateRef = useRef(topicState)
+  const confirmedTopicStateRef = useRef<Record<NotificationTopicKey, boolean>>({
+    ...DEFAULT_NOTIFICATION_TOPICS,
+  })
   const pendingTopicWritesRef = useRef(0)
   const topicWriteTailRef = useRef<Promise<void>>(Promise.resolve())
   const sessionScopeRef = useRef(0)
@@ -404,6 +408,9 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
   // choice is read from a ref that every toggle updates synchronously.
   useEffect(() => {
     topicStateRef.current = topicState
+    if (pendingTopicWritesRef.current === 0) {
+      confirmedTopicStateRef.current = topicState
+    }
   }, [topicState])
 
   const handleTopicToggle = useCallback(
@@ -414,8 +421,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       const isSameOwner = () =>
         getConfirmedUserId(useAuthStore.getState()) === owner && isSessionCurrent()
       if (!isSameOwner()) return
-      const previousState = topicStateRef.current
-      const nextState = { ...previousState, [key]: checked }
+      const nextState = { ...topicStateRef.current, [key]: checked }
       const topicsToSend = NOTIFICATION_TOPIC_KEYS.filter((topic) => nextState[topic])
       topicStateRef.current = nextState
       setTopicState(nextState)
@@ -435,6 +441,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
       try {
         await write
         if (!isSameOwner()) return
+        confirmedTopicStateRef.current = nextState
         const label = topicLabels[key]
         notify({
           text: checked
@@ -446,8 +453,8 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
         logError("Failed to update topics", error)
         if (!isSameOwner()) return
         if (topicStateRef.current === nextState) {
-          topicStateRef.current = previousState
-          setTopicState(previousState)
+          topicStateRef.current = confirmedTopicStateRef.current
+          setTopicState(confirmedTopicStateRef.current)
         }
         notify({ text: t("notifications:messages.updateFailed"), severity: "error" })
       } finally {
@@ -541,6 +548,7 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     topicWriteTailRef.current = Promise.resolve()
     droppedEndpointRef.current = undefined
     minTopicsUpdateCountRef.current = 0
+    confirmedTopicStateRef.current = { ...DEFAULT_NOTIFICATION_TOPICS }
     setTopicWriteCount(0)
     setOptimisticEnabled(null)
     setPushBusy(false)

@@ -499,6 +499,18 @@ describe("fetchPushTopics defaults", () => {
     expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({ throwOnError: true })
   })
 
+  it("forwards an AbortSignal to the generated request", async () => {
+    const controller = new AbortController()
+    vi.mocked(gen.getPushTopicsApiV1PushTopicsGet).mockResolvedValue({
+      data: { allowed: ["system"], topics: ["system"] },
+    } as never)
+    await fetchPushTopics(controller.signal)
+    expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({
+      signal: controller.signal,
+      throwOnError: true,
+    })
+  })
+
   it("passes the registered device digests through", async () => {
     vi.mocked(gen.getPushTopicsApiV1PushTopicsGet).mockResolvedValue({
       data: { allowed: ["system"], device_fingerprints: ["0123456789ab"] },
