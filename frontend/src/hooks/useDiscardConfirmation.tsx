@@ -29,7 +29,7 @@ export function useDiscardConfirmation({
   onCloseWhileSaving,
   onClose,
 }: DiscardConfirmationOptions) {
-  const { t } = useTranslation("common")
+  const { t } = useTranslation()
   const [asking, setAsking] = useState(false)
   // A form closed from outside or locked by a running save takes its question along.
   if (asking && (!open || saving)) setAsking(false)

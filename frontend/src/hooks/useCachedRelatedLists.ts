@@ -55,7 +55,7 @@ export function preferCachedListItems<T extends { id: string }>(
 
 export function useActiveCacheLanguage(): string | undefined {
   const { i18n: activeI18n } = useTranslation()
-  return globalThis.__ssrLangGetter__?.() ?? activeI18n?.language
+  return globalThis.__ssrLangGetter__?.() ?? activeI18n.language
 }
 
 function preferQueryEntries<T extends { id: string }>(
