@@ -826,3 +826,64 @@ func TestMixedEncodedSearchWithEncodedAmpInWrapperURLsIsRedacted(t *testing.T) {
 		})
 	}
 }
+
+func TestRedactQueryAndTextHideRelativeURLsWithSchemeAndNestedVariants(t *testing.T) {
+	t.Run("relative_oauth_callback_with_iss_scheme", func(t *testing.T) {
+		code := "oauth" + "code" + "9182"
+		user := "idp" + "user"
+		pass := "idp" + "secret"
+		rawCases := []string{
+			"redirect=%2Fauth%2Fcallback%3Fcode%3D" + code + "%26iss%3Dhttps%3A%2F%2F" + user + "%3A" + pass + "%40auth.university.edu",
+			"redirect=/auth/callback?code=" + code + "&iss=https://" + user + ":" + pass + "@auth.university.edu",
+			"redirect=code=" + code + "&iss=https://" + user + ":" + pass + "@auth.university.edu",
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, code, user, pass)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, code, user, pass)
+		}
+	})
+
+	t.Run("encoded_search_keys_semicolons_and_deep_nesting", func(t *testing.T) {
+		term := "student" + "query" + "4411"
+		rawCases := []string{
+			"redirect=%2Fnews%3F%71%3D" + term,
+			"redirect=%2Fnews%3F%2571%3D" + term,
+			"redirect=%2Fpeople%3Ffull%255Fname%3D" + term,
+			"redirect=%2Fnews%3Fpage%3D1%3Bq%3D" + term,
+			"redirect=%252525252Fnews%252525253Fq%252525253D" + term,
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, term)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, term)
+		}
+	})
+
+	t.Run("fragment_credentials_and_malformed_percent", func(t *testing.T) {
+		marker := "frag" + "val" + "7733"
+		rawCases := []string{
+			"redirect=%2Fws%2Fchat%3F%23ticket%3D" + marker,
+			"redirect=%2Fauth%23code%3D" + marker,
+			"redirect=code=" + marker + "#frag",
+			"redirect=next=foo#code=" + marker,
+			"redirect=%2Fauth%2Fcallback%3Fcode%3D" + marker + "%26note%3D100%",
+			"redirect=%2fauth%2fcallback%3Fcode%3D" + marker + "+ok%26bad%3D%zz%26half%3D%2z%26pct%3D100%",
+		}
+		for _, raw := range rawCases {
+			gotQuery := RedactQuery(raw)
+			assertNotContains(t, gotQuery, marker)
+			gotText := redactString("https://app.example.test/login?" + raw)
+			assertNotContains(t, gotText, marker)
+		}
+		direct := "https://example.test/auth#code=" + marker
+		assertNotContains(t, redactString(direct), marker)
+
+		benign := "note=100%"
+		if got := RedactQuery(benign); got != benign {
+			t.Fatalf("RedactQuery(%q) = %q, want %q", benign, got, benign)
+		}
+	})
+}
