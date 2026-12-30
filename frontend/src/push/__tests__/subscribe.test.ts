@@ -3653,22 +3653,28 @@ describe("subscribe", () => {
       })
 
       it("logs a failed revocation of another account's endpoint", async () => {
+        const failure = new Error("push service unavailable")
         const foreign = {
           ...makeSub(),
-          unsubscribe: vi
-            .fn()
-            .mockRejectedValueOnce(new Error("push service unavailable"))
-            .mockResolvedValueOnce(true),
+          unsubscribe: vi.fn().mockRejectedValueOnce(failure).mockResolvedValueOnce(true),
         }
         mockSWContainer.getRegistration.mockResolvedValue(makeReg(foreign))
         localStorage.setItem("push:last_owner", JSON.stringify("owner-a"))
         setIdentity("owner-b")
 
+        const diagnosticsBefore = getStrictConsoleDiagnostics().length
         await withExpectedConsole(
           "warn",
           "Failed to retire another account's push subscription",
           () => expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
         )
+        const warning = getStrictConsoleDiagnostics()
+          .slice(diagnosticsBefore)
+          .find((entry) => entry.args[0] === "Failed to retire another account's push subscription")
+        expect(warning?.args).toEqual([
+          "Failed to retire another account's push subscription",
+          failure,
+        ])
         expect(storedOwner()).toBe(JSON.stringify("owner-a"))
 
         await expect(mod.syncPushForConfirmedIdentity()).resolves.toBeNull()
