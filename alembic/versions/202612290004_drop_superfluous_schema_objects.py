@@ -29,13 +29,16 @@ Upgrade phases:
 
 Downgrade restores the empty table, columns, foreign keys (idempotently), and
 non-concurrent indexes inside a transaction, then recreates the twelve dropped
-indexes concurrently outside a transaction. On the partitioned
-``notification_deliveries`` and ``notifications`` tables,
-``CREATE INDEX IF NOT EXISTS`` omits ``ONLY`` so PostgreSQL propagates restored
-indexes across existing partitions.
+indexes concurrently outside a transaction, dropping any ``INVALID`` index
+among the twelve concurrently before recreating it while keeping valid indexes
+intact. On the partitioned ``notification_deliveries`` and ``notifications``
+tables, ``CREATE INDEX IF NOT EXISTS`` omits ``ONLY`` so PostgreSQL propagates
+restored indexes across existing partitions.
 """
 
 from __future__ import annotations
+
+import sqlalchemy as sa
 
 from alembic import op
 
@@ -43,6 +46,69 @@ revision: str = "202612290004"
 down_revision: str = "202612290003"
 branch_labels = None
 depends_on = None
+
+_CONCURRENT_INDEXES: tuple[tuple[str, str], ...] = (
+    (
+        "ix_chat_participants_chat_id_user_id",
+        "public.chat_participants USING btree (chat_id, user_id)",
+    ),
+    (
+        "ix_user_push_topics_user_id",
+        "public.user_push_topics USING btree (user_id)",
+    ),
+    (
+        "ix_dead_letter_jobs_status",
+        "public.dead_letter_jobs USING btree (status)",
+    ),
+    (
+        "ix_event_attendance_event_id",
+        "public.event_attendance USING btree (event_id)",
+    ),
+    (
+        "ix_event_attendance_user_id",
+        "public.event_attendance USING btree (user_id)",
+    ),
+    (
+        "ix_events_starts_at",
+        "public.events USING btree (starts_at)",
+    ),
+    (
+        "ix_grades_student_id",
+        "public.grades USING btree (student_id)",
+    ),
+    (
+        "ix_news_likes_news_id",
+        "public.news_likes USING btree (news_id)",
+    ),
+    (
+        "ix_news_likes_user_id",
+        "public.news_likes USING btree (user_id)",
+    ),
+    (
+        "ix_schedule_group_id",
+        "public.schedule USING btree (group_id)",
+    ),
+    (
+        "ix_news_comments_news_id",
+        "public.news_comments USING btree (news_id)",
+    ),
+    (
+        "ix_news_comments_news_created",
+        "public.news_comments USING btree (news_id, created_at)",
+    ),
+)
+
+_INVALID_CONCURRENT_INDEXES_SQL = (
+    "SELECT c.relname "
+    "FROM pg_catalog.pg_index AS i "
+    "JOIN pg_catalog.pg_class AS c ON c.oid = i.indexrelid "
+    "JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace "
+    "WHERE n.nspname = 'public' "
+    "AND NOT i.indisvalid "
+    "AND c.relname IN ("
+    + ", ".join(f"'{name}'" for name, _ in _CONCURRENT_INDEXES)
+    + ")"
+)
 
 _CREATE_USER_STATS_TABLE = """CREATE TABLE IF NOT EXISTS public.user_stats (
     user_id uuid NOT NULL,
@@ -129,33 +195,8 @@ def upgrade() -> None:
         op.execute("SET lock_timeout = '10s'")
         op.execute("SET statement_timeout = '15min'")
         try:
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS "
-                "public.ix_chat_participants_chat_id_user_id"
-            )
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_user_push_topics_user_id"
-            )
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_dead_letter_jobs_status"
-            )
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_event_attendance_event_id"
-            )
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_event_attendance_user_id"
-            )
-            op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.ix_events_starts_at")
-            op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.ix_grades_student_id")
-            op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.ix_news_likes_news_id")
-            op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.ix_news_likes_user_id")
-            op.execute("DROP INDEX CONCURRENTLY IF EXISTS public.ix_schedule_group_id")
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_news_comments_news_id"
-            )
-            op.execute(
-                "DROP INDEX CONCURRENTLY IF EXISTS public.ix_news_comments_news_created"
-            )
+            for name, _ in _CONCURRENT_INDEXES:
+                op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")
@@ -230,55 +271,18 @@ def downgrade() -> None:
         op.execute("SET lock_timeout = '10s'")
         op.execute("SET statement_timeout = '15min'")
         try:
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS "
-                "ix_chat_participants_chat_id_user_id "
-                "ON public.chat_participants USING btree (chat_id, user_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_user_push_topics_user_id "
-                "ON public.user_push_topics USING btree (user_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_dead_letter_jobs_status "
-                "ON public.dead_letter_jobs USING btree (status)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_event_attendance_event_id "
-                "ON public.event_attendance USING btree (event_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_event_attendance_user_id "
-                "ON public.event_attendance USING btree (user_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_events_starts_at "
-                "ON public.events USING btree (starts_at)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_grades_student_id "
-                "ON public.grades USING btree (student_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_news_likes_news_id "
-                "ON public.news_likes USING btree (news_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_news_likes_user_id "
-                "ON public.news_likes USING btree (user_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_schedule_group_id "
-                "ON public.schedule USING btree (group_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_news_comments_news_id "
-                "ON public.news_comments USING btree (news_id)"
-            )
-            op.execute(
-                "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_news_comments_news_created "
-                "ON public.news_comments USING btree (news_id, created_at)"
-            )
+            invalid_indexes = {
+                str(row[0])
+                for row in op.get_bind()
+                .execute(sa.text(_INVALID_CONCURRENT_INDEXES_SQL))
+                .fetchall()
+            }
+            for name, target in _CONCURRENT_INDEXES:
+                if name in invalid_indexes:
+                    op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
+                op.execute(
+                    f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}"
+                )
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")

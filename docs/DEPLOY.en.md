@@ -735,9 +735,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   `ix_notification_deliveries_delivered_at`,
   `ix_notification_deliveries_notification_id`,
   `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`),
-  then rebuilds the twelve dropped indexes concurrently. If that rebuild is
-  interrupted, drop the index PostgreSQL marked `INVALID` before you run the
-  downgrade again: `IF NOT EXISTS` would keep it.
+  then rebuilds the twelve dropped indexes concurrently.
 - Revision `202612290005` adds an index on
   `notification_deliveries.notification_created_at`. Each partition gets its own
   index concurrently (reads and writes continue; lock waits fail after 10
@@ -749,6 +747,14 @@ reconciliation proof, and an explicit rollout applies the new values.
   refuses those reports and still counts them against ws-hub's chat rate limit,
   so room joins can be refused until the backend is updated. When you go back,
   put the old ws-hub back before the old backend.
+- Before stopping the old `outbox-worker` to switch versions, stop the old API
+  first and wait until the outbox is empty: `outbox_pending_events_total` reads
+  `0`, or `SELECT count(*) FROM stored_events WHERE processed_at IS NULL;`
+  returns `0`. If an older `chat.participant_cache_invalidation` event is still
+  unprocessed when the new `outbox-worker` starts, it fails closed into
+  `failed_outbox_events` (`GET /api/v1/admin/dlq/outbox`); that removed event
+  type is no longer needed and its dead-letter entry may be deleted directly
+  from `failed_outbox_events`.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 

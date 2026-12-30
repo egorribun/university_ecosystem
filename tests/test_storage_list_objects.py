@@ -146,3 +146,89 @@ async def test_filesystem_returns_nothing_for_a_missing_prefix(tmp_path: Path) -
 async def test_filesystem_rejects_an_unsafe_prefix(tmp_path: Path, prefix: str) -> None:
     with pytest.raises(ValueError, match="prefix"):
         await StaticFSStorage(tmp_path).list_objects(prefix, limit=1)
+
+
+@pytest.mark.asyncio
+async def test_s3_forwards_start_after_on_first_page_only() -> None:
+    client = _FakeS3(
+        [
+            {
+                "IsTruncated": True,
+                "NextContinuationToken": "page-2",
+                "Contents": [
+                    {"Key": "tmp/event_images/b.jpg", "LastModified": STAMP},
+                ],
+            },
+            {
+                "IsTruncated": False,
+                "Contents": [
+                    {"Key": "tmp/event_images/c.jpg", "LastModified": STAMP},
+                ],
+            },
+        ]
+    )
+
+    listed = await _storage(client).list_objects(
+        "tmp/event_images/", limit=10, start_after="tmp/event_images/a.jpg"
+    )
+
+    assert listed == [
+        StoredObject("tmp/event_images/b.jpg", STAMP),
+        StoredObject("tmp/event_images/c.jpg", STAMP),
+    ]
+    assert client.calls == [
+        {
+            "Bucket": "uploads",
+            "Prefix": "tmp/event_images/",
+            "MaxKeys": 10,
+            "StartAfter": "tmp/event_images/a.jpg",
+        },
+        {
+            "Bucket": "uploads",
+            "Prefix": "tmp/event_images/",
+            "MaxKeys": 10,
+            "ContinuationToken": "page-2",
+        },
+    ]
+
+
+@pytest.mark.asyncio
+async def test_filesystem_lists_sorted_names_after_start_after(tmp_path: Path) -> None:
+    directory = tmp_path / "tmp" / "event_images"
+    directory.mkdir(parents=True)
+    for name in ("e.jpg", "a.jpg", "d.jpg", "b.jpg", "c.jpg"):
+        (directory / name).write_bytes(b"img")
+    storage = StaticFSStorage(tmp_path)
+
+    pages: list[list[str]] = []
+    start_after: str | None = None
+    for _ in range(4):
+        page = await storage.list_objects(
+            "tmp/event_images/", limit=2, start_after=start_after
+        )
+        pages.append([item.key for item in page])
+        if page:
+            start_after = page[-1].key
+
+    assert pages == [
+        ["tmp/event_images/a.jpg", "tmp/event_images/b.jpg"],
+        ["tmp/event_images/c.jpg", "tmp/event_images/d.jpg"],
+        ["tmp/event_images/e.jpg"],
+        [],
+    ]
+    assert await storage.list_objects("tmp/event_images/", limit=0) == []
+
+
+@pytest.mark.asyncio
+async def test_s3_and_filesystem_reject_control_chars_in_start_after(
+    tmp_path: Path,
+) -> None:
+    bad_cursor = "tmp/event_images/a\nb.jpg"
+    with pytest.raises(ValueError, match="start_after"):
+        await _storage(_FakeS3([])).list_objects(
+            "tmp/event_images/", limit=1, start_after=bad_cursor
+        )
+    with pytest.raises(ValueError, match="start_after"):
+        await StaticFSStorage(tmp_path).list_objects(
+            "tmp/event_images/", limit=1, start_after=bad_cursor
+        )

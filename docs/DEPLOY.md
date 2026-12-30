@@ -745,9 +745,7 @@ Workflow проверяет эти права до мутаций и прину�
   чтобы все партиции получили `ix_notification_deliveries_delivered_at`,
   `ix_notification_deliveries_notification_id`,
   `ix_notification_deliveries_notif_channel` и `ix_notifications_user_id`), а
-  затем заново строит двенадцать удалённых индексов concurrently. Если это
-  построение прервалось, перед повторным downgrade удалите индекс, который
-  PostgreSQL пометил как `INVALID`: `IF NOT EXISTS` оставил бы его.
+  затем заново строит двенадцать удалённых индексов concurrently.
 - Ревизия `202612290005` добавляет индекс по
   `notification_deliveries.notification_created_at`. Каждая партиция получает
   свой индекс concurrently (чтение и запись продолжаются; ожидание блокировки
@@ -759,6 +757,15 @@ Workflow проверяет эти права до мутаций и прину�
   эти сообщения и всё равно засчитывает их в лимит чата для ws-hub, поэтому до
   обновления backend вход в комнаты может отклоняться. При откате сначала
   верните прежний ws-hub и только потом прежний backend.
+- Перед остановкой прежнего `outbox-worker` для смены версии сначала остановите
+  прежний API и дождитесь опустошения outbox: метрика
+  `outbox_pending_events_total` равна `0`, либо запрос
+  `SELECT count(*) FROM stored_events WHERE processed_at IS NULL;` возвращает
+  `0`. Если к запуску нового `outbox-worker` в очереди осталась необработанная
+  запись `chat.participant_cache_invalidation`, он отклонит её и перенесёт в
+  `failed_outbox_events` (`GET /api/v1/admin/dlq/outbox`); этот удалённый тип
+  события больше не нужен, и такую запись можно удалить напрямую из
+  `failed_outbox_events`.
 - Запускайте Alembic в выделенном окружении мигратора, а не с runtime-логином
   приложения:
 

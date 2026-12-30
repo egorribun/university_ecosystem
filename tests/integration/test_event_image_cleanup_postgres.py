@@ -65,8 +65,15 @@ class _Uploads:
         self.objects = [StoredObject(EVENT_IMAGE_PREFIX + name, old) for name in names]
         self.deleted: list[str] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-        return self.objects
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        if limit <= 0:
+            return []
+        items = self.objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url.removeprefix(EVENT_IMAGE_PREFIX))

@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 
@@ -20,7 +21,7 @@ from app.models import User
 from app.models.chat import Chat, Message, chat_participants
 from app.models.domain_events import StoredEvent
 from app.models.enums import UserRole
-from app.repositories.chat_repository import ChatRepository
+from app.repositories.chat_repository import ChatRepository, ErasedParticipantError
 from app.repositories.unit_of_work import uow_from_session
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
@@ -776,3 +777,168 @@ async def test_create_chat_locks_users_and_checks_live_erasure(
     await db_session.flush()
     actor_erased_row = await db_session.get(Chat, actor_erased_dm.id)
     assert actor_erased_row is not None and actor_erased_row.dm_key is None
+
+
+@pytest.mark.asyncio
+async def test_create_chat_refuses_new_dm_when_peer_is_erased_before_row_lock(
+    db_session, user_factory
+) -> None:
+    alice = await user_factory(email=f"dm-alice-race-{uuid.uuid4().hex}@example.com")
+    bob = await user_factory(email=f"dm-bob-race-{uuid.uuid4().hex}@example.com")
+    already_erased = await user_factory(
+        email=f"dm-erased-expected-{uuid.uuid4().hex}@example.com",
+        is_active=False,
+        hashed_password=ANONYMIZED_USER_CREDENTIAL,
+    )
+    alice_id, bob_id, already_erased_id = alice.id, bob.id, already_erased.id
+    await db_session.commit()
+    db_session.expunge_all()
+
+    alice_reloaded = await db_session.get(User, alice_id)
+    assert alice_reloaded is not None
+
+    expected_cache, _expected_client, _expected_lock = _fake_cache()
+    expected_service = ChatCreationService(
+        uow_from_session(db_session), db_session, expected_cache
+    )
+    with pytest.raises(HTTPException) as expected_exc:
+        await expected_service.create_chat(alice_reloaded, already_erased_id, "en")
+    assert expected_exc.value.status_code == 404
+
+    cache, _client, lock = _fake_cache()
+    uow = uow_from_session(db_session)
+    service = ChatCreationService(uow, db_session, cache)
+    real_find = uow.chats.find_existing_dm
+    find_calls = 0
+
+    async def _erase_bob_after_first_lookup(user1_id: uuid.UUID, user2_id: uuid.UUID):
+        nonlocal find_calls
+        find_calls += 1
+        found = await real_find(user1_id, user2_id)
+        if find_calls == 1:
+            await db_session.execute(
+                update(User)
+                .where(User.id == bob_id)
+                .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+                .execution_options(synchronize_session=False)
+            )
+            await db_session.commit()
+            await db_session.refresh(alice_reloaded)
+        return found
+
+    with (
+        patch.object(uow.chats, "find_existing_dm", new=_erase_bob_after_first_lookup),
+        patch(
+            "app.services.chat.creation_service.build_presence_map",
+            new=AsyncMock(return_value={}),
+        ),
+        pytest.raises(HTTPException) as race_exc,
+    ):
+        await service.create_chat(alice_reloaded, bob_id, "en")
+
+    assert race_exc.value.status_code == expected_exc.value.status_code
+    assert race_exc.value.detail == expected_exc.value.detail
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0
+    assert lock.release.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_create_chat_reopens_existing_dm_when_peer_is_erased_before_row_lock(
+    db_session, user_factory
+) -> None:
+    alice = await user_factory(email=f"dm-alice-reopen-{uuid.uuid4().hex}@example.com")
+    bob = await user_factory(email=f"dm-bob-reopen-{uuid.uuid4().hex}@example.com")
+    alice_id, bob_id = alice.id, bob.id
+    await db_session.commit()
+    db_session.expunge_all()
+
+    alice_reloaded = await db_session.get(User, alice_id)
+    assert alice_reloaded is not None
+
+    cache, _client, lock = _fake_cache()
+    uow = uow_from_session(db_session)
+    service = ChatCreationService(uow, db_session, cache)
+    real_find = uow.chats.find_existing_dm
+    find_calls = 0
+    existing_chat_id: uuid.UUID | None = None
+
+    async def _create_dm_and_erase_bob(user1_id: uuid.UUID, user2_id: uuid.UUID):
+        nonlocal find_calls, existing_chat_id
+        find_calls += 1
+        if find_calls == 1:
+            assert await real_find(user1_id, user2_id) is None
+            bob_reloaded = await db_session.get(User, bob_id)
+            assert bob_reloaded is not None
+            existing = Chat(dm_key=None)
+            existing.participants.append(alice_reloaded)
+            existing.participants.append(bob_reloaded)
+            db_session.add(existing)
+            await db_session.flush()
+            existing_chat_id = existing.id
+            await db_session.execute(
+                update(User)
+                .where(User.id == bob_id)
+                .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+                .execution_options(synchronize_session=False)
+            )
+            await db_session.commit()
+            await db_session.refresh(alice_reloaded)
+            return None
+        return await real_find(user1_id, user2_id)
+
+    with (
+        patch.object(uow.chats, "find_existing_dm", new=_create_dm_and_erase_bob),
+        patch(
+            "app.services.chat.creation_service.build_presence_map",
+            new=AsyncMock(return_value={}),
+        ),
+    ):
+        result = await service.create_chat(alice_reloaded, bob_id, "en")
+
+    assert existing_chat_id is not None
+    assert result.id == existing_chat_id
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 1
+    assert lock.release.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_create_chat_reject_erased_user_id_only_guards_specified_user(
+    db_session, user_factory
+) -> None:
+    erased_actor = await user_factory(
+        email=f"dm-guard-erased-{uuid.uuid4().hex}@example.com",
+        is_active=False,
+        hashed_password=ANONYMIZED_USER_CREDENTIAL,
+    )
+    fresh_peer = await user_factory(
+        email=f"dm-guard-fresh-{uuid.uuid4().hex}@example.com"
+    )
+    erased_actor_id, fresh_peer_id = erased_actor.id, fresh_peer.id
+    await db_session.commit()
+    db_session.expunge_all()
+
+    erased_reloaded = await db_session.get(User, erased_actor_id)
+    fresh_reloaded = await db_session.get(User, fresh_peer_id)
+    assert erased_reloaded is not None and fresh_reloaded is not None
+
+    repo = ChatRepository(db_session)
+    with pytest.raises(ErasedParticipantError):
+        await repo.create_chat(
+            [fresh_reloaded, erased_reloaded],
+            reject_erased_user_id=erased_actor_id,
+        )
+    await db_session.rollback()
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0
+
+    erased_reloaded = await db_session.get(User, erased_actor_id)
+    fresh_reloaded = await db_session.get(User, fresh_peer_id)
+    assert erased_reloaded is not None and fresh_reloaded is not None
+
+    created = await repo.create_chat(
+        [erased_reloaded, fresh_reloaded],
+        reject_erased_user_id=fresh_peer_id,
+    )
+    await db_session.flush()
+    created_row = await db_session.get(Chat, created.id)
+    assert created_row is not None and created_row.dm_key is None
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 1

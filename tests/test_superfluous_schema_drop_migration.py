@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import importlib.util
-from contextlib import nullcontext
+from collections.abc import Iterator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
 
@@ -151,6 +152,68 @@ def _find_index(statements: list[str], predicate: object) -> int:
     return matches[0]
 
 
+def _normalize_sql(statement: object) -> str:
+    return " ".join(str(statement).split())
+
+
+class _FakeResult:
+    def __init__(self, rows: list[tuple[str]]) -> None:
+        self._rows = rows
+
+    def fetchall(self) -> list[tuple[str]]:
+        return self._rows
+
+
+class _FakeBind:
+    def __init__(self, fake_op: _FakeOp) -> None:
+        self._fake_op = fake_op
+
+    def execute(
+        self, statement: object, *args: object, **kwargs: object
+    ) -> _FakeResult:
+        sql = _normalize_sql(statement)
+        self._fake_op.events.append(("bind_execute", sql))
+        return _FakeResult(list(self._fake_op.invalid_rows))
+
+
+class _FakeContext:
+    def __init__(self, fake_op: _FakeOp) -> None:
+        self._fake_op = fake_op
+
+    @contextmanager
+    def autocommit_block(self) -> Iterator[None]:
+        self._fake_op.events.append(("autocommit_enter", ""))
+        try:
+            yield
+        finally:
+            self._fake_op.events.append(("autocommit_exit", ""))
+
+
+class _FakeOp:
+    def __init__(
+        self,
+        invalid_rows: list[tuple[str]] | None = None,
+        fail_on: str | None = None,
+    ) -> None:
+        self.invalid_rows: list[tuple[str]] = invalid_rows or []
+        self.fail_on = fail_on
+        self.events: list[tuple[str, str]] = []
+        self._bind = _FakeBind(self)
+        self._context = _FakeContext(self)
+
+    def execute(self, statement: object, *args: object, **kwargs: object) -> None:
+        sql = _normalize_sql(statement)
+        self.events.append(("execute", sql))
+        if self.fail_on is not None and self.fail_on in sql:
+            raise RuntimeError("boom")
+
+    def get_bind(self) -> _FakeBind:
+        return self._bind
+
+    def get_context(self) -> _FakeContext:
+        return self._context
+
+
 def test_revision_metadata() -> None:
     migration = _migration()
 
@@ -220,13 +283,23 @@ def test_upgrade_resets_session_timeouts_if_autocommit_step_fails(
     ]
 
 
-def test_downgrade_restores_table_columns_fks_then_indexes_concurrently() -> None:
-    statements = _statements(_migration().downgrade)
+def test_downgrade_restores_table_columns_fks_then_indexes_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    migration = _migration()
+    fake_op = _FakeOp(invalid_rows=[])
+    monkeypatch.setattr(migration, "op", fake_op)
 
-    assert statements.count("COMMIT") == statements.count("BEGIN") == 1
-    commit_idx = statements.index("COMMIT")
-    phase1 = statements[:commit_idx]
-    phase2 = statements[commit_idx:]
+    migration.downgrade()
+
+    assert fake_op.events.count(("autocommit_enter", "")) == 1
+    assert fake_op.events.count(("autocommit_exit", "")) == 1
+    enter_idx = fake_op.events.index(("autocommit_enter", ""))
+    exit_idx = fake_op.events.index(("autocommit_exit", ""))
+    assert enter_idx < exit_idx == len(fake_op.events) - 1
+    assert all(kind == "execute" for kind, _ in fake_op.events[:enter_idx])
+    phase1 = [sql for _, sql in fake_op.events[:enter_idx]]
+    autocommit_events = fake_op.events[enter_idx + 1 : exit_idx]
 
     assert phase1[:2] == [
         "SET LOCAL lock_timeout = '10s'",
@@ -302,48 +375,117 @@ def test_downgrade_restores_table_columns_fks_then_indexes_concurrently() -> Non
         < index_indices["ix_notification_deliveries_delivered_at"]
     )
 
-    assert phase2 == [
-        "COMMIT",
-        "SET lock_timeout = '10s'",
-        "SET statement_timeout = '15min'",
+    assert autocommit_events[:2] == [
+        ("execute", "SET lock_timeout = '10s'"),
+        ("execute", "SET statement_timeout = '15min'"),
+    ]
+    query_kind, query_sql = autocommit_events[2]
+    assert query_kind == "bind_execute"
+    assert "pg_catalog.pg_index" in query_sql
+    assert "NOT i.indisvalid" in query_sql
+    assert "public" in query_sql
+    for name, _, _ in DROPPED_INDEXES:
+        assert name in query_sql
+    assert not any("DROP INDEX CONCURRENTLY" in sql for _, sql in autocommit_events)
+    assert autocommit_events[3:] == [
         *(
-            f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
-            f"ON public.{table} USING btree ({cols})"
+            (
+                "execute",
+                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
+                f"ON public.{table} USING btree ({cols})",
+            )
             for name, table, cols in DROPPED_INDEXES
         ),
-        "SET lock_timeout = DEFAULT",
-        "SET statement_timeout = DEFAULT",
-        "BEGIN",
+        ("execute", "SET lock_timeout = DEFAULT"),
+        ("execute", "SET statement_timeout = DEFAULT"),
     ]
 
 
+@pytest.mark.parametrize(
+    ("invalid_rows", "fail_on", "expected_prefix"),
+    [
+        (
+            [("ix_events_starts_at",)],
+            "DROP INDEX CONCURRENTLY",
+            "DROP INDEX CONCURRENTLY IF EXISTS ",
+        ),
+        (
+            [],
+            "CREATE INDEX CONCURRENTLY",
+            "CREATE INDEX CONCURRENTLY IF NOT EXISTS ",
+        ),
+    ],
+)
 def test_downgrade_resets_session_timeouts_if_autocommit_step_fails(
     monkeypatch: pytest.MonkeyPatch,
+    invalid_rows: list[tuple[str]],
+    fail_on: str,
+    expected_prefix: str,
 ) -> None:
     migration = _migration()
-    executed: list[str] = []
-
-    def _execute(statement: object) -> None:
-        normalized = " ".join(str(statement).split())
-        executed.append(normalized)
-        if "CREATE INDEX CONCURRENTLY" in normalized:
-            raise RuntimeError("boom")
-
-    monkeypatch.setattr(migration.op, "execute", _execute)
-    monkeypatch.setattr(
-        migration.op,
-        "get_context",
-        lambda: SimpleNamespace(autocommit_block=nullcontext),
-    )
+    fake_op = _FakeOp(invalid_rows=invalid_rows, fail_on=fail_on)
+    monkeypatch.setattr(migration, "op", fake_op)
 
     with pytest.raises(RuntimeError, match="boom"):
         migration.downgrade()
 
-    assert executed[-3].startswith("CREATE INDEX CONCURRENTLY IF NOT EXISTS ")
+    executed = [sql for kind, sql in fake_op.events if kind == "execute"]
+    assert executed[-3].startswith(expected_prefix)
     assert executed[-2:] == [
         "SET lock_timeout = DEFAULT",
         "SET statement_timeout = DEFAULT",
     ]
+    assert fake_op.events[-1] == ("autocommit_exit", "")
+
+
+def test_downgrade_drops_only_invalid_concurrent_indexes_before_rebuild(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    migration = _migration()
+    invalid_names = ("ix_events_starts_at", "ix_grades_student_id")
+    fake_op = _FakeOp(invalid_rows=[(name,) for name in invalid_names])
+    monkeypatch.setattr(migration, "op", fake_op)
+
+    migration.downgrade()
+
+    enter_idx = fake_op.events.index(("autocommit_enter", ""))
+    exit_idx = fake_op.events.index(("autocommit_exit", ""))
+    assert enter_idx < exit_idx
+    autocommit_events = fake_op.events[enter_idx + 1 : exit_idx]
+
+    assert autocommit_events[:2] == [
+        ("execute", "SET lock_timeout = '10s'"),
+        ("execute", "SET statement_timeout = '15min'"),
+    ]
+    assert autocommit_events[-2:] == [
+        ("execute", "SET lock_timeout = DEFAULT"),
+        ("execute", "SET statement_timeout = DEFAULT"),
+    ]
+
+    query_kind, query_sql = autocommit_events[2]
+    assert query_kind == "bind_execute"
+    assert "pg_catalog.pg_index" in query_sql
+    assert "indisvalid" in query_sql
+    assert "public" in query_sql
+    for name, _, _ in DROPPED_INDEXES:
+        assert name in query_sql
+
+    ddl_events = autocommit_events[3:-2]
+    invalid_set = set(invalid_names)
+    expected_ddl: list[tuple[str, str]] = []
+    for name, table, cols in DROPPED_INDEXES:
+        if name in invalid_set:
+            expected_ddl.append(
+                ("execute", f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
+            )
+        expected_ddl.append(
+            (
+                "execute",
+                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
+                f"ON public.{table} USING btree ({cols})",
+            )
+        )
+    assert ddl_events == expected_ddl
 
 
 @pytest.mark.parametrize("dialect_name", ["postgresql", "sqlite"])

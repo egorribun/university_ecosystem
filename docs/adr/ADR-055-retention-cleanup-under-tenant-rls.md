@@ -48,6 +48,10 @@ the session already has complete visibility. The database update or deletion of 
 event still completes. The daily cleanup of `tmp/event_images/` applies the same
 rule and also refuses to delete while no event is visible. Details and operator guidance:
 [event image retention runbook](../runbooks/event-image-retention.md).
+As an exception (2026-12-30), `cleanup_abandoned_event_drafts` deletes the
+images of drafts that were never published under tenant row-level security
+without seeing `public.messages` or other tenants, because the picture of an
+unpublished draft belongs to that draft alone.
 
 ## Consequences
 
