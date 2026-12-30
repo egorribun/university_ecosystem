@@ -957,10 +957,17 @@ async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
 async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_commits(
     db_session, monkeypatch
 ):
-    """Poison-pill MFA DLQ RuntimeError is handled cleanly without aborting commit."""
+    """Mark malformed terminal MFA event failed without a DLQ row or pending retry.
+
+    Verifies the failed event is committed without creating a DLQ row or leaving
+    retry pending.
+    """
     import contextlib
 
+    from sqlalchemy import select
+
     from app.models.domain_events import StoredEvent
+    from app.models.failed_outbox_events import FailedOutboxEvent
 
     @contextlib.asynccontextmanager
     async def shared_session():
@@ -984,11 +991,24 @@ async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_comm
         worker, "_dispatch_event", AsyncMock(side_effect=ValueError("delivery failed"))
     )
 
-    assert await worker.process_batch() == 0
+    assert await worker.process_batch() == 1
     await db_session.refresh(se)
     assert se.error_count == 1
-    assert se.processed_at is None
-    assert _OUTBOX_BATCH_RETRY_PENDING.get() is True
+    assert se.status == "failed"
+    assert se.processed_at is not None
+    assert _OUTBOX_BATCH_RETRY_PENDING.get() is False
+    dlq_rows = (
+        (
+            await db_session.execute(
+                select(FailedOutboxEvent).where(
+                    FailedOutboxEvent.original_event_id == se.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert dlq_rows == []
 
 
 @pytest.mark.asyncio
