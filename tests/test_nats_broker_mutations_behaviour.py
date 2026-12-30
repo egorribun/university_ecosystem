@@ -80,3 +80,35 @@ async def test_quarantine_auth_payload_returns_false_and_logs_on_sqlalchemy_erro
             "log_level": "error",
         }
     ]
+
+
+async def test_dead_letter_does_not_log_dropped_when_quarantine_fails() -> None:
+    from app.workers.dead_letter_queue import DeadLetterPlaintextLinkError
+
+    task = _auth_task()
+    failure = SQLAlchemyError("db lost")
+    queue = MagicMock(
+        add_failed_job=AsyncMock(side_effect=DeadLetterPlaintextLinkError()),
+        quarantine_auth_payload=AsyncMock(side_effect=failure),
+    )
+    _session, patches = _queue_session(queue)
+    broker = NatsTaskBroker()
+
+    with (
+        patches[0],
+        patches[1],
+        captured_log_events(nats_broker_module, "_logger") as events,
+    ):
+        assert await broker._dead_letter(task, "boom", 5) is False
+
+    assert events == [
+        {
+            "event": "nats_auth_payload_quarantine_failed: task=%s id=%s err=%s",
+            "positional_args": (task.name, "task-9", failure),
+            "log_level": "error",
+        },
+        {
+            "event": "nats_auth_email_payload_protection_failed",
+            "log_level": "warning",
+        },
+    ]
