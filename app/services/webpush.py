@@ -816,8 +816,9 @@ def _webpush_replacement_header(
         material = json.dumps([topic, str(recipient), "announcement", announcement])
     else:
         return _webpush_topic_header(topic)
-    # The symmetric secret_key, which every worker has. settings.SECRET_KEY
-    # is the JWT signing key, whose file only the API process mounts.
+    # The symmetric secret_key, which every worker has.
+    # settings.jwt_signing_active_secret is the JWT signing key, whose file only
+    # the API process mounts.
     key = hmac.digest(settings.secret_key.encode(), _TOPIC_KEY_PURPOSE, "sha256")
     digest = hmac.digest(key, material.encode(), "sha256")
     return "_" + urlsafe_b64encode(digest).decode("ascii")[:31]

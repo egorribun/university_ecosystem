@@ -27,7 +27,6 @@ function createSession(overrides: Partial<ActiveSessionOut> = {}): ActiveSession
 
 function createProps() {
   return {
-    setSnackbar: vi.fn(),
     sessions: [] as ActiveSessionOut[],
     sortedSessions: [] as ActiveSessionOut[],
     sessionsFetching: false,

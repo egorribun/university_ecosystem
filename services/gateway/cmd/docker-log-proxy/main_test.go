@@ -463,7 +463,7 @@ func TestRunServeAndMainLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = closed.Close()
-	if err := serve(context.Background(), closed, http.NotFoundHandler()); err == nil {
+	if err := serveWithShutdownTimeout(context.Background(), closed, http.NotFoundHandler(), shutdownTimeout); err == nil {
 		t.Fatal("closed listener returned no error")
 	}
 	if _, err := dialDockerSocket(cancelledContext(t), "tcp", "ignored"); err == nil {

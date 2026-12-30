@@ -652,8 +652,6 @@ func (r *integrationRecordingAuthClient) CanJoinRoom(ctx context.Context, userID
 	return true
 }
 
-func (r *integrationRecordingAuthClient) StartEviction(ctx context.Context) {}
-
 func (r *integrationRecordingAuthClient) calls() [][2]string {
 	r.mu.Lock()
 	defer r.mu.Unlock()

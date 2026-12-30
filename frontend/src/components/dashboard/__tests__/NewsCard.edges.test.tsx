@@ -14,7 +14,6 @@ const { dashboardNewsMock } = vi.hoisted(() => ({
 
 vi.mock("@/hooks/useDashboardNews", () => ({
   useDashboardNews: dashboardNewsMock,
-  prefetchDashboardNews: vi.fn(),
 }))
 
 vi.mock("@/contexts/LanguageContext", () => ({

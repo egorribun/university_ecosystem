@@ -632,17 +632,6 @@ class EmailOtpService:
             raise MfaOtpRejected()
         return challenge
 
-    async def _user_id_from_token(
-        self, db: AsyncSession, challenge_token: str
-    ) -> uuid.UUID:
-        challenge_id = _parse_challenge_id(challenge_token)
-        user_id = await db.scalar(
-            select(MfaChallenge.user_id).where(MfaChallenge.id == challenge_id)
-        )
-        if user_id is None:
-            raise MfaOtpRejected()
-        return user_id
-
     async def verify_opaque(
         self,
         db: AsyncSession,

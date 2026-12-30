@@ -18,7 +18,7 @@ func TestStoreRSAKeysEmptySnapshotDoesNotConfigureMiddleware(t *testing.T) {
 	middleware := &JWTMiddleware{}
 	middleware.storeRSAKeys(rsaKeySet{})
 
-	require.Nil(t, middleware.rsaKeys.Load())
+	require.Nil(t, middleware.jwksSnapshot.Load())
 	require.Nil(t, middleware.rsaPublicKey.Load())
 }
 

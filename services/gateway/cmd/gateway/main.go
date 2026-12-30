@@ -186,10 +186,6 @@ func callSetTrustedProxies(router *gin.Engine, proxies []string) error {
 	return fn(router, proxies)
 }
 
-func configureTrustedProxies(router *gin.Engine, cfg *config.Config) error {
-	return callSetTrustedProxies(router, cfg.TrustedProxies)
-}
-
 func callRegisterPrometheusCollector(collector prometheus.Collector) error {
 	hooksMu.RLock()
 	fn := registerPrometheusCollectorFunc
@@ -689,7 +685,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// Trust forwarded client IPs only from operator-configured proxy addresses.
 	// An empty list disables X-Forwarded-For/X-Real-IP trust; broad private
 	// ranges would let sibling containers forge client identities directly.
-	if err := configureTrustedProxies(router, cfg); err != nil {
+	if err := callSetTrustedProxies(router, cfg.TrustedProxies); err != nil {
 		logger.ErrorContext(ctx, "Failed to set trusted proxies", "err", err)
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}

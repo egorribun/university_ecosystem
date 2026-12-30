@@ -187,7 +187,7 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        device: DeviceClaim | None = None,
+        device: DeviceClaim,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
@@ -232,7 +232,7 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        device: DeviceClaim | None = None,
+        device: DeviceClaim,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(

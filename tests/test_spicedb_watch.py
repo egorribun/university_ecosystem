@@ -369,12 +369,12 @@ def test_the_inheriting_types_follow_the_schema():
         (
             ("semester", "current"),
             ("user", "u1"),
-            {("u1", "event", "e1"), ("u1", "group", "g1")},
+            {("u1", "event", "e1")},
         ),
         (
-            ("course", "c1"),
-            ("campus", "x"),
-            {("u1", "group", "g1"), ("u2", "group", "g1")},
+            ("event", "e1"),
+            ("semester", "current"),
+            {("u1", "event", "e1"), ("u2", "event", "e1")},
         ),
     ],
     ids=["a-parent-grant-of-one-user", "a-structural-edge"],
@@ -385,10 +385,8 @@ async def test_a_change_on_a_parent_drops_what_is_inherited_from_it(
     cached = [
         (user, kind, ident)
         for user in ("u1", "u2")
-        for kind, ident in (("event", "e1"), ("group", "g1"), ("tenant", "t1"))
+        for kind, ident in (("event", "e1"), ("group", "g1"), ("semester", "s1"))
     ]
-    if resource[0] == "course":
-        cached = [key for key in cached if key[1] != "event"]
     cache = {(*key, "view", "", ""): (True, time.monotonic()) for key in cached}
     update = MagicMock()
     update.operation = 2  # OPERATION_TOUCH: no disconnect event

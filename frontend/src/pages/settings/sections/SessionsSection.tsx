@@ -12,10 +12,9 @@ import {
   SessionItem,
 } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
 import type { ActiveSessionOut } from "@/api/generated"
 
-interface SessionsSectionProps extends SettingsSectionProps {
+interface SessionsSectionProps {
   sessions: ActiveSessionOut[]
   sortedSessions: ActiveSessionOut[]
   sessionsFetching: boolean

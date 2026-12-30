@@ -87,7 +87,7 @@ describe("SettingsSessions edge cases", () => {
     render(
       <I18nextProvider i18n={lazyI18n}>
         <Suspense fallback={<span>Loading translations</span>}>
-          <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />
+          <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />
         </Suspense>
       </I18nextProvider>
     )
@@ -107,7 +107,7 @@ describe("SettingsSessions edge cases", () => {
     const view = () => (
       <I18nextProvider i18n={lazyI18n}>
         <Suspense fallback={<span>Loading translations</span>}>
-          <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />
+          <SettingsSessions setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />
         </Suspense>
       </I18nextProvider>
     )

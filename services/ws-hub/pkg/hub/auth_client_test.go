@@ -230,13 +230,6 @@ func TestInternalAPIAuthClient_CanJoinRoom_RejectsInvalidIDs(t *testing.T) {
 	assert.False(t, client.CanJoinRoom(context.Background(), validUser, "not-a-uuid"))
 }
 
-func TestInternalAPIAuthClient_StartEviction(t *testing.T) {
-	client := mustNewTestAuthClient(t, "http://localhost", "", nil)
-	// StartEviction is a documented no-op because the LRU bounds its own memory.
-	// This control asserts only that the compatibility hook remains safe to call.
-	require.NotPanics(t, func() { client.StartEviction(context.Background()) })
-}
-
 func TestInternalAPIAuthClient_DoRequest_NewRequestError(t *testing.T) {
 	client := mustNewTestAuthClient(t, ":%invalid", "", nil) // invalid URL scheme/format
 	userID := "550e8400-e29b-41d4-a716-446655440000"

@@ -20,7 +20,6 @@ import type { SetSnackbar } from "@/pages/settings/types"
 
 export interface UseSessionManagementOptions {
   setSnackbar: SetSnackbar
-  tabActive: boolean
   openStepUpFor?: (action: () => Promise<void>) => void
 }
 
@@ -42,7 +41,6 @@ const isStepUpError = (error: unknown): boolean =>
 
 export function useSessionManagement({
   setSnackbar,
-  tabActive,
   openStepUpFor,
 }: UseSessionManagementOptions): UseSessionManagementReturn {
   const { t, i18n } = useTranslation(["settings"])
@@ -74,7 +72,7 @@ export function useSessionManagement({
     error: sessionsError,
   } = useQuery({
     ...sessionsQueryOptions(userId),
-    enabled: tabActive && Boolean(user),
+    enabled: Boolean(user),
   })
 
   const sessions = useMemo(() => (Array.isArray(sessionsData) ? sessionsData : []), [sessionsData])

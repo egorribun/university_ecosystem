@@ -210,11 +210,13 @@ const loadServiceWorker = async () => {
     async () =>
       ({
         type: "window",
-        postMessage: (_data: unknown, ports: MessagePort[]) =>
+        postMessage: (_data: unknown, ports: MessagePort[]) => {
+          const scope = api.captureSessionFence().scope
           ports[0]!.postMessage({
-            sessionHash: api.getSessionHash(),
-            sessionScope: api.getSessionCacheScope(),
-          }),
+            sessionHash: scope?.split(":", 1)[0] ?? null,
+            sessionScope: scope,
+          })
+        },
       }) as unknown as WindowClient
   )
   return {
@@ -456,7 +458,7 @@ describe("service worker media cache controls", () => {
 
     await expect(sw.handleMediaRequest(mediaUrl)).rejects.toThrow()
     const betaCache = await scope.caches.open(
-      `media-private:${(await import("@/sw/api")).getSessionCacheScope()}`
+      `media-private:${(await import("@/sw/api")).captureSessionFence().scope}`
     )
     await expect(betaCache.match(mediaUrl)).resolves.toBeUndefined()
   })
@@ -511,7 +513,7 @@ describe("service worker media cache controls", () => {
     await expect(first.text()).resolves.toBe("signed-media")
     const publicCache = await scope.caches.open("media-public:v2")
     await expect(publicCache.match(mediaUrl)).resolves.toBeUndefined()
-    const privateScope = (await import("@/sw/api")).getSessionCacheScope()
+    const privateScope = (await import("@/sw/api")).captureSessionFence().scope
     expect(privateScope?.startsWith("gamma:")).toBe(true)
     const privateCache = await scope.caches.open(`media-private:${privateScope}`)
     const cachedPrivate = await privateCache.match(mediaUrl)
@@ -538,7 +540,7 @@ describe("service worker media cache controls", () => {
     })
 
     const cache = await scope.caches.open(
-      `media-private:${(await import("@/sw/api")).getSessionCacheScope()}`
+      `media-private:${(await import("@/sw/api")).captureSessionFence().scope}`
     )
     await cache.put(mediaUrl, new Response("cached-delta-val"))
 

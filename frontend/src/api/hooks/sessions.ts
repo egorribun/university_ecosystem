@@ -9,7 +9,7 @@
  * `?tab=2` (Security tab).
  *
  * The sessions list used to be fetched client-side via inline
- * `useQuery` inside `useSessionManagement` (gated by `tabActive`). Now
+ * `useQuery` inside `useSessionManagement` (enabled while a user is signed in). Now
  * the same factory is consumed by both the loader (SSR pre-fetch on
  * tab=2) and `useSessionManagement` (client-side runtime fetch on
  * security-tab activation), unifying the cache slot.
@@ -41,7 +41,7 @@
  * // Hook (component-side consumer)
  * useQuery({
  *   ...sessionsQueryOptions(user?.id ?? "me"),
- *   enabled: tabActive && Boolean(user),
+ *   enabled: Boolean(user),
  * })
  * ```
  */
@@ -78,7 +78,7 @@ const QUERY_GC_TIME_MS = 5 * 60_000
  *    server-side so the page renders with data already present, not a
  *    skeleton.
  *  - `useSessionManagement` (`pages/settings/hooks/useSessionManagement.ts`)
- *    on the client side when `tabActive` becomes true.
+ *    on the client side while a user is signed in.
  */
 export const sessionsQueryOptions = (userId: string) => ({
   queryKey: sessionsQueryKey(userId),

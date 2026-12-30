@@ -38,7 +38,6 @@ vi.mock("@/hooks/useDashboardStories", () => ({
 
 vi.mock("@/hooks/useDashboardNews", () => ({
   useDashboardNews: () => ({ data: [], isLoading: false }),
-  prefetchDashboardNews: vi.fn(),
 }))
 
 vi.mock("@/hooks/useDashboardEvents", () => ({

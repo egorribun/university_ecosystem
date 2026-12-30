@@ -6,7 +6,6 @@ previously-uncovered line ranges from the fresh coverage run:
 - L90-91         ``_extract_attempt_limit`` int() coercion failure -> None
 - L232           ``_register_failed_attempt`` lock-raise when UPDATE..RETURNING
                  reports ``locked_at`` was just set by this very update
-- L284-292       ``issue_dummy_challenge`` timing-normalization write
 - L314           ``get_challenge`` list-typed challenge_type filter (real DB)
 - L331, 334      ``get_challenge`` naive expires_at / consumed_at normalization
 - L386-387       ``consume_challenge`` revoked-session guard
@@ -53,7 +52,6 @@ from app.auth.mfa.challenge import (
     consume_challenge,
     get_challenge,
     issue_challenge,
-    issue_dummy_challenge,
     purge_expired_challenges,
     validate_challenge_binding,
 )
@@ -202,22 +200,6 @@ async def test_register_failed_attempt_noop_when_row_already_finalized() -> None
         locale="en",
     )
 
-    db.flush.assert_awaited_once()
-
-
-# ---------------------------------------------------------------------------
-# issue_dummy_challenge (L284-292)
-# ---------------------------------------------------------------------------
-
-
-async def test_issue_dummy_challenge_executes_deterministic_delay() -> None:
-    db = AsyncMock()
-
-    await issue_dummy_challenge(db)
-
-    db.execute.assert_awaited_once()
-    executed = db.execute.await_args.args[0]
-    assert "pg_sleep" in str(executed)
     db.flush.assert_awaited_once()
 
 

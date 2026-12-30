@@ -343,12 +343,6 @@ class PasswordResetToken(Base, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    user = relationship("User", lazy="noload")
-
-    @staticmethod
-    def issue_token() -> str:
-        return secrets.token_urlsafe(32)
-
 
 class EmailChangeToken(Base, UUID7PrimaryKeyMixin, UserFK):
     __tablename__ = "email_change_tokens"
@@ -379,15 +373,6 @@ class EmailChangeToken(Base, UUID7PrimaryKeyMixin, UserFK):
     )
 
     user = relationship("User", back_populates="email_change_tokens", lazy="noload")
-
-    @property
-    def is_active(self) -> bool:
-        # expires_at is non-nullable (Mapped[datetime]), so this branch
-        # is unreachable at the type-checker level. The runtime guard is kept as a
-        # belt-and-suspenders safety check for stale data or future schema changes.
-        if self.expires_at is None:
-            return False  # type: ignore[unreachable]
-        return bool(not self.used and self.expires_at > datetime.now(UTC))
 
 
 class TrustedDevice(Base, UUID7PrimaryKeyMixin, UserFK):
@@ -489,8 +474,6 @@ class MfaEmailDelivery(Base, UUID7PrimaryKeyMixin):
     shredded_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-
-    challenge = relationship("MfaChallenge", lazy="noload")
 
     __table_args__ = (
         UniqueConstraint(

@@ -94,7 +94,6 @@ def _get_client_ip(request: Request) -> str:
 def _compute_fingerprint_hash(
     user_agent: str,
     accept_language: str,
-    ip_address: str,
 ) -> str:
     """Compute a hash of the fingerprint components."""
     # Include user_agent as primary identifier
@@ -132,7 +131,6 @@ def extract_fingerprint(request: Request) -> SessionFingerprint:
     fingerprint_hash = _compute_fingerprint_hash(
         user_agent=user_agent,
         accept_language=accept_language,
-        ip_address=ip_address,
     )
 
     return SessionFingerprint(

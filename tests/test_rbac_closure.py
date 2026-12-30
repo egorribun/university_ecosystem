@@ -13,43 +13,6 @@ import app.auth.rbac as rbac
 from app.auth.rbac import PermissionChecker, SpiceDBUnavailableError
 
 
-@pytest.mark.asyncio
-async def test_check_tenant_permission_delegates_with_tenant_scope():
-    checker = PermissionChecker(MagicMock())
-    checker.check_permission = AsyncMock(return_value=True)
-
-    result = await checker.check_tenant_permission("tenant-1", "view", "user-1")
-
-    assert result is True
-    checker.check_permission.assert_awaited_once_with(
-        resource_type="tenant",
-        resource_id="tenant-1",
-        permission="view",
-        user_id="user-1",
-        tenant_id="tenant-1",
-    )
-
-
-@pytest.mark.asyncio
-async def test_check_campus_permission_delegates_with_optional_tenant_scope():
-    checker = PermissionChecker(MagicMock())
-    checker.check_permission = AsyncMock(return_value=False)
-
-    result = await checker.check_campus_permission(
-        "campus-1", "edit", "user-1", tenant_id="tenant-1"
-    )
-
-    assert result is False
-    checker.check_permission.assert_awaited_once_with(
-        resource_type="campus",
-        resource_id="campus-1",
-        permission="edit",
-        user_id="user-1",
-        tenant_id="tenant-1",
-        campus_id="campus-1",
-    )
-
-
 class _AsyncBreaker:
     async def __aenter__(self):
         return self
@@ -59,19 +22,17 @@ class _AsyncBreaker:
 
 
 @pytest.mark.asyncio
-async def test_check_admin_and_campus_proxies_cover_optional_tenant():
+async def test_check_admin_delegates_to_semester_admin_permission():
     checker = PermissionChecker(MagicMock())
     checker.check_permission = AsyncMock(return_value=True)
 
     assert await checker.check_admin("user-1") is True
-    await checker.check_campus_permission("campus-1", "view", "user-1")
     assert checker.check_permission.await_args_list[0].kwargs == {
         "resource_type": "semester",
         "resource_id": "current",
         "permission": "admin",
         "user_id": "user-1",
     }
-    assert checker.check_permission.await_args_list[1].kwargs["tenant_id"] is None
 
 
 @pytest.mark.asyncio

@@ -22,7 +22,7 @@ def _fp(user_agent: str, accept_language: str, ip: str) -> SessionFingerprint:
         user_agent=user_agent,
         accept_language=accept_language,
         ip_address=ip,
-        fingerprint_hash=_compute_fingerprint_hash(user_agent, accept_language, ip),
+        fingerprint_hash=_compute_fingerprint_hash(user_agent, accept_language),
     )
 
 

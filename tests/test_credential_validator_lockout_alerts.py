@@ -8,6 +8,7 @@ import pytest
 from fastapi import HTTPException, Request, status
 
 from app.services.auth.credential_validator import CredentialValidator
+from app.services.auth.known_devices import device_claim
 
 _CLIENT_IP = "192.0.2.1"
 
@@ -37,18 +38,21 @@ def _validator(*, triggered: bool, claimed: bool = True) -> CredentialValidator:
 @pytest.mark.asyncio
 async def test_unknown_login_lockout_does_not_email_unverified_address() -> None:
     validator = _validator(triggered=True)
-    request = MagicMock(spec=Request)
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/auth/login", "headers": []}
+    )
     email = "unregistered@example.test"
+    device = device_claim(None, request)
 
     with patch.object(
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_user(email, request, "en")
+            await validator._handle_invalid_user(email, request, "en", device)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, None, _CLIENT_IP, None
+        email, None, _CLIENT_IP, device
     )
     send_alert.assert_not_awaited()
 
@@ -56,22 +60,25 @@ async def test_unknown_login_lockout_does_not_email_unverified_address() -> None
 @pytest.mark.asyncio
 async def test_known_user_lockout_still_sends_alert() -> None:
     validator = _validator(triggered=True)
-    request = MagicMock(spec=Request)
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/auth/login", "headers": []}
+    )
     email = "known@example.test"
     user = MagicMock()
     user.id = "user-id"
     user.full_name = "Known User"
     user.email_verified_at = datetime.now(UTC)
+    device = device_claim(user, request)
 
     with patch.object(
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_password(user, email, request, "en")
+            await validator._handle_invalid_password(user, email, request, "en", device)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, user.id, _CLIENT_IP, None
+        email, user.id, _CLIENT_IP, device
     )
     send_alert.assert_awaited_once_with(email, user.full_name)
     validator.lockout_service.claim_owner_alert.assert_awaited_once_with(email, user.id)
@@ -81,22 +88,25 @@ async def test_known_user_lockout_still_sends_alert() -> None:
 @pytest.mark.asyncio
 async def test_unverified_user_lockout_does_not_email_unverified_address() -> None:
     validator = _validator(triggered=True)
-    request = MagicMock(spec=Request)
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/auth/login", "headers": []}
+    )
     email = "pending@example.test"
     user = MagicMock()
     user.id = "user-id"
     user.full_name = "Pending User"
     user.email_verified_at = None
+    device = device_claim(user, request)
 
     with patch.object(
         validator, "_trigger_lockout_alert", new_callable=AsyncMock
     ) as send_alert:
         with pytest.raises(HTTPException) as caught:
-            await validator._handle_invalid_password(user, email, request, "en")
+            await validator._handle_invalid_password(user, email, request, "en", device)
 
     assert caught.value.status_code == status.HTTP_423_LOCKED
     validator.lockout_service.register_failed_attempt.assert_awaited_once_with(
-        email, user.id, _CLIENT_IP, None
+        email, user.id, _CLIENT_IP, device
     )
     send_alert.assert_not_awaited()
     # No e-mail is possible, so the account's one e-mail stays unclaimed.
@@ -112,13 +122,21 @@ def _verified_user() -> MagicMock:
 
 
 async def _fail(validator: CredentialValidator, *, known: bool) -> None:
-    request = MagicMock(spec=Request)
+    request = Request(
+        {"type": "http", "method": "POST", "path": "/auth/login", "headers": []}
+    )
     if known:
+        user = _verified_user()
         await validator._handle_invalid_password(
-            _verified_user(), "known@example.test", request, "en"
+            user, "known@example.test", request, "en", device_claim(user, request)
         )
     else:
-        await validator._handle_invalid_user("unregistered@example.test", request, "en")
+        await validator._handle_invalid_user(
+            "unregistered@example.test",
+            request,
+            "en",
+            device_claim(None, request),
+        )
 
 
 @pytest.mark.asyncio

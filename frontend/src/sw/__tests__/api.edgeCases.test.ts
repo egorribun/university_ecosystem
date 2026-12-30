@@ -112,44 +112,39 @@ describe("service-worker api session state edge cases", () => {
 
   it("validates session hash presence, whitespace, and the 128-character length boundary", () => {
     api.setSessionHash("")
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     api.setSessionHash("   \t\n  ")
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     const exactLimitHash = "a".repeat(128)
     api.setSessionHash(exactLimitHash)
-    expect(api.getSessionHash()).toBe(exactLimitHash)
-    expect(api.getSessionCacheScope()?.startsWith(`${exactLimitHash}:`)).toBe(true)
+    expect(api.captureSessionFence().scope?.startsWith(`${exactLimitHash}:`)).toBe(true)
 
     const overLimitHash = "b".repeat(129)
     api.setSessionHash(overLimitHash)
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("validates restoredScope hash prefix and the 256-character length boundary", () => {
     api.setSessionHash("hash-a", "hash-b:nonce-1")
-    expect(api.getSessionHash()).toBe("hash-a")
-    expect(api.getSessionCacheScope()).not.toBe("hash-b:nonce-1")
-    expect(api.getSessionCacheScope()?.startsWith("hash-a:")).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe("hash-b:nonce-1")
+    expect(api.captureSessionFence().scope?.startsWith("hash-a:")).toBe(true)
 
     api.setSessionHash("hash-c", "hash-c-missing-colon")
-    expect(api.getSessionCacheScope()).not.toBe("hash-c-missing-colon")
-    expect(api.getSessionCacheScope()?.startsWith("hash-c:")).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe("hash-c-missing-colon")
+    expect(api.captureSessionFence().scope?.startsWith("hash-c:")).toBe(true)
 
     const exactPrefix = "hash-d:"
     const exact256Scope = exactPrefix + "x".repeat(256 - exactPrefix.length)
     api.setSessionHash("hash-d", exact256Scope)
-    expect(api.getSessionCacheScope()).toBe(exact256Scope)
+    expect(api.captureSessionFence().scope).toBe(exact256Scope)
 
     const overPrefix = "hash-e:"
     const over256Scope = overPrefix + "y".repeat(257 - overPrefix.length)
     api.setSessionHash("hash-e", over256Scope)
-    expect(api.getSessionCacheScope()).not.toBe(over256Scope)
-    expect(api.getSessionCacheScope()?.startsWith(overPrefix)).toBe(true)
+    expect(api.captureSessionFence().scope).not.toBe(over256Scope)
+    expect(api.captureSessionFence().scope?.startsWith(overPrefix)).toBe(true)
   })
 
   it("preserves scope and lineage on idempotent setSessionHash calls and rotates on a new scope", async () => {
@@ -199,11 +194,11 @@ describe("service-worker api session state edge cases", () => {
 
     await expect(identityPromise).resolves.toBe(false)
     expect(postMessage).not.toHaveBeenCalled()
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("rejects a late ensureSessionIdentity reply when clearSessionCaches runs from a cold worker", async () => {
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     const replyPortDeferred = deferred<{ postMessage: (data: unknown) => void }>()
     const postMessage = vi.fn(
@@ -227,8 +222,7 @@ describe("service-worker api session state edge cases", () => {
     })
 
     await expect(identityPromise).resolves.toBe(false)
-    expect(api.getSessionHash()).toBeNull()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("never reuses a prior session lineage across repeated clears and same-scope login", async () => {
@@ -345,7 +339,7 @@ describe("service-worker api session state edge cases", () => {
       void api.clearSessionCaches()
       api.setSessionHash("hash-a", "hash-a:scope-1")
 
-      expect(api.getSessionCacheScope()).toBe(fence.scope)
+      expect(api.captureSessionFence().scope).toBe(fence.scope)
       await expect(waiting).resolves.toBe(false)
     })
   })
@@ -404,15 +398,14 @@ describe("service-worker api session state edge cases", () => {
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(false)
       expect(worker.postMessage).not.toHaveBeenCalled()
-      expect(api.getSessionHash()).toBeNull()
+      expect(api.captureSessionFence().scope).toBeNull()
     })
 
     it("adopts the identity a window publishes and answers true", async () => {
       stubWorkerClient(answeringWindow({ sessionHash: "hash-a", sessionScope: "hash-a:scope-1" }))
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(true)
-      expect(api.getSessionHash()).toBe("hash-a")
-      expect(api.getSessionCacheScope()).toBe("hash-a:scope-1")
+      expect(api.captureSessionFence().scope).toBe("hash-a:scope-1")
     })
 
     it.each([
@@ -431,8 +424,7 @@ describe("service-worker api session state edge cases", () => {
 
       expect(await settlesWithin(identity)).toBe(true)
       await expect(identity).resolves.toBe(false)
-      expect(api.getSessionHash()).toBe("hash-a")
-      expect(api.getSessionCacheScope()).toBe("hash-a:scope-1")
+      expect(api.captureSessionFence().scope).toBe("hash-a:scope-1")
     })
 
     it("does not confirm a scope beyond the length limit, which is replaced by a fresh one", async () => {
@@ -440,7 +432,7 @@ describe("service-worker api session state edge cases", () => {
       stubWorkerClient(answeringWindow({ sessionHash: "hash-b", sessionScope: longScope }))
 
       await expect(api.ensureSessionIdentity(event)).resolves.toBe(false)
-      expect(api.getSessionCacheScope()).not.toBe(longScope)
+      expect(api.captureSessionFence().scope).not.toBe(longScope)
     })
 
     it("leaves no timer behind once a window has answered", async () => {

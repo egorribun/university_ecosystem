@@ -54,28 +54,6 @@ def _assert_group_update(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("method", "operation"),
-    [
-        ("touch_group_participant", RelationshipUpdate.OPERATION_TOUCH),
-        ("delete_group_participant", RelationshipUpdate.OPERATION_DELETE),
-    ],
-)
-async def test_group_participant_writer_maps_operation(method, operation):
-    group_id, user_id = uuid4(), uuid4()
-    write = AsyncMock(return_value=None)
-    with patch.object(
-        relationships, "PermissionsServiceStub", return_value=_stub_with(write)
-    ):
-        await getattr(EventRelationshipWriter(MagicMock()), method)(group_id, user_id)
-
-    (update,) = _written_updates(write)
-    _assert_group_update(
-        update, operation=operation, group_id=group_id, user_id=user_id
-    )
-
-
-@pytest.mark.asyncio
 async def test_group_participant_write_failure_raises_typed_error():
     write = AsyncMock(
         side_effect=grpc.aio.AioRpcError(
@@ -91,8 +69,12 @@ async def test_group_participant_write_failure_raises_typed_error():
         ),
         pytest.raises(RelationshipWriteError),
     ):
-        await EventRelationshipWriter(MagicMock()).touch_group_participant(
-            uuid4(), uuid4()
+        await EventRelationshipWriter(MagicMock()).write(
+            [
+                build_group_participant_update(
+                    operation="touch", group_id=uuid4(), user_id=uuid4()
+                )
+            ]
         )
 
 

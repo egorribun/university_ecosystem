@@ -186,14 +186,11 @@ export const useAuthApi = (
       try {
         const language = (i18n.resolvedLanguage ?? i18n.language) === "en" ? "en" : "ru"
 
-        const { prefetchDashboardNews } = await import("@/hooks/useDashboardNews")
-
         void prefetchDashboardStories(queryClient, language)
-        void prefetchDashboardNews(queryClient, language)
         void prefetchDashboardEvents(queryClient, language)
 
         if (profileUser.group_id) {
-          // Loaded on demand like the news warm-up: the events hooks are not
+          // Loaded on demand: the events hooks are not
           // needed to render the shell or the sign-in screen.
           const { EVENTS_PAGE_SIZE, prefetchEventsListQuery } = await import("@/api/hooks/events")
           void prefetchEventsListQuery(queryClient, {

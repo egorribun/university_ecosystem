@@ -727,10 +727,9 @@ async def test_be_svc_007_confirm_email_change_flushes_before_redis_revocation_a
         call_order.append("lock_user")
         return await real_lock_user(uid)
 
-    async def tracked_get_token(token_hash, *, with_for_update: bool = False):
-        if with_for_update:
-            call_order.append("lock_token")
-        return await real_get_token(token_hash, with_for_update=with_for_update)
+    async def tracked_get_token(token_hash):
+        call_order.append("lock_token")
+        return await real_get_token(token_hash)
 
     monkeypatch.setattr(user_repo, "get_orm_for_update", tracked_lock_user)
     monkeypatch.setattr(auth_repo, "get_valid_email_change_token", tracked_get_token)

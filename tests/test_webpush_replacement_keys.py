@@ -172,7 +172,6 @@ def test_production_worker_without_the_jwt_key_file_still_sends(
     monkeypatch.setattr(settings, "jwt_private_key_path", str(tmp_path / "absent.pem"))
     # Drop what an earlier test may have derived from a readable key.
     monkeypatch.setitem(settings.__dict__, "_jwt_registry_cache", {})
-    monkeypatch.delitem(settings.__dict__, "SECRET_KEY", raising=False)
 
     device.push("from a worker", "news.new", "/news/1")
 

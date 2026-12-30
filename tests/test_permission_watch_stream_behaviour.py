@@ -398,14 +398,14 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
 ) -> None:
     cache: OrderedDict[tuple[str, ...], tuple[bool, float]] = OrderedDict(
         {
-            ("user-1", "course", "crs-7", "view", "t1", "c1"): (True, 10.0),
-            ("user-2", "course", "crs-7", "view", "t1", "c1"): (True, 11.0),
+            ("user-1", "group", "grp-7", "view", "t1", "c1"): (True, 10.0),
+            ("user-2", "group", "grp-7", "view", "t1", "c1"): (True, 11.0),
         }
     )
     update = _relationship_update(
         operation=authzed_v1.RelationshipUpdate.OPERATION_DELETE,
-        resource_type="course",
-        resource_id="crs-7",
+        resource_type="group",
+        resource_id="grp-7",
         subject_type="user",
         subject_id="user-1",
     )
@@ -420,7 +420,7 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
     with captured_log_events(spicedb_watch) as events:
         await start_permission_watch()
 
-    assert list(cache.keys()) == [("user-2", "course", "crs-7", "view", "t1", "c1")]
+    assert list(cache.keys()) == [("user-2", "group", "grp-7", "view", "t1", "c1")]
     assert harness.steps == ["redis", "ws"]
     assert harness.redis_calls == [("auth:perms:user-1*",)]
     assert harness.ws_calls == [("user-1", "disconnect", "access_revoked")]
@@ -435,7 +435,7 @@ async def test_downstream_failures_are_logged_without_blocking_later_steps(
             "event": "SpiceDB Watch: evicted local cache entries",
             "log_level": "debug",
             "entry_count": 1,
-            "resource_type": "course",
+            "resource_type": "group",
         },
         {
             "event": "SpiceDB Watch: failed to invalidate Redis authorization cache",

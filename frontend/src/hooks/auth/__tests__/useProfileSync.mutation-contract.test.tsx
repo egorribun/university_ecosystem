@@ -56,7 +56,7 @@ import {
   readCachedUserAsync,
   resolveAuthLoading,
   resolveInitialInitializingStateWithoutLhci,
-  resolveInitialUserState,
+  resolveInitialUserStateWithoutLhci,
   shouldBeginAutoFetch,
   shouldEvictDynamicProfileCacheKey,
   resolveSsrInitialInitializing,
@@ -676,11 +676,9 @@ describe("useProfileSync mutation contracts", () => {
   })
 
   it.each([
-    ["LHCI", { lhci: true, isServer: false, signingKey: null }, "lhci-mock-user"],
     [
       "authenticated SSR",
       {
-        lhci: false,
         isServer: true,
         signingKey: null,
         ssrAuthHint: { isAuth: true, user: { role: "teacher" } },
@@ -690,7 +688,6 @@ describe("useProfileSync mutation contracts", () => {
     [
       "anonymous SSR",
       {
-        lhci: false,
         isServer: true,
         signingKey: null,
         ssrAuthHint: { isAuth: false, user: null },
@@ -700,16 +697,15 @@ describe("useProfileSync mutation contracts", () => {
     [
       "authenticated hydration hint",
       {
-        lhci: false,
         isServer: false,
         signingKey: null,
         ssrAuthHint: { isAuth: true, user: { role: "student" } },
       },
       "ssr-stub",
     ],
-    ["missing signing key", { lhci: false, isServer: false, signingKey: null }, null],
+    ["missing signing key", { isServer: false, signingKey: null }, null],
   ] as const)("resolves initial user for %s", (_label, options, expectedId) => {
-    const resolved = resolveInitialUserState(options)
+    const resolved = resolveInitialUserStateWithoutLhci(options)
     expect(resolved?.id ?? null).toBe(expectedId)
   })
 
@@ -723,8 +719,7 @@ describe("useProfileSync mutation contracts", () => {
     const serialized = localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)
 
     expect(
-      resolveInitialUserState({
-        lhci: false,
+      resolveInitialUserStateWithoutLhci({
         isServer: true,
         signingKey,
         ssrAuthHint: { isAuth: false, user: null },
@@ -780,8 +775,7 @@ describe("useProfileSync mutation contracts", () => {
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
 
     expect(
-      resolveInitialUserState({
-        lhci: false,
+      resolveInitialUserStateWithoutLhci({
         isServer: false,
         signingKey: key,
       })
@@ -791,7 +785,7 @@ describe("useProfileSync mutation contracts", () => {
   })
 
   it("returns no user for a cold client cache", () => {
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
   })
 
   it("does not retry cache reads when localStorage is unavailable", () => {
@@ -805,7 +799,7 @@ describe("useProfileSync mutation contracts", () => {
     })
 
     try {
-      expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+      expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
       expect(warningSpy).toHaveBeenCalledTimes(1)
       expect(warningSpy).toHaveBeenCalledWith("profile_cache.storage_unavailable")
     } finally {
@@ -844,7 +838,7 @@ describe("useProfileSync mutation contracts", () => {
     }
     writeSignedEnvelope(payload)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
   })
 
   it("hydrates a valid signed legacy snapshot synchronously", () => {
@@ -855,7 +849,7 @@ describe("useProfileSync mutation contracts", () => {
     }
     writeSignedEnvelope(payload)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toMatchObject({
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toMatchObject({
       id: "synchronous-legacy-cache-user",
       role: "student",
       email: "",
@@ -878,9 +872,9 @@ describe("useProfileSync mutation contracts", () => {
       }
       writeSignedEnvelope(payload)
 
-      expect(
-        resolveInitialUserState({ lhci: false, isServer: false, signingKey })?.id ?? null
-      ).toBe(expectedId)
+      expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })?.id ?? null).toBe(
+        expectedId
+      )
     }
   )
 
@@ -892,7 +886,7 @@ describe("useProfileSync mutation contracts", () => {
     }
     writeSignedEnvelope(payload)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toMatchObject({
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toMatchObject({
       id: "-1",
       role: "student",
       email: "",
@@ -940,7 +934,7 @@ describe("useProfileSync mutation contracts", () => {
     } as unknown as CacheSignaturePayload
     writeSignedEnvelope(payload)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
     expect(localStorage.getItem(PROFILE_CACHE_STORAGE_KEY)).toBeNull()
   })
 
@@ -953,7 +947,7 @@ describe("useProfileSync mutation contracts", () => {
     writeSignedEnvelope(payload)
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
     expect(warningSpy).toHaveBeenCalledWith("profile_cache.cleared", {
       reason: "invalid_data",
     })
@@ -969,7 +963,7 @@ describe("useProfileSync mutation contracts", () => {
     }
     writeSignedEnvelope(payload, "tampered-signature")
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
   })
 
   it("rejects a different-length signature in the synchronous cache resolver", () => {
@@ -981,7 +975,7 @@ describe("useProfileSync mutation contracts", () => {
     const validSignature = signEnvelope(payload)
     writeSignedEnvelope(payload, `${validSignature}A`)
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
   })
 
   it("rejects a truncated signature in the synchronous cache resolver", () => {
@@ -993,7 +987,7 @@ describe("useProfileSync mutation contracts", () => {
     const validSignature = signEnvelope(payload)
     writeSignedEnvelope(payload, validSignature.slice(0, -1))
 
-    expect(resolveInitialUserState({ lhci: false, isServer: false, signingKey })).toBeNull()
+    expect(resolveInitialUserStateWithoutLhci({ isServer: false, signingKey })).toBeNull()
   })
 
   it.each([

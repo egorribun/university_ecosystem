@@ -254,11 +254,11 @@ func validateConfig(cfg *Config) error {
 	}
 	if isRelease {
 		cfg.InternalHMACSecret = strings.TrimSpace(cfg.InternalHMACSecret)
-		if err := validateInternalHMACSecret(cfg.InternalHMACSecret); err != nil {
+		if err := validateStrongSecret("INTERNAL_HMAC_SECRET", cfg.InternalHMACSecret); err != nil {
 			return err
 		}
 		cfg.FileProcessingCapabilitySecret = strings.TrimSpace(cfg.FileProcessingCapabilitySecret)
-		if err := validateFileProcessingCapabilitySecret(cfg.FileProcessingCapabilitySecret); err != nil {
+		if err := validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", cfg.FileProcessingCapabilitySecret); err != nil {
 			return err
 		}
 		if !cfg.GrpcUseTLS {
@@ -313,19 +313,6 @@ func validateJWTIssuer(issuer string) error {
 		return fmt.Errorf("JWT_ISSUER contains invalid characters")
 	}
 	return nil
-}
-
-// validateInternalHMACSecret rejects predictable gateway/backend trust-boundary
-// keys before the gateway starts signing identity headers. A minimum length is
-// necessary but not sufficient: repeated values and copied placeholders remain
-// guessable even when padded to 32 bytes. The check is deliberately structural
-// and never logs or returns the configured secret.
-func validateInternalHMACSecret(secret string) error {
-	return validateStrongSecret("INTERNAL_HMAC_SECRET", secret)
-}
-
-func validateFileProcessingCapabilitySecret(secret string) error {
-	return validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", secret)
 }
 
 func validateStrongSecret(name, secret string) error {

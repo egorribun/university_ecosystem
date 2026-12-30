@@ -257,18 +257,6 @@ export function purgeLegacyOfflineDatabase(): Promise<void> {
   })
 }
 
-export function getSessionHash() {
-  return currentSessionHash
-}
-
-export function getSessionCacheScope() {
-  return currentSessionScope
-}
-
-export function isOnline(): boolean {
-  return navigator.onLine
-}
-
 export function allowsStorage(response: Response): boolean {
   return (
     response.status === 200 &&

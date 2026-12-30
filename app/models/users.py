@@ -200,7 +200,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
         # Changed from selectin to noload to prevent MissingGreenlet
-        # in async context. Use explicit selectinload() via USER_MFA_LOAD_OPTIONS
+        # in async context. Use explicit selectinload() via USER_AUTH_WITH_MFA_OPTIONS
         # when MFA data is actually needed.
         lazy="noload",
     )

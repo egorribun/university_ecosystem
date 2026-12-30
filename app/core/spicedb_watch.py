@@ -39,10 +39,7 @@ _OPERATION_DELETE: int = 3
 # The resource types whose permissions can come from a resource of the keyed
 # type, as the relations of schema.zed chain them (a test keeps the two equal).
 _INHERITING_TYPES: dict[str, frozenset[str]] = {
-    "tenant": frozenset({"campus", "semester", "course", "group", "event"}),
-    "campus": frozenset({"semester", "course", "group", "event"}),
-    "semester": frozenset({"course", "group", "event"}),
-    "course": frozenset({"group"}),
+    "semester": frozenset({"event"}),
 }
 
 

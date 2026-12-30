@@ -215,7 +215,7 @@ class AuthRepository(
         return EmailChangeTokenDTO.model_validate(obj) if obj else None
 
     async def get_valid_email_change_token(
-        self, token_hash: str, with_for_update: bool = False
+        self, token_hash: str
     ) -> EmailChangeTokenDTO | None:
         """Get a valid (unused, non-expired) email change token by hash.
 
@@ -225,13 +225,15 @@ class AuthRepository(
         .
         """
         now = datetime.now(UTC)
-        stmt = select(models.EmailChangeToken).where(
-            models.EmailChangeToken.token_hash == token_hash,
-            models.EmailChangeToken.used.is_(False),
-            models.EmailChangeToken.expires_at > now,
+        stmt = (
+            select(models.EmailChangeToken)
+            .where(
+                models.EmailChangeToken.token_hash == token_hash,
+                models.EmailChangeToken.used.is_(False),
+                models.EmailChangeToken.expires_at > now,
+            )
+            .with_for_update()
         )
-        if with_for_update:
-            stmt = stmt.with_for_update()
 
         result = await self.db.execute(stmt)
         obj = result.scalar_one_or_none()

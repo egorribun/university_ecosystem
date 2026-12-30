@@ -1232,8 +1232,9 @@ or Caddy in front of it. The backend alone sets the lifetime of a WebSocket tick
 
 ### Upgrading: the SpiceDB schema lost unused definitions
 
-`schema.zed` no longer defines `folder`, `document` and `resource`,
-`tenant#auditor` or `campus#faculty`. Write the new schema with your usual tool.
+`schema.zed` no longer defines `folder`, `document`, `resource`, `tenant`, `campus`
+and `course`, nor `semester#campus`, `group#course`, `group#campus`, `group#manage`,
+`event#tenant` and `event#campus`. Write the new schema with your usual tool.
 SpiceDB refuses the write (`INVALID_ARGUMENT`) while a relationship of one of them
 exists; only a relationship added by hand can. Delete those first, and export them
 before that if you may want them back. The commands and the rollback are in

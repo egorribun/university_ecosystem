@@ -81,7 +81,6 @@ const renderSessionHook = (options: Partial<Parameters<typeof useSessionManageme
     () =>
       useSessionManagement({
         setSnackbar,
-        tabActive: true,
         ...options,
       }),
     { wrapper }
@@ -102,16 +101,6 @@ beforeEach(() => {
 })
 
 describe("useSessionManagement — query and sorting", () => {
-  it("gates the sessions query when the security tab is inactive", async () => {
-    const { result } = renderSessionHook({ tabActive: false })
-
-    await act(async () => {
-      await Promise.resolve()
-    })
-    expect(mocks.fetchSessions).not.toHaveBeenCalled()
-    expect(result.current.sessions).toEqual([])
-  })
-
   it("sorts current first, active next, and revoked sessions last by recency", async () => {
     const current = baseSession({ id: "current", is_current: true, last_seen_at: null })
     const active = baseSession({ id: "active", last_seen_at: "2026-07-03T00:00:00Z" })
@@ -149,7 +138,7 @@ describe("useSessionManagement — query and sorting", () => {
   it("uses the me query key and safe formatting fallback when the user is absent", () => {
     mocks.user = null as never
     mocks.formatDate.mockReturnValueOnce("")
-    const { result } = renderSessionHook({ tabActive: true })
+    const { result } = renderSessionHook()
 
     expect(result.current.sessions).toEqual([])
     expect(result.current.formatSessionTimestamp("2026-07-30T00:00:00Z")).toBe(

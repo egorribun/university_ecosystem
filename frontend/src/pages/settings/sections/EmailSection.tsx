@@ -11,9 +11,7 @@ import {
   AccordionSection,
 } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
-
-interface EmailSectionProps extends SettingsSectionProps {
+interface EmailSectionProps {
   emailValue: string
   emailPassword: string
   emailBusy: boolean

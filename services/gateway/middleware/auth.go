@@ -145,8 +145,6 @@ type JWTMiddleware struct {
 	jwksTLSConfig *tls.Config
 	// jwksSnapshot is the authoritative, coherent keys-plus-freshness publication.
 	jwksSnapshot atomic.Pointer[rsaKeySnapshot]
-	// rsaKeys is a compatibility mirror for existing observability/test callers.
-	rsaKeys atomic.Pointer[rsaKeySet]
 	// rsaPublicKey is a compatibility fallback for callers/tests that configure
 	// a single PEM key directly. JWKS authentication reads only jwksSnapshot.
 	rsaPublicKey atomic.Pointer[rsa.PublicKey] // atomic for JWKS hot-reload safety
@@ -293,7 +291,6 @@ func (m *JWTMiddleware) storeRSAKeysAt(keys rsaKeySet, fetchedAt time.Time) {
 	}
 	snapshot := &rsaKeySnapshot{keys: immutableKeys, fetchedAt: fetchedAt.UTC()}
 	m.jwksSnapshot.Store(snapshot)
-	m.rsaKeys.Store(&snapshot.keys)
 	if key, ok := snapshot.keys[""]; ok {
 		m.rsaPublicKey.Store(key)
 		return
@@ -305,7 +302,7 @@ func (m *JWTMiddleware) storeRSAKeysAt(keys rsaKeySet, fetchedAt time.Time) {
 }
 
 func (m *JWTMiddleware) rsaConfigured() bool {
-	return m.jwksConfigured.Load() || m.rsaKeys.Load() != nil || m.rsaPublicKey.Load() != nil
+	return m.jwksConfigured.Load() || m.jwksSnapshot.Load() != nil || m.rsaPublicKey.Load() != nil
 }
 
 func rsaKeySetsEqual(left, right rsaKeySet) bool {
@@ -1302,12 +1299,7 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 		}
 
 		// Edge-level Session Revocation Check with L1 Cache (fail-secure)
-		isValid, shouldDeny, err := m.verifySession(c.Request.Context(), claims.ID, true)
-		if err != nil {
-			// Log error rather than swallowing.
-			// Handled by shouldDeny logic below if failSecure=true.
-			_ = err
-		}
+		isValid, shouldDeny, _ := m.verifySession(c.Request.Context(), claims.ID, true)
 		if shouldDeny {
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"error": "session verification temporarily unavailable",

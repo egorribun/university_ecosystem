@@ -444,22 +444,6 @@ async def issue_challenge(
     return IssuedChallenge(challenge=challenge, challenge_token=token)
 
 
-async def issue_dummy_challenge(db: AsyncSession) -> None:
-    """
-    Perform a generic DB write to normalize response times and mitigate
-    user enumeration timing attacks.
-    """
-    from sqlalchemy import text
-
-    # Updating a massive table with an unknown ID takes 0.01ms because PostgreSQL
-    # uses the PK index and finds no row. This does NOT successfully normalize
-    # the timing against an actual I/O-heavy update.
-    # Instead, we execute a deterministic delay representing the 95th percentile
-    # of a legitimate User update (e.g. ~10ms).
-    await db.execute(text("SELECT pg_sleep(0.01)"))
-    await db.flush()
-
-
 def challenge_token_matches(challenge: MfaChallenge, token: str) -> bool:
     """Whether ``token`` is the one issued for this challenge row."""
     expected_digest = hmac.new(

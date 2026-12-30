@@ -1251,8 +1251,9 @@ Gateway отдаёт обычный HTTP; TLS и HTTP/3 — задача ingress
 
 ### Обновление: из схемы SpiceDB убраны неиспользуемые определения
 
-В `schema.zed` больше нет `folder`, `document` и `resource`, `tenant#auditor` и
-`campus#faculty`. Запишите новую схему своим обычным инструментом. SpiceDB
+В `schema.zed` больше нет `folder`, `document`, `resource`, `tenant`, `campus` и
+`course`, а также `semester#campus`, `group#course`, `group#campus`, `group#manage`,
+`event#tenant` и `event#campus`. Запишите новую схему своим обычным инструментом. SpiceDB
 отклоняет запись (`INVALID_ARGUMENT`), пока существует хотя бы одна связь такого
 типа; появиться она могла только вручную. Сначала удалите такие связи, а перед этим
 выгрузите их, если они могут понадобиться. Команды и откат описаны в

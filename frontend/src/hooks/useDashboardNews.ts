@@ -1,5 +1,4 @@
 import { useMemo } from "react"
-import type { QueryClient } from "@tanstack/react-query"
 
 import type { NewsItem } from "@/api/news"
 import { useNewsListQuery } from "@/api/hooks/news"
@@ -34,11 +33,4 @@ export const useDashboardNews = (language: SupportedLanguage) => {
     ...query,
     data: sorted,
   }
-}
-
-export const prefetchDashboardNews = async (
-  _queryClient: QueryClient,
-  _language: SupportedLanguage
-) => {
-  // Prefetching optimization temporarily disabled during refactor
 }

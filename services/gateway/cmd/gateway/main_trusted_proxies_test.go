@@ -15,7 +15,7 @@ func clientIPForTest(t *testing.T, cfg *config.Config, remoteAddr, forwardedFor 
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	router := gin.New()
-	require.NoError(t, configureTrustedProxies(router, cfg))
+	require.NoError(t, callSetTrustedProxies(router, cfg.TrustedProxies))
 
 	var clientIP string
 	router.GET("/test", func(c *gin.Context) {
@@ -51,7 +51,7 @@ func TestConfigureTrustedProxies_RejectsInvalidProxyRange(t *testing.T) {
 	cfg := &config.Config{TrustedProxies: []string{"10.200.0.0/not-a-prefix"}}
 	router := gin.New()
 
-	err := configureTrustedProxies(router, cfg)
+	err := callSetTrustedProxies(router, cfg.TrustedProxies)
 
 	require.Error(t, err)
 }

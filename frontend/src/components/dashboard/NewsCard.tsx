@@ -1,4 +1,4 @@
-import { memo, type KeyboardEvent } from "react"
+import { memo } from "react"
 import { Link } from "@tanstack/react-router"
 import { useTranslation } from "react-i18next"
 
@@ -6,25 +6,14 @@ import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
 import { NoConnection } from "@/components/feedback/OfflineFallback"
 import { useOnlineStatus } from "@/hooks/useOnlineStatus"
-import { useDashboardNews, prefetchDashboardNews } from "@/hooks/useDashboardNews"
+import { useDashboardNews } from "@/hooks/useDashboardNews"
 import { useLanguage } from "@/contexts/LanguageContext"
-import { useQueryClient } from "@tanstack/react-query"
 import type { NewsItem } from "@/api/news"
 import { NewsCardList } from "./NewsCardList"
 
 interface NewsCardProps {
   locale: string
   queryResult?: ReturnType<typeof useDashboardNews>
-}
-
-export function prepareOnKey(event: Pick<KeyboardEvent, "key">, callback: () => void): void {
-  switch (event.key) {
-    case "Enter":
-    case " ":
-    case "Spacebar":
-      callback()
-      break
-  }
 }
 
 type NewsCardPresentationProps = Omit<NewsCardProps, "queryResult"> & {
@@ -50,8 +39,6 @@ const NewsCardContent = memo(function NewsCardContent({
   queryResult: dashboardNewsQuery,
 }: NewsCardPresentationProps) {
   const { t } = useTranslation(["dashboard", "common"])
-  const { language } = useLanguage()
-  const queryClient = useQueryClient()
 
   const news: NewsItem[] = dashboardNewsQuery.data ?? []
   const isOnline = useOnlineStatus()
@@ -61,10 +48,6 @@ const NewsCardContent = memo(function NewsCardContent({
   // A failed fetch must not read as "no news" (same contract as ScheduleCard/EventsCard);
   // news already on screen stays when only a background refetch fails.
   const newsQueryFailed = dashboardNewsQuery.isError && news.length === 0
-
-  const prefetchNewsList = () => {
-    void prefetchDashboardNews(queryClient, language)
-  }
 
   return (
     <Card
@@ -88,10 +71,6 @@ const NewsCardContent = memo(function NewsCardContent({
             variant="outline"
             className="whitespace-nowrap px-5"
             aria-label={t("dashboard:aria.viewAllNews")}
-            onPointerDown={prefetchNewsList}
-            onKeyDown={(event) => {
-              prepareOnKey(event, prefetchNewsList)
-            }}
           >
             {t("dashboard:viewAll")}
           </Button>

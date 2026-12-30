@@ -50,7 +50,9 @@ def _fingerprint(value: str, *, user_agent: str = "UA") -> SessionFingerprint:
 async def test_validate_fingerprint_returns_when_session_has_no_hash():
     service, user, session, db = _context("")
 
-    await service.validate_fingerprint(user, session, db)
+    await service.validate_fingerprint(
+        user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+    )
 
     db.commit.assert_not_awaited()
 
@@ -67,7 +69,9 @@ async def test_validate_fingerprint_ignores_matching_hash():
             "app.services.auth.fingerprint_service.get_suspicious_activity_detector"
         ) as detector,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     extract.assert_called_once_with(service.request)
     detector.assert_not_called()
@@ -86,7 +90,9 @@ async def test_validate_fingerprint_accepts_matching_hash_without_stored_user_ag
             "app.services.auth.fingerprint_service.get_suspicious_activity_detector"
         ) as detector,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     detector.assert_not_called()
     db.commit.assert_not_awaited()
@@ -94,8 +100,8 @@ async def test_validate_fingerprint_accepts_matching_hash_without_stored_user_ag
 
 @pytest.mark.asyncio
 async def test_validate_fingerprint_accepts_legacy_language_variant_hash():
-    legacy_hash = _compute_fingerprint_hash("UA", "en-US,en;q=0.9", "127.0.0.1")
-    normalized_hash = _compute_fingerprint_hash("UA", "en", "127.0.0.1")
+    legacy_hash = _compute_fingerprint_hash("UA", "en-US,en;q=0.9")
+    normalized_hash = _compute_fingerprint_hash("UA", "en")
     service, user, session, db = _context(legacy_hash)
     session.accept_language = "en-US,en;q=0.9"
     with (
@@ -107,7 +113,9 @@ async def test_validate_fingerprint_accepts_legacy_language_variant_hash():
             "app.services.auth.fingerprint_service.get_suspicious_activity_detector"
         ) as detector,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     detector.assert_not_called()
     db.commit.assert_not_awaited()
@@ -115,11 +123,9 @@ async def test_validate_fingerprint_accepts_legacy_language_variant_hash():
 
 @pytest.mark.asyncio
 async def test_validate_fingerprint_does_not_revoke_for_language_only_change():
-    service, user, session, db = _context(
-        _compute_fingerprint_hash("UA", "", "127.0.0.1")
-    )
+    service, user, session, db = _context(_compute_fingerprint_hash("UA", ""))
     session.accept_language = ""
-    current_hash = _compute_fingerprint_hash("UA", "ru", "127.0.0.1")
+    current_hash = _compute_fingerprint_hash("UA", "ru")
     with (
         patch(
             "app.services.auth.fingerprint_service.extract_fingerprint",
@@ -134,7 +140,9 @@ async def test_validate_fingerprint_does_not_revoke_for_language_only_change():
             "app.services.auth.fingerprint_service.get_suspicious_activity_detector"
         ) as detector,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     detector.assert_not_called()
     db.commit.assert_not_awaited()
@@ -155,7 +163,9 @@ async def test_validate_fingerprint_ignores_mismatch_without_detector_event():
             return_value=detector,
         ),
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     db.commit.assert_not_awaited()
 
@@ -180,7 +190,9 @@ async def test_validate_fingerprint_skips_revocation_in_development():
         patch("app.services.auth.fingerprint_service.raise_forbidden") as forbidden,
         patch("app.services.auth.fingerprint_service.logger.warning") as warning,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     db.commit.assert_not_awaited()
     forbidden.assert_not_called()
@@ -195,7 +207,7 @@ async def test_validate_fingerprint_skips_revocation_in_development():
 
 
 @pytest.mark.asyncio
-async def test_validate_fingerprint_revokes_in_production_without_redis():
+async def test_validate_fingerprint_revokes_in_production_and_forgets_devices():
     service, user, session, db = _context("stored")
     event = SimpleNamespace(to_log_record=lambda: {})
     detector = MagicMock()
@@ -212,7 +224,9 @@ async def test_validate_fingerprint_revokes_in_production_without_redis():
         ),
         patch("app.services.auth.fingerprint_service.raise_forbidden") as forbidden,
     ):
-        await service.validate_fingerprint(user, session, db)
+        await service.validate_fingerprint(
+            user, session, db, SimpleNamespace(revoke_session=AsyncMock())
+        )
 
     assert session.revoked_at is not None
     # A revoked session retires every known device of the account (ADR-063).
@@ -515,9 +529,7 @@ async def test_validate_fingerprint_keeps_session_when_long_user_agent_matches_p
     )
     session.user_agent = agent
     session.accept_language = "en-US"
-    session.fingerprint_hash = _compute_fingerprint_hash(
-        agent[:500], "en-US", "127.0.0.1"
-    )
+    session.fingerprint_hash = _compute_fingerprint_hash(agent[:500], "en-US")
     monkeypatch.setenv("ENVIRONMENT", "production")
 
     await service.validate_fingerprint(user, session, db, redis)

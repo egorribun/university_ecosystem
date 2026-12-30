@@ -35,7 +35,7 @@ class AuthFingerprintService:
         user: User,
         session: ActiveSession,
         db: AsyncDatabaseSession,
-        redis_service: Any = None,
+        redis_service: Any,
     ) -> None:
         if not session.fingerprint_hash:
             return
@@ -89,10 +89,6 @@ class AuthFingerprintService:
                         db, user_id=user.id, session_id=session.id
                     )
                     session.revoked_at = datetime.now(UTC)
-                    if redis_service is None:
-                        from app.services.auth.redis_session import RedisSessionService
-
-                        redis_service = RedisSessionService()
                     try:
                         await redis_service.revoke_session(
                             session.jti, expires_at=session.expires_at

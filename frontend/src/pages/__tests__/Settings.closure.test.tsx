@@ -196,8 +196,7 @@ vi.mock("@/pages/settings/SettingsNotifications", () => ({
 }))
 
 vi.mock("@/pages/settings/SettingsSessions", () => ({
-  SettingsSessions: ({ isActive }: { isActive: boolean }) =>
-    isActive ? <h2>sessions panel</h2> : null,
+  SettingsSessions: () => <h2>sessions panel</h2>,
 }))
 
 vi.mock("@/pages/settings/SettingsSecurity", () => ({

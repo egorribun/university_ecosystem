@@ -300,14 +300,6 @@ func isHTTPSBaseURL(raw string) bool {
 	return parsed.Scheme == "https" && parsed.Host != ""
 }
 
-// StartEviction is no longer needed since lru.Cache manages its own memory bound.
-// We keep it as a no-op to satisfy existing interfaces if any.
-func (c *InternalAPIAuthClient) StartEviction(ctx context.Context) {
-	_ = ctx
-	// The lru.Cache will naturally bound its size to 100k items.
-	// Expired entries are ignored on read and eventually evicted when space is needed.
-}
-
 const roomAuthCacheInvalidateTimeout = 1500 * time.Millisecond
 
 // Invalidate removes a (user, room) entry from the local cache.

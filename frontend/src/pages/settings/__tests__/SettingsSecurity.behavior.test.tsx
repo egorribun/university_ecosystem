@@ -229,8 +229,8 @@ const makeRecoveryState = () => ({
   handleDismissRecoveryCodes: vi.fn(),
 })
 
-const renderSecurity = (isActive = true) =>
-  render(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive={isActive} />)
+const renderSecurity = () =>
+  render(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
 
 beforeEach(() => {
   mocks.auth = { user: { id: "user-1" }, loading: false }
@@ -250,12 +250,12 @@ describe("SettingsSecurity", () => {
       ...makeTotpState(),
       activeTotp: [{ id: "totp-1", label: "", created_at: "2026-01-01T00:00:00Z" }],
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByTestId("recovery-section")).toBeInTheDocument()
 
     mocks.totp = makeTotpState()
     mocks.emailMfa = { ...makeEmailMfaState(), emailMfaEnabled: true }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByTestId("recovery-section")).toBeInTheDocument()
   })
 
@@ -311,7 +311,7 @@ describe("SettingsSecurity", () => {
       totpDraft: { secret: "SECRET", otpauth_url: "otpauth://totp/test" }, // pragma: allowlist secret
       totpError: "Invalid code",
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByTestId("totp-qr")).toHaveTextContent("SECRET")
     expect(screen.getByRole("alert")).toHaveTextContent("Invalid code")
     fireEvent.click(screen.getByRole("button", { name: "otp-submit" }))
@@ -321,7 +321,7 @@ describe("SettingsSecurity", () => {
 
     const activeTotp = { id: "totp-1", label: "", created_at: "2026-01-01T00:00:00Z" }
     mocks.totp = { ...makeTotpState(), activeTotp: [activeTotp] }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByText("settings:security.totp.unnamed")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "settings:security.totp.remove" }))
     expect(mocks.totp.handleDisableTotp).toHaveBeenCalledWith("totp-1")
@@ -331,7 +331,7 @@ describe("SettingsSecurity", () => {
       activeTotp: [activeTotp],
       totpError: "Too many attempts",
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByText("settings:security.totp.limitReached")).toBeInTheDocument()
     expect(screen.getByRole("alert")).toHaveTextContent("Too many attempts")
   })
@@ -351,7 +351,7 @@ describe("SettingsSecurity", () => {
         delivery_hint: "u***@example.com",
       },
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByRole("alert")).toHaveTextContent("Email delivery failed")
     expect(screen.getByText("settings:security.emailMfa.sentTo")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "otp-submit" }))
@@ -365,7 +365,7 @@ describe("SettingsSecurity", () => {
       ...makeEmailMfaState(),
       emailMfaEnabled: true,
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { name: "settings:security.emailMfa.disable" }))
     expect(mocks.emailMfa.handleDisableEmailMfa).toHaveBeenCalledTimes(1)
   })
@@ -394,7 +394,7 @@ describe("SettingsSecurity", () => {
         delivery_hint: "u***@example.com",
       },
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
 
     expect(screen.getAllByRole("alert")).toHaveLength(1)
     expect(screen.getByRole("alert")).toHaveTextContent("Email MFA unavailable")
@@ -414,12 +414,12 @@ describe("SettingsSecurity", () => {
     expect(screen.getByText("settings:security.emailMfa.sentTo")).toBeInTheDocument()
 
     mocks.auth = { user: null, loading: false }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByText("settings:security.emailMfa.sentTo")).toBeInTheDocument()
 
     mocks.auth = { user: { id: "user-1" }, loading: false }
     mocks.emailMfa = { ...makeEmailMfaState(), emailVerified: false }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     fireEvent.click(screen.getByRole("button", { name: "settings:security.emailMfa.verifyEmail" }))
     expect(mocks.emailMfa.handleStartEmailMfa).toHaveBeenCalledOnce()
   })
@@ -447,7 +447,7 @@ describe("SettingsSecurity", () => {
     expect(mocks.emailMfa.handleStartEmailMfa).not.toHaveBeenCalled()
 
     mocks.auth = { user: { id: "user-1" }, loading: false }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     buttons().forEach((button) => {
       expect(button).toBeEnabled()
       fireEvent.click(button)
@@ -458,7 +458,7 @@ describe("SettingsSecurity", () => {
     expect(mocks.emailMfa.handleStartEmailMfa).toHaveBeenCalledOnce()
 
     mocks.auth.loading = true
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     buttons().forEach((button) => expect(button).toBeDisabled())
   })
 
@@ -480,7 +480,7 @@ describe("SettingsSecurity", () => {
     expect(mocks.emailMfa.handleDisableEmailMfa).not.toHaveBeenCalled()
 
     mocks.auth.loading = false
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(remove).toBeEnabled()
     expect(disable).toBeEnabled()
     fireEvent.click(remove)
@@ -520,7 +520,7 @@ describe("SettingsSecurity", () => {
     expect(mocks.emailMfa.handleCancelEmailMfa).not.toHaveBeenCalled()
 
     mocks.auth.loading = false
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     buttons().forEach((button) => {
       expect(button).toBeEnabled()
       fireEvent.click(button)
@@ -545,7 +545,7 @@ describe("SettingsSecurity", () => {
       activeTotp: [{ id: "totp-1", label: "Phone", created_at: "2026-01-01T00:00:00Z" }],
     }
     mocks.emailMfa = { ...makeEmailMfaState(), emailMfaBusy: true, emailMfaEnabled: true }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     expect(screen.getByRole("button", { name: "settings:security.totp.remove" })).toBeDisabled()
     expect(
       screen.getByRole("button", { name: "settings:security.emailMfa.disable" })
@@ -561,7 +561,7 @@ describe("SettingsSecurity", () => {
       emailMfaBusy: true,
       emailChallenge: { method: "email_otp", challenge_token: "challenge-token" },
     }
-    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} isActive />)
+    rerender(<SettingsSecurity setSnackbar={vi.fn()} openStepUpFor={vi.fn()} />)
     screen.getAllByRole("button", { name: "otp-submit" }).forEach((button) => {
       expect(button).toBeDisabled()
       expect(button).toHaveAttribute("data-loading", "true")

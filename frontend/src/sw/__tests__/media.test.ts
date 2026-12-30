@@ -63,7 +63,6 @@ vi.mock("workbox-strategies", () => ({
 }))
 
 vi.mock("@/sw/api", () => ({
-  getSessionCacheScope: getSessionHashMock,
   captureSessionFence: () => ({ scope: getSessionHashMock(), lineage: 1 }),
   ownsSession: async (scope: string | null) => getSessionHashMock() === scope,
   waitForIdentityWindow: vi.fn(async () => false),

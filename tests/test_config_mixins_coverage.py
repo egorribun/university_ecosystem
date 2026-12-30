@@ -221,8 +221,7 @@ class TestJwtSettingsMixin:
         assert list(reg.keys()) == ["primary"]
         assert reg["primary"] == s.secret_key
         assert s.jwt_signing_active_kid == "primary"
-        # SECRET_KEY cached_property delegates to the active secret (J17 secret half)
-        assert s.SECRET_KEY == s.jwt_signing_active_secret == s.secret_key
+        assert s.jwt_signing_active_secret == s.secret_key
 
     def test_active_kid_mismatch_raises(self, monkeypatch):
         monkeypatch.setenv(

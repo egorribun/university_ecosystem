@@ -5,15 +5,13 @@ from __future__ import annotations
 import hashlib
 import hmac
 import uuid
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import MagicMock
 
 import pytest
-from authzed.api.v1 import CheckPermissionResponse
 from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from structlog.contextvars import clear_contextvars, get_contextvars
 
-from app.auth.rbac import PermissionChecker
 from app.core.db.listeners import set_pg_tenant_context
 from app.core.middleware.tenant import TenantContextMiddleware
 from app.core.tenant import (
@@ -225,70 +223,6 @@ def test_tenant_model_creation() -> None:
     assert tenant.slug == "guu"
     assert tenant.domain == "guu.ru"
     assert tenant.is_active is True
-
-
-@pytest.mark.asyncio
-async def test_spicedb_permission_checker_tenant_campus() -> None:
-    """Test SpiceDB PermissionChecker check_tenant_permission and check_campus_permission with genuine mocks."""
-    from app.auth.rbac import _spicedb_breaker
-
-    await _spicedb_breaker.reset()
-    mock_channel = MagicMock()
-    checker = PermissionChecker(mock_channel)
-
-    user_id = str(uuid.uuid4())
-    tenant_id = str(uuid.uuid4())
-    campus_id = str(uuid.uuid4())
-
-    with patch("authzed.api.v1.PermissionsServiceStub") as mock_stub_cls:
-        mock_stub = mock_stub_cls.return_value
-        # Case A: Permission Granted
-        mock_stub.CheckPermission = AsyncMock(
-            return_value=CheckPermissionResponse(
-                permissionship=CheckPermissionResponse.PERMISSIONSHIP_HAS_PERMISSION
-            )
-        )
-
-        has_tenant_perm = await checker.check_tenant_permission(
-            tenant_id, "view", user_id
-        )
-        assert has_tenant_perm is True
-        mock_stub.CheckPermission.assert_called_once()
-        req = mock_stub.CheckPermission.call_args[0][0]
-        assert req.resource.object_type == "tenant"
-        assert req.resource.object_id == tenant_id
-        assert req.permission == "view"
-        assert req.subject.object.object_type == "user"
-        assert req.subject.object.object_id == user_id
-
-        mock_stub.CheckPermission.reset_mock()
-
-        has_campus_perm = await checker.check_campus_permission(
-            campus_id, "view", user_id, tenant_id=tenant_id
-        )
-        assert has_campus_perm is True
-        mock_stub.CheckPermission.assert_called_once()
-        req_campus = mock_stub.CheckPermission.call_args[0][0]
-        assert req_campus.resource.object_type == "campus"
-        assert req_campus.resource.object_id == campus_id
-        assert req_campus.permission == "view"
-
-        # Case B: Permission Denied
-        mock_stub.CheckPermission = AsyncMock(
-            return_value=CheckPermissionResponse(
-                permissionship=CheckPermissionResponse.PERMISSIONSHIP_NO_PERMISSION
-            )
-        )
-
-        has_tenant_perm_denied = await checker.check_tenant_permission(
-            tenant_id, "edit", user_id
-        )
-        assert has_tenant_perm_denied is False
-
-        has_campus_perm_denied = await checker.check_campus_permission(
-            campus_id, "edit", user_id
-        )
-        assert has_campus_perm_denied is False
 
 
 @pytest.mark.asyncio

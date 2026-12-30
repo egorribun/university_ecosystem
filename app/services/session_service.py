@@ -36,7 +36,6 @@ class SessionService:
     async def create_access_token(
         self,
         sub: str | Any,
-        expires_delta_minutes: int | None = None,
         metadata: dict[str, Any] | None = None,
         extra_claims: dict[str, Any] | None = None,
     ) -> tuple[str, ActiveSessionDTO]:
@@ -53,8 +52,7 @@ class SessionService:
         tenant_id = await require_mvp_tenant(self.db)
         user_id = self._normalize_sub(sub)
         now = datetime.now(UTC)
-        minutes = expires_delta_minutes or settings.access_token_expire_minutes
-        expires_at = now + timedelta(minutes=minutes)
+        expires_at = now + timedelta(minutes=settings.access_token_expire_minutes)
         jti = str(uuid4())
 
         # Fix (audit 2026-03-04): Removed explicit asynchronous and synchronous database/Redis

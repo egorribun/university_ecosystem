@@ -37,7 +37,7 @@ async def _seed_sessions_and_push_rows(
 ) -> tuple[ActiveSession, UUID, dict[str, UUID]]:
     now = datetime.now(UTC)
     stored_agent = "stored-agent"
-    stored_hash = _compute_fingerprint_hash(stored_agent, "en", "127.0.0.1")
+    stored_hash = _compute_fingerprint_hash(stored_agent, "en")
     current_session = ActiveSession(
         user_id=user.id,
         jti=f"cur-{uuid4().hex[:16]}",

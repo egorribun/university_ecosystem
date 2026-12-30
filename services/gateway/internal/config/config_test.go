@@ -678,14 +678,14 @@ func TestValidateInternalHMACSecretRejectsPredictableValues(t *testing.T) {
 		"placeholder":    "internal-hmac-secret-012345678901",
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := validateInternalHMACSecret(value)
+			err := validateStrongSecret("INTERNAL_HMAC_SECRET", value)
 			if assert.ErrorContains(t, err, "INTERNAL_HMAC_SECRET") {
 				assert.NotContains(t, err.Error(), value)
 			}
 		})
 	}
 
-	assert.NoError(t, validateInternalHMACSecret(randomStrongTestValue(t)))
+	assert.NoError(t, validateStrongSecret("INTERNAL_HMAC_SECRET", randomStrongTestValue(t)))
 }
 
 func TestValidateConfigRequiresStrongInternalHMACSecretInRelease(t *testing.T) {
@@ -733,13 +733,13 @@ func TestValidateFileProcessingCapabilitySecretRejectsPredictableValues(t *testi
 		"placeholder":    "file-processing-capability-secret-012345",
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := validateFileProcessingCapabilitySecret(value)
+			err := validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", value)
 			if assert.ErrorContains(t, err, "FILE_PROCESSING_CAPABILITY_SECRET") {
 				assert.NotContains(t, err.Error(), value)
 			}
 		})
 	}
-	assert.NoError(t, validateFileProcessingCapabilitySecret(randomStrongTestValue(t)))
+	assert.NoError(t, validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", randomStrongTestValue(t)))
 }
 
 func TestValidateConfigRequiresFileProcessingCapabilitySecretInRelease(t *testing.T) {

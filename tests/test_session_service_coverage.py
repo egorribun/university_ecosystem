@@ -341,8 +341,11 @@ def _utc(value: datetime | None) -> datetime | None:
 
 @pytest.mark.asyncio
 async def test_create_access_token_persists_all_metadata_and_signs_expected_claims(
-    db_session: AsyncSession, user_factory
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(
+        session_service_module.settings, "access_token_expire_minutes", 45
+    )
     user = await user_factory(is_active=True)
     svc = _make_session_service(db_session)
     completed_at = datetime(2026, 6, 1, 10, 0, tzinfo=UTC)
@@ -353,7 +356,6 @@ async def test_create_access_token_persists_all_metadata_and_signs_expected_clai
 
     token, session_dto = await svc.create_access_token(
         str(user.id),
-        expires_delta_minutes=45,
         metadata={
             "ip_address": "198.51.100.7",
             "user_agent": long_agent,
@@ -424,7 +426,6 @@ async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
 
     token_blank, dto_blank = await svc.create_access_token(
         user.id,
-        expires_delta_minutes=None,
         metadata={
             "ip_address": "",
             "user_agent": "",
@@ -436,7 +437,6 @@ async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
     )
     _, dto_none = await svc.create_access_token(
         user.id,
-        expires_delta_minutes=None,
         metadata=None,
         extra_claims=None,
     )

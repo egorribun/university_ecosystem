@@ -16,11 +16,9 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import ActiveSession
-from app.repositories import session_repository
 from app.repositories.session_repository import SessionRepository
 
 # Sentinel so callers can pass an explicit ``last_seen_at=None`` (to exercise the
@@ -98,83 +96,7 @@ async def test_get_last_seen_map_empty_and_populated(repo, db_session, user_fact
     assert result[user.id] is not None
 
 
-@pytest.fixture
-async def revocation_sessions(db_session, user_factory):
-    owner = await user_factory()
-    other = await user_factory()
-    now = datetime.now(UTC)
-    sessions = {}
-    for name, user_id, revoked_at in [
-        ("current", owner.id, None),
-        ("laptop", owner.id, None),
-        ("tablet", owner.id, None),
-        ("revoked", owner.id, now - timedelta(days=1)),
-        ("other", other.id, None),
-    ]:
-        sessions[name] = await _add(
-            db_session,
-            user_id,
-            jti=f"revoke-{name}",
-            created_at=now - timedelta(days=2),
-            expires_at=now + timedelta(hours=1),
-            revoked_at=revoked_at,
-        )
-    return owner, other, sessions
-
-
-async def _revocation_times(db_session):
-    result = await db_session.execute(
-        select(ActiveSession.id, ActiveSession.revoked_at)
-    )
-    return dict(result.all())
-
-
-@pytest.mark.asyncio
-async def test_revoke_all_except_preserves_current_and_other_users(
-    repo, db_session, revocation_sessions
-):
-    owner, _, sessions = revocation_sessions
-    before = await _revocation_times(db_session)
-
-    assert await repo.revoke_all_except(owner.id, sessions["current"].id) == 2
-
-    after = await _revocation_times(db_session)
-    for name in ("laptop", "tablet"):
-        assert after[sessions[name].id] is not None
-    for name in ("current", "revoked", "other"):
-        assert after[sessions[name].id] == before[sessions[name].id]
-    assert await repo.revoke_all_except(owner.id, sessions["current"].id) == 0
-    assert await _revocation_times(db_session) == after
-
-
-@pytest.mark.asyncio
-async def test_revoke_all_for_user_preserves_other_users_and_existing_timestamp(
-    repo, db_session, revocation_sessions
-):
-    owner, _, sessions = revocation_sessions
-    before = await _revocation_times(db_session)
-
-    assert await repo.revoke_all_for_user(owner.id) == 3
-
-    after = await _revocation_times(db_session)
-    for name in ("current", "laptop", "tablet"):
-        assert after[sessions[name].id] is not None
-    for name in ("revoked", "other"):
-        assert after[sessions[name].id] == before[sessions[name].id]
-    assert await repo.revoke_all_for_user(owner.id) == 0
-    assert await _revocation_times(db_session) == after
-
-
 _FROZEN_NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
-
-
-class _FrozenClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        # A caller that asks for local time gets a clock that is a day ahead.
-        if tz is UTC:
-            return _FROZEN_NOW
-        return _FROZEN_NOW.replace(tzinfo=None) + timedelta(days=1)
 
 
 def _naive(moment):
@@ -210,45 +132,3 @@ async def test_last_seen_map_holds_the_newest_live_moment_of_each_asked_user(
         first.id: _naive(now - timedelta(minutes=2)),
         second.id: _naive(now - timedelta(minutes=5)),
     }
-
-
-@pytest.mark.asyncio
-async def test_revocations_are_stamped_in_utc(
-    repo, db_session, user_factory, monkeypatch
-):
-    monkeypatch.setattr(session_repository, "datetime", _FrozenClock)
-    users = [await user_factory() for _ in range(2)]
-    before = _FROZEN_NOW - timedelta(days=1)
-    for jti, user in zip(("except", "all"), users, strict=True):
-        await _add(
-            db_session,
-            user.id,
-            jti=jti,
-            created_at=before,
-            expires_at=_FROZEN_NOW + timedelta(hours=1),
-        )
-
-    assert await repo.revoke_all_except(users[0].id, uuid.uuid4()) == 1
-    assert await repo.revoke_all_for_user(users[1].id) == 1
-    revoked = await _revocation_times(db_session)
-    assert {_naive(moment) for moment in revoked.values()} == {_naive(_FROZEN_NOW)}
-
-
-class _ResultWithoutRowCount:
-    pass
-
-
-class _FlushingDatabase:
-    async def execute(self, statement):
-        return _ResultWithoutRowCount()
-
-    async def flush(self):
-        return None
-
-
-@pytest.mark.asyncio
-async def test_a_driver_that_reports_no_row_count_revokes_nothing():
-    repo = SessionRepository(_FlushingDatabase())
-
-    assert await repo.revoke_all_except(uuid.uuid4(), uuid.uuid4()) == 0
-    assert await repo.revoke_all_for_user(uuid.uuid4()) == 0

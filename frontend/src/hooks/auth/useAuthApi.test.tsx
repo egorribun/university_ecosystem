@@ -41,7 +41,6 @@ const mocks = vi.hoisted(() => ({
   syncPushForConfirmedIdentity: vi.fn(async (..._a: unknown[]) => null as unknown),
   releasePushServerBinding: vi.fn(async () => undefined as void),
   prefetchDashboardStories: vi.fn(),
-  prefetchDashboardNews: vi.fn(),
   prefetchDashboardEvents: vi.fn(),
   prefetchEventsListQuery: vi.fn(),
   logWarning: vi.fn(),
@@ -71,10 +70,6 @@ vi.mock("@/i18n/config", () => ({ default: mocks.i18n }))
 
 vi.mock("@/hooks/useDashboardStories", () => ({
   prefetchDashboardStories: mocks.prefetchDashboardStories,
-}))
-
-vi.mock("@/hooks/useDashboardNews", () => ({
-  prefetchDashboardNews: mocks.prefetchDashboardNews,
 }))
 
 vi.mock("@/hooks/useDashboardEvents", () => ({
@@ -701,7 +696,6 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     expect(mocks.prefetchDashboardStories).not.toHaveBeenCalled()
-    expect(mocks.prefetchDashboardNews).not.toHaveBeenCalled()
     expect(mocks.prefetchDashboardEvents).not.toHaveBeenCalled()
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()
   })
@@ -719,7 +713,6 @@ describe("login → prefetchDashboardData branches", () => {
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchEventsListQuery).toHaveBeenCalledWith(
         expect.anything(),
@@ -733,7 +726,10 @@ describe("login → prefetchDashboardData branches", () => {
     mocks.i18n.resolvedLanguage = undefined
     mocks.i18n.language = "fr"
     const w = makeWires()
-    mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser() } })
+    mocks.apiPost.mockResolvedValue({
+      status: 200,
+      data: { user: fullUser({ group_id: "grp-1" }) },
+    })
     const { result } = renderApi(w)
 
     await act(async () => {
@@ -742,7 +738,6 @@ describe("login → prefetchDashboardData branches", () => {
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "ru")
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "ru")
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "ru")
     })
   })
@@ -751,7 +746,10 @@ describe("login → prefetchDashboardData branches", () => {
     mocks.i18n.resolvedLanguage = undefined
     mocks.i18n.language = "en"
     const w = makeWires()
-    mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser() } })
+    mocks.apiPost.mockResolvedValue({
+      status: 200,
+      data: { user: fullUser({ group_id: "grp-1" }) },
+    })
     const { result } = renderApi(w)
 
     await act(async () => {
@@ -759,7 +757,10 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     await waitFor(() =>
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
+      expect(mocks.prefetchEventsListQuery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ language: "en" })
+      )
     )
   })
 
@@ -859,11 +860,9 @@ describe("login → prefetchDashboardData branches", () => {
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledOnce()
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledOnce()
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledOnce()
     })
     expect(mocks.prefetchDashboardStories.mock.calls[0]?.[0]).toBe(secondClient)
-    expect(mocks.prefetchDashboardNews.mock.calls[0]?.[0]).toBe(secondClient)
     expect(mocks.prefetchDashboardEvents.mock.calls[0]?.[0]).toBe(secondClient)
   })
 })
@@ -1853,7 +1852,6 @@ describe("submitMfaChallenge", () => {
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
     })
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()

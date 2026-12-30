@@ -74,13 +74,13 @@ def test_reference_passes_log_redaction_unchanged() -> None:
 def test_reference_uses_symmetric_secret_key_independent_of_jwt_signing_pem(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """log_reference must key off settings.secret_key, not RS256 SECRET_KEY."""
+    """log_reference must key off settings.secret_key, not JWT signing keys."""
     identifier = uuid4()
     monkeypatch.setattr(module.settings, "secret_key", "symmetric-hmac-key-one")
-    monkeypatch.setattr(module.settings, "SECRET_KEY", "rsa-pem-rotation-a")
+    monkeypatch.setattr(module.settings, "jwt_signing_keys", "k1:rsa-pem-rotation-a")
     ref_a = log_reference("group-participant", identifier)
 
-    monkeypatch.setattr(module.settings, "SECRET_KEY", "rsa-pem-rotation-b")
+    monkeypatch.setattr(module.settings, "jwt_signing_keys", "k1:rsa-pem-rotation-b")
     ref_b = log_reference("group-participant", identifier)
     assert ref_a == ref_b
 

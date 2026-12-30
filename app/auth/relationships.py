@@ -171,36 +171,11 @@ class EventRelationshipWriter:
             [_update("touch", CREATOR_RELATION, event_id, user_id)],
         )
 
-    async def delete_creator(self, event_id: UUID | int, user_id: UUID | int) -> None:
-        await self.write([_update("delete", CREATOR_RELATION, event_id, user_id)])
-
     async def touch_attendee(self, event_id: UUID | int, user_id: UUID | int) -> None:
         await self.write([_update("touch", ATTENDEE_RELATION, event_id, user_id)])
 
     async def delete_attendee(self, event_id: UUID | int, user_id: UUID | int) -> None:
         await self.write([_update("delete", ATTENDEE_RELATION, event_id, user_id)])
-
-    async def touch_group_participant(
-        self, group_id: UUID | int, user_id: UUID | int
-    ) -> None:
-        await self.write(
-            [
-                build_group_participant_update(
-                    operation="touch", group_id=group_id, user_id=user_id
-                )
-            ]
-        )
-
-    async def delete_group_participant(
-        self, group_id: UUID | int, user_id: UUID | int
-    ) -> None:
-        await self.write(
-            [
-                build_group_participant_update(
-                    operation="delete", group_id=group_id, user_id=user_id
-                )
-            ]
-        )
 
     async def write(self, updates: Sequence[RelationshipUpdate]) -> None:
         """Send one WriteRelationships request; raise on any unconfirmed failure.

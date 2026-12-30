@@ -57,9 +57,7 @@ async def confirm_email_change_locked(
     if not db_user:
         raise EntityNotFound("User", user.id)
 
-    record = await auth_service.auth_repo.get_valid_email_change_token(
-        token_hash, with_for_update=True
-    )
+    record = await auth_service.auth_repo.get_valid_email_change_token(token_hash)
     if record is None or record.user_id != db_user.id or record.used:
         raise_validation_error("errors.users.email_confirmation_invalid", locale)
 

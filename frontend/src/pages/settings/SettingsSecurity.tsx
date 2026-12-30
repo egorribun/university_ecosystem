@@ -32,8 +32,6 @@ import type { SetSnackbar } from "./types"
 interface SettingsSecurityProps {
   setSnackbar: SetSnackbar
   openStepUpFor: (action: () => Promise<void>) => void
-  /** Kept optional for compatibility with embedded security surfaces. */
-  isActive?: boolean
 }
 
 const ignoreOtpSubmit = () => undefined
@@ -138,7 +136,6 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">
       <EmailSection
-        setSnackbar={setSnackbar}
         emailValue={emailValue}
         emailPassword={emailPassword}
         emailBusy={emailBusy}
@@ -152,7 +149,6 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
       >
         {/* The card's title and subtitle cover the address and the password. */}
         <PasswordSection
-          setSnackbar={setSnackbar}
           currentPasswordValue={currentPasswordValue}
           newPasswordValue={newPasswordValue}
           confirmPasswordValue={confirmPasswordValue}

@@ -338,7 +338,7 @@ async def test_handle_invalid_password_lockout_preserves_supplied_locale(
     ):
         with pytest.raises(HTTPException) as caught:
             await harness.validator._handle_invalid_password(
-                user, _EMAIL, request, "ru"
+                user, _EMAIL, request, "ru", device_claim(user, request)
             )
 
     error = caught.value
@@ -366,7 +366,7 @@ async def test_handle_invalid_password_returns_exact_challenge_header(
     ) as record_failure:
         with pytest.raises(HTTPException) as caught:
             await harness.validator._handle_invalid_password(
-                user, _EMAIL, request, "ru"
+                user, _EMAIL, request, "ru", device_claim(user, request)
             )
 
     error = caught.value
@@ -396,7 +396,7 @@ async def test_handle_invalid_password_concurrent_lock_uses_only_request_locale(
     ) as record_failure:
         with pytest.raises(HTTPException) as caught:
             await harness.validator._handle_invalid_password(
-                user, _EMAIL, request, "en"
+                user, _EMAIL, request, "en", device_claim(user, request)
             )
 
     error = caught.value

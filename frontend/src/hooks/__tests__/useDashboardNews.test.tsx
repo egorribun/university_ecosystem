@@ -15,7 +15,7 @@ vi.mock("@/api/hooks/news", () => ({
   useNewsListQuery: mocks.useNewsListQuery,
 }))
 
-import { prefetchDashboardNews, useDashboardNews } from "@/hooks/useDashboardNews"
+import { useDashboardNews } from "@/hooks/useDashboardNews"
 
 const news = (id: string, pinned?: boolean | null) =>
   ({ id, title: id, pinned }) as unknown as NewsItem
@@ -56,11 +56,5 @@ describe("useDashboardNews", () => {
     expect(result.current.data).toHaveLength(4)
     expect(result.current.data.slice(0, 2).map((item) => item.id)).toEqual(["pinned", "overflow"])
     expect(result.current.data.map((item) => item.id)).not.toContain("nullable")
-  })
-
-  it("resolves the disabled prefetch contract", async () => {
-    const queryClient = {} as Parameters<typeof prefetchDashboardNews>[0]
-
-    await expect(prefetchDashboardNews(queryClient, "en")).resolves.toBeUndefined()
   })
 })

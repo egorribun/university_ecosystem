@@ -154,12 +154,12 @@ func TestJWKSRotationWindowAcceptsBothKeysAndRetiresRemovedKey(t *testing.T) {
 			expected[kid] = struct{}{}
 		}
 		require.Eventually(t, func() bool {
-			snapshot := middleware.rsaKeys.Load()
-			if snapshot == nil || len(*snapshot) != len(expected) {
+			snapshot := middleware.jwksSnapshot.Load()
+			if snapshot == nil || len(snapshot.keys) != len(expected) {
 				return false
 			}
 			for kid := range expected {
-				if _, ok := (*snapshot)[kid]; !ok {
+				if _, ok := snapshot.keys[kid]; !ok {
 					return false
 				}
 			}

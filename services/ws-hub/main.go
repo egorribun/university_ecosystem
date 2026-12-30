@@ -375,7 +375,6 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 			return nil, fmt.Errorf("configure backend auth SPIFFE mTLS: %w", err)
 		}
 	}
-	authClient.StartEviction(ctx)
 	// revocationRDB holds the one-time upgrade tickets and the revoked sessions;
 	// rdb is the cache Redis.
 	//nolint:contextcheck

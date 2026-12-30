@@ -307,7 +307,6 @@ async def test_bound_and_opaque_loaders_fail_closed_for_missing_or_mismatched_ro
     result.scalar_one_or_none.return_value = None
     db = AsyncMock()
     db.execute.return_value = result
-    db.scalar.return_value = None
 
     with pytest.raises(MfaOtpRejected):
         await service._load_bound_challenge(
@@ -318,8 +317,6 @@ async def test_bound_and_opaque_loaders_fail_closed_for_missing_or_mismatched_ro
             session_identifier="login-session",
             client_fingerprint="f" * 64,
         )
-    with pytest.raises(MfaOtpRejected):
-        await service._user_id_from_token(db, token)
     with pytest.raises(MfaNotEmailChallenge):
         await service._load_opaque_challenge(
             db,
@@ -2433,22 +2430,6 @@ def test_trusted_device_keyring_has_no_stand_in_for_the_testing_environment(
 
     with pytest.raises(RuntimeError, match="key configuration unavailable"):
         trusted_device_module._configured_keyring()
-
-
-@pytest.mark.asyncio
-async def test_opaque_token_routes_to_its_embedded_user() -> None:
-    service = _service()
-    challenge_id = uuid.uuid4()
-    expected_user_id = uuid.uuid4()
-    db = AsyncMock()
-    db.scalar.return_value = expected_user_id
-
-    user_id = await service._user_id_from_token(
-        db, email_otp_module._generate_challenge_token(challenge_id)
-    )
-
-    assert user_id == expected_user_id
-    db.scalar.assert_awaited_once()
 
 
 @pytest.mark.asyncio

@@ -117,11 +117,13 @@ beforeEach(async () => {
     clients: {
       get: async () => ({
         type: "window",
-        postMessage: (_data: unknown, ports: MessagePort[]) =>
+        postMessage: (_data: unknown, ports: MessagePort[]) => {
+          const scope = api.captureSessionFence().scope
           ports[0]!.postMessage({
-            sessionHash: api.getSessionHash(),
-            sessionScope: api.getSessionCacheScope(),
-          }),
+            sessionHash: scope?.split(":", 1)[0] ?? null,
+            sessionScope: scope,
+          })
+        },
       }),
     },
   })
@@ -153,7 +155,7 @@ describe("private API session isolation", () => {
 
   it("stores revalidated private stats offline for the same session only and refuses no-cache", async () => {
     api.setSessionHash("session-a")
-    const scopeA = api.getSessionCacheScope()
+    const scopeA = api.captureSessionFence().scope
     expect(scopeA).not.toBeNull()
 
     fetchMock.mockResolvedValueOnce(
@@ -245,7 +247,7 @@ describe("private API session isolation", () => {
     })
     const previousPage = renderHook(() => useSessionCrypto())
     await act(() => previousPage.result.current.updateSessionSigningKey("same-session-key"))
-    const priorScope = api.getSessionCacheScope()
+    const priorScope = api.captureSessionFence().scope
     previousPage.unmount()
     posted.length = 0
     const freshPage = renderHook(() => useSessionCrypto())
@@ -287,7 +289,7 @@ describe("private API session isolation", () => {
       SERVICE_WORKER_MESSAGE_TYPES.SUSPEND_API_CACHE,
       SERVICE_WORKER_MESSAGE_TYPES.SET_API_SESSION_CACHE_KEY,
     ])
-    expect(api.getSessionCacheScope()).toBe(priorScope)
+    expect(api.captureSessionFence().scope).toBe(priorScope)
     notificationsResponse.resolve(new Response("private notifications"))
     eventsResponse.resolve(new Response("private events"))
     // The page restored exactly the suspended scope: its own reads are not fenced.
@@ -340,7 +342,7 @@ describe("private API session isolation", () => {
     })
     const previousPage = renderHook(() => useSessionCrypto())
     await act(() => previousPage.result.current.updateSessionSigningKey("old-session-key"))
-    const priorScope = api.getSessionCacheScope()
+    const priorScope = api.captureSessionFence().scope
     previousPage.unmount()
     const freshPage = renderHook(() => useSessionCrypto())
     vi.stubGlobal("self", {
@@ -371,7 +373,7 @@ describe("private API session isolation", () => {
     await act(async () => {
       const installation = freshPage.result.current.ensureSessionSigningKey()
       await hashingStarted.promise
-      expect(api.getSessionCacheScope()).toBeNull()
+      expect(api.captureSessionFence().scope).toBeNull()
       privateResponse.resolve(new Response("private old session"))
       let settled = false
       void pending.then(() => {
@@ -385,7 +387,7 @@ describe("private API session isolation", () => {
       await installation
       expect((await pending).type).toBe("error")
     })
-    expect(api.getSessionCacheScope()).not.toBe(priorScope)
+    expect(api.captureSessionFence().scope).not.toBe(priorScope)
     freshPage.unmount()
   })
 
@@ -533,7 +535,7 @@ describe("private API session isolation", () => {
     })
     const previousPage = renderHook(() => useSessionCrypto())
     await act(() => previousPage.result.current.updateSessionSigningKey("same-session-key"))
-    const priorScope = api.getSessionCacheScope()
+    const priorScope = api.captureSessionFence().scope
     expect(priorScope).not.toBeNull()
     previousPage.unmount()
 
@@ -571,7 +573,7 @@ describe("private API session isolation", () => {
     const pending = route!.handle({ request: req, event })
     await enteredNetwork.promise
     await act(() => freshPage.result.current.updateSessionSigningKey("same-session-key"))
-    expect(api.getSessionCacheScope()).toBe(priorScope)
+    expect(api.captureSessionFence().scope).toBe(priorScope)
     const networkResponse = new Response("publicly reachable image", {
       status: 200,
       headers: {
@@ -682,7 +684,7 @@ describe("private API session isolation", () => {
       expect(req.credentials).toBe("include")
       expect(req.cache).toBe("no-cache")
       expect(req.headers.get("If-None-Match")).toBe('"old-etag"')
-      expect(api.getSessionCacheScope()).toBe("account-a:live")
+      expect(api.captureSessionFence().scope).toBe("account-a:live")
       expect(await (await (await storage.open("image-cache")).match(req))!.text()).toBe(
         "stale image"
       )
@@ -858,7 +860,7 @@ describe("private API session isolation", () => {
     })
     const previousPage = renderHook(() => useSessionCrypto())
     await act(() => previousPage.result.current.updateSessionSigningKey("same-session-key"))
-    const priorScope = api.getSessionCacheScope()
+    const priorScope = api.captureSessionFence().scope
     expect(priorScope).not.toBeNull()
     previousPage.unmount()
 
@@ -908,7 +910,7 @@ describe("private API session isolation", () => {
     const pending = fetchCampusTimezone()
     await enteredNetwork.promise
     await act(() => freshPage.result.current.updateSessionSigningKey("same-session-key"))
-    expect(api.getSessionCacheScope()).toBe(priorScope)
+    expect(api.captureSessionFence().scope).toBe(priorScope)
     pendingNetwork.resolve(Response.json({ campus_timezone: "Europe/Istanbul" }))
 
     expect(await pending).toBe("Europe/Istanbul")
@@ -955,7 +957,7 @@ describe("private API session isolation", () => {
 
     expect((await pending).type).toBe("error")
     expect(entries.has("api-cache:account-a:live")).toBe(false)
-    expect(api.getSessionCacheScope()).toBe("account-a:new-session")
+    expect(api.captureSessionFence().scope).toBe("account-a:new-session")
   })
 
   it.each([undefined, { type: "sharedworker", postMessage: vi.fn() }])(
@@ -967,7 +969,7 @@ describe("private API session isolation", () => {
       await expect(
         api.ensureSessionIdentity(Object.assign(new Event("fetch"), { clientId: "untrusted" }))
       ).resolves.toBe(false)
-      expect(api.getSessionCacheScope()).toBe("account-a:live-page-nonce")
+      expect(api.captureSessionFence().scope).toBe("account-a:live-page-nonce")
       expect(fetchMock).not.toHaveBeenCalled()
     }
   )
@@ -985,7 +987,7 @@ describe("private API session isolation", () => {
 
     await expect(result).resolves.toBe(false)
     expect(postMessage).not.toHaveBeenCalled()
-    expect(api.getSessionCacheScope()).toBe("account-b:new-page-nonce")
+    expect(api.captureSessionFence().scope).toBe("account-b:new-page-nonce")
   })
 
   it("times out a silent controlled client and releases the handshake timer", async () => {
@@ -1013,7 +1015,7 @@ describe("private API session isolation", () => {
       { type: SERVICE_WORKER_MESSAGE_TYPES.REQUEST_API_SESSION_CACHE_KEY },
       [expect.anything()]
     )
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     expect(vi.getTimerCount()).toBe(0)
   })
 
@@ -1040,7 +1042,7 @@ describe("private API session isolation", () => {
     const names = deferred<string[]>()
     vi.spyOn(storage, "keys").mockReturnValueOnce(names.promise)
     const clearing = api.clearSessionCaches()
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     api.setSessionHash("account-b", "account-b:new")
     await storage.open("api-cache:account-b:new")
@@ -1049,7 +1051,7 @@ describe("private API session isolation", () => {
     await clearing
 
     expect([...entries.keys()]).toEqual(["api-cache:account-b:new", "media-private:account-b:new"])
-    expect(api.getSessionCacheScope()).toBe("account-b:new")
+    expect(api.captureSessionFence().scope).toBe("account-b:new")
   })
 
   it("rejects a stale A tab after B rotates the browser session, before broadcasts arrive", async () => {
@@ -1104,7 +1106,7 @@ describe("private API session isolation", () => {
     api.initApiCaching()
     fetchMock.mockRejectedValue(new TypeError("offline"))
     await expect(request(undefined, undefined, "client-a")).rejects.toThrow("offline")
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     tabA.unmount()
   })
 
@@ -1141,13 +1143,13 @@ describe("private API session isolation", () => {
     })
     fetchMock.mockRejectedValue(new TypeError("offline"))
     await expect(request(undefined, undefined, "new-unconfirmed-tab")).rejects.toThrow("offline")
-    expect(api.getSessionHash()).toBe("account-a")
+    expect(api.captureSessionFence().scope?.startsWith("account-a:")).toBe(true)
   })
 
   it("recovers a confirmed open client's offline cache after a routine worker restart", async () => {
     api.setSessionHash("account-a", "account-a:live-page-nonce")
     await request()
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     vi.resetModules()
     routes.length = 0
     const postMessage = vi.fn((_message, ports) =>
@@ -1168,7 +1170,7 @@ describe("private API session isolation", () => {
     fetchMock.mockRejectedValue(new TypeError("offline"))
     expect(await (await request(undefined, undefined, "client-a")).text()).toBe("private A")
     expect(postMessage).toHaveBeenCalledOnce()
-    expect(api.getSessionCacheScope()).toBe(scope)
+    expect(api.captureSessionFence().scope).toBe(scope)
   })
 
   it.each([
@@ -1194,7 +1196,7 @@ describe("private API session isolation", () => {
     await expect(request()).rejects.toThrow("offline")
     await api.clearSessionCaches()
     expect(entries.size).toBe(0)
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
   })
 
   it("does not restore a previous worker's session on a cold restart", async () => {
@@ -1254,7 +1256,7 @@ describe("private API session isolation", () => {
       fetchMock.mockResolvedValueOnce(new Response("unauthorized", { status: 401 }))
       const response = await request(undefined, options)
       expect(response.status).toBe(401)
-      expect(api.getSessionHash()).toBeNull()
+      expect(api.captureSessionFence().scope).toBeNull()
       expect(entries.size).toBe(0)
     }
   )
@@ -1281,7 +1283,7 @@ describe("private API session isolation", () => {
 
       expect((await result).type).toBe("error")
       expect(entries.size).toBe(0)
-      expect(api.getSessionCacheScope()).toBe("account-b:new")
+      expect(api.captureSessionFence().scope).toBe("account-b:new")
     }
   )
 
@@ -1314,12 +1316,12 @@ describe("private API session isolation", () => {
     delayed.resolve(new Response("old private payload"))
 
     expect((await result).type).toBe("error")
-    expect(api.getSessionCacheScope()).toBe("account-a:live")
+    expect(api.captureSessionFence().scope).toBe("account-a:live")
     expect(entries.size).toBe(0)
   })
 
   it("rejects an unconfirmed response when an initial anonymous session becomes authenticated", async () => {
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     const delayed = deferred<Response>()
     const entered = deferred<void>()
     fetchMock.mockImplementationOnce(() => {
@@ -1333,7 +1335,7 @@ describe("private API session isolation", () => {
     delayed.resolve(new Response("pre-login payload"))
 
     expect((await result).type).toBe("error")
-    expect(api.getSessionCacheScope()).toBe("account-a:live")
+    expect(api.captureSessionFence().scope).toBe("account-a:live")
     expect(entries.size).toBe(0)
   })
 
@@ -1361,7 +1363,7 @@ describe("private API session isolation", () => {
     api.setSessionHash("account-a", "account-a:live")
     const held = await heldRequest()
     const suspended = api.suspendSessionCaches()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     held.delayed.resolve(new Response("live payload"))
     await flushMicrotasks()
     expect(held.isSettled()).toBe(false)
@@ -1423,7 +1425,7 @@ describe("private API session isolation", () => {
 
   it("treats a suspension without an established session as a clear", async () => {
     await storage.open("api-cache:stale")
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     // In flight before the suspension, unconfirmed and unscoped: nothing resumes it.
     const held = await heldRequest(undefined)
     await api.suspendSessionCaches()
@@ -1436,7 +1438,7 @@ describe("private API session isolation", () => {
 
   it("holds a request during a first-key suspension and serves it under the published identity", async () => {
     vi.stubGlobal("MessageChannel", ImmediateChannel)
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     const suspended = api.suspendSessionCaches()
     const result = request()
     await drainMicrotasks()
@@ -1542,7 +1544,7 @@ describe("private API session isolation", () => {
     const duringSuspension = await waiting
     await suspended
     await api.clearSessionCaches()
-    expect(api.getSessionCacheScope()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
 
     duringSuspension.delayed.resolve(new Response("suspension-era payload"))
     expect((await duringSuspension.result).type).toBe("error")
@@ -1588,7 +1590,7 @@ describe("private API session isolation", () => {
     await request()
     fetchMock.mockResolvedValue(new Response("expired", { status: 401 }))
     expect((await request()).status).toBe(401)
-    expect(api.getSessionHash()).toBeNull()
+    expect(api.captureSessionFence().scope).toBeNull()
     expect([...entries.values()].every((cache) => cache.size === 0)).toBe(true)
   })
 })
@@ -1679,7 +1681,7 @@ describe("private media session isolation", () => {
 
     expect((await response).type).toBe("error")
     expect(entries.has("media-private:account-a:live")).toBe(false)
-    expect(api.getSessionCacheScope()).toBe("account-b:new")
+    expect(api.captureSessionFence().scope).toBe("account-b:new")
     fetchMock.mockRejectedValueOnce(new TypeError("offline"))
     await expect(handleMediaRequest(mediaUrl, mediaEvent())).rejects.toThrow("offline")
   })

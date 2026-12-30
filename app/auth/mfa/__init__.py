@@ -51,8 +51,6 @@ from app.auth.mfa.recovery import (
     verify_recovery_code,
 )
 from app.auth.mfa.totp import (
-    TOTP_ENROLLMENT_LIMIT_ERROR,
-    TOTP_ENROLLMENT_PENDING_ERROR,
     build_totp_uri,
     complete_totp_enrollment,
     create_totp_secret,
@@ -77,8 +75,6 @@ __all__ = [
     "MFA_METHOD_EMAIL_OTP",
     "MFA_METHOD_RECOVERY_CODE",
     "MFA_METHOD_TOTP",
-    "TOTP_ENROLLMENT_LIMIT_ERROR",
-    "TOTP_ENROLLMENT_PENDING_ERROR",
     "MfaResetStats",
     "MfaSessionRevocation",
     "MfaTotpEnrollment",
