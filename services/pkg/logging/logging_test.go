@@ -543,3 +543,122 @@ func TestRedactQueryHidesSignaturesAndCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedURLUserinfoInWrapperParamsIsRedacted(t *testing.T) {
+	user := "adm" + "in"
+	cred := "dyn" + fmt.Sprintf("%d", 101) + "mark"
+	innerURL := "redis://" + user + ":" + cred + "@revocation-valkey:6379/0"
+
+	for _, tc := range []struct {
+		name     string
+		rawQuery string
+	}{
+		{
+			name:     "encoded_redirect",
+			rawQuery: "redirect=" + url.QueryEscape(innerURL) + "&page=2",
+		},
+		{
+			name:     "plain_next",
+			rawQuery: "next=" + innerURL + "&page=2",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fullURL := "https://example.test/login?" + tc.rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, user, cred, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login", "revocation-valkey", "page=2")
+
+			gotQuery := RedactQuery(tc.rawQuery)
+			assertNotContains(t, gotQuery, user, cred, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]", "revocation-valkey", "page=2")
+		})
+	}
+}
+
+func TestNestedEncodedQueryCredentialsInWrapperParamsAreRedacted(t *testing.T) {
+	cases := []struct {
+		name     string
+		wrapper  string
+		path     string
+		param    string
+		extraKey string
+		extraVal string
+		double   bool
+	}{
+		{name: "single_redirect_code", wrapper: "redirect", path: "/auth/callback", param: "code", extraKey: "state", extraVal: "okstate"},
+		{name: "single_next_ticket", wrapper: "next", path: "/ws/chat", param: "ticket", extraKey: "room", extraVal: "general"},
+		{name: "single_redirect_ott", wrapper: "redirect", path: "/auth/exchange", param: "ott", extraKey: "mode", extraVal: "webview"},
+		{name: "single_next_amz_signature", wrapper: "next", path: "/files/item", param: "X-Amz-Signature", extraKey: "exp", extraVal: "ttl60s"},
+		{name: "double_redirect_ticket", wrapper: "redirect", path: "/ws/chat", param: "ticket", extraKey: "room", extraVal: "general", double: true},
+		{name: "double_next_ott", wrapper: "next", path: "/auth/exchange", param: "ott", extraKey: "mode", extraVal: "webview", double: true},
+		{name: "double_redirect_amz_signature", wrapper: "redirect", path: "/files/item", param: "X-Amz-Signature", extraKey: "exp", extraVal: "ttl60s", double: true},
+		{name: "double_next_code", wrapper: "next", path: "/auth/callback", param: "code", extraKey: "state", extraVal: "okstate", double: true},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cred := "dyn" + fmt.Sprintf("%d", 200+index) + "val"
+			inner := tc.path + "?" + tc.param + "=" + cred + "&" + tc.extraKey + "=" + tc.extraVal
+			encoded := url.QueryEscape(inner)
+			if tc.double {
+				encoded = url.QueryEscape(encoded)
+			}
+			rawQuery := tc.wrapper + "=" + encoded + "&page=2"
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, cred, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login", "page=2")
+			if !tc.double {
+				assertContains(t, gotText, tc.extraVal)
+			}
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, cred, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]", "page=2")
+			if !tc.double {
+				assertContains(t, gotQuery, tc.extraVal)
+			}
+		})
+	}
+}
+
+func TestDeeplyNestedRedirectIsBoundedWithoutLeaking(t *testing.T) {
+	t.Run("four_levels_encoded_ticket", func(t *testing.T) {
+		cred := "dyn" + fmt.Sprintf("%d", 301) + "deep"
+		nested := "/auth/callback?ticket=" + cred
+		for level := 0; level < 4; level++ {
+			nested = "/login?redirect=" + url.QueryEscape(nested)
+		}
+		rawQuery := strings.TrimPrefix(nested, "/login?") + "&page=2"
+		fullURL := "https://example.test" + nested + "&page=2"
+
+		gotText := redactString(fullURL)
+		assertNotContains(t, gotText, cred, "%5BREDACTED%5D")
+		assertContains(t, gotText, "[REDACTED]", "page=2")
+
+		gotQuery := RedactQuery(rawQuery)
+		assertNotContains(t, gotQuery, cred, "%5BREDACTED%5D")
+		assertContains(t, gotQuery, "[REDACTED]", "page=2")
+	})
+
+	t.Run("six_levels_nested_userinfo", func(t *testing.T) {
+		user := "adm" + "in"
+		cred := "dyn" + fmt.Sprintf("%d", 302) + "deep"
+		nested := "redis://" + user + ":" + cred + "@revocation-valkey:6379/0"
+		for level := 0; level < 6; level++ {
+			nested = "/login?redirect=" + url.QueryEscape(nested)
+		}
+		rawQuery := strings.TrimPrefix(nested, "/login?") + "&page=2"
+		fullURL := "https://example.test" + nested + "&page=2"
+
+		gotText := redactString(fullURL)
+		assertNotContains(t, gotText, user, cred, "%5BREDACTED%5D")
+		assertContains(t, gotText, "[REDACTED]", "page=2")
+
+		gotQuery := RedactQuery(rawQuery)
+		assertNotContains(t, gotQuery, user, cred, "%5BREDACTED%5D")
+		assertContains(t, gotQuery, "[REDACTED]", "page=2")
+	})
+}
