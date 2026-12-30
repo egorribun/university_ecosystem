@@ -584,6 +584,8 @@ describe("useEventCardLogic behavioral contracts", () => {
 
     expect(result.current.editOpen).toBe(true)
     expect(result.current.confirmDeleteOpen).toBe(true)
+    expect(result.current.imageLoading).toBe(true)
+    expect(result.current.loading).toBe(true)
     expect(mocks.post).toHaveBeenCalledOnce()
     const uploadConfig = mocks.post.mock.calls[0]?.[2] as { signal?: AbortSignal } | undefined
 
@@ -593,6 +595,8 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(result.current.editOpen).toBe(false)
     expect(result.current.confirmDeleteOpen).toBe(false)
     expect(uploadConfig?.signal?.aborted).toBe(true)
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
 
     await act(async () => {
       upload.resolve({ data: { url: "/media/cover.png" } })
@@ -602,6 +606,178 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(mocks.patch).not.toHaveBeenCalled()
     expect(result.current.snackbar).toBe("")
     expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("resets loading and ignores a late save response after switching from one admin to another in the same epoch", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onChange = vi.fn()
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id, onChange }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    expect(result.current.loading).toBe(true)
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(result.current.editOpen).toBe(false)
+    const loadingAfterSwitch = result.current.loading
+
+    await act(async () => {
+      patch.resolve({ data: {} })
+      await savePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.editOpen).toBe(false)
+    expect(result.current.snackbar).toBe("")
+    expect(loadingAfterSwitch).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("resets loading and ignores a late save failure after switching from one admin to another in the same epoch", async () => {
+    const patch = deferred<{ data: Record<string, never> }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onChange = vi.fn()
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id, onChange }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+
+    expect(result.current.loading).toBe(true)
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(result.current.editOpen).toBe(false)
+    const loadingAfterSwitch = result.current.loading
+
+    await act(async () => {
+      patch.reject(new Error("offline"))
+      await savePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+    expect(result.current.snackbar).toBe("")
+    expect(loadingAfterSwitch).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("resets loading and ignores a late delete response after switching from one admin to another in the same epoch", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const onChange = vi.fn()
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id, onChange }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+
+    act(() => {
+      result.current.setConfirmDeleteOpen(true)
+    })
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = result.current.handleDelete()
+    })
+
+    expect(result.current.loading).toBe(true)
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    const loadingAfterSwitch = result.current.loading
+
+    await act(async () => {
+      pending.resolve({ data: {} })
+      await deletePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    expect(result.current.snackbar).toBe("")
+    expect(loadingAfterSwitch).toBe(false)
+    expect(result.current.loading).toBe(false)
+  })
+
+  it("resets loading and ignores a late delete failure after switching from one admin to another in the same epoch", async () => {
+    const pending = deferred<{ data: Record<string, never> }>()
+    mocks.delete.mockReturnValueOnce(pending.promise)
+    const onChange = vi.fn()
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id, onChange }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      {
+        initialProps: props,
+        wrapper: CampusWrapper,
+      }
+    )
+
+    act(() => {
+      result.current.setConfirmDeleteOpen(true)
+    })
+
+    let deletePromise!: Promise<void>
+    act(() => {
+      deletePromise = result.current.handleDelete()
+    })
+
+    expect(result.current.loading).toBe(true)
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    const loadingAfterSwitch = result.current.loading
+
+    await act(async () => {
+      pending.reject(new Error("offline"))
+      await deletePromise
+    })
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(result.current.confirmDeleteOpen).toBe(false)
+    expect(result.current.snackbar).toBe("")
+    expect(loadingAfterSwitch).toBe(false)
     expect(result.current.loading).toBe(false)
   })
 
@@ -664,6 +840,7 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(result.current.editOpen).toBe(true)
     expect(result.current.snackbar).toBe("")
+    expect(result.current.loading).toBe(false)
   })
 
   it("ignores a save failure that arrives after the session epoch changes", async () => {
@@ -694,6 +871,7 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(result.current.editOpen).toBe(true)
     expect(result.current.editConflict.state).toEqual({ status: "none" })
     expect(result.current.snackbar).toBe("")
+    expect(result.current.loading).toBe(false)
   })
 
   it("stops saving after an upload finishes if the session epoch changed", async () => {
@@ -725,6 +903,8 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(mocks.patch).not.toHaveBeenCalled()
     expect(onChange).not.toHaveBeenCalled()
     expect(result.current.snackbar).toBe("")
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
   })
 
   it("ignores a delete response that resolves after the session epoch changes", async () => {
@@ -754,6 +934,7 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(result.current.confirmDeleteOpen).toBe(true)
     expect(result.current.snackbar).toBe("")
+    expect(result.current.loading).toBe(false)
   })
 
   it("ignores a delete failure that arrives after the session epoch changes", async () => {
@@ -783,6 +964,7 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(onChange).not.toHaveBeenCalled()
     expect(result.current.confirmDeleteOpen).toBe(true)
     expect(result.current.snackbar).toBe("")
+    expect(result.current.loading).toBe(false)
   })
 
   it("reports a save failure when the patch fails after the edit dialog was closed", async () => {

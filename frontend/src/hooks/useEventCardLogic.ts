@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { canManageEvent } from "@/features/events/permissions"
 import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useEditConflict } from "@/hooks/useEditConflict"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import type { Event, EventEditDraft } from "@/types/Event"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
@@ -67,6 +68,7 @@ export function useEventCardLogic({
   const activeSaveSessionRef = useRef<number | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const prevOwnerRef = useRef({ canManage, managerOwner })
+  const ownerVersionRef = useRef(0)
 
   useEffect(() => {
     mountedRef.current = true
@@ -96,6 +98,16 @@ export function useEventCardLogic({
     setNewImage(null)
     setPreviewUrl(null)
     setEdit(null)
+    setLoading(false)
+    setImageLoading(false)
+  }
+  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration])
+  const [sessionScope, setSessionScope] = useState(sessionKey)
+  if (sessionScope !== sessionKey) {
+    setSessionScope(sessionKey)
+    setLoading(false)
+    setImageLoading(false)
   }
   const propsDraft = useMemo(
     () =>
@@ -151,7 +163,9 @@ export function useEventCardLogic({
     const prev = prevOwnerRef.current
     if (prev.canManage === canManage && prev.managerOwner === managerOwner) return
     prevOwnerRef.current = { canManage, managerOwner }
+    ownerVersionRef.current += 1
     editSessionRef.current += 1
+    activeSaveSessionRef.current = null
     uploadAbortRef.current?.abort()
     uploadAbortRef.current = null
     clearConflict()
@@ -226,8 +240,10 @@ export function useEventCardLogic({
     uploadSignal?: AbortSignal
   ) => {
     const session = editSessionRef.current
+    const startOwnerVersion = ownerVersionRef.current
     if (!mountedRef.current || activeSaveSessionRef.current !== null) return
     const ownsSession = captureSessionEpoch()
+    const isSameOwner = () => ownerVersionRef.current === startOwnerVersion && ownsSession()
     const isCurrentEdit = () => mountedRef.current && editSessionRef.current === session
     const dateRange = resolveCampusEventDateRange(
       values.starts_at ?? "",
@@ -270,7 +286,7 @@ export function useEventCardLogic({
             uploadedUrl = uploadRes.data.url
           })
           if (uploadAbortRef.current === uploadController) uploadAbortRef.current = null
-          if (signal.aborted || !ownsSession()) return
+          if (signal.aborted || !isSameOwner()) return
           imgUrl = uploadedUrl
           uploadedImageCache.set(image, uploadedUrl)
           setImageLoading(false)
@@ -291,7 +307,7 @@ export function useEventCardLogic({
       await telemetryContext.run(() =>
         api.patch(`/events/${id}`, payload, { headers: ifMatch(opened.version) })
       )
-      if (!ownsSession()) return
+      if (!isSameOwner()) return
       // Refresh mounted consumers even when this particular editor was closed.
       if (mountedRef.current) telemetryContext.run(() => onChange?.())
       if (isCurrentEdit()) {
@@ -301,13 +317,13 @@ export function useEventCardLogic({
         setSnackbar(t("events:card.messages.saveSuccess"))
       }
     } catch (error) {
-      if (!ownsSession() || !mountedRef.current) return
+      if (!isSameOwner() || !mountedRef.current) return
       if (isCurrentEdit() && isEditConflict(error)) conflict.report(opened.version)
       else setSnackbar(t("events:card.messages.saveFailure"))
     } finally {
-      // Only this save could claim the slot: every other save returns while it is held.
-      activeSaveSessionRef.current = null
-      if (ownsSession()) {
+      // Only clear the active slot if no owner switch already released it.
+      if (activeSaveSessionRef.current === session) activeSaveSessionRef.current = null
+      if (isSameOwner()) {
         setImageLoading(false)
         setLoading(false)
       }
@@ -333,19 +349,21 @@ export function useEventCardLogic({
 
   const handleDelete = async () => {
     if (!mountedRef.current) return
+    const startOwnerVersion = ownerVersionRef.current
     const ownsSession = captureSessionEpoch()
+    const isSameOwner = () => ownerVersionRef.current === startOwnerVersion && ownsSession()
     const telemetryContext = captureActiveTelemetryContext()
     setLoading(true)
     try {
       await telemetryContext.run(() => api.delete(`/events/${id}`))
-      if (!mountedRef.current || !ownsSession()) return
+      if (!mountedRef.current || !isSameOwner()) return
       telemetryContext.run(() => onChange?.())
       setSnackbar(t("events:card.messages.deleteSuccess"))
     } catch {
-      if (!ownsSession()) return
+      if (!isSameOwner()) return
       setSnackbar(t("events:card.messages.deleteFailure"))
     } finally {
-      if (ownsSession()) {
+      if (isSameOwner()) {
         setConfirmDeleteOpen(false)
         setLoading(false)
       }
