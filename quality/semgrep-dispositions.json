@@ -10,7 +10,7 @@
         },
         {
           "path": "frontend/src/app/observability.ts",
-          "sha256": "52cc9f3e24756db6de94a24cfd3684c49dfff5ef117e27413bed73bcc68e6cba"
+          "sha256": "2c29ef57fbed3a1eea3c91408e93d95d5144a79d94c7d653ef4c0d5fcae2b361"
         },
         {
           "path": "frontend/src/main.tsx",
@@ -18,7 +18,7 @@
         },
         {
           "path": "frontend/src/env.d.ts",
-          "sha256": "6d8befb874d577bb4d4db619f10947136fb4d332842c7e72b68ca2a0b3800c96"
+          "sha256": "f2dd56649ca3f82596ef3b120ef5044c725fbd6c45a29339bc0fb46b95ed4c4b"
         }
       ],
       "context": {
@@ -186,7 +186,7 @@
         },
         {
           "path": "scripts/live_stand.py",
-          "sha256": "df3fd8d52ae65a911d3b5abb0e85a447f3648f5b448551b78fd77e5f289c7974"
+          "sha256": "d608df652bf06b1da07f457090485b2b0a6d76de134ce051704a9fccd30f3a16"
         },
         {
           "path": "tests/test_owned_nats_process.py",
@@ -222,7 +222,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
+          "sha256": "6ff114beb5fb10606d01d4fde573ac928b5ab3a0ff2e80736dfcccc0a06db6c9"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -250,7 +250,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
+          "sha256": "6ff114beb5fb10606d01d4fde573ac928b5ab3a0ff2e80736dfcccc0a06db6c9"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -278,7 +278,7 @@
       "companions": [
         {
           "path": ".github/workflows/deploy.yml",
-          "sha256": "b139f7965e8e4ebde365528bdbaf3bc67b9b2821921bc9d16fefd94efb541736"
+          "sha256": "6ff114beb5fb10606d01d4fde573ac928b5ab3a0ff2e80736dfcccc0a06db6c9"
         },
         {
           "path": "tests/test_mfa_deploy_workflow_contract.py",
@@ -306,15 +306,15 @@
       "companions": [
         {
           "path": "app/core/observability.py",
-          "sha256": "bea0c416a98a7a408b456afbd290ff8e0f41845c01bc5779eba42b71a2168d05"
+          "sha256": "22f9e27d235daddfd091c34ff46b06da35fc9f0ae4a8f4446cbff69909d2614b"
         },
         {
           "path": "app/core/otel_logging.py",
-          "sha256": "7402133c84e06461a39fcdb8cd67aa523cff26b8f65dfef54de5d86e390a0b66"
+          "sha256": "7c4b1d4005ac3f6dbb906bf446d42fa3abad1d8b8bce2da31db520c2242e04fd"
         },
         {
           "path": "app/worker.py",
-          "sha256": "cff8379e9c7f8bd71ef82d0af8f63d7e9a6d1ef31d44021e4d3155847950f37c"
+          "sha256": "b7b85450ecc24f97861cad78c6dcb4da2056a71ab51fdc929dd0ac773d690d08"
         },
         {
           "path": "tests/test_logging_redos.py",
@@ -326,7 +326,7 @@
         },
         {
           "path": "tests/test_otel_logging_bridge.py",
-          "sha256": "4b2a7f173c78eddf51c160c3db9c91e3eb5a20bae61095f83875d052d393afa7"
+          "sha256": "46d24962b19cffe88ef83c4bc7809aaca57287a569d40b760fe147e93ce37b42"
         }
       ],
       "expires": "2027-03-15",
@@ -378,7 +378,7 @@
         },
         {
           "path": "tests/test_quality_workflow_contract.py",
-          "sha256": "cf0a42d0e79e7c36ed6200d17e09a65e0e6593ab259e413744b5aad3835ac875"
+          "sha256": "73f7b4f91721ddb3fe1f32f6bb1f81cabfde746801e8cbe0a119c0c662060d4b"
         }
       ],
       "expires": "2027-03-15",
@@ -402,15 +402,15 @@
         },
         {
           "path": "app/core/config/mixins/mfa_settings.py",
-          "sha256": "83c257c4fbd17842bb39f53bb0f93cbbe27db79bb0bc9427796ce74a5cc99d56"
+          "sha256": "359c0a7482af36bcaa42cbdc05315bccef00b07015010a6f74432f33d5f7d0b4"
         },
         {
           "path": "app/schemas/users.py",
-          "sha256": "fc022356ce0150c884d9353f93f98d3f7409f3623562b18f3d62d64f6b11cebc"
+          "sha256": "a1705f9fab61c3c80038ea4403aec54cbedd8c17159af27fa0cf46b8cb5fa1f2"
         },
         {
           "path": "app/schemas/identity.py",
-          "sha256": "cc5e40365c98937e276dfb454a2db97b12e55b6ff08c0d6b2de191e2c6be5be1"
+          "sha256": "e2f36fa8100070a0cc18a6ceedc30f41324eb278ee9d3e2c939ca0983229330a"
         },
         {
           "path": "tests/test_security_tier0.py",
@@ -418,7 +418,7 @@
         },
         {
           "path": "tests/test_auth_concurrency_extra.py",
-          "sha256": "914ea5e70deaeb54deb8c5035160aa19d0cf1f4ef49d25b539d5ddfa146d616a"
+          "sha256": "e9f1c7e2bd7ecef1470ffe97d3b13d930f0727f805b55819ef8abe596e236658"
         }
       ],
       "expires": "2027-03-15",
@@ -438,7 +438,7 @@
         },
         {
           "path": "frontend/src/utils/trustedTypes.ts",
-          "sha256": "e06e4f47895039bd1374e33d156ee1c585dd1817ea92b85467f77946db7a3310"
+          "sha256": "545a7c3947664cdcc61360bf94607c55adf772e1af6975dff0fc9875cf21032b"
         },
         {
           "path": "frontend/src/utils/htmlText.ts",
@@ -446,7 +446,7 @@
         },
         {
           "path": "frontend/scripts/server-csp.mjs",
-          "sha256": "0b4a22535be44a97c9b34ca75b7e152b3401983bbd307c7513412ff04ab0418e"
+          "sha256": "64e6b1ae67b4f734be4b7475d6f14195093202eddb2d3ab82e0cf82df38bb751"
         },
         {
           "path": "frontend/WASM_SOURCE_PROVENANCE.json",
@@ -479,7 +479,7 @@
         {
           "path": "frontend/package.json",
           "projection": "npm-manifest-sanitizer/v1",
-          "sha256": "a4c0c63a9e5a40f625032fc4429a53763a7a73001eb1501b3d60e2a5f04f48f2"
+          "sha256": "f6163d28c4eff7568cdf0d83e5c08f99f8703048fa2e9a9ca141093ac66cab7a"
         },
         {
           "path": "frontend/package-lock.json",
