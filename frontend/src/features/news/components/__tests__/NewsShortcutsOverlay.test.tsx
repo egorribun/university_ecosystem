@@ -341,9 +341,19 @@ describe("NewsShortcutsOverlay", () => {
 
   it("ignores keydown events whose target is not an Element", () => {
     renderOverlay()
-
-    expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
-    expect(screen.queryByRole("dialog")).toBeNull()
+    const errors: Event[] = []
+    const onError = (event: Event) => {
+      errors.push(event)
+      event.preventDefault()
+    }
+    window.addEventListener("error", onError)
+    try {
+      expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
+      expect(errors).toHaveLength(0)
+      expect(screen.queryByRole("dialog")).toBeNull()
+    } finally {
+      window.removeEventListener("error", onError)
+    }
   })
 
   it("ignores '?' and Escape keydown events that are already defaultPrevented", () => {

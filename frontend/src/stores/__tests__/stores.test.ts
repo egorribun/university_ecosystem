@@ -107,6 +107,7 @@ describe("useAuthStore", () => {
     expect(state.loading).toBe(true)
     expect(state.pendingMfa).toBeNull()
     expect(state.authOperation).toBe(false)
+    expect(state.sessionUnknown).toBe(false)
   })
 
   it("should update user state with direct value or updater function", async () => {
