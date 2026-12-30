@@ -393,7 +393,9 @@ func (h *Hub) resubscribeChat(ctx context.Context) error {
 		mustReconnect = true
 	}
 
-	tracker := h.newChatSeqTracker(incarnationChanged || mustReconnect)
+	// Non-gap recovery also buffers during subscribe so late previous-consumer
+	// NAKs cannot orphan sequences already handled by the replacement consumer.
+	tracker := h.newChatSeqTracker(true)
 	defer h.abortChatSeqTracker(tracker)
 	freshChat, err := h.subscribeJetStreamChatConsumers(ctx, chatStartOpt, tracker)
 	if err != nil {

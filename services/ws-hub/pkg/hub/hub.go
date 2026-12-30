@@ -2072,6 +2072,7 @@ type chatSeqTracker struct {
 	committed bool
 	aborted   bool
 	maxSeq    uint64
+	handled   map[uint64]struct{}
 	pending   map[uint64]struct{}
 }
 
@@ -2139,6 +2140,10 @@ func (h *Hub) recordChatStreamSeqFor(seq uint64, tracker *chatSeqTracker) {
 		}
 		if tracker.active {
 			delete(tracker.pending, seq)
+			if tracker.handled == nil {
+				tracker.handled = make(map[uint64]struct{})
+			}
+			tracker.handled[seq] = struct{}{}
 			if seq > tracker.maxSeq {
 				tracker.maxSeq = seq
 			}
@@ -2211,7 +2216,7 @@ func (h *Hub) resetChatStreamSeq(seq uint64) {
 
 // newChatSeqTracker allocates a generation-scoped tracker for one chat
 // subscription. When recoveryWindow is true, updates buffer inside the tracker
-// until finishChatRecovery commits them.
+// until activateChatSeqTracker or finishChatRecovery commits them.
 func (h *Hub) newChatSeqTracker(recoveryWindow bool) *chatSeqTracker {
 	h.chatSeqMu.Lock()
 	h.chatSubGenSeq++
@@ -2230,20 +2235,34 @@ func (h *Hub) abortChatSeqTracker(tracker *chatSeqTracker) {
 	if !tracker.committed {
 		tracker.active = false
 		tracker.aborted = true
+		tracker.handled = nil
 		tracker.pending = nil
 	}
 	h.chatSeqMu.Unlock()
 }
 
 // activateChatSeqTracker promotes tracker as the active chat subscription
-// generation without resetting sequence state.
+// generation and merges buffered sequence updates without resetting prior
+// unredelivered NAKs.
 func (h *Hub) activateChatSeqTracker(tracker *chatSeqTracker) {
 	h.chatSeqMu.Lock()
 	tracker.committed = true
 	tracker.active = false
-	if tracker.gen > h.activeChatSubGen {
-		h.activeChatSubGen = tracker.gen
+	h.activeChatSubGen = max(h.activeChatSubGen, tracker.gen)
+	if tracker.maxSeq > h.lastChatSeq.Load() {
+		h.lastChatSeq.Store(tracker.maxSeq)
 	}
+	for handled := range tracker.handled {
+		delete(h.pendingChatSeqs, handled)
+	}
+	if len(tracker.pending) > 0 && h.pendingChatSeqs == nil {
+		h.pendingChatSeqs = make(map[uint64]struct{})
+	}
+	for pending := range tracker.pending {
+		h.pendingChatSeqs[pending] = struct{}{}
+	}
+	tracker.handled = nil
+	tracker.pending = nil
 	h.chatSeqMu.Unlock()
 }
 
@@ -2276,6 +2295,7 @@ func (h *Hub) finishChatRecovery(tracker *chatSeqTracker, seq uint64, resetLast 
 				h.pendingChatSeqs[pending] = struct{}{}
 			}
 		}
+		tracker.handled = nil
 		tracker.pending = nil
 	}
 	h.chatSeqMu.Unlock()
