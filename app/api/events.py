@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
@@ -5,6 +6,7 @@ from datetime import UTC, date, datetime
 from functools import wraps
 from typing import Annotated, Any, Literal
 
+import anyio
 from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
@@ -591,8 +593,16 @@ async def upload_event_file(
                 if remaining_event is None:
                     raise_not_found("events", locale)
         raise
-    except BaseException:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
-        await _rollback_and_cleanup_event_file(db, str(url))
+    except (
+        Exception,
+        asyncio.CancelledError,
+    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await _rollback_and_cleanup_event_file(db, str(url))
+            except TimeoutError:
+                logger.warning("event_file_cleanup_timed_out")
         raise
     # The row is committed now: its file stays, whatever happens next.
     await db.refresh(ef)

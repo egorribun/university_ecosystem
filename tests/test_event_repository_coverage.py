@@ -315,3 +315,53 @@ async def test_find_event_files_by_filename_matches_hierarchical_flat_and_escape
 
     assert await repo.find_event_files_by_filename(event.id, "a%b_!c.pdf") == []
     assert await repo.find_event_files_by_filename(event.id, "a_b_!c.pdf") == []
+
+
+@pytest.mark.asyncio
+async def test_find_event_files_by_filename_matches_bare_stored_keys_only(
+    db_session, user_factory
+):
+    user = await user_factory()
+    repo = EventRepository(db_session)
+    starts = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+    event = Event(
+        id=generate_uuid7(),
+        title="Bare key files event",
+        starts_at=starts,
+        ends_at=starts + datetime.timedelta(hours=1),
+        created_by=user.id,
+    )
+    db_session.add(event)
+    await db_session.flush()
+
+    rows = [
+        EventFile(
+            id=uuid.UUID(int=(1 << 91) + 1),
+            event_id=event.id,
+            file_url=f"event_files/event_{event.id}/agenda.pdf",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 91) + 2),
+            event_id=event.id,
+            file_url=f"event_files/event_{event.id}/agenda.pdf?sig=1",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 91) + 3),
+            event_id=event.id,
+            file_url=f"event_files/event_{event.id}/agenda.pdf#frag",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 91) + 4),
+            event_id=event.id,
+            file_url=f"other_event_files/event_{event.id}/agenda.pdf",
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    found = await repo.find_event_files_by_filename(event.id, "agenda.pdf")
+    assert [row.file_url for row in found] == [
+        rows[0].file_url,
+        rows[1].file_url,
+        rows[2].file_url,
+    ]

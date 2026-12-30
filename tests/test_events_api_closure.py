@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
+import anyio.lowlevel
 import pytest
 from fastapi import HTTPException, Response
 from fastapi.openapi.utils import get_openapi
@@ -438,6 +442,76 @@ async def test_upload_event_file_cleans_up_on_cancellation() -> None:
 
 
 @pytest.mark.asyncio
+async def test_upload_event_file_cleans_up_under_cancel_scope() -> None:
+    event = _event()
+    user = _user(role="teacher")
+    checker = MagicMock()
+    checker.check_permission = AsyncMock(return_value=True)
+    file = SimpleNamespace(size=10)
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.get.return_value = event
+    rolled_back = False
+    verify_checked = False
+    deleted_urls: list[str] = []
+
+    with anyio.CancelScope() as cancel_scope:
+
+        async def _cancel_on_commit() -> None:
+            cancel_scope.cancel()
+            await anyio.lowlevel.checkpoint()
+
+        async def _rollback() -> None:
+            nonlocal rolled_back
+            await anyio.lowlevel.checkpoint()
+            rolled_back = True
+
+        async def _scalar(_stmt: object) -> None:
+            nonlocal verify_checked
+            await anyio.lowlevel.checkpoint()
+            verify_checked = True
+            return None
+
+        async def _delete(url: str) -> None:
+            await anyio.lowlevel.checkpoint()
+            deleted_urls.append(url)
+
+        verify_db = SimpleNamespace(scalar=AsyncMock(side_effect=_scalar))
+
+        @asynccontextmanager
+        async def _fake_session() -> AsyncIterator[SimpleNamespace]:
+            yield verify_db
+
+        db.commit.side_effect = _cancel_on_commit
+        db.rollback.side_effect = _rollback
+        with (
+            patch.object(api, "resolve_locale", return_value="en"),
+            patch.object(api, "scan_for_malware", AsyncMock()),
+            patch.object(api, "save_attachment", AsyncMock(return_value="/file.txt")),
+            patch("app.core.database.async_session", _fake_session),
+            patch.object(
+                api, "delete_static_file", AsyncMock(side_effect=_delete)
+            ) as delete_file,
+        ):
+            await call_injected(
+                api.upload_event_file,
+                event.id,
+                file,
+                request=None,
+                user=user,
+                checker=checker,
+                provides={"AsyncDatabaseSession": db},
+            )
+
+    assert cancel_scope.cancelled_caught
+    db.rollback.assert_awaited_once()
+    assert rolled_back is True
+    assert verify_checked is True
+    delete_file.assert_awaited_once_with("/file.txt")
+    assert deleted_urls == ["/file.txt"]
+
+
+@pytest.mark.asyncio
 async def test_update_event_bounds_returned_files_to_detail_limit() -> None:
     event_id = uuid.uuid4()
     user = _user(role="teacher")
@@ -481,6 +555,8 @@ async def test_update_event_bounds_returned_files_to_detail_limit() -> None:
     file_stmt = db.execute.await_args_list[0].args[0]
     compiled = str(file_stmt.compile(compile_kwargs={"literal_binds": True}))
     assert "LIMIT 100" in compiled
+    assert "ORDER BY" in compiled
+    assert "DESC" in compiled
     returned_files = service.serialize_event.call_args.kwargs["files"]
     assert len(returned_files) == 100
     assert returned_files[0].id == uuid.UUID(int=4)

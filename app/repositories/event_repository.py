@@ -697,17 +697,22 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
     ) -> list[models.EventFile]:
         """Fetch up to ``limit`` event files whose URL path matches ``filename``."""
         event_id = self._cast_id(event_id)
-        suffixes = [f"/event_files/event_{event_id}/{filename}"]
+        bare_suffixes = [f"event_files/event_{event_id}/{filename}"]
         if filename.startswith(f"event_{event_id}_"):
-            suffixes.append(f"/event_files/{filename}")
-        conditions = [
-            models.EventFile.file_url.like(
-                f"%{suffix.replace('!', '!!').replace('%', '!%').replace('_', '!_')}{trailing}",
-                escape="!",
+            bare_suffixes.append(f"event_files/{filename}")
+        conditions: list[ColumnElement[bool]] = []
+        for bare in bare_suffixes:
+            escaped = bare.replace("!", "!!").replace("%", "!%").replace("_", "!_")
+            conditions.extend(
+                (
+                    models.EventFile.file_url == bare,
+                    models.EventFile.file_url.like(f"{escaped}?%", escape="!"),
+                    models.EventFile.file_url.like(f"{escaped}#%", escape="!"),
+                    models.EventFile.file_url.like(f"%/{escaped}", escape="!"),
+                    models.EventFile.file_url.like(f"%/{escaped}?%", escape="!"),
+                    models.EventFile.file_url.like(f"%/{escaped}#%", escape="!"),
+                )
             )
-            for suffix in suffixes
-            for trailing in ("", "?%", "#%")
-        ]
         stmt = (
             select(models.EventFile)
             .where(models.EventFile.event_id == event_id, or_(*conditions))
