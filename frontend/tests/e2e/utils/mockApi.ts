@@ -701,7 +701,7 @@ export async function useMockApi(page: Page, options: MockApiOptions = {}) {
       await route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify({ current: { temperature_2m: 20, weather_code: 0 } }),
+        body: JSON.stringify({ current: { temperature_2m: 20, weather_code: 0, is_day: 1 } }),
       })
       return
     }
