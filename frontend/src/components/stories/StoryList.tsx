@@ -127,13 +127,13 @@ export const StoryList = memo(function StoryList({
   }, [updateScrollEdge, loading, hasStories])
 
   const handlePointerDown = useCallback((e: React.PointerEvent<HTMLUListElement>) => {
+    hasDragged.current = false
     // Drag-to-scroll only for mouse — touch uses native overflow-x scroll
     if (e.pointerType !== "mouse" || e.button !== 0) return
     const el = e.currentTarget
     isPressedRef.current = true
     dragStartX.current = e.clientX
     dragScrollLeft.current = el.scrollLeft
-    hasDragged.current = false
     // Do NOT setPointerCapture here — that would redirect pointerup away from
     // child <button> elements and break clicks. Capture only after drag threshold.
   }, [])
@@ -178,6 +178,14 @@ export const StoryList = memo(function StoryList({
     },
     [onOpenStory]
   )
+
+  useEffect(() => {
+    const clearDragged = () => {
+      hasDragged.current = false
+    }
+    window.addEventListener("click", clearDragged)
+    return () => window.removeEventListener("click", clearDragged)
+  }, [])
 
   /** CSS mask for edge fade indicators; "none" has no mask */
   const fadeMask = FADE_MASKS[scrollEdge]

@@ -166,14 +166,6 @@ async def _seed_chat(
 
 def _patch_post_commit_effects(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
 
@@ -426,7 +418,7 @@ async def test_attachment_fk_insert_waits_for_maintenance_page_lock(
     assert not await storage.exists(existing_url)
 
     dispatcher = ChatMessageDispatcher(
-        uow_from_session(db_session), ChatAttachmentService(), AsyncMock()
+        uow_from_session(db_session), ChatAttachmentService()
     )
     await dispatcher._cleanup_unreferenced_uploaded_files([racing_url])
     assert not await storage.exists(racing_url)

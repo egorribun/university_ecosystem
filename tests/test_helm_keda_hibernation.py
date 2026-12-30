@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ast
 import re
 import subprocess
 from pathlib import Path
@@ -167,9 +168,85 @@ def test_nats_jetstream_triggers_use_global_account_host_port_and_no_invalid_aut
     )
 
 
+_MUTMUT_FUNCTION_SUFFIX = re.compile(r"__mutmut_(?:\d+|orig)$")
+_DURABLE_CONSUMER_NAME = re.compile(r"^python-[a-z0-9_-]+$")
+
+
+def _collect_pull_subscribe_durables(node: ast.AST) -> list[str]:
+    results: list[str] = []
+    for child in ast.iter_child_nodes(node):
+        if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if _MUTMUT_FUNCTION_SUFFIX.search(child.name):
+                continue
+            results.extend(_collect_in_body(child.body))
+            continue
+        if isinstance(child, ast.ClassDef):
+            results.extend(_collect_in_body(child.body))
+            continue
+        if isinstance(child, ast.Call):
+            is_pull_subscribe = (
+                isinstance(child.func, ast.Name) and child.func.id == "pull_subscribe"
+            ) or (
+                isinstance(child.func, ast.Attribute)
+                and child.func.attr == "pull_subscribe"
+            )
+            if is_pull_subscribe:
+                for kw in child.keywords:
+                    if (
+                        kw.arg == "durable"
+                        and isinstance(kw.value, ast.Constant)
+                        and isinstance(kw.value.value, str)
+                        and _DURABLE_CONSUMER_NAME.fullmatch(kw.value.value)
+                    ):
+                        results.append(kw.value.value)
+        results.extend(_collect_pull_subscribe_durables(child))
+    return results
+
+
+def _collect_in_body(stmts: list[ast.stmt]) -> list[str]:
+    results: list[str] = []
+    covered_funcs: set[str] = set()
+    orig_funcs: list[ast.FunctionDef | ast.AsyncFunctionDef] = []
+    for stmt in stmts:
+        if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            if stmt.name.endswith("__mutmut_orig"):
+                orig_funcs.append(stmt)
+                continue
+            if _MUTMUT_FUNCTION_SUFFIX.search(stmt.name):
+                continue
+            found = _collect_in_body(stmt.body)
+            if found:
+                covered_funcs.add(stmt.name)
+                results.extend(found)
+            continue
+        if isinstance(stmt, ast.ClassDef):
+            results.extend(_collect_in_body(stmt.body))
+            continue
+        results.extend(_collect_pull_subscribe_durables(stmt))
+    for orig in orig_funcs:
+        if _orig_base_name(orig.name) not in covered_funcs:
+            results.extend(_collect_in_body(orig.body))
+    return results
+
+
+def _is_mutmut_instrumented(source: str) -> bool:
+    return "mutmut.mutation.trampoline" in source or "__mutmut_orig" in source
+
+
+def _orig_base_name(name: str) -> str:
+    prefix = name.removesuffix("__mutmut_orig")
+    if "\u01c1" in prefix:
+        return prefix.rsplit("\u01c1", 1)[-1]
+    return prefix.removeprefix("x__")
+
+
+def _broker_durable_consumers(source: str) -> list[str]:
+    return _collect_in_body(ast.parse(source).body)
+
+
 def test_backend_scaler_reads_the_durable_the_broker_creates() -> None:
     broker = (ROOT / "app" / "core" / "nats_broker.py").read_text(encoding="utf-8")
-    (durable,) = re.findall(r'durable="(python-[a-z-]+)"', broker)
+    (durable,) = _broker_durable_consumers(broker)
 
     backend = _scaled_object(_render_staging("--set", "keda.enabled=true"), "-backend")
     consumers = [
@@ -179,6 +256,82 @@ def test_backend_scaler_reads_the_durable_the_broker_creates() -> None:
     ]
 
     assert consumers == [durable]
+
+
+def test_broker_durable_extraction_ignores_mutmut_siblings() -> None:
+    instrumented = """\
+from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated, MutantDict
+
+
+async def listen(js):
+    return await js.pull_subscribe(subject="s.>", durable="python-worker")
+
+
+async def x__listen__mutmut_orig(js):
+    return await js.pull_subscribe(subject="s.>", durable="python-worker")
+
+
+async def x__listen__mutmut_1(js):
+    return await js.pull_subscribe(subject="s.>", durable="python-worker")
+"""
+    assert _broker_durable_consumers(instrumented) == ["python-worker"]
+
+    trampoline_only = """\
+from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated
+
+
+async def listen(js):
+    return _mutmut_mutated(x__listen__mutmut_orig, {})
+
+
+async def x__listen__mutmut_orig(js):
+    return await js.pull_subscribe(subject="s.>", durable="python-worker")
+
+
+async def x__listen__mutmut_1(js):
+    return await js.pull_subscribe(subject="s.>", durable="python-worker")
+"""
+    assert _broker_durable_consumers(trampoline_only) == ["python-worker"]
+
+    mixed = """\
+from mutmut.mutation.trampoline import wrap_in_trampoline as _mutmut_mutated
+
+
+async def first(js):
+    return await js.pull_subscribe(subject="first.>", durable="python-first")
+
+
+async def second(js):
+    return _mutmut_mutated(x__second__mutmut_orig, {})
+
+
+async def x__second__mutmut_orig(js):
+    return await js.pull_subscribe(subject="second.>", durable="python-second")
+
+
+async def x__second__mutmut_1(js):
+    return await js.pull_subscribe(subject="second.>", durable="python-second")
+"""
+    assert _broker_durable_consumers(mixed) == ["python-first", "python-second"]
+
+    uninstrumented = """\
+async def listen(js):
+    await js.pull_subscribe(subject="first.>", durable="python-first")
+    await js.pull_subscribe(subject="second.>", durable="python-second")
+"""
+    assert _broker_durable_consumers(uninstrumented) == [
+        "python-first",
+        "python-second",
+    ]
+
+    broker = (ROOT / "app" / "core" / "nats_broker.py").read_text(encoding="utf-8")
+    if _is_mutmut_instrumented(broker):
+        mutated = broker
+    else:
+        from mutmut.mutation.file_mutation import mutate_file_contents
+
+        mutated = mutate_file_contents("app/core/nats_broker.py", broker).code
+    assert _broker_durable_consumers(mutated) == ["python-worker"]
 
 
 @pytest.mark.parametrize("disabled", ["outboxWorker", "fileProcessor"])
@@ -530,3 +683,10 @@ def test_a_disabled_outbox_worker_leaves_nothing_to_scale_it() -> None:
         )
     ]
     assert orphans == []
+
+
+def test_hibernation_values_omit_unused_max_replicas_day_for_event_workloads() -> None:
+    workloads = _values(CHART / "values.yaml")["hibernation"]["workloads"]
+    assert "maxReplicasDay" not in workloads["fileProcessor"]
+    assert "maxReplicasDay" not in workloads["outboxWorker"]
+    assert workloads["backend"]["maxReplicasDay"] == 16

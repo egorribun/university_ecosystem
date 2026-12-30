@@ -106,7 +106,7 @@ async def test_query_with_nul_is_answered_with_422_problem(query: bytes) -> None
     problem = json.loads(outcome.sent[1]["body"])
     assert problem["status"] == 422
     assert problem["detail"] == "The request contains invalid characters"
-    assert problem["instance"].endswith("/api/v1/events?" + query.decode("latin-1"))
+    assert problem["instance"] == "/api/v1/events"
 
 
 @pytest.mark.asyncio
@@ -234,7 +234,7 @@ async def test_the_refusal_names_the_url_in_the_language_of_the_request() -> Non
     outcome = await _run(_http_scope(b"q=%00", headers=headers))
 
     problem = json.loads(outcome.sent[1]["body"])
-    assert problem["instance"] == "http://testserver/api/v1/events?q=%00"
+    assert problem["instance"] == "/api/v1/events"
     assert problem["title"] == translate("titles.validation_error", locale="ru")
     assert problem["detail"] == translate(
         "errors.common.invalid_characters", locale="ru"
@@ -470,3 +470,17 @@ def test_nul_free_str_accepts_text_and_rejects_nul() -> None:
     assert adapter.validate_python("привет\n\t😀") == "привет\n\t😀"
     with pytest.raises(ValidationError, match="invalid characters"):
         adapter.validate_python("a\x00b")
+
+
+@pytest.mark.asyncio
+async def test_nul_rejection_problem_instance_omits_origin_and_query_string() -> None:
+    marker = uuid.uuid4().hex
+    query = f"token={marker}&search=%00".encode("ascii")
+
+    outcome = await _run(_http_scope(query))
+
+    assert outcome.reached is False
+    assert outcome.sent[0]["status"] == 422
+    problem = json.loads(outcome.sent[1]["body"])
+    assert problem["instance"] == "/api/v1/events"
+    assert marker not in problem["instance"]

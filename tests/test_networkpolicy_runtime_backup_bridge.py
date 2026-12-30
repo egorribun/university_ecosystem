@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import copy
 import importlib
-import importlib.util
 import io
 import ipaddress
 import json
@@ -70,10 +69,6 @@ def validate(proof, bridge, *, endpoints=ENDPOINTS, **overrides):
     }
     kwargs.update(overrides)
     return proof.validate_owned_kind_bridge(bridge, **kwargs)
-
-
-def test_backup_bridge_helper_is_available() -> None:
-    assert importlib.util.find_spec("networkpolicy_runtime_backup_bridge") is not None
 
 
 @pytest.mark.parametrize(

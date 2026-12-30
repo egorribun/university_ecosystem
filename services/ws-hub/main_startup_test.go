@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -66,7 +65,6 @@ func TestMain_InvalidPortExitsCleanly(t *testing.T) {
 		t.Setenv("NATS_URL", "nats://"+l.Addr().String())
 		t.Setenv("REDIS_URL", mr.Addr())
 		t.Setenv("REVOCATION_REDIS_URL", "redis://"+mr.Addr()+"/0")
-		t.Setenv("JWKS_URL", "http://127.0.0.1:1/jwks")
 
 		main()
 		return
@@ -113,9 +111,12 @@ func TestValidateInternalAuthToken(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "development may omit callback token", environment: "development"},
+		{name: "test may omit callback token", environment: "test"},
+		{name: "testing may omit callback token", environment: "testing"},
 		{name: "staging requires callback token", environment: "staging", wantErr: "INTERNAL_AUTH_TOKEN is not set for staging/production"},
 		{name: "production accepts configured callback token", environment: "production", token: "configured-token"},
 		{name: "environment matching is normalized", environment: " Production ", token: "configured-token"},
+		{name: "unknown environment is rejected", environment: "prod", wantErr: "VITE_ENVIRONMENT must be one of: development, test, testing, staging, production"},
 	}
 
 	for _, testCase := range tests {
@@ -131,43 +132,6 @@ func TestValidateInternalAuthToken(t *testing.T) {
 			require.EqualError(t, err, testCase.wantErr)
 		})
 	}
-}
-
-// TestMain_ExitOnJWKSFailure verifies that main() exits with 1 when the JWKS setup fails.
-func TestMain_ExitOnJWKSFailure(t *testing.T) {
-	if os.Getenv("RUN_CRASHING_MAIN") == "JWKS" {
-		initNatsMu.Lock()
-		oldInitNats := initNats
-		initNats = func(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*nats.Conn, error) {
-			return nil, nil
-		}
-		initNatsMu.Unlock()
-		defer func() {
-			initNatsMu.Lock()
-			initNats = oldInitNats
-			initNatsMu.Unlock()
-		}()
-
-		http.DefaultServeMux = http.NewServeMux()
-
-		t.Setenv("WS_HUB_PORT", "0")
-		t.Setenv("WS_HUB_INTERNAL_SECRET", "test-secret-at-least-32-characters-long")
-		t.Setenv("BACKEND_URL", "http://localhost:8080")
-		t.Setenv("REDIS_URL", "")
-		// Invalid JWKS URL containing a control character to guarantee SetupJWKS returns an error
-		t.Setenv("JWKS_URL", "http://[::1]:\x00")
-		main()
-		return
-	}
-
-	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=TestMain_ExitOnJWKSFailure") //nolint:gosec // G204: intentional re-exec of test binary
-	cmd.Env = append(os.Environ(), "RUN_CRASHING_MAIN=JWKS")
-	err := cmd.Run()
-	if e, ok := err.(*exec.ExitError); ok && !e.Success() {
-		assert.Equal(t, 1, e.ExitCode())
-		return
-	}
-	t.Fatalf("process ran without expected exit status 1: %v", err)
 }
 
 func TestInitNats_Success(t *testing.T) {

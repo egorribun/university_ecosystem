@@ -362,10 +362,7 @@ async def test_nonce_disabled_skips_nonce_generation_and_body_replacement():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("include_path", [True, False])
-async def test_html_nonce_injection_updates_content_length_and_emits_exact_asgi_frames(
-    include_path: bool,
-):
+async def test_html_nonce_injection_updates_content_length_and_emits_exact_asgi_frames():
     sent = []
     captured_nonce = ""
     raw_body = b'<script nonce="__CSP_NONCE__">ok</script>'
@@ -394,11 +391,10 @@ async def test_html_nonce_injection_updates_content_length_and_emits_exact_asgi_
     scope = {
         "type": "http",
         "method": "GET",
+        "path": "/page",
         "query_string": b"",
         "headers": [],
     }
-    if include_path:
-        scope["path"] = "/page"
 
     async def send(message):
         sent.append(message)

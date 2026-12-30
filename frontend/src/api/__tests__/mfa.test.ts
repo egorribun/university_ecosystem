@@ -175,6 +175,7 @@ describe("api/mfa — email OTP wrappers", () => {
     expect(gen.resendEmailMfaChallengeApiV1AuthMfaEmailResendPost).toHaveBeenCalledWith({
       body: { challenge_token: "current-token" },
       throwOnError: true,
+      skipRateLimitQueue: true,
     })
   })
 

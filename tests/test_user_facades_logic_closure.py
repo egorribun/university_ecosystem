@@ -118,6 +118,7 @@ async def test_anonymize_user_data_clears_relations_without_storage_io():
     assert user.profile.status == "deleted"
     assert user.education_path is None
     assert user.preferences.dnd_enabled is False
+    assert user.preferences.timezone is None
 
 
 @pytest.mark.asyncio

@@ -9,11 +9,13 @@ proven in tests/integration/test_chat_membership_http_postgres.py.
 from __future__ import annotations
 
 import uuid
+from collections.abc import Sequence
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
 import structlog
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.events import AttachmentCleanupRequested, ChatDeleted
@@ -42,10 +44,13 @@ async def _erased(user_factory: Any) -> User:
 
 
 async def _group(
-    db_session: Any, *members: User, author: User | None = None
+    db_session: Any,
+    *members: User,
+    author: User | None = None,
+    created_by: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """A group with one message and one file, if there is somebody to write them."""
-    chat = Chat(chat_type="group", name="study group")
+    chat = Chat(chat_type="group", name="study group", created_by=created_by)
     db_session.add(chat)
     await db_session.flush()
     if members:
@@ -69,6 +74,20 @@ async def _group(
         )
     await db_session.commit()
     return chat.id
+
+
+async def _set_joined_at(
+    db_session: Any, chat_id: uuid.UUID, user_id: uuid.UUID, joined_at: datetime
+) -> None:
+    await db_session.execute(
+        update(chat_participants)
+        .where(
+            chat_participants.c.chat_id == chat_id,
+            chat_participants.c.user_id == user_id,
+        )
+        .values(joined_at=joined_at)
+    )
+    await db_session.commit()
 
 
 async def _left_of(db_session: Any, chat_id: uuid.UUID) -> tuple[int, ...]:
@@ -176,6 +195,151 @@ async def test_an_erasure_takes_only_the_groups_that_it_leaves_with_nobody(
         assert await _files_to_clean(db_session, chat_id) == [_url(chat_id)]
         assert await _told(db_session, chat_id) == sorted(str(m.id) for m in roster)
     assert history_reads == [(alone, owner.id, True), (with_erased, owner.id, True)]
+
+
+@pytest.mark.asyncio
+async def test_erasure_transfers_ownership_to_earliest_non_erased_member(
+    db_session: Any, user_factory: Any
+) -> None:
+    owner = await _erased(user_factory)
+    active1 = await user_factory()
+    active2 = await user_factory()
+    chat_id = await _group(db_session, owner, active1, active2, created_by=owner.id)
+    base = datetime(2026, 12, 1, 12, 0, tzinfo=UTC)
+    await _set_joined_at(db_session, chat_id, owner.id, base)
+    await _set_joined_at(db_session, chat_id, active1.id, base + timedelta(hours=1))
+    await _set_joined_at(db_session, chat_id, active2.id, base + timedelta(hours=2))
+
+    await delete_groups_left_by_erased_account(db_session, owner.id)
+    await db_session.commit()
+
+    assert await _left_of(db_session, chat_id) == (1, 3, 1, 1)
+    created_by = (
+        await db_session.execute(select(Chat.created_by).where(Chat.id == chat_id))
+    ).scalar_one()
+    assert created_by == active1.id
+    assert created_by != owner.id
+
+
+@pytest.mark.asyncio
+async def test_erasure_of_non_owner_keeps_current_group_owner(
+    db_session: Any, user_factory: Any
+) -> None:
+    active_owner = await user_factory()
+    leaving_erased = await _erased(user_factory)
+    chat_id = await _group(
+        db_session, active_owner, leaving_erased, created_by=active_owner.id
+    )
+
+    await delete_groups_left_by_erased_account(db_session, leaving_erased.id)
+    await db_session.commit()
+
+    assert await _left_of(db_session, chat_id) == (1, 2, 1, 1)
+    created_by = (
+        await db_session.execute(select(Chat.created_by).where(Chat.id == chat_id))
+    ).scalar_one()
+    assert created_by == active_owner.id
+
+
+@pytest.mark.asyncio
+async def test_erasure_transfers_ownership_via_select_group_heir_only(
+    db_session: Any, user_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await _erased(user_factory)
+    active = await user_factory()
+    chat_id = await _group(db_session, owner, active, created_by=owner.id)
+    any_not_erased_calls: list[list[uuid.UUID]] = []
+    heir_calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+    set_owner_calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+    orig_any_not_erased = ChatRepository.any_account_not_erased
+    orig_select_heir = ChatRepository.select_group_heir
+    orig_set_owner = ChatRepository.set_group_owner
+
+    async def record_any_not_erased(
+        repository: ChatRepository, user_ids: Sequence[uuid.UUID]
+    ) -> bool:
+        any_not_erased_calls.append(list(user_ids))
+        return await orig_any_not_erased(repository, user_ids)
+
+    async def record_select_heir(
+        repository: ChatRepository,
+        target_chat_id: uuid.UUID,
+        leaving_user_id: uuid.UUID,
+    ) -> uuid.UUID | None:
+        heir_calls.append((target_chat_id, leaving_user_id))
+        return await orig_select_heir(repository, target_chat_id, leaving_user_id)
+
+    async def record_set_owner(
+        repository: ChatRepository,
+        target_chat_id: uuid.UUID,
+        new_owner_id: uuid.UUID,
+    ) -> int:
+        set_owner_calls.append((target_chat_id, new_owner_id))
+        return await orig_set_owner(repository, target_chat_id, new_owner_id)
+
+    monkeypatch.setattr(ChatRepository, "any_account_not_erased", record_any_not_erased)
+    monkeypatch.setattr(ChatRepository, "select_group_heir", record_select_heir)
+    monkeypatch.setattr(ChatRepository, "set_group_owner", record_set_owner)
+
+    await delete_groups_left_by_erased_account(db_session, owner.id)
+    await db_session.commit()
+
+    assert any_not_erased_calls == []
+    assert heir_calls == [(chat_id, owner.id)]
+    assert set_owner_calls == [(chat_id, active.id)]
+    assert await _left_of(db_session, chat_id) == (1, 2, 1, 1)
+    created_by = (
+        await db_session.execute(select(Chat.created_by).where(Chat.id == chat_id))
+    ).scalar_one()
+    assert created_by == active.id
+
+
+@pytest.mark.asyncio
+async def test_erasure_deletes_group_when_select_group_heir_returns_none(
+    db_session: Any, user_factory: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    owner = await _erased(user_factory)
+    active = await user_factory()
+    chat_id = await _group(db_session, owner, active, created_by=owner.id)
+    any_not_erased_calls: list[list[uuid.UUID]] = []
+    heir_calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+    set_owner_calls: list[tuple[uuid.UUID, uuid.UUID]] = []
+    orig_any_not_erased = ChatRepository.any_account_not_erased
+    orig_set_owner = ChatRepository.set_group_owner
+
+    async def record_any_not_erased(
+        repository: ChatRepository, user_ids: Sequence[uuid.UUID]
+    ) -> bool:
+        any_not_erased_calls.append(list(user_ids))
+        return await orig_any_not_erased(repository, user_ids)
+
+    async def no_heir(
+        _repository: ChatRepository,
+        target_chat_id: uuid.UUID,
+        leaving_user_id: uuid.UUID,
+    ) -> uuid.UUID | None:
+        heir_calls.append((target_chat_id, leaving_user_id))
+        return None
+
+    async def record_set_owner(
+        repository: ChatRepository,
+        target_chat_id: uuid.UUID,
+        new_owner_id: uuid.UUID,
+    ) -> int:
+        set_owner_calls.append((target_chat_id, new_owner_id))
+        return await orig_set_owner(repository, target_chat_id, new_owner_id)
+
+    monkeypatch.setattr(ChatRepository, "any_account_not_erased", record_any_not_erased)
+    monkeypatch.setattr(ChatRepository, "select_group_heir", no_heir)
+    monkeypatch.setattr(ChatRepository, "set_group_owner", record_set_owner)
+
+    await delete_groups_left_by_erased_account(db_session, owner.id)
+    await db_session.commit()
+
+    assert any_not_erased_calls == []
+    assert heir_calls == [(chat_id, owner.id)]
+    assert set_owner_calls == []
+    assert await _left_of(db_session, chat_id) == (0, 0, 0, 0)
 
 
 @pytest.mark.asyncio

@@ -41,15 +41,6 @@ vi.mock("../precaching", () => ({ initPrecaching: vi.fn() }))
 vi.mock("../media", () => ({ initMediaCaching: vi.fn(), handleMediaRequest: vi.fn() }))
 vi.mock("../push", () => ({ initPushHandlers: vi.fn() }))
 vi.mock("../logger", () => ({ warn: vi.fn(), error: vi.fn() }))
-vi.mock("../offline", () => ({
-  initOfflineQueue: vi.fn(async () => {}),
-  processOfflineQueues: vi.fn(async () => {}),
-  storePendingNavigation: vi.fn(),
-  readPendingNavigations: vi.fn(),
-  storePendingReport: vi.fn(),
-  readPendingReports: vi.fn(),
-  sanitizeReportPayload: vi.fn(),
-}))
 
 class TestMessageChannel {
   port1 = {

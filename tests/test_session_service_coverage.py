@@ -1,9 +1,8 @@
 """Behavior and failure-path tests for the session service.
 
 Targets the previously-uncovered service surface: session listing / lookup /
-revocation methods (L237-296), the Redis-registration warn path (L41-52),
-``_normalize_sub`` validation (L154-162) and the concurrent-session limit
-branches (L164-192).
+revocation methods (L237-296), ``_normalize_sub`` validation (L154-162) and
+the concurrent-session limit branches (L164-192).
 
 Harness mirrors tests/test_auth_jwt_rs256.py (``_make_session_service``) and
 the real-DB recipe from tests/test_active_session_repository.py (explicit
@@ -28,7 +27,7 @@ from app.auth.security import decode_token
 from app.core.tenant import invalidate_mvp_tenant_cache, tenant_id_ctx
 from app.models import ActiveSession, KnownLoginDevice, Tenant
 from app.services import session_service as session_service_module
-from app.services.session_service import SessionService, register_session_bg
+from app.services.session_service import SessionService
 
 
 def _make_session_service(db_session: AsyncSession) -> SessionService:
@@ -63,58 +62,6 @@ async def _add_session(
     db.add(session)
     await db.flush()
     return session
-
-
-# ---------------------------------------------------------------------------
-# register_session_bg — Redis failure warn path (L41-52)
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_register_session_bg_swallows_connection_error(monkeypatch):
-    """Redis registration is fire-and-forget: ConnectionError is logged, not raised."""
-
-    async def _raise_backend():
-        raise ConnectionError("redis down")
-
-    monkeypatch.setattr(session_service_module, "get_session_backend", _raise_backend)
-    # Must not raise.
-    assert (
-        await register_session_bg(
-            uuid.uuid4(),
-            "jti-bg",
-            datetime.now(UTC) + timedelta(hours=1),
-            "127.0.0.1",
-            "pytest",
-        )
-    ) is None
-
-
-@pytest.mark.asyncio
-async def test_register_session_bg_happy_path(monkeypatch):
-    """Successful path forwards metadata to the session backend."""
-    calls: list[dict] = []
-
-    class _Backend:
-        async def register_session(self, **kwargs):
-            calls.append(kwargs)
-
-    async def _get_backend():
-        return _Backend()
-
-    monkeypatch.setattr(session_service_module, "get_session_backend", _get_backend)
-    user_id = uuid.uuid4()
-    await register_session_bg(
-        user_id,
-        "jti-ok",
-        datetime.now(UTC) + timedelta(hours=1),
-        "10.0.0.1",
-        "agent",
-    )
-    assert len(calls) == 1
-    assert calls[0]["user_id"] == str(user_id)
-    assert calls[0]["jti"] == "jti-ok"
-    assert calls[0]["metadata"]["ip_address"] == "10.0.0.1"
 
 
 # ---------------------------------------------------------------------------
@@ -199,15 +146,8 @@ async def test_enforce_limit_raises_403_when_at_capacity(
 
 @pytest.mark.asyncio
 async def test_create_access_token_persists_session_and_metadata(
-    db_session, user_factory, monkeypatch
+    db_session, user_factory
 ):
-    captured: list[tuple] = []
-
-    async def _fake_register(*args):
-        captured.append(args)
-
-    monkeypatch.setattr(session_service_module, "register_session_bg", _fake_register)
-
     user = await user_factory(is_active=True)
     svc = _make_session_service(db_session)
     now = datetime.now(UTC)
@@ -226,9 +166,8 @@ async def test_create_access_token_persists_session_and_metadata(
     assert session_dto.ip_address == "192.0.2.1"
     assert session_dto.user_agent == "pytest-agent"
     assert session_dto.mfa_required is True
-    # Redis sync awaited with the freshly-minted jti
-    assert len(captured) == 1
-    assert captured[0][1] == session_dto.jti
+    row = await db_session.get(ActiveSession, session_dto.id)
+    assert row is not None and row.jti == session_dto.jti
 
 
 # ---------------------------------------------------------------------------
@@ -404,13 +343,8 @@ def _utc(value: datetime | None) -> datetime | None:
 async def test_create_access_token_persists_all_metadata_and_signs_expected_claims(
     db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    captured: list[tuple[object, ...]] = []
-
-    async def _capture_register(*args: object) -> None:
-        captured.append(args)
-
     monkeypatch.setattr(
-        session_service_module, "register_session_bg", _capture_register
+        session_service_module.settings, "access_token_expire_minutes", 45
     )
     user = await user_factory(is_active=True)
     svc = _make_session_service(db_session)
@@ -422,7 +356,6 @@ async def test_create_access_token_persists_all_metadata_and_signs_expected_clai
 
     token, session_dto = await svc.create_access_token(
         str(user.id),
-        expires_delta_minutes=45,
         metadata={
             "ip_address": "198.51.100.7",
             "user_agent": long_agent,
@@ -480,15 +413,11 @@ async def test_create_access_token_persists_all_metadata_and_signs_expected_clai
     assert payload["role"] == "student"
     assert payload["scope"] == "read"
 
-    [registered] = captured
-    assert {user.id, session_dto.jti, session_dto.expires_at} <= set(registered)
-
 
 @pytest.mark.asyncio
 async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
     db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(session_service_module, "register_session_bg", AsyncMock())
     monkeypatch.setattr(
         session_service_module.settings, "access_token_expire_minutes", 19
     )
@@ -497,7 +426,6 @@ async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
 
     token_blank, dto_blank = await svc.create_access_token(
         user.id,
-        expires_delta_minutes=None,
         metadata={
             "ip_address": "",
             "user_agent": "",
@@ -509,7 +437,6 @@ async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
     )
     _, dto_none = await svc.create_access_token(
         user.id,
-        expires_delta_minutes=None,
         metadata=None,
         extra_claims=None,
     )
@@ -536,11 +463,8 @@ async def test_create_access_token_defaults_expiry_and_omits_blank_metadata(
 async def test_create_access_token_rejects_unknown_and_inactive_users(
     db_session: AsyncSession,
     user_factory,
-    monkeypatch: pytest.MonkeyPatch,
     scenario: str,
 ) -> None:
-    register = AsyncMock()
-    monkeypatch.setattr(session_service_module, "register_session_bg", register)
     subject = uuid.uuid4()
     if scenario == "inactive":
         user = await user_factory(is_active=False)
@@ -562,7 +486,6 @@ async def test_create_access_token_rejects_unknown_and_inactive_users(
         .all()
     )
     assert rows == []
-    register.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -582,13 +505,10 @@ async def test_create_access_token_rejects_unknown_and_inactive_users(
 async def test_create_access_token_validates_mfa_epoch_against_locked_user(
     db_session: AsyncSession,
     user_factory,
-    monkeypatch: pytest.MonkeyPatch,
     user_epoch: int,
     requested_epoch: object,
     allowed: bool,
 ) -> None:
-    register = AsyncMock()
-    monkeypatch.setattr(session_service_module, "register_session_bg", register)
     user = await user_factory(is_active=True, mfa_epoch=user_epoch)
     svc = _make_session_service(db_session)
 
@@ -597,7 +517,6 @@ async def test_create_access_token_validates_mfa_epoch_against_locked_user(
             user.id, metadata={"mfa_epoch": requested_epoch}
         )
         assert dto.mfa_epoch == user_epoch
-        register.assert_awaited_once()
         return
 
     with pytest.raises(HTTPException) as exc_info:
@@ -615,15 +534,12 @@ async def test_create_access_token_validates_mfa_epoch_against_locked_user(
         .all()
     )
     assert rows == []
-    register.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_create_access_token_binds_mvp_tenant_claim_and_rejects_mismatch(
     db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    register = AsyncMock()
-    monkeypatch.setattr(session_service_module, "register_session_bg", register)
     primary_tenant = Tenant(
         name="Primary University",
         slug=f"primary-{uuid.uuid4().hex[:8]}",
@@ -679,7 +595,6 @@ async def test_create_access_token_binds_mvp_tenant_claim_and_rejects_mismatch(
 async def test_enforce_limit_uses_configured_cap_and_ignores_expired_or_revoked(
     db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(session_service_module, "register_session_bg", AsyncMock())
     monkeypatch.setattr(session_service_module.settings, "max_sessions_per_user", 1)
     user = await user_factory(is_active=True)
     now = datetime.now(UTC)

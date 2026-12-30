@@ -29,7 +29,7 @@ export function useDiscardConfirmation({
   onCloseWhileSaving,
   onClose,
 }: DiscardConfirmationOptions) {
-  const { t } = useTranslation("common")
+  const { t } = useTranslation()
   const [asking, setAsking] = useState(false)
   // A form closed from outside or locked by a running save takes its question along.
   if (asking && (!open || saving)) setAsking(false)
@@ -54,11 +54,16 @@ export function useDiscardConfirmation({
   const discardedRef = useRef(false)
   useEffect(() => {
     askingRef.current = asking
+    if (!open || saving) {
+      cancel()
+      discardedRef.current = false
+      return
+    }
     if (asking || !discardedRef.current) return
     discardedRef.current = false
     onClose()
     proceed()
-  }, [asking, onClose, proceed])
+  }, [asking, cancel, onClose, open, proceed, saving])
 
   const keepEditing = () => {
     cancel()

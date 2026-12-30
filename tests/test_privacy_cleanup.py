@@ -80,43 +80,15 @@ class TestPrivacyCleanupConfig:
         assert config.mfa_retention_days == 30
         assert config.failed_login_retention_days == 30
         assert config.audit_log_retention_days == 180
-        assert config.interval_seconds == 86_400
 
     def test_custom_values(self):
         """Custom values override defaults."""
         config = PrivacyCleanupConfig(
             session_retention_days=7,
             mfa_retention_days=14,
-            interval_seconds=3600,
         )
         assert config.session_retention_days == 7
         assert config.mfa_retention_days == 14
-        assert config.interval_seconds == 3600
-
-    def test_normalized_interval_above_minimum(self):
-        """normalized_interval returns original value when >= 60."""
-        config = PrivacyCleanupConfig(interval_seconds=120)
-        assert config.normalized_interval() == 120
-
-    def test_normalized_interval_below_minimum(self):
-        """normalized_interval clamps to 60 seconds minimum."""
-        config = PrivacyCleanupConfig(interval_seconds=10)
-        assert config.normalized_interval() == 60
-
-    def test_normalized_interval_exactly_60(self):
-        """normalized_interval returns 60 when set to exactly 60."""
-        config = PrivacyCleanupConfig(interval_seconds=60)
-        assert config.normalized_interval() == 60
-
-    def test_normalized_interval_zero(self):
-        """normalized_interval clamps 0 to 60."""
-        config = PrivacyCleanupConfig(interval_seconds=0)
-        assert config.normalized_interval() == 60
-
-    def test_normalized_interval_negative(self):
-        """normalized_interval clamps negative values to 60."""
-        config = PrivacyCleanupConfig(interval_seconds=-100)
-        assert config.normalized_interval() == 60
 
 
 # ---------------------------------------------------------------------------

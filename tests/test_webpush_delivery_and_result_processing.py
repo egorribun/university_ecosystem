@@ -218,9 +218,9 @@ class TestSendWebPushDelivery:
 
     @pytest.mark.parametrize(
         ("preferred_locale", "expected_title"),
-        [("ru", "Уведомление"), ("en", "Notification")],
+        [("ru", "Notification"), ("en", "Notification")],
     )
-    def test_default_title_uses_subscription_user_locale(
+    def test_default_title_ignores_subscription_user_locale(
         self,
         monkeypatch: pytest.MonkeyPatch,
         preferred_locale: str,

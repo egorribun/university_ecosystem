@@ -107,7 +107,6 @@ def _profile_values(name: str, image_repository: str, digest: str) -> dict[str, 
                 "metrics": {
                     "passwordFileInitImage": {
                         "repository": image_repository,
-                        "tag": "",
                         "digest": digest,
                         "pullPolicy": "Always",
                     }

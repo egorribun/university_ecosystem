@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import os
 import warnings
-from functools import cached_property
 
 from pydantic import ValidationInfo, field_validator, model_validator
 
@@ -325,7 +324,3 @@ class JwtSettingsMixin:
                 "Configured JWT signing key registry does not contain the active kid"
             )
         return secret
-
-    @cached_property
-    def SECRET_KEY(self) -> str:
-        return self.jwt_signing_active_secret

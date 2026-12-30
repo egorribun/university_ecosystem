@@ -240,9 +240,7 @@ never add an implicit URL-to-key fallback or make the bucket public.
 
 `tmp/event_images` is not a temporary prefix: an event keeps pointing at its image
 there, so never add a bucket lifecycle rule to it, because that deletes the images
-of live events. The backend's daily event image cleanup deletes only abandoned
-uploads, meaning objects older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` that no
-event references (`EVENT_IMAGE_CLEANUP_ENABLED`, see `CONFIGURATION.md`).
+of live events. The backend's daily event image cleanup (`EVENT_IMAGE_CLEANUP_ENABLED`, see `CONFIGURATION.md` and [event-image-retention.md](event-image-retention.md)) removes never-published event drafts without registrations after 24 hours and checks for uploads older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` that no text or JSON column references, refusing to delete orphan uploads while row-level security filters the session (reclaim them with `python -m app.management.reclaim_event_images`).
 
 ## 6. Clean up and retention
 

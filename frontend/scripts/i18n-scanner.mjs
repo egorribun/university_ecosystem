@@ -43,7 +43,7 @@ const DEFAULT_BACKEND_DYNAMIC_REGISTRY = {
     "schedule.weekday.thursday",
     "schedule.weekday.friday",
     "schedule.weekday.saturday",
-    "schedule.weekday.sunday",
+    // Line kept: a Semgrep disposition binds later lines of this file by number.
   ],
   "password.class.${class_name}": [
     "password.class.uppercase",

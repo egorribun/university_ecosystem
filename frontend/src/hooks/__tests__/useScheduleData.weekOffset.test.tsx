@@ -71,7 +71,10 @@ function seedSchedule(
 ) {
   client.setQueryData(scheduleGroupsQueryOptions().queryKey, groups)
   for (const group of groups) {
-    client.setQueryData(pageScheduleQueryOptions(group.id).queryKey, lessonsByGroup[group.id] ?? [])
+    client.setQueryData(
+      pageScheduleQueryOptions(group.id, false, "en").queryKey,
+      lessonsByGroup[group.id] ?? []
+    )
   }
 }
 

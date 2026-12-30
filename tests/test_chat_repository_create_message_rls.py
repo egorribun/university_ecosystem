@@ -11,6 +11,8 @@ from __future__ import annotations
 import uuid
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
 import app.repositories.chat_repository as chat_module
 from app.models.chat import Message
 from app.repositories.chat_repository import ChatRepository
@@ -68,3 +70,52 @@ async def test_create_message_skips_identity_binding_off_postgresql() -> None:
 
     db.execute.assert_not_awaited()
     assert order == ["add", "flush"]
+
+
+async def test_create_message_rejects_missing_sender_on_postgresql() -> None:
+    repo, db, order = _repo("postgresql")
+    message = Message(chat_id=CHAT_ID, sender_id=None, content="hello")
+
+    with pytest.raises(
+        ValueError, match=r"^user_id is required for PostgreSQL message access$"
+    ):
+        await repo.create_message(message)
+
+    assert order == []
+    db.execute.assert_not_awaited()
+    db.add.assert_not_called()
+    db.flush.assert_not_awaited()
+
+
+async def test_delete_message_attachments_binds_rls_user_on_postgresql() -> None:
+    repo, db, order = _repo("postgresql")
+    delete_result = MagicMock()
+    delete_result.scalars.return_value.all.return_value = ["/file.pdf"]
+    calls: list[tuple[str, object]] = []
+
+    async def execute(statement: object, parameters: object = None) -> MagicMock:
+        calls.append((str(statement), parameters))
+        order.append("execute")
+        return delete_result
+
+    db.execute = AsyncMock(side_effect=execute)
+    message_id = uuid.uuid4()
+
+    urls = await repo.delete_message_attachments(
+        message_id, chat_id=CHAT_ID, user_id=SENDER_ID
+    )
+
+    assert urls == ["/file.pdf"]
+    assert len(calls) == 2
+    assert "set_config('app.current_user_id'" in calls[0][0]
+    assert calls[0][1] == {"uid": str(SENDER_ID)}
+    assert "DELETE FROM attachments" in calls[1][0]
+
+
+async def test_delete_message_attachments_requires_user_id_on_postgresql() -> None:
+    repo, db, _ = _repo("postgresql")
+    with pytest.raises(
+        ValueError, match=r"^user_id is required for PostgreSQL message access$"
+    ):
+        await repo.delete_message_attachments(uuid.uuid4(), chat_id=CHAT_ID)
+    db.execute.assert_not_awaited()

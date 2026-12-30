@@ -1,13 +1,16 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	pb "github.com/university-ecosystem/core/gen/go/file_processor/v1"
+	"go.temporal.io/api/serviceerror"
 	"go.temporal.io/sdk/client"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -184,4 +187,69 @@ func TestProcessFile_TemporalTimeout(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, codes.DeadlineExceeded, st.Code())
 	assert.Contains(t, st.Message(), "temporal unavailable")
+}
+
+func TestMapWorkflowStartError_SanitizesUnhandledErrorsAndPreservesCanceled(t *testing.T) {
+	t.Run("unhandled permission denied error", func(t *testing.T) {
+		var logBuf bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logBuf, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
+		err := mapWorkflowStartError(context.Background(), serviceerror.NewPermissionDenied("secret namespace detail", ""))
+		require.Error(t, err)
+		assert.Equal(t, codes.Internal, status.Code(err))
+		assert.Equal(t, "failed to start workflow", status.Convert(err).Message())
+		assert.NotContains(t, err.Error(), "secret")
+		logOutput := logBuf.String()
+		assert.NotContains(t, logOutput, "secret")
+		assert.Contains(t, logOutput, `"grpc_code":"Internal"`)
+		assert.Contains(t, logOutput, `"error_type"`)
+	})
+
+	t.Run("context canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
+		err := mapWorkflowStartError(context.Background(), context.Canceled)
+		require.Error(t, err)
+		assert.Equal(t, codes.Canceled, status.Code(err))
+		assert.Empty(t, output.String())
+	})
+
+	t.Run("serviceerror canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
+		err := mapWorkflowStartError(context.Background(), serviceerror.NewCanceled("secret cancel reason"))
+		require.Error(t, err)
+		assert.Equal(t, codes.Canceled, status.Code(err))
+		assert.NotContains(t, err.Error(), "secret")
+		assert.Empty(t, output.String())
+	})
+
+	t.Run("grpc canceled", func(t *testing.T) {
+		var output bytes.Buffer
+		prevLogger := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&output, nil)))
+		t.Cleanup(func() {
+			slog.SetDefault(prevLogger)
+		})
+
+		err := mapWorkflowStartError(context.Background(), status.Error(codes.Canceled, "secret cancel reason"))
+		require.Error(t, err)
+		assert.Equal(t, codes.Canceled, status.Code(err))
+		assert.NotContains(t, err.Error(), "secret")
+		assert.Empty(t, output.String())
+	})
 }

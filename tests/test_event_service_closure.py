@@ -26,6 +26,7 @@ from app.schemas.dtos.event import (
 )
 from app.services import attendance_tokens, event_service
 from app.services.event_service import EventService, MyEventsPaginationRequired
+from tests.helpers.issued_token import read_issued_token
 from tests.helpers.log_events import captured_log_events
 from tests.helpers.token_clock import set_token_clock
 
@@ -363,10 +364,9 @@ async def test_get_attendance_ticket_repairs_attendance_row_for_target_event(
     await db_session.refresh(persisted)
     assert persisted.qr_secret == badge_material
     assert persisted.qr_hmac == attendance_tokens.compute_secret_hmac(badge_material)
-    payload = attendance_tokens.verify_token(
+    payload = read_issued_token(
         ticket.qr_token,
         persisted,
-        now=frozen_moment,
     )
     assert str(payload.event_id) == str(event.id)
     assert str(payload.user_id) == str(student.id)
@@ -739,6 +739,7 @@ async def test_cancelled_registration_is_withdrawn_everywhere(
     repo.delete_attendance.return_value = True
     data = schemas.EventAttendanceCreate(event_id=uuid4())
     user_id = uuid4()
+    repo.get_for_registration.return_value = _event(data.event_id)
 
     assert await service.unregister_attendance(data, user_id) == {"ok": True}
 
@@ -779,3 +780,52 @@ async def test_get_events_refuses_a_cursor_issued_for_another_query(
 
     with pytest.raises(event_service.InvalidEventsCursor):
         await service.get_events(**{**query, **changed}, cursor=first_page.next_cursor)
+
+
+@pytest.mark.asyncio
+async def test_create_and_update_event_forward_locale_on_invalid_time_range(
+    event_service_closure,
+):
+    service, _, repo = event_service_closure
+    event = _event()
+    repo.get_for_edit.return_value = event
+    expected = translate("validation.events.end_after_start", locale="en")
+
+    with pytest.raises(ValueError) as create_exc:
+        await service.create_event(
+            schemas.EventCreate.model_construct(
+                starts_at=event.starts_at,
+                ends_at=event.starts_at,
+            ),
+            uuid4(),
+            locale="en",
+        )
+    assert str(create_exc.value) == expected
+
+    with pytest.raises(ValueError) as update_exc:
+        await service.update_event(
+            event.id,
+            schemas.EventUpdate.model_construct(ends_at=event.starts_at),
+            locale="en",
+        )
+    assert str(update_exc.value) == expected
+
+    expected_ru = translate("validation.events.end_after_start", locale="ru")
+    with pytest.raises(ValueError) as create_ru_exc:
+        await service.create_event(
+            schemas.EventCreate.model_construct(
+                starts_at=event.starts_at,
+                ends_at=event.starts_at,
+            ),
+            uuid4(),
+            locale="ru",
+        )
+    assert str(create_ru_exc.value) == expected_ru
+
+    with pytest.raises(ValueError) as update_ru_exc:
+        await service.update_event(
+            event.id,
+            schemas.EventUpdate.model_construct(ends_at=event.starts_at),
+            locale="ru",
+        )
+    assert str(update_ru_exc.value) == expected_ru

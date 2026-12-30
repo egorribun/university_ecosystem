@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent, type FocusEvent } from "
 import { useTranslation } from "react-i18next"
 import { isAxiosError } from "axios"
 
+import { useConfirmedIdentityPending } from "@/hooks/useConfirmedIdentityPending"
 import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useProfileSessionGuard } from "@/hooks/useProfileSessionGuard"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
@@ -70,6 +71,7 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const { user, setUser } = useAuth()
   const captureOperation = useProfileSessionGuard()
   const [sessionEpoch, sessionGeneration] = useSessionIdentity()
+  const identityPending = useConfirmedIdentityPending()
 
   const [draft, setDraft] = useState(() => draftFromUser(null))
   const [dndSaving, setDndSaving] = useState(false)
@@ -320,18 +322,19 @@ export function useDndSettings(setSnackbar: SetSnackbar): UseDndSettingsReturn {
   const storedZone = user?.preferences?.timezone
   useEffect(() => {
     const zone = getBrowserTimeZone()
-    if (!userId || !quietHoursOn || zone === null || zone === storedZone) return
+    if (!userId || !quietHoursOn || identityPending || zone === null || zone === storedZone) return
     const attempt = `${userId}:${zone}`
     if (reportedZonesRef.current.has(attempt)) return
-    reportedZonesRef.current.add(attempt)
     const isCurrent = captureOperation()
+    if (!isCurrent()) return
+    reportedZonesRef.current.add(attempt)
     api.put<User>("/users/me", { preferences: { timezone: zone } }).then(
       (response) => {
         if (isCurrent() && response.data.id === userId) setUser(response.data)
       },
       (error: unknown) => logWarning("Failed to report the browser time zone", error)
     )
-  }, [captureOperation, quietHoursOn, setUser, storedZone, userId])
+  }, [captureOperation, identityPending, quietHoursOn, setUser, storedZone, userId])
 
   return {
     dndEnabled: draft.enabled,

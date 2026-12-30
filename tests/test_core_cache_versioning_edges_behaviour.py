@@ -1,4 +1,4 @@
-"""Edge behaviour tests for CacheVersionManager.get_version."""
+"""Edge behaviour tests for CacheVersionManager and StoriesVersionResolver."""
 
 from __future__ import annotations
 
@@ -11,8 +11,10 @@ import pytest
 from redis.exceptions import RedisError
 
 import app.core.cache_versioning as cache_versioning
-from app.core.cache_versioning import CacheVersionManager
+from app.core.cache_versioning import CacheVersionManager, StoriesVersionResolver
 from app.deps.cache import (
+    BaseCache,
+    CacheEntry,
     MemoryCache,
     NullCache,
     RedisCache,
@@ -361,4 +363,127 @@ async def test_get_version_non_redis_uses_stored_generation_or_fresh_value() -> 
     assert _is_hex_generation(empty_value)
     assert empty_value != ""
     assert _is_hex_generation(non_string_value)
+    assert events == []
+
+
+class _RecordingCache(BaseCache):
+    """Minimal cache backend without bounded-retention guarantees."""
+
+    def __init__(
+        self,
+        *,
+        enabled: bool = True,
+        initial_key: str | None = None,
+        initial_entry: CacheEntry | None = None,
+    ) -> None:
+        self.enabled = enabled
+        self._entries: dict[str, CacheEntry] = {}
+        if initial_key is not None and initial_entry is not None:
+            self._entries[initial_key] = initial_entry
+        self.writes: list[tuple[str, object, int | None]] = []
+
+    async def get(self, key: str) -> CacheEntry | None:
+        return self._entries.get(key)
+
+    async def set(
+        self,
+        key: str,
+        payload: object,
+        ttl: int | None = None,
+    ) -> CacheEntry:
+        self.writes.append((key, payload, ttl))
+        entry = CacheEntry(etag="recorded", payload=payload, stored_at=0.0)
+        self._entries[key] = entry
+        return entry
+
+
+@pytest.mark.parametrize(
+    "case",
+    ["disabled_tiered", "unbounded", "tiered_l1_unbounded", "tiered_l2_unbounded"],
+)
+async def test_stories_increment_leaves_ineligible_caches_untouched(case: str) -> None:
+    resolver = StoriesVersionResolver()
+    key = "ue:stories:generation"
+    seed = CacheEntry(etag="seed", payload="a" * 32, stored_at=0.0)
+    custom: _RecordingCache | None = None
+    watched: list[tuple[MemoryCache, str]] = []
+
+    if case == "disabled_tiered":
+        l1, l2 = MemoryCache(), MemoryCache()
+        await l1.set(key, "1" * 32, ttl=300)
+        await l2.set(key, "2" * 32, ttl=300)
+        tiered = TieredCache(l1=l1, l2=l2)
+        tiered.enabled = False
+        cache: BaseCache = tiered
+        watched = [(l1, "1" * 32), (l2, "2" * 32)]
+    elif case == "unbounded":
+        custom = _RecordingCache(enabled=True, initial_key=key, initial_entry=seed)
+        cache = custom
+    elif case == "tiered_l1_unbounded":
+        custom = _RecordingCache(enabled=True)
+        l2 = MemoryCache()
+        await l2.set(key, "b" * 32, ttl=300)
+        cache = TieredCache(l1=custom, l2=l2)
+        watched = [(l2, "b" * 32)]
+    else:
+        custom = _RecordingCache(enabled=True)
+        l1 = MemoryCache()
+        await l1.set(key, "c" * 32, ttl=300)
+        cache = TieredCache(l1=l1, l2=custom)
+        watched = [(l1, "c" * 32)]
+
+    with captured_log_events(cache_versioning) as events:
+        await resolver.increment(cache)
+
+    if custom is not None:
+        assert custom.writes == []
+        if case == "unbounded":
+            entry = await custom.get(key)
+            assert entry is not None and entry.payload == "a" * 32
+    for store, expected in watched:
+        entry = await store.get(key)
+        assert entry is not None and entry.payload == expected
+    assert events == []
+
+
+@pytest.mark.parametrize("shape", ["memory", "tiered_shared", "tiered_local"])
+async def test_stories_increment_rotates_generation_for_bounded_caches(
+    shape: str,
+) -> None:
+    resolver = StoriesVersionResolver()
+    key = "ue:stories:generation"
+    unchanged: tuple[MemoryCache, str] | None = None
+
+    if shape == "memory":
+        target = MemoryCache()
+        previous = "1" * 32
+        await target.set(key, previous, ttl=300)
+        cache: BaseCache = target
+    elif shape == "tiered_shared":
+        l1, target = MemoryCache(), MemoryCache()
+        previous = "3" * 32
+        await l1.set(key, "2" * 32, ttl=300)
+        await target.set(key, previous, ttl=300)
+        cache = TieredCache(l1=l1, l2=target)
+        unchanged = (l1, "2" * 32)
+    else:
+        target = MemoryCache()
+        previous = "4" * 32
+        await target.set(key, previous, ttl=300)
+        cache = TieredCache(l1=target, l2=NullCache())
+
+    with captured_log_events(cache_versioning) as events:
+        await resolver.increment(cache)
+
+    entry = await target.get(key)
+    assert entry is not None
+    assert isinstance(entry.payload, str)
+    assert _is_hex_generation(entry.payload)
+    assert entry.payload != previous
+    assert entry.ttl_seconds == 300.0
+    if shape == "memory":
+        assert await resolver.get_version(target) == entry.payload
+    if unchanged is not None:
+        l1_entry = await unchanged[0].get(key)
+        assert l1_entry is not None and l1_entry.payload == unchanged[1]
     assert events == []

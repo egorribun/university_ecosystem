@@ -16,6 +16,16 @@
     "enabled": {
       "const": true
     },
+    "nameOverride": {
+      "type": "string",
+      "maxLength": 47,
+      "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
+    },
+    "fullnameOverride": {
+      "type": "string",
+      "maxLength": 49,
+      "pattern": "^(|[a-z0-9](?:[-a-z0-9]*[a-z0-9])?)$"
+    },
     "image": {
       "type": "object",
       "additionalProperties": false,
@@ -205,9 +215,6 @@
         }
       }
     },
-    "architecture": {
-      "const": "standalone"
-    },
     "global": {
       "type": "object",
       "additionalProperties": false,
@@ -236,9 +243,6 @@
             "type": "string"
           }
         },
-        "defaultStorageClass": {
-          "type": "string"
-        },
         "security": {
           "type": "object",
           "additionalProperties": false,
@@ -247,9 +251,6 @@
               "type": "boolean"
             }
           }
-        },
-        "compatibility": {
-          "type": "object"
         }
       }
     }

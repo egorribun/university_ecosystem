@@ -69,6 +69,27 @@ def test_openapi_contract_snapshot(openapi_schema: dict) -> None:
     assert_openapi_superset(expected_schema, openapi_schema)
 
 
+def test_event_detail_lang_description_omits_user_preference(
+    openapi_schema: dict,
+) -> None:
+    def _lang_desc(schema: dict) -> str:
+        params = schema["paths"][f"{API_V1_PREFIX}/events/{{event_id}}"]["get"][
+            "parameters"
+        ]
+        lang_param = next(p for p in params if p.get("name") == "lang")
+        return str(lang_param["description"])
+
+    assert "user preference" not in _lang_desc(openapi_schema)
+    snapshot = json.loads(Path(SNAPSHOT_FILE).read_text(encoding="utf-8"))
+    assert "user preference" not in _lang_desc(snapshot)
+    frontend_spec = json.loads(
+        (Path(__file__).resolve().parents[2] / "frontend" / "openapi.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    assert "user preference" not in _lang_desc(frontend_spec)
+
+
 # ---------------------------------------------------------------------------
 # Additional endpoint-group coverage checks
 # ---------------------------------------------------------------------------

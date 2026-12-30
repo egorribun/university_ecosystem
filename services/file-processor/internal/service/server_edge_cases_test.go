@@ -12,7 +12,9 @@ package service
 //   - ProcessFile: options map is correctly forwarded to the workflow job.
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +44,13 @@ func (n *nilRunTemporalClient) ExecuteWorkflow(
 
 func TestProcessFile_NilWorkflowRunIsRejected(t *testing.T) {
 	// Arrange: client returns (nil, nil) — no error but no run either.
+	var output bytes.Buffer
+	prevLogger := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&output, nil)))
+	t.Cleanup(func() {
+		slog.SetDefault(prevLogger)
+	})
+
 	s := &Server{TemporalClient: &nilRunTemporalClient{}}
 	req := &pb.ProcessFileRequest{
 		Id:        "job-nil-run",
@@ -55,7 +64,12 @@ func TestProcessFile_NilWorkflowRunIsRejected(t *testing.T) {
 
 	// Assert: must return an error, not panic.
 	require.Error(t, err, "a nil WorkflowRun must produce an error, not a panic")
-	assert.Contains(t, err.Error(), "nil workflow run")
+	assert.Equal(t, codes.Internal, status.Code(err))
+	assert.Equal(t, "failed to start workflow", status.Convert(err).Message())
+	logOutput := output.String()
+	assert.Contains(t, logOutput, "grpc_code=Internal")
+	assert.Contains(t, logOutput, "error_type=nil_workflow_run")
+	assert.Contains(t, logOutput, "error_reason=nil_workflow_run")
 }
 
 func TestValidateProcessFileRequest_AllAllowedTypesAreAccepted(t *testing.T) {

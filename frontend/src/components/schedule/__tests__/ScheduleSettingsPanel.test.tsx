@@ -103,6 +103,40 @@ describe("ScheduleSettingsPanel", () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 
+  it("portals the export menu inside the settings dialog outside its scroll body with fixed positioning", async () => {
+    const user = userEvent.setup()
+    render(
+      <ScheduleSettingsPanel
+        {...baseProps}
+        googleCalendarUrl="https://calendar.google.com/calendar/r/eventedit"
+      />
+    )
+    const dialog = screen.getByRole("dialog", { name: "schedule:settings.title" })
+    const trigger = screen.getByRole("button", { name: "schedule:toolbar.export" })
+    await user.click(trigger)
+
+    const menu = screen.getByRole("menu")
+    expect(dialog.contains(menu)).toBe(true)
+    const scrollBody = dialog.querySelector(".overflow-y-auto")
+    expect(scrollBody).not.toBeNull()
+    expect(scrollBody!.contains(menu)).toBe(false)
+    expect(menu.style.position).toBe("fixed")
+  })
+
+  it("closes the export menu on Escape without closing the dialog when all items are disabled", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<ScheduleSettingsPanel {...baseProps} onClose={onClose} />)
+    const trigger = screen.getByRole("button", { name: "schedule:toolbar.export" })
+    await user.click(trigger)
+    expect(screen.getByRole("menu")).toBeInTheDocument()
+
+    await user.keyboard("{Escape}")
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument()
+    expect(trigger).toHaveFocus()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
   it("fires setCurrentParity when the even parity button is clicked", async () => {
     const user = userEvent.setup()
     const setCurrentParity = vi.fn()

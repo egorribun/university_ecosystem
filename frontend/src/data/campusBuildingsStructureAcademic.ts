@@ -5,7 +5,7 @@ export const CAMPUS_STRUCTURE_ACADEMIC: BuildingStructure[] = [
   {
     letter: "ГУК",
     structureId: "стр. 8",
-    tags: ["study", "services", "events"],
+    tags: ["study", "food", "services", "events"],
     geoCoords: [55.71405, 37.81165],
     floors: [
       {
@@ -92,7 +92,7 @@ export const CAMPUS_STRUCTURE_ACADEMIC: BuildingStructure[] = [
   {
     letter: "ПА",
     structureId: "стр. 5",
-    tags: ["study", "services"],
+    tags: ["study", "food", "services"],
     geoCoords: [55.7135, 37.81669],
     floors: [
       {
@@ -145,7 +145,7 @@ export const CAMPUS_STRUCTURE_ACADEMIC: BuildingStructure[] = [
   {
     letter: "ЛК",
     structureId: "стр. 4",
-    tags: ["study", "services"],
+    tags: ["study", "food", "services"],
     geoCoords: [55.71342, 37.81537],
     floors: [
       {

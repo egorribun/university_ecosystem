@@ -12,10 +12,9 @@ import {
   SessionItem,
 } from "@/components/settings"
 
-import type { SettingsSectionProps } from "@/pages/settings/types"
 import type { ActiveSessionOut } from "@/api/generated"
 
-interface SessionsSectionProps extends SettingsSectionProps {
+interface SessionsSectionProps {
   sessions: ActiveSessionOut[]
   sortedSessions: ActiveSessionOut[]
   sessionsFetching: boolean
@@ -47,8 +46,8 @@ export function SessionsSection({
   return (
     <SectionCard component="section">
       <div className="flex flex-col gap-2 mb-4">
-        <SectionTitle variant="subtitle1">{t("settings:sessions.title")}</SectionTitle>
-        <SectionSubtitle variant="body2">{t("settings:sessions.subtitle")}</SectionSubtitle>
+        <SectionTitle>{t("settings:sessions.title")}</SectionTitle>
+        <SectionSubtitle>{t("settings:sessions.subtitle")}</SectionSubtitle>
       </div>
       <div className="flex flex-col gap-3">
         <div className="flex flex-col items-start gap-2.5 sm:flex-row sm:items-center sm:justify-between">

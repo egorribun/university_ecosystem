@@ -13,7 +13,6 @@ from app.models.chat import Attachment, Chat
 from app.repositories.unit_of_work import uow_from_session
 from app.services.chat.attachment_service import ChatAttachmentService
 from app.services.chat.command_service import ChatMessageDispatcher
-from app.services.chat.notification_service import ChatNotificationService
 from app.services.storage import StaticFSStorage, get_storage_backend
 from app.utils import files
 
@@ -107,18 +106,12 @@ async def test_send_message_blocks_infected_file(
         )
 
     monkeypatch.setattr(files, "scan_for_malware", infected_scan)
-    monkeypatch.setattr(
-        ChatNotificationService,
-        "notify_new_message",
-        lambda *_, **__: None,
-    )
 
     from app.repositories.unit_of_work import uow_from_session
 
     uow = uow_from_session(db_session)
     attachments = ChatAttachmentService()
-    notifications = ChatNotificationService(db_session)
-    service = ChatMessageDispatcher(uow, attachments, notifications)
+    service = ChatMessageDispatcher(uow, attachments)
 
     with pytest.raises(HTTPException) as excinfo:
         await service.send_message(
@@ -163,17 +156,11 @@ async def test_send_message_exposes_authorized_attachment_urls(
         files, "_storage_backend_snapshot", files._storage_backend_signature()
     )
 
-    async def _noop_notify(*_, **__):
-        pass
-
-    monkeypatch.setattr(ChatNotificationService, "notify_new_message", _noop_notify)
-
     from app.repositories.unit_of_work import uow_from_session
 
     uow = uow_from_session(db_session)
     attachments = ChatAttachmentService()
-    notifications = ChatNotificationService(db_session)
-    service = ChatMessageDispatcher(uow, attachments, notifications)
+    service = ChatMessageDispatcher(uow, attachments)
     message = await service.send_message(
         chat.id,
         user=sender,
@@ -238,7 +225,6 @@ async def test_real_static_chat_upload_persists_and_remains_readable(
         files, "_storage_backend_snapshot", files._storage_backend_signature()
     )
     monkeypatch.setattr(files, "scan_for_malware", AsyncMock())
-    monkeypatch.setattr(ChatNotificationService, "notify_new_message", AsyncMock())
 
     payload = b"hello"
     upload = UploadFile(
@@ -250,7 +236,6 @@ async def test_real_static_chat_upload_persists_and_remains_readable(
     dispatcher = ChatMessageDispatcher(
         uow_from_session(db_session),
         ChatAttachmentService(),
-        ChatNotificationService(db_session),
     )
     try:
         message = await dispatcher.send_message(

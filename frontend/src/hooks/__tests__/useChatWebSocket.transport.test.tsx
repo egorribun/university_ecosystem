@@ -1829,6 +1829,7 @@ describe("legacy message edit and deletion reconciliation", () => {
   it.each([
     ["valid", "invalid", "previous"],
     ["invalid", "2026-08-25T12:00:00Z", "updated"],
+    ["invalid", "1969-12-31T23:59:59Z", "updated"],
   ])(
     "reconciles %s cached edit timestamps without allowing unreadable incoming edits",
     (existing, incoming, content) => {
@@ -2117,7 +2118,9 @@ describe("remaining selected WebSocket decisions", () => {
     expect(queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]).toBe(
       originalMessage
     )
-    expect(invalidateQueries).not.toHaveBeenCalled()
+    await flush()
+    expect(invalidateQueries).toHaveBeenCalledOnce()
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ["notifications", "list"] })
 
     act(() =>
       socket.receive({
@@ -2132,7 +2135,7 @@ describe("remaining selected WebSocket decisions", () => {
     expect(
       queryClient.getQueryData<MessagesListResponse>(["messages", CHAT])?.items[0]?.reactions
     ).toStrictEqual([{ emoji: "👍", count: 2, reacted_by_me: true }])
-    expect(invalidateQueries).toHaveBeenCalledOnce()
+    expect(invalidateQueries).toHaveBeenCalledTimes(2)
   })
 
   it("updates only the current edited sidebar preview", async () => {

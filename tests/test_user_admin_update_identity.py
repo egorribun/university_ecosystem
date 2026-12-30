@@ -92,6 +92,7 @@ async def test_admin_null_identity_preserves_mixed_updates(
         email="original@example.com",
         role=UserRole.STUDENT,
         group_id=old_group_id,
+        is_active=True,
         profile=SimpleNamespace(full_name="Original Name"),
         mfa_epoch=3,
         mfa_default_method=None,

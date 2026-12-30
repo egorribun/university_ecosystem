@@ -155,11 +155,9 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 	nc, js := startJetStreamNATSContainer(t)
 	namespace := integrationNamespace(t)
 	chatStream := "CHAT_" + strings.ToUpper(namespace)
-	notificationStream := "NOTIFICATIONS_" + strings.ToUpper(namespace)
 	cacheInvalidationStream := "CACHE_INVALIDATIONS_" + strings.ToUpper(namespace)
 	room := "multi-replica-" + strings.ToLower(namespace)
 	addOwnedMemoryStream(t, js, chatStream, "chat."+room)
-	addOwnedMemoryStream(t, js, notificationStream, "notifications."+strings.ToLower(namespace))
 	addOwnedMemoryStream(t, js, cacheInvalidationStream, "cache.invalidate", "cache.revoke")
 
 	cfg := &config.Config{
@@ -181,8 +179,8 @@ func TestIntegration_SubscribeToNATSJetStreamConsumers(t *testing.T) {
 		trackTestHub(mustNewTestHub(t, nc, logger, cacheAuthClients[1], cfg, nil)),
 	}
 	subjects := []string{
-		"chat.*", "notifications.*", "cache.invalidate", "cache.revoke",
-		"ws_hub.control", "keys.rotated", "ws_hub.presence",
+		"chat.*", "cache.invalidate", "cache.revoke",
+		"ws_hub.control", "ws_hub.presence",
 	}
 	for _, h := range hubs {
 		t.Cleanup(h.Stop)
@@ -321,24 +319,8 @@ func TestIntegration_ClientReplayOfflineMessagesFromJetStream(t *testing.T) {
 		ctx:    context.Background(),
 		Send:   make(chan []byte, 10),
 	}
-	client.replayOfflineMessagesContext(client.ctx, room, 0, "msg-1")
-
-	for _, wantIndex := range []float64{1, 2} {
-		select {
-		case raw := <-client.Send:
-			var replayed map[string]any
-			require.NoError(t, json.Unmarshal(raw, &replayed))
-			require.Equal(t, true, replayed["replayed"])
-			require.Equal(t, wantIndex, replayed["payload"].(map[string]any)["index"])
-			require.NotZero(t, replayed["seq"])
-		case <-time.After(2 * time.Second):
-			t.Fatalf("timed out waiting for replayed message %v", wantIndex)
-		}
-	}
-
-	// A numeric stream sequence uses the other resume cursor and must replay
-	// messages after the requested sequence without relying on message IDs.
-	client.replayOfflineMessagesContext(client.ctx, room, 1, "")
+	// A numeric stream sequence replays messages after the requested sequence.
+	client.replayOfflineMessagesContext(client.ctx, room, 1)
 	select {
 	case raw := <-client.Send:
 		var replayed map[string]any

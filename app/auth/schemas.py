@@ -25,9 +25,6 @@ class MfaMethodChallengeOut(BaseModel):
     revision: int = 1
 
 
-MfaChallengeEntry = MfaMethodChallengeOut
-
-
 class PendingMfaResponse(BaseModel):
     status: Literal["mfa_required"] = "mfa_required"
     user_id: UUID
@@ -79,7 +76,6 @@ class EmailOtpResendIn(BaseModel):
 __all__ = [
     "EmailOtpResendIn",
     "LoginIn",
-    "MfaChallengeEntry",
     "MfaMethodChallengeOut",
     "MfaVerifyIn",
     "PendingMfaResponse",

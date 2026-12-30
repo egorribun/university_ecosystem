@@ -122,6 +122,9 @@ describe("ensureCsrfCookie production behavior", () => {
       expect.objectContaining({
         method: "GET",
         credentials: "include",
+        mode: "same-origin",
+        cache: "no-store",
+        redirect: "error",
         headers: expect.objectContaining({ "X-Requested-With": "XMLHttpRequest" }),
       })
     )

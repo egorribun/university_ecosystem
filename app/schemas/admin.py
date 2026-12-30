@@ -13,17 +13,6 @@ AuditSignatureScheme = Literal[
 ]
 
 
-class FeatureFlagOut(BaseModel):
-    name: str
-    enabled: bool
-    default: bool
-    description: str
-    provider: str
-    evaluation_reason: str
-    management: Literal["gitops"]
-    config_path: str
-
-
 class AuditLogOut(BaseModel):
     id: uuid.UUID
     actor_user_id: uuid.UUID | None = None

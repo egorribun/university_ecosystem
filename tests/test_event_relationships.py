@@ -66,7 +66,6 @@ async def test_touch_creator_writes_event_creator_relationship():
     ("method", "operation", "relation"),
     [
         ("touch_creator", RelationshipUpdate.OPERATION_TOUCH, CREATOR_RELATION),
-        ("delete_creator", RelationshipUpdate.OPERATION_DELETE, CREATOR_RELATION),
         ("touch_attendee", RelationshipUpdate.OPERATION_TOUCH, ATTENDEE_RELATION),
         ("delete_attendee", RelationshipUpdate.OPERATION_DELETE, ATTENDEE_RELATION),
     ],

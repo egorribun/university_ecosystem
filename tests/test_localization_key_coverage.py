@@ -51,3 +51,18 @@ def test_every_translation_provides_both_locales() -> None:
         if not entry.get("ru") or not entry.get("en")
     ]
     assert not incomplete
+
+
+def test_schedule_weekday_translations_cover_monday_through_saturday() -> None:
+    assert "schedule.weekday.sunday" not in TRANSLATIONS
+    for weekday in (
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+    ):
+        entry = TRANSLATIONS[f"schedule.weekday.{weekday}"]
+        assert entry.get("ru")
+        assert entry.get("en")

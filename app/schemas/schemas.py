@@ -11,7 +11,6 @@ from __future__ import annotations
 from app.schemas.admin import (
     AuditLogListOut,
     AuditLogOut,
-    FeatureFlagOut,
 )
 from app.schemas.common import (
     BaseModel,
@@ -37,7 +36,6 @@ from app.schemas.groups import (
 )
 from app.schemas.identity import (
     ActiveSessionOut,
-    EmailChangeTokenCreate,
     ForgotPasswordIn,
     MfaChallengeOut,
     MfaFactorStatusOut,
@@ -45,14 +43,12 @@ from app.schemas.identity import (
     PasswordChangeOut,
     PasswordResetTokenCreate,
     RecoveryCodesGenerateOut,
-    RecoveryCodeVerifyIn,
     ResetPasswordIn,
     SessionBulkRevokeOut,
     SessionSigningKeyOut,
     Token,
     UserEmailChangeIn,
     UserEmailConfirmIn,
-    UserMfaMethodsOut,
     UserPasswordChangeIn,
 )
 from app.schemas.news import (
@@ -106,7 +102,6 @@ __all__ = [
     "AuditLogListOut",
     "AuditLogOut",
     "BaseModel",
-    "EmailChangeTokenCreate",
     "EventAttendanceCreate",
     "EventAttendanceOut",
     "EventCreate",
@@ -114,7 +109,6 @@ __all__ = [
     "EventOut",
     "EventTicketOut",
     "EventUpdate",
-    "FeatureFlagOut",
     "ForgotPasswordIn",
     "GradeCreate",
     "GradeOut",
@@ -138,7 +132,6 @@ __all__ = [
     "PaginatedNews",
     "PasswordChangeOut",
     "PasswordResetTokenCreate",
-    "RecoveryCodeVerifyIn",
     "RecoveryCodesGenerateOut",
     "ResetPasswordIn",
     "ScheduleBase",
@@ -162,7 +155,6 @@ __all__ = [
     "UserEducationBase",
     "UserEmailChangeIn",
     "UserEmailConfirmIn",
-    "UserMfaMethodsOut",
     "UserOut",
     "UserPasswordChangeIn",
     "UserPreferencesBase",

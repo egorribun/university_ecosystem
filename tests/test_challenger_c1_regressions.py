@@ -490,11 +490,12 @@ async def test_c1_04_process_batch_isolates_invalid_mfa_dlq_and_preserves_batch(
     ):
         processed = await worker.process_batch()
 
-    assert processed == 1
+    assert processed == 2
     assert good_event.status == "processed"
     assert good_event.processed_at is not None
     assert poison_mfa.error_count == 5
-    assert poison_mfa.processed_at is None
+    assert poison_mfa.status == "failed"
+    assert poison_mfa.processed_at is not None
     assert db.commit.await_count == 2
 
 
@@ -674,11 +675,11 @@ async def test_c1_09_audit_service_falls_back_when_rust_raises_value_error() -> 
     rust_mock = MagicMock()
     rust_mock.verify_event_chain.side_effect = ValueError("surrogate or empty key")
     with patch.dict(sys.modules, {"rust_ext": rust_mock}):
-        valid, failed_id, err = await secure.verify_chain_integrity(db)
+        report = await secure.verify_chains(db)
 
-    assert valid is True
-    assert failed_id is None
-    assert err is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
 # ---------------------------------------------------------------------------

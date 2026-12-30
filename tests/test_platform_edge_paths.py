@@ -15,7 +15,11 @@ from starlette.requests import Request
 from starlette.types import Message, Receive, Scope, Send
 
 from tests.conftest import call_injected
-from tests.helpers.schedule_lessons import lesson_starting_in
+from tests.helpers.schedule_lessons import (
+    FIXED_MONDAY_UTC,
+    freeze_api_clock,
+    lesson_starting_in,
+)
 
 
 @pytest.mark.asyncio
@@ -74,12 +78,14 @@ async def test_etag_cached_endpoint_evicts_expired_entry(
 
 
 @pytest.mark.asyncio
-async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_branches() -> (
-    None
-):
+async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_branches(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """Cover app/api/notifications.py branches 638, 659, 661, 666, 680, 682."""
     from app.api import notifications as api
     from app.schemas.schemas import NotificationsListOut
+
+    freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
 
     user = SimpleNamespace(id=uuid.uuid4(), group_id=uuid.uuid4())
     request = SimpleNamespace(headers={})
@@ -106,7 +112,7 @@ async def test_check_schedule_notifications_covers_empty_and_partial_dedupe_bran
     db_empty.commit.assert_not_awaited()
 
     # 2. Lesson with empty title/tag/dedupe_key (659->661, 661->664, 666->685).
-    lesson = lesson_starting_in(5, subject="Physics")
+    lesson = lesson_starting_in(5, now=FIXED_MONDAY_UTC, subject="Physics")
     db_blank = AsyncMock()
     res_lessons = MagicMock()
     res_lessons.scalars.return_value.all.return_value = [lesson]

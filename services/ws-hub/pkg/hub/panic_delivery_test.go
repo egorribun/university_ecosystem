@@ -153,7 +153,8 @@ func assertRefreshPanicRetry(t *testing.T, panicValue any, panicCanary string) {
 		Rooms: make(map[string]bool), Send: make(chan []byte, 1), ctx: ctx}
 	joinCtx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	assert.False(t, other.authorizeRoomJoin(joinCtx, testRoomID, func() bool { return true }))
+	authorized, _ := other.authorizeRoomJoinWithStatus(joinCtx, testRoomID, func() bool { return true })
+	assert.False(t, authorized)
 	assert.Equal(t, 2, auth.refreshCalls, "the join must reach authority rather than wait on a leaked barrier")
 	assert.True(t, h.isRoomRevocationPending(testUserID, testRoomID))
 
@@ -167,7 +168,8 @@ func assertRefreshPanicRetry(t *testing.T, panicValue any, panicCanary string) {
 	assert.False(t, member.isInRoom(testRoomID))
 	lastJoinCtx, cancelLastJoin := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancelLastJoin()
-	assert.False(t, other.authorizeRoomJoin(lastJoinCtx, testRoomID, func() bool { return true }),
+	authorized, _ = other.authorizeRoomJoinWithStatus(lastJoinCtx, testRoomID, func() bool { return true })
+	assert.False(t, authorized,
 		"current authority still denies a removed user after the event is acknowledged")
 	assert.Equal(t, 1, auth.joinCalls, "the retry must leave the join barrier usable")
 }
@@ -198,7 +200,7 @@ func TestFailedPanicTerminationNeverAcknowledges(t *testing.T) {
 				return nil
 			}
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, rand.Text(), 10)
-			h.handleNotifications(context.Background())(&nats.Msg{Subject: "notifications.user", Data: []byte("{}")})
+			h.handleChatDeliveryFor(context.Background(), false, nil)(&nats.Msg{Subject: "chat.room", Data: []byte("{}")})
 			assert.Equal(t, []string{"term", "nak"}, dispositions, "failed disposition must never produce a false ACK")
 		})
 	}

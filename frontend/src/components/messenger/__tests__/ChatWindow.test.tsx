@@ -286,11 +286,13 @@ describe("ChatWindow — stable end-anchored virtualization", () => {
     const { rerender } = render(<ChatWindow messages={[]} />, { wrapper })
     expect(virtualizerMock.scrollToIndex).not.toHaveBeenCalled()
 
+    motionMocks.divInitials.length = 0
     rerender(<ChatWindow messages={mockMessages} />)
     expect(virtualizerMock.scrollToIndex).toHaveBeenNthCalledWith(1, mockMessages.length - 1, {
       align: "end",
       behavior: "auto",
     })
+    expect(motionMocks.divInitials).not.toContainEqual({ opacity: 0, y: 10, scale: 0.95 })
 
     rerender(<ChatWindow messages={[]} />)
     rerender(<ChatWindow messages={[mockMessages[0]!]} />)

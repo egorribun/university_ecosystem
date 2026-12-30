@@ -113,6 +113,10 @@ test("auth HTTP diagnostics emit only failures with a finite operation and statu
     reportAuthHttpStatus("desktop", "push_subscribe", 500);
     reportAuthHttpStatus("mobile", "password_change_invalid", 503);
     reportAuthHttpStatus("mobile", "totp_recovery_replay", 400);
+    reportAuthHttpStatus("desktop", "push_topics_initial", 204);
+    reportAuthHttpStatus("mobile", "push_topics_optout", 204);
+    reportAuthHttpStatus("desktop", "push_topics_initial", 200);
+    reportAuthHttpStatus("mobile", "push_topics_optout", 200);
   `)
   const rows = output
     .trim()
@@ -132,6 +136,20 @@ test("auth HTTP diagnostics emit only failures with a finite operation and statu
       operation: "password_change_invalid",
       expectedStatus: 400,
       status: 503,
+    },
+    {
+      schema: 1,
+      project: "desktop",
+      operation: "push_topics_initial",
+      expectedStatus: 204,
+      status: 200,
+    },
+    {
+      schema: 1,
+      project: "mobile",
+      operation: "push_topics_optout",
+      expectedStatus: 204,
+      status: 200,
     },
   ])
 })

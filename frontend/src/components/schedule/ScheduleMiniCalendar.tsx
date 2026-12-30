@@ -183,7 +183,7 @@ export function ScheduleMiniCalendar({
   )
 
   return (
-    <div className={cn("rounded-xl border border-border-subtle bg-surface p-4", className)}>
+    <div className={cn("rounded-xl border border-border-subtle bg-surface p-3", className)}>
       {/* ── Month navigation ──────────────────────────── */}
       <div className="mb-3 flex items-center justify-between gap-1">
         <button
@@ -197,28 +197,6 @@ export function ScheduleMiniCalendar({
         <span className="min-w-0 truncate text-center text-sm font-semibold capitalize text-text-primary">
           {monthLabel}
         </span>
-        {/* Quick-return to current month when navigated away */}
-        {!isCurrentMonth && (
-          <button
-            type="button"
-            onClick={(event) => {
-              const currentDay = getCampusToday(new Date(), timeZone)
-              if (document.activeElement === event.currentTarget) {
-                // Keep focus on a persistent control while the parent commits the month.
-                nextMonthButtonRef.current?.focus()
-                pendingTodayFocusRef.current = true
-                setFocusedDate(currentDay)
-              }
-              setInternalMonth(currentDay)
-              onMonthChange?.(currentDay)
-            }}
-            className="group/today -my-2 inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
-          >
-            <span className="rounded-md bg-brand-solid px-2 py-1 text-[0.625rem] font-medium text-on-brand transition-colors group-hover/today:bg-brand-solid-hover">
-              {t("common:today")}
-            </span>
-          </button>
-        )}
         <button
           type="button"
           ref={nextMonthButtonRef}
@@ -233,8 +211,33 @@ export function ScheduleMiniCalendar({
         </button>
       </div>
 
+      {/* Quick-return to current month when navigated away */}
+      {!isCurrentMonth && (
+        <div className="mb-2 flex justify-center">
+          <button
+            type="button"
+            onClick={(event) => {
+              const currentDay = today
+              if (document.activeElement === event.currentTarget) {
+                // Keep focus on a persistent control while the parent commits the month.
+                nextMonthButtonRef.current?.focus()
+                pendingTodayFocusRef.current = true
+                setFocusedDate(currentDay)
+              }
+              setInternalMonth(currentDay)
+              onMonthChange?.(currentDay)
+            }}
+            className="group/today inline-flex min-h-[44px] min-w-[44px] shrink-0 items-center justify-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          >
+            <span className="rounded-md bg-brand-solid px-2 py-1 text-[0.625rem] font-medium text-on-brand transition-colors group-hover/today:bg-brand-solid-hover">
+              {t("common:today")}
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* ── Weekday headers ───────────────────────────── */}
-      <div className="mb-1 grid grid-cols-7 gap-0.5">
+      <div className="mb-1 grid grid-cols-7 gap-0">
         {weekdayLabels.map((label, i) => (
           <div
             key={i}
@@ -255,7 +258,7 @@ export function ScheduleMiniCalendar({
       */}
       <div
         ref={gridRef}
-        className="grid grid-cols-7 gap-0.5"
+        className="grid grid-cols-7 gap-0"
         role="grid"
         aria-label={monthLabel}
         aria-busy={isLoading ? "true" : undefined}
@@ -264,7 +267,7 @@ export function ScheduleMiniCalendar({
           ? Array.from({ length: 35 }).map((_, i) => (
               <div
                 key={`skel-${i}`}
-                className="flex h-8 items-center justify-center"
+                className="flex h-11 items-center justify-center"
                 role="presentation"
               >
                 {/* Flat placeholder, the same pulse as the shared Skeleton. */}
@@ -300,7 +303,7 @@ export function ScheduleMiniCalendar({
                           key={cell.key}
                           role="gridcell"
                           aria-colindex={colI + 1}
-                          className="h-8"
+                          className="h-11"
                         />
                       )
                     }
@@ -322,7 +325,7 @@ export function ScheduleMiniCalendar({
                       >
                         <button
                           type="button"
-                          className="sched-cal-day -m-1.5 min-h-[44px] min-w-[44px] p-1.5 bg-clip-content! after:bottom-2! text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
+                          className="sched-cal-day min-h-[44px] min-w-[44px] p-1.5 bg-clip-content! after:bottom-2! text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand"
                           data-calendar-day={day}
                           tabIndex={day === rovingDay ? 0 : -1}
                           data-today={isToday ? "true" : undefined}

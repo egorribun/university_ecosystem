@@ -36,8 +36,15 @@ class _RecordingBackend:
         self._objects = objects
         self.deleted: list[str] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-        return list(self._objects)
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        if limit <= 0:
+            return []
+        items = self._objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)
@@ -70,6 +77,7 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
 
     found = MagicMock()
     found.__aiter__.return_value = []
+    found.close = AsyncMock()
 
     async def _search(*_args: object, **_kwargs: object) -> MagicMock:
         observed.append((get_current_tenant(), get_bypass_rls()))

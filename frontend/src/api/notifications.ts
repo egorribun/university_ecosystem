@@ -77,11 +77,15 @@ export type ReleaseAnnouncementResult = v.InferOutput<typeof releaseAnnouncement
 export type NotificationEntry = v.InferOutput<typeof notificationSchema>
 export type NotificationsListResult = v.InferOutput<typeof notificationsListSchema>
 
-export const fetchNotificationsList = async (params?: { cursor?: string | null }) => {
+export const fetchNotificationsList = async (
+  params?: { cursor?: string | null },
+  signal?: AbortSignal
+) => {
   const response = await listNotificationsApiV1NotificationsGet({
     query: {
       cursor: params?.cursor ?? undefined,
     },
+    signal,
     throwOnError: true,
   })
   return ensureValidResponse(notificationsListSchema, response.data, "GET /api/v1/notifications")
@@ -183,14 +187,15 @@ export async function saveSubscription(
 }
 
 /**
- * Explicit topic preference update for this endpoint (ADR-041). Unlike
- * POST /push/subscribe, an empty list here is an explicit opt-out of every
- * topic; the server mirrors the preference to all of the user's endpoints.
+ * Explicit topic preference update (ADR-041). Updates the account's canonical
+ * preference and mirrors it across all devices without sending an endpoint.
+ * Unlike POST /push/subscribe, an empty list here is an explicit opt-out of
+ * every topic.
  */
-export async function updatePushTopics(endpoint: string, topics: string[]): Promise<void> {
+export async function updatePushTopics(topics: string[]): Promise<void> {
   try {
     await updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch({
-      body: { endpoint, topics },
+      body: { topics },
       throwOnError: true,
     })
   } catch (error) {
@@ -230,8 +235,8 @@ const pushTopicsSchema = v.object({
   device_fingerprints: v.optional(v.array(v.string())),
 })
 
-export async function fetchPushTopics(): Promise<PushTopicsResponse> {
-  const { data } = await getPushTopicsApiV1PushTopicsGet({ throwOnError: true })
+export async function fetchPushTopics(signal?: AbortSignal): Promise<PushTopicsResponse> {
+  const { data } = await getPushTopicsApiV1PushTopicsGet({ signal, throwOnError: true })
   const parsed = ensureValidResponse(pushTopicsSchema, data, "GET /api/v1/push/topics")
   return {
     allowed: parsed.allowed,

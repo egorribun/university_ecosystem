@@ -9,7 +9,7 @@ use zeroize::Zeroizing;
 
 // pyo3 0.29 (RUSTSEC-2026-0176/-0177 bump): the automatic FromPyObject
 // implementation for Clone #[pyclass] types is no longer implicit. The explicit
-// manual implementations below preserve extraction from Python while keeping the
+// manual implementation below preserves extraction from Python while keeping the
 // conversion path directly testable and forward-compatible with future PyO3.
 #[pyclass(skip_from_py_object)]
 #[derive(Clone, Debug)]
@@ -99,38 +99,6 @@ where
     Ok(items)
 }
 
-trait BoundedSequenceSpec {
-    type Item;
-    const MAX_LEN: usize;
-    fn overflow_message() -> String;
-}
-
-struct BoundedSeq<S: BoundedSequenceSpec>(Vec<S::Item>);
-
-impl<'py, S> FromPyObject<'_, 'py> for BoundedSeq<S>
-where
-    S: BoundedSequenceSpec,
-    S::Item: for<'a> FromPyObject<'a, 'py, Error = PyErr>,
-{
-    type Error = PyErr;
-
-    fn extract(obj: pyo3::Borrowed<'_, 'py, PyAny>) -> PyResult<Self> {
-        Ok(Self(extract_bounded_vec(
-            obj,
-            S::MAX_LEN,
-            S::overflow_message,
-        )?))
-    }
-}
-
-struct ConflictItemsSpec;
-impl BoundedSequenceSpec for ConflictItemsSpec {
-    type Item = ScheduleItem;
-    const MAX_LEN: usize = MAX_CONFLICT_ITEMS;
-    fn overflow_message() -> String {
-        format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
-    }
-}
 fn hmac_key_error<E: Display>(_error: E) -> PyErr {
     pyo3::exceptions::PyValueError::new_err("Invalid HMAC key length")
 }
@@ -290,13 +258,6 @@ fn check_conflict_with_metadata(
     false
 }
 
-// Helper for conflict detection
-pub fn check_conflict_proto(a: &ScheduleItem, b: &ScheduleItem) -> bool {
-    let a_metadata = conflict_metadata(a);
-    let b_metadata = conflict_metadata(b);
-    check_conflict_with_metadata(&a_metadata, &b_metadata)
-}
-
 #[pyfunction(name = "detect_conflicts")]
 fn detect_conflicts_py(
     py: Python<'_>,
@@ -304,8 +265,10 @@ fn detect_conflicts_py(
     existing: Bound<'_, PyAny>,
 ) -> PyResult<Vec<ScheduleItem>> {
     let target: ScheduleItem = target.extract()?;
-    let existing: BoundedSeq<ConflictItemsSpec> = existing.extract()?;
-    let existing = existing.0;
+    let existing: Vec<ScheduleItem> =
+        extract_bounded_vec(existing.as_borrowed(), MAX_CONFLICT_ITEMS, || {
+            format!("existing exceeds maximum allowed items ({MAX_CONFLICT_ITEMS})")
+        })?;
 
     // Extraction above is GIL-bound by necessity. The pure Rust scan operates
     // only on owned values, so release the interpreter lock during the work.
@@ -1690,9 +1653,13 @@ mod tests {
         };
 
         // Conflicting: same weekday, overlapping times, parity "both"
-        assert!(check_conflict_proto(&item1, &item2));
+        assert!(!detect_conflicts(item1.clone(), vec![item2.clone()])
+            .unwrap()
+            .is_empty());
         // Not conflicting: different weekdays
-        assert!(!check_conflict_proto(&item1, &item3));
+        assert!(detect_conflicts(item1.clone(), vec![item3])
+            .unwrap()
+            .is_empty());
 
         let odd = ScheduleItem {
             parity: "odd".to_string(),
@@ -1702,7 +1669,7 @@ mod tests {
             parity: "even".to_string(),
             ..item2.clone()
         };
-        assert!(!check_conflict_proto(&odd, &even));
+        assert!(detect_conflicts(odd, vec![even]).unwrap().is_empty());
     }
 
     #[test]
@@ -1913,7 +1880,7 @@ mod tests {
         };
 
         // Should detect conflict despite casing and surrounding whitespace
-        assert!(check_conflict_proto(&item1, &item2));
+        assert!(!detect_conflicts(item1, vec![item2]).unwrap().is_empty());
 
         let item3 = ScheduleItem {
             id: None,
@@ -1929,7 +1896,7 @@ mod tests {
             end_time: 2000,
             parity: " ODD ".to_string(),
         };
-        assert!(check_conflict_proto(&item3, &item4));
+        assert!(!detect_conflicts(item3, vec![item4]).unwrap().is_empty());
     }
 
     #[test]
@@ -1967,7 +1934,7 @@ mod tests {
     use proptest::prelude::*;
 
     proptest! {
-        /// check_conflict_proto is commutative: if A conflicts with B, B conflicts with A.
+        /// detect_conflicts is commutative: if A conflicts with B, B conflicts with A.
         #[test]
         fn prop_conflict_symmetry(
             start_a in 0i64..86400i64,
@@ -1981,7 +1948,12 @@ mod tests {
             let b = ScheduleItem { id: None, weekday: "monday".to_string(),
                 start_time: start_b.min(end_b), end_time: start_b.max(end_b) + 1,
                 parity: "both".to_string() };
-            prop_assert_eq!(check_conflict_proto(&a, &b), check_conflict_proto(&b, &a));
+            prop_assert_eq!(
+                !detect_conflicts(a.clone(), vec![b.clone()])
+                    .unwrap()
+                    .is_empty(),
+                !detect_conflicts(b, vec![a]).unwrap().is_empty()
+            );
         }
 
         /// The check of one lesson against a list answers like the pairwise
@@ -2012,7 +1984,11 @@ mod tests {
             let target = existing.remove(0);
             let expected: Vec<Option<i32>> = existing
                 .iter()
-                .filter(|item| check_conflict_proto(&target, item))
+                .filter(|item| {
+                    !detect_conflicts(target.clone(), vec![ScheduleItem::clone(item)])
+                        .unwrap()
+                        .is_empty()
+                })
                 .map(|item| item.id)
                 .collect();
             let found: Vec<Option<i32>> = detect_conflicts(target, existing)
@@ -2035,7 +2011,7 @@ mod tests {
             let b = ScheduleItem { id: None, weekday: "tuesday".to_string(),
                 start_time: start_b, end_time: start_b + end_b.min(86400 - start_b),
                 parity: "both".to_string() };
-            prop_assert!(!check_conflict_proto(&a, &b));
+            prop_assert!(detect_conflicts(a, vec![b]).unwrap().is_empty());
         }
 
         /// parse_weekday only returns Some for known weekday strings.
@@ -2049,7 +2025,7 @@ mod tests {
             }
         }
         /// Proptest for invalid or negative time intervals.
-        /// Ensures check_conflict_proto never panics and behaves correctly:
+        /// Ensures detect_conflicts never panics and behaves correctly:
         /// - commutativity holds even for negative/overflowing times or start_time > end_time.
         #[test]
         fn prop_invalid_times_never_panic_and_are_symmetric(
@@ -2074,11 +2050,18 @@ mod tests {
             };
 
             // commutes
-            prop_assert_eq!(check_conflict_proto(&a, &b), check_conflict_proto(&b, &a));
+            prop_assert_eq!(
+                !detect_conflicts(a.clone(), vec![b.clone()])
+                    .unwrap()
+                    .is_empty(),
+                !detect_conflicts(b.clone(), vec![a.clone()])
+                    .unwrap()
+                    .is_empty()
+            );
 
             // if either has start >= end (invalid), there should be no conflict
             if start_a >= end_a || start_b >= end_b {
-                prop_assert!(!check_conflict_proto(&a, &b));
+                prop_assert!(detect_conflicts(a, vec![b]).unwrap().is_empty());
             }
         }
     }
@@ -2144,7 +2127,9 @@ mod tests {
             parity: "both".to_string(),
         };
         assert!(
-            check_conflict_proto(&item_upper, &item_lower),
+            !detect_conflicts(item_upper.clone(), vec![item_lower.clone()])
+                .unwrap()
+                .is_empty(),
             "Casing differences in weekday and parity must not cause false negatives"
         );
 
@@ -2157,7 +2142,9 @@ mod tests {
             ..item_lower.clone()
         };
         assert!(
-            check_conflict_proto(&item_odd_upper, &item_odd_lower),
+            !detect_conflicts(item_odd_upper, vec![item_odd_lower])
+                .unwrap()
+                .is_empty(),
             "Case-insensitive parity match must detect conflict"
         );
     }
@@ -2260,7 +2247,7 @@ mod tests {
                 parity: "both".to_string(),
             };
             assert_eq!(
-                check_conflict_proto(&item_a, &item_b),
+                !detect_conflicts(item_a, vec![item_b]).unwrap().is_empty(),
                 expected_wd_match,
                 "Failed weekday match assertion for '{}' vs '{}'",
                 wd_a,
@@ -2294,7 +2281,7 @@ mod tests {
                 parity: par_b.to_string(),
             };
             assert_eq!(
-                check_conflict_proto(&item_a, &item_b),
+                !detect_conflicts(item_a, vec![item_b]).unwrap().is_empty(),
                 expected_parity_match,
                 "Failed parity match assertion for '{}' vs '{}'",
                 par_a,
@@ -2317,7 +2304,9 @@ mod tests {
             end_time: 3000,
             ..base.clone()
         };
-        assert!(!check_conflict_proto(&base, &abutting));
+        assert!(detect_conflicts(base.clone(), vec![abutting])
+            .unwrap()
+            .is_empty());
 
         // Zero-length interval: should NOT conflict
         let zero_length = ScheduleItem {
@@ -2325,7 +2314,9 @@ mod tests {
             end_time: 1500,
             ..base.clone()
         };
-        assert!(!check_conflict_proto(&base, &zero_length));
+        assert!(detect_conflicts(base.clone(), vec![zero_length])
+            .unwrap()
+            .is_empty());
 
         // Inverted interval: should NOT conflict
         let inverted = ScheduleItem {
@@ -2333,7 +2324,9 @@ mod tests {
             end_time: 1500,
             ..base.clone()
         };
-        assert!(!check_conflict_proto(&base, &inverted));
+        assert!(detect_conflicts(base.clone(), vec![inverted])
+            .unwrap()
+            .is_empty());
 
         // Partial overlap: MUST conflict
         let overlap = ScheduleItem {
@@ -2341,7 +2334,7 @@ mod tests {
             end_time: 3000,
             ..base.clone()
         };
-        assert!(check_conflict_proto(&base, &overlap));
+        assert!(!detect_conflicts(base, vec![overlap]).unwrap().is_empty());
     }
 
     #[test]
@@ -2539,7 +2532,8 @@ mod recurring_schedule_regressions {
     fn recurring_conflicts_ignore_reference_dates_and_retain_original_items() {
         let first = lesson(1, 20_000, 9 * 3600, 10 * 3600);
         let second = lesson(2, 20_007, 9 * 3600 + 1800, 11 * 3600);
-        assert!(check_conflict_proto(&first, &second));
+        assert!(detect_conflicts(first.clone(), vec![second.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         let result = detect_conflicts(first.clone(), vec![second.clone()]);
         assert!(result.is_ok());
         let result = result.unwrap_or_default();
@@ -2554,7 +2548,8 @@ mod recurring_schedule_regressions {
             weekday: " MON ".to_owned(),
             ..lesson(2, 20_007, 9 * 3600 + 1800, 11 * 3600)
         };
-        assert!(check_conflict_proto(&first, &normalized));
+        assert!(detect_conflicts(first.clone(), vec![normalized.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         let mut existing = vec![normalized];
         for index in 3..40 {
             existing.push(ScheduleItem {
@@ -2577,14 +2572,15 @@ mod recurring_schedule_regressions {
     #[test]
     fn recurring_hours_stay_occupied_from_any_reference_date() {
         let existing = lesson(1, 20_000, 9 * 3600, 10 * 3600);
-        assert!(check_conflict_proto(
-            &lesson(2, -7, 9 * 3600, 10 * 3600),
-            &existing
-        ));
-        assert!(!check_conflict_proto(
-            &lesson(3, -7, 10 * 3600, 11 * 3600),
-            &existing
-        ));
+        assert!(detect_conflicts(
+            lesson(2, -7, 9 * 3600, 10 * 3600),
+            vec![existing.clone()],
+        )
+        .is_ok_and(|items| !items.is_empty()));
+        assert!(
+            detect_conflicts(lesson(3, -7, 10 * 3600, 11 * 3600), vec![existing])
+                .is_ok_and(|items| items.is_empty())
+        );
     }
 
     #[test]
@@ -2594,14 +2590,17 @@ mod recurring_schedule_regressions {
             weekday: "tuesday".to_owned(),
             ..lesson(2, 20_008, 1800, 5400)
         };
-        assert!(check_conflict_proto(&overnight, &next_day));
-        assert!(check_conflict_proto(&next_day, &overnight));
+        assert!(detect_conflicts(overnight.clone(), vec![next_day.clone()])
+            .is_ok_and(|items| !items.is_empty()));
+        assert!(detect_conflicts(next_day, vec![overnight.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         let free = ScheduleItem {
             weekday: "tuesday".to_owned(),
             ..lesson(3, 20_008, 2 * 3600, 3 * 3600)
         };
-        assert!(!check_conflict_proto(&overnight, &free));
-        assert!(!check_conflict_proto(&free, &overnight));
+        assert!(detect_conflicts(overnight.clone(), vec![free.clone()])
+            .is_ok_and(|items| items.is_empty()));
+        assert!(detect_conflicts(free, vec![overnight]).is_ok_and(|items| items.is_empty()));
     }
 
     #[test]
@@ -2615,12 +2614,13 @@ mod recurring_schedule_regressions {
             parity: "even".to_owned(),
             ..lesson(2, 20_008, 1800, 5400)
         };
-        assert!(check_conflict_proto(&sunday, &monday));
+        assert!(detect_conflicts(sunday.clone(), vec![monday.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         let same_odd_week = ScheduleItem {
             parity: "odd".to_owned(),
             ..monday
         };
-        assert!(!check_conflict_proto(&sunday, &same_odd_week));
+        assert!(detect_conflicts(sunday, vec![same_odd_week]).is_ok_and(|items| items.is_empty()));
     }
 
     #[test]
@@ -2630,12 +2630,13 @@ mod recurring_schedule_regressions {
             ..lesson(1, 20_000, 12 * 3600, 13 * 3600)
         };
         let from_monday = lesson(2, 0, 0, 2 * 86400);
-        assert!(check_conflict_proto(&from_monday, &tuesday));
+        assert!(detect_conflicts(from_monday, vec![tuesday.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         let from_thursday = ScheduleItem {
             weekday: "thursday".to_owned(),
             ..lesson(3, 0, 0, 2 * 86400)
         };
-        assert!(!check_conflict_proto(&from_thursday, &tuesday));
+        assert!(detect_conflicts(from_thursday, vec![tuesday]).is_ok_and(|items| items.is_empty()));
     }
 
     #[test]
@@ -2645,8 +2646,10 @@ mod recurring_schedule_regressions {
             ..lesson(1, 0, 1_000, 2_000)
         };
         let weekly = lesson(2, 0, 0, 7 * 86400);
-        assert!(check_conflict_proto(&weekly, &short));
-        assert!(check_conflict_proto(&short, &weekly));
+        assert!(detect_conflicts(weekly.clone(), vec![short.clone()])
+            .is_ok_and(|items| !items.is_empty()));
+        assert!(detect_conflicts(short.clone(), vec![weekly.clone()])
+            .is_ok_and(|items| !items.is_empty()));
 
         let alternating_short = ScheduleItem {
             parity: "even".to_owned(),
@@ -2656,16 +2659,21 @@ mod recurring_schedule_regressions {
             parity: "odd".to_owned(),
             ..lesson(3, 0, 0, 14 * 86400)
         };
-        assert!(check_conflict_proto(&fortnightly, &alternating_short));
-        assert!(check_conflict_proto(&alternating_short, &fortnightly));
+        assert!(
+            detect_conflicts(fortnightly.clone(), vec![alternating_short.clone()])
+                .is_ok_and(|items| !items.is_empty())
+        );
+        assert!(detect_conflicts(alternating_short, vec![fortnightly])
+            .is_ok_and(|items| !items.is_empty()));
 
         let extreme = ScheduleItem {
             start_time: i64::MIN,
             end_time: i64::MAX,
             ..weekly
         };
-        assert!(check_conflict_proto(&extreme, &short));
-        assert!(check_conflict_proto(&short, &extreme));
+        assert!(detect_conflicts(extreme.clone(), vec![short.clone()])
+            .is_ok_and(|items| !items.is_empty()));
+        assert!(detect_conflicts(short, vec![extreme]).is_ok_and(|items| !items.is_empty()));
     }
 
     #[test]
@@ -2675,12 +2683,15 @@ mod recurring_schedule_regressions {
             ..lesson(1, 20_000, 23 * 3600, 25 * 3600)
         };
         let monday = lesson(2, -7, 1_800, 5_400);
-        assert!(check_conflict_proto(&sunday, &monday));
-        assert!(check_conflict_proto(&monday, &sunday));
+        assert!(detect_conflicts(sunday.clone(), vec![monday.clone()])
+            .is_ok_and(|items| !items.is_empty()));
+        assert!(detect_conflicts(monday, vec![sunday.clone()])
+            .is_ok_and(|items| !items.is_empty()));
 
         let touching = lesson(3, 14, 3_600, 7_200);
-        assert!(!check_conflict_proto(&sunday, &touching));
-        assert!(!check_conflict_proto(&touching, &sunday));
+        assert!(detect_conflicts(sunday.clone(), vec![touching.clone()])
+            .is_ok_and(|items| items.is_empty()));
+        assert!(detect_conflicts(touching, vec![sunday]).is_ok_and(|items| items.is_empty()));
     }
 
     #[test]
@@ -2693,14 +2704,17 @@ mod recurring_schedule_regressions {
             weekday: "custom_day".to_owned(),
             ..lesson(2, -7, 1_500, 2_500)
         };
-        assert!(check_conflict_proto(&first, &second));
+        assert!(detect_conflicts(first.clone(), vec![second.clone()])
+            .is_ok_and(|items| !items.is_empty()));
         for weekday in ["another_day", "monday"] {
             let different = ScheduleItem {
                 weekday: weekday.to_owned(),
                 ..second.clone()
             };
-            assert!(!check_conflict_proto(&first, &different));
-            assert!(!check_conflict_proto(&different, &first));
+            assert!(detect_conflicts(first.clone(), vec![different.clone()])
+                .is_ok_and(|items| items.is_empty()));
+            assert!(detect_conflicts(different, vec![first.clone()])
+                .is_ok_and(|items| items.is_empty()));
         }
         for (left, right, expected) in [
             ("odd", "ODD", true),
@@ -2718,8 +2732,18 @@ mod recurring_schedule_regressions {
                 parity: right.to_owned(),
                 ..second.clone()
             };
-            assert_eq!(check_conflict_proto(&left, &right), expected);
-            assert_eq!(check_conflict_proto(&right, &left), expected);
+            assert_eq!(
+                detect_conflicts(left.clone(), vec![right.clone()])
+                    .ok()
+                    .map(|items| !items.is_empty()),
+                Some(expected)
+            );
+            assert_eq!(
+                detect_conflicts(right, vec![left])
+                    .ok()
+                    .map(|items| !items.is_empty()),
+                Some(expected)
+            );
         }
     }
 
@@ -2735,8 +2759,10 @@ mod recurring_schedule_regressions {
                 end_time: end,
                 ..first.clone()
             };
-            assert!(!check_conflict_proto(&first, &second));
-            assert!(!check_conflict_proto(&second, &first));
+            assert!(detect_conflicts(first.clone(), vec![second.clone()])
+                .is_ok_and(|items| items.is_empty()));
+            assert!(detect_conflicts(second, vec![first.clone()])
+                .is_ok_and(|items| items.is_empty()));
         }
     }
 
@@ -2759,8 +2785,18 @@ mod recurring_schedule_regressions {
                 parity: right.to_owned(),
                 ..lesson(2, 7, 1_500, 2_500)
             };
-            assert_eq!(check_conflict_proto(&first, &second), expected);
-            assert_eq!(check_conflict_proto(&second, &first), expected);
+            assert_eq!(
+                detect_conflicts(first.clone(), vec![second.clone()])
+                    .ok()
+                    .map(|items| !items.is_empty()),
+                Some(expected)
+            );
+            assert_eq!(
+                detect_conflicts(second, vec![first])
+                    .ok()
+                    .map(|items| !items.is_empty()),
+                Some(expected)
+            );
         }
     }
 }

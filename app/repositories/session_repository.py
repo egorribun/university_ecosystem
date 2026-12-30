@@ -4,7 +4,7 @@ Session repository for session data access operations.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import and_, func, select, update
@@ -36,41 +36,6 @@ class SessionRepository(
     @property
     def dto_class(self) -> type[ActiveSessionDTO]:
         return ActiveSessionDTO
-
-    async def revoke_all_except(
-        self, user_id: uuid.UUID | str | int, current_session_id: uuid.UUID | str | int
-    ) -> int:
-        """Revoke all sessions except the current one. Returns count of revoked."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            update(ActiveSession)
-            .where(
-                and_(
-                    ActiveSession.user_id == user_id,
-                    ActiveSession.id != current_session_id,
-                    ActiveSession.revoked_at.is_(None),
-                )
-            )
-            .values(revoked_at=now)
-        )
-        await self.db.flush()
-        return int(getattr(result, "rowcount", 0) or 0)
-
-    async def revoke_all_for_user(self, user_id: uuid.UUID | str | int) -> int:
-        """Revoke all sessions for a user. Returns count of revoked."""
-        now = datetime.now(UTC)
-        result = await self.db.execute(
-            update(ActiveSession)
-            .where(
-                and_(
-                    ActiveSession.user_id == user_id,
-                    ActiveSession.revoked_at.is_(None),
-                )
-            )
-            .values(revoked_at=now)
-        )
-        await self.db.flush()
-        return int(getattr(result, "rowcount", 0) or 0)
 
     async def touch_by_jtis(self, jtis: Sequence[str], seen_at: datetime) -> None:
         """Update last_seen_at of several sessions at once."""

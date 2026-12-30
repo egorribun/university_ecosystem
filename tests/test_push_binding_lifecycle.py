@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
+from fastapi import Response
 from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
@@ -110,7 +111,7 @@ async def test_response_is_the_callers_snapshot_even_if_another_owner_commits_ne
 
 
 @pytest.mark.asyncio
-async def test_unsubscribe_is_one_owner_qualified_delete() -> None:
+async def test_unsubscribe_locks_owner_before_owner_qualified_delete() -> None:
     caller = uuid.uuid4()
     endpoint = f"https://push.invalid/{uuid.uuid4().hex}"
     old_row = SimpleNamespace(id=uuid.uuid4(), user_id=caller, endpoint=endpoint)
@@ -135,9 +136,13 @@ async def test_unsubscribe_is_one_owner_qualified_delete() -> None:
         provides={"AsyncDatabaseSession": db},
     )
     assert result == {"ok": True, "removed": False}
-    assert len(observed) == 1
-    assert isinstance(observed[0], Delete)
-    compiled = observed[0].compile(dialect=postgresql.dialect())
+    assert len(observed) == 2
+    assert isinstance(observed[0], Select)
+    owner_lock = observed[0].compile(dialect=postgresql.dialect())
+    assert "ORDER BY users.id FOR UPDATE" in str(owner_lock)
+    assert next(iter(owner_lock.params.values())) == [caller]
+    assert isinstance(observed[1], Delete)
+    compiled = observed[1].compile(dialect=postgresql.dialect())
     assert "push_subscriptions.endpoint =" in str(compiled)
     assert "push_subscriptions.user_id =" in str(compiled)
     assert " AND " in str(compiled)
@@ -402,8 +407,12 @@ async def test_admin_topic_update_locks_owner_before_synchronizing(
     )
     assert result.user_id == target.id
     assert result.topics == ["news.published"]
-    assert len(locks) == 1
+    assert len(locks) == 2
     assert "FROM users" in locks[0] and "FOR UPDATE" in locks[0]
+    assert (
+        "FROM push_subscriptions" in locks[1]
+        and "ORDER BY push_subscriptions.id FOR UPDATE" in locks[1]
+    )
 
 
 @pytest.mark.asyncio
@@ -765,3 +774,270 @@ async def test_only_a_change_of_owner_is_logged_without_the_endpoint(
     assert subscription.binding_version is None
     assert subscription.user_agent is None
     assert subscription.topics == ["news"]
+
+
+@pytest.mark.asyncio
+async def test_topic_patch_without_endpoint_locks_owner_before_synchronizing(
+    db_session, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await user_factory()
+    user_id = user.id
+    original_execute = db_session.execute
+    events: list[tuple[str, str]] = []
+
+    async def record(statement, *args, **kwargs):
+        if isinstance(statement, Select) and statement._for_update_arg is not None:
+            events.append(
+                ("lock", str(statement.compile(dialect=postgresql.dialect())))
+            )
+        elif "user_push_topics" in str(statement):
+            events.append(("topics", str(statement)))
+        return await original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", record)
+    result = await call_injected(
+        notifications.update_subscription_topics,
+        payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+        request=_request(),
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    assert isinstance(result, Response)
+    assert result.status_code == 204
+    assert result.body == b""
+    locks = [sql for kind, sql in events if kind == "lock"]
+    assert len(locks) == 2
+    assert "FROM users" in locks[0] and "FOR UPDATE" in locks[0]
+    assert (
+        "FROM push_subscriptions" in locks[1]
+        and "ORDER BY push_subscriptions.id FOR UPDATE" in locks[1]
+    )
+    assert events[0][0] == "lock"
+    assert "FROM users" in events[0][1]
+    assert any(kind == "topics" for kind, _ in events)
+    assert (
+        await original_execute(
+            select(UserPushTopic.topics)
+            .where(UserPushTopic.user_id == user_id)
+            .execution_options(populate_existing=True)
+        )
+    ).scalar_one() == ["news.published"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sqlstate", "fail_count", "expected_attempts", "expected_rollbacks"),
+    [
+        ("40P01", 1, 2, 1),
+        ("40P01", 3, 3, 3),
+        ("08006", 1, 1, 0),
+    ],
+    ids=["deadlock-once", "deadlock-exhausted", "non-deadlock"],
+)
+async def test_topic_patch_without_endpoint_deadlock_retries_and_propagates(
+    db_session,
+    user_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlstate: str,
+    fail_count: int,
+    expected_attempts: int,
+    expected_rollbacks: int,
+) -> None:
+    user = await user_factory()
+    user_id = user.id
+    error = _database_error(sqlstate)
+    attempts = 0
+    original_commit = db_session.commit
+
+    async def failing_commit() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= fail_count:
+            raise error
+        await original_commit()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    rollback = AsyncMock(wraps=db_session.rollback)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+    monkeypatch.setattr(notifications.asyncio, "sleep", AsyncMock())
+
+    with captured_log_events(notifications) as entries:
+        if fail_count < expected_attempts:
+            result = await call_injected(
+                notifications.update_subscription_topics,
+                payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+                request=_request(),
+                user=user,
+                provides={"AsyncDatabaseSession": db_session},
+            )
+            assert isinstance(result, Response)
+            assert result.status_code == 204
+            assert (
+                await db_session.execute(
+                    select(UserPushTopic.topics)
+                    .where(UserPushTopic.user_id == user_id)
+                    .execution_options(populate_existing=True)
+                )
+            ).scalar_one() == ["news.published"]
+        else:
+            with pytest.raises(OperationalError) as raised:
+                await call_injected(
+                    notifications.update_subscription_topics,
+                    payload=PushSubscriptionTopicsUpdate(topics=["news.published"]),
+                    request=_request(),
+                    user=user,
+                    provides={"AsyncDatabaseSession": db_session},
+                )
+            assert raised.value is error
+
+    assert attempts == expected_attempts
+    assert rollback.await_count == expected_rollbacks
+    logged = [
+        {key: value for key, value in entry.items() if key != "extra"}
+        | entry.get("extra", {})
+        for entry in entries
+    ]
+    assert logged == [
+        {
+            "event": "push.topics.deadlock",
+            "log_level": "warning",
+            "attempt": n,
+            "endpoint_fingerprint": None,
+        }
+        for n in range(1, expected_rollbacks + 1)
+    ]
+
+
+@pytest.mark.asyncio
+async def test_unsubscribe_locks_owner_before_deleting_subscription(
+    db_session, user_factory, push_subscription_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = await user_factory()
+    sub = await push_subscription_factory(user=user)
+    endpoint = sub.endpoint
+    original_execute = db_session.execute
+    events: list[tuple[str, str]] = []
+
+    async def record(statement, *args, **kwargs):
+        if isinstance(statement, Select) and statement._for_update_arg is not None:
+            events.append(
+                ("lock", str(statement.compile(dialect=postgresql.dialect())))
+            )
+        elif isinstance(statement, Delete):
+            events.append(
+                ("delete", str(statement.compile(dialect=postgresql.dialect())))
+            )
+        return await original_execute(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "execute", record)
+    response = await call_injected(
+        notifications.unsubscribe,
+        payload=PushSubscriptionDelete(endpoint=endpoint),
+        request=_request(),
+        user=user,
+        provides={"AsyncDatabaseSession": db_session},
+    )
+    assert response == {"ok": True, "removed": True}
+    locks = [sql for kind, sql in events if kind == "lock"]
+    assert len(locks) == 1
+    assert "FROM users" in locks[0] and "FOR UPDATE" in locks[0]
+    assert events[0][0] == "lock"
+    assert events[1][0] == "delete"
+    assert (
+        await original_execute(
+            select(PushSubscription.id).where(PushSubscription.endpoint == endpoint)
+        )
+    ).scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("sqlstate", "fail_count", "expected_attempts", "expected_rollbacks"),
+    [
+        ("40P01", 1, 2, 1),
+        ("40P01", 3, 3, 3),
+        ("08006", 1, 1, 0),
+    ],
+    ids=["deadlock-once", "deadlock-exhausted", "non-deadlock"],
+)
+async def test_unsubscribe_deadlock_retries_and_propagates(
+    db_session,
+    user_factory,
+    push_subscription_factory,
+    monkeypatch: pytest.MonkeyPatch,
+    sqlstate: str,
+    fail_count: int,
+    expected_attempts: int,
+    expected_rollbacks: int,
+) -> None:
+    user = await user_factory()
+    sub = await push_subscription_factory(user=user)
+    user_id, sub_id, endpoint = user.id, sub.id, sub.endpoint
+    await db_session.commit()
+    error = _database_error(sqlstate)
+    attempts = 0
+    original_commit = db_session.commit
+    original_rollback = db_session.rollback
+
+    async def failing_commit() -> None:
+        nonlocal attempts
+        attempts += 1
+        if attempts <= fail_count:
+            raise error
+        await original_commit()
+
+    monkeypatch.setattr(db_session, "commit", failing_commit)
+    rollback = AsyncMock(wraps=original_rollback)
+    monkeypatch.setattr(db_session, "rollback", rollback)
+
+    with captured_log_events(notifications) as entries:
+        if fail_count < expected_attempts:
+            result = await call_injected(
+                notifications.unsubscribe,
+                payload=PushSubscriptionDelete(endpoint=endpoint),
+                request=_request(),
+                user=SimpleNamespace(id=user_id),
+                provides={"AsyncDatabaseSession": db_session},
+            )
+            assert result == {"ok": True, "removed": True}
+            assert (
+                await db_session.execute(
+                    select(PushSubscription.id).where(PushSubscription.id == sub_id)
+                )
+            ).scalar_one_or_none() is None
+        else:
+            with pytest.raises(OperationalError) as raised:
+                await call_injected(
+                    notifications.unsubscribe,
+                    payload=PushSubscriptionDelete(endpoint=endpoint),
+                    request=_request(),
+                    user=SimpleNamespace(id=user_id),
+                    provides={"AsyncDatabaseSession": db_session},
+                )
+            assert raised.value is error
+
+    assert attempts == expected_attempts
+    assert rollback.await_count == expected_rollbacks
+    if fail_count >= expected_attempts:
+        if expected_rollbacks == 0:
+            await original_rollback()
+        assert (
+            await db_session.execute(
+                select(PushSubscription.id).where(PushSubscription.id == sub_id)
+            )
+        ).scalar_one_or_none() == sub_id
+
+    logged = [
+        {key: value for key, value in entry.items() if key != "extra"}
+        | entry.get("extra", {})
+        for entry in entries
+    ]
+    assert logged == [
+        {
+            "event": "push.unsubscribe.deadlock",
+            "log_level": "warning",
+            "attempt": n,
+            "endpoint_fingerprint": notifications._endpoint_fingerprint(endpoint),
+        }
+        for n in range(1, expected_rollbacks + 1)
+    ]

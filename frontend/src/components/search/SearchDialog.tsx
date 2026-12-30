@@ -46,6 +46,7 @@ import { resolveRedirectPath } from "@/utils/redirect"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useDebounced } from "@/hooks/useDebounced"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -143,8 +144,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   // arrive and change under the keyboard.
   const [selected, setSelected] = useState<{ key: string; index: number } | null>(null)
   const [recentSearches, setRecentSearches] = useState<string[]>([])
+  useSessionIdentity()
   // Recent searches belong to the confirmed account; nobody else reads or writes them.
   const owner = useAuthStore(getConfirmedUserId)
+  const hasUser = owner !== null
   const signedOut = useAuthStore((state) => !state.loading && state.user === null)
   // The typed text belongs to the account that typed it. "" stands for a settled
   // sign-out and null for an account that is not, or not again, confirmed.
@@ -223,9 +226,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
       return res.data
     },
     // Only what is still in the field is sent, for the account that typed it.
-    enabled: showResults && !verifying && !signedOut,
+    enabled: showResults && !verifying && hasUser,
     staleTime: 30_000,
     meta: { persist: false },
+    networkMode: "online",
   })
 
   const local = useLocalSearch(open, debouncedQuery)
@@ -284,7 +288,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
     chats: t("common:search.groups.chats"),
     content: t("common:search.groups.content"),
   }
-  const loading = isLoading || local.isPending || verifying
+  const loading = isLoading || local.isPending || verifying || (!signedOut && !hasUser)
   // Offline the server request waits, and so does a schedule never loaded.
   const offline = (isPaused && !data) || (local.isPaused && allResults.length === 0)
   const failed = isError || local.isError
@@ -532,7 +536,7 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
                     <button
                       type="button"
                       onClick={() => {
-                        void refetch()
+                        if (isError && !verifying && hasUser) void refetch()
                         local.retry()
                         inputRef.current?.focus()
                       }}

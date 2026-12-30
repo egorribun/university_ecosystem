@@ -11,6 +11,7 @@ import app.models as models
 from app.api.validation import raise_validation_error
 from app.auth import mfa
 from app.auth.relationships import sync_group_participant
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.core.exceptions.domain import (
     BusinessRuleViolation,
     EntityAlreadyExists,
@@ -119,6 +120,28 @@ class UserProfileService:
         if not db_user:
             raise EntityNotFound("User", user_identity)
 
+        nested_prefs = payload.get("preferences")
+        nested_dict = nested_prefs if isinstance(nested_prefs, dict) else {}
+        if any(
+            key in payload or key in nested_dict
+            for key in ("dnd_enabled", "dnd_start", "dnd_end")
+        ):
+            preferences = db_user.preferences
+            merged_dnd = {
+                "dnd_enabled": getattr(preferences, "dnd_enabled", False),
+                "dnd_start": getattr(preferences, "dnd_start", None),
+                "dnd_end": getattr(preferences, "dnd_end", None),
+            }
+            for key in merged_dnd:
+                if key in payload:
+                    merged_dnd[key] = payload[key]
+                if key in nested_dict:
+                    merged_dnd[key] = nested_dict[key]
+            if merged_dnd["dnd_enabled"] and (
+                merged_dnd["dnd_start"] is None or merged_dnd["dnd_end"] is None
+            ):
+                raise BusinessRuleViolation("validation.dnd.times_required")
+
         # Apply nested updates
         update_user_attributes(db_user, payload)
 
@@ -207,13 +230,16 @@ class UserProfileService:
         if payload.get("role") in UNASSIGNABLE_ROLES:
             raise_validation_error(
                 "errors.users.role_not_assignable",
-                resolve_locale(request=request, user=current_user),
+                resolve_locale(request=request),
             )
 
         # Fetch ORM user WITH child relations eager-loaded + row-locked
         # (noload twin-bug — see update_user_profile above).
         db_user = await self.repo.get_orm_for_update_with_relations(user_id)
-        if not db_user:
+        if not db_user or (
+            not db_user.is_active
+            and db_user.hashed_password == ANONYMIZED_USER_CREDENTIAL
+        ):
             raise EntityNotFound("User", user_id)
 
         # Global admin access is the operator-managed SpiceDB grant
@@ -228,7 +254,7 @@ class UserProfileService:
         ):
             raise_validation_error(
                 "errors.users.admin_role_change_forbidden",
-                resolve_locale(request=request, user=current_user),
+                resolve_locale(request=request),
             )
         email_changed = "email" in payload and payload["email"] != db_user.email
 
@@ -287,7 +313,7 @@ class UserProfileService:
 
         async with self.uow:
             if reset_requested:
-                target_locale = resolve_locale(request=request, user=updated_user)
+                target_locale = resolve_locale(request=request)
                 # Both languages are stored: the request above is the
                 # administrator's and says nothing about what the owner reads.
                 titles = {

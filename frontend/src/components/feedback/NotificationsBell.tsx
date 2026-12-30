@@ -120,6 +120,10 @@ export default function NotificationsBell() {
   } = useNotifications()
 
   const [isOpen, setIsOpen] = useState(false)
+  const isOpenRef = useRef(isOpen)
+  useEffect(() => {
+    isOpenRef.current = isOpen
+  }, [isOpen])
   // Deleting every notification asks first. While the question is open the panel
   // stays where it is, even though focus and clicks are in the dialog. `null`
   // until the first question: the dialog stays mounted afterwards to close.
@@ -383,8 +387,7 @@ export default function NotificationsBell() {
                           : t("system:notificationsBell.clear")
                     const targetLabel =
                       failure.operation === "mark-read"
-                        ? (data.find((item) => item.id === failure.notificationId)?.title ??
-                          failure.notificationId)
+                        ? (data.find((item) => item.id === failure.notificationId)?.title ?? null)
                         : null
                     const actionDetail = targetLabel
                       ? `${actionLabel}: ${targetLabel}`
@@ -395,15 +398,16 @@ export default function NotificationsBell() {
                       <div
                         key={failure.failureKey}
                         role="alert"
-                        className="flex shrink-0 items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
+                        className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-(--border-popover) bg-error-bg px-4 py-3"
                       >
-                        <p className="text-sm text-error-text">
+                        <p className="min-w-0 break-words text-sm text-error-text">
                           {t("system:errorBoundary.title")}: {actionDetail}
                         </p>
                         <button
                           type="button"
                           aria-label={retryLabel}
-                          onClick={() => {
+                          onClick={(e) => {
+                            focusNotificationItemOrPanel(e.currentTarget, dropdownRef.current)
                             void retryMutationFailure(failure)
                               .then(() => {
                                 if (failure.operation === "clear") {
@@ -413,7 +417,7 @@ export default function NotificationsBell() {
                               })
                               .catch(() => undefined)
                           }}
-                          className="min-h-11 shrink-0 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
+                          className="min-h-11 min-w-0 max-w-full whitespace-normal break-words rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-left text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {retryLabel}
                         </button>
@@ -436,7 +440,10 @@ export default function NotificationsBell() {
                         </p>
                         <button
                           type="button"
-                          onClick={() => refetch()}
+                          onClick={(e) => {
+                            focusNotificationItemOrPanel(e.currentTarget, dropdownRef.current)
+                            void refetch()
+                          }}
                           className="min-h-11 rounded-lg border border-(--border-popover) bg-(--bg-popover) px-3 py-1.5 text-xs font-medium text-text-primary transition-colors hover:bg-(--bg-popover-hover)"
                         >
                           {t("system:errorBoundary.retry")}
@@ -520,16 +527,16 @@ export default function NotificationsBell() {
                                 )}
                               </div>
 
-                              <div className="flex-1 space-y-1">
+                              <div className="flex-1 min-w-0 space-y-1">
                                 <p
                                   className={cn(
-                                    "text-sm font-medium leading-tight",
+                                    "break-words text-sm font-medium leading-tight",
                                     !n.read ? "text-text-primary" : "text-(--text-secondary)"
                                   )}
                                 >
                                   {n.title}
                                 </p>
-                                <p className="text-xs text-(--text-secondary) leading-relaxed text-pretty">
+                                <p className="break-words text-xs text-(--text-secondary) leading-relaxed text-pretty">
                                   {n.body}
                                 </p>
                                 <NotificationTimestamp
@@ -615,11 +622,15 @@ export default function NotificationsBell() {
             confirmText={t("common:buttons.delete")}
             cancelText={t("common:buttons.cancel")}
             variant="danger"
+            fallbackReturnFocus={() =>
+              (isOpenRef.current ? dropdownRef.current : null) ?? buttonRef.current
+            }
             onCancel={() => setConfirmingClear(false)}
             onConfirm={() => {
               setConfirmingClear(false)
               void Promise.resolve(clearAll())
                 .then(() => {
+                  isOpenRef.current = false
                   setIsOpen(false)
                   focusNotificationTrigger(buttonRef.current)
                 })

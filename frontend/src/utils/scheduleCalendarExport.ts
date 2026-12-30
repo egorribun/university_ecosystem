@@ -39,7 +39,6 @@ const CALENDAR_WEEKDAY_OFFSETS = new Map<string, number>([
   ["thu", 3],
   ["fri", 4],
   ["sat", 5],
-  ["sun", 6],
 ])
 // The checked values are already shaped HH:MM and year-month-day: these reject
 // hours and minutes beyond the clock and a year that is not four digits.

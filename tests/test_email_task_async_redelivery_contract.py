@@ -30,6 +30,7 @@ def configured_smtp(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         smtp_security="starttls",
         smtp_starttls=False,
         mail_from="sender@example.test",
+        app_process_role="api",
         is_development=False,
         environment="production",
     )

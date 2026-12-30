@@ -39,7 +39,7 @@ function assertAdminStoryListWait(spec) {
 function assertAdminStoryFetch(page) {
   assert.match(
     page,
-    /apiClient\.get<StoryItem\[\]>\("\/stories\/all",\s*\{\s*headers:\s*\{\s*"Cache-Control":\s*"no-cache, no-store"\s*\},?\s*\}\)/u
+    /apiClient\.get<StoryItem\[\]>\("\/stories\/all",\s*\{\s*params:\s*\{\s*limit:\s*STORIES_PAGE_SIZE,\s*offset:\s*0\s*\},\s*headers:\s*\{\s*"Cache-Control":\s*"no-cache, no-store"\s*\},?\s*\}\)/u
   )
 }
 

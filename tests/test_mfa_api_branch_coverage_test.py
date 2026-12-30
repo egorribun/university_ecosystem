@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -10,6 +11,7 @@ from app.api.auth.mfa import (
     request_step_up,
 )
 from app.auth.schemas import TotpEnrollmentConfirmIn
+from app.core.localization import translate
 
 
 @pytest.mark.asyncio
@@ -95,7 +97,7 @@ async def test_confirm_totp_rollback_retains_redis_revocations():
         spec=TotpEnrollmentConfirmIn, enrollment_id="123", code="123456"
     )
     db = AsyncMock()
-    db.get.return_value = MagicMock(user_id="user_123")
+    db.get.return_value = MagicMock(user_id="user_123", confirmed_at=None)
     db.commit.side_effect = RuntimeError("commit failed")
     audit = MagicMock()
     user = MagicMock(id="user_123")
@@ -295,3 +297,98 @@ async def test_generate_recovery_codes_endpoint_translates_permission_error_to_4
     assert exc.value.detail["error"] == "mfa_step_up_required"
     db.commit.assert_not_awaited()
     audit.log.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("app.api.auth.mfa.mfa.generate_recovery_codes", new_callable=AsyncMock)
+@patch("app.api.auth.mfa.mfa.has_totp_enabled", new_callable=AsyncMock)
+async def test_generate_recovery_codes_endpoint_rejects_user_without_mfa_with_400(
+    mock_has_totp, mock_generate
+):
+    mock_has_totp.return_value = False
+    mock_generate.side_effect = PermissionError("fresh mfa required")
+
+    db = AsyncMock()
+    audit = MagicMock()
+    request = MagicMock()
+    request.headers = {}
+    request.query_params = {}
+    request.state.active_session = None
+    user = MagicMock(
+        id="user_123",
+        email_mfa_enabled_at=None,
+        preferred_locale="en",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        await generate_recovery_codes_endpoint.__dishka_orig_func__(
+            request=request, db=db, audit=audit, _=None, user=user
+        )
+    assert exc.value.status_code == 400
+    assert exc.value.detail == translate("errors.auth.mfa_totp_missing", locale="en")
+    mock_has_totp.assert_awaited_once_with(db, user)
+    mock_generate.assert_not_awaited()
+    db.commit.assert_not_awaited()
+    audit.log.assert_not_called()
+
+
+@pytest.mark.asyncio
+@patch("app.api.auth.mfa.mfa.generate_recovery_codes", new_callable=AsyncMock)
+@patch("app.api.auth.mfa.mfa.has_totp_enabled", new_callable=AsyncMock)
+async def test_generate_recovery_codes_endpoint_allows_email_otp_only_user(
+    mock_has_totp, mock_generate
+):
+    mock_has_totp.return_value = False
+    mock_generate.return_value = ["code1", "code2"]
+
+    db = AsyncMock()
+    audit = MagicMock()
+    request = MagicMock()
+    request.headers = {}
+    request.query_params = {}
+    request.state.active_session = None
+    user = MagicMock(
+        id="user_123",
+        email_mfa_enabled_at=datetime.now(UTC),
+        preferred_locale="en",
+    )
+
+    res = await generate_recovery_codes_endpoint.__dishka_orig_func__(
+        request=request, db=db, audit=audit, _=None, user=user
+    )
+    assert res.codes == ["code1", "code2"]
+    mock_has_totp.assert_not_awaited()
+    mock_generate.assert_awaited_once()
+    db.commit.assert_awaited_once()
+    audit.log.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("app.api.auth.mfa.mfa.generate_recovery_codes", new_callable=AsyncMock)
+@patch("app.api.auth.mfa.mfa.has_totp_enabled", new_callable=AsyncMock)
+async def test_generate_recovery_codes_endpoint_allows_totp_only_user(
+    mock_has_totp, mock_generate
+):
+    mock_has_totp.return_value = True
+    mock_generate.return_value = ["code1", "code2"]
+
+    db = AsyncMock()
+    audit = MagicMock()
+    request = MagicMock()
+    request.headers = {}
+    request.query_params = {}
+    request.state.active_session = None
+    user = MagicMock(
+        id="user_123",
+        email_mfa_enabled_at=None,
+        preferred_locale="en",
+    )
+
+    res = await generate_recovery_codes_endpoint.__dishka_orig_func__(
+        request=request, db=db, audit=audit, _=None, user=user
+    )
+    assert res.codes == ["code1", "code2"]
+    mock_has_totp.assert_awaited_once_with(db, user)
+    mock_generate.assert_awaited_once()
+    db.commit.assert_awaited_once()
+    audit.log.assert_called_once()

@@ -32,7 +32,7 @@
     "applicationReleaseName": {
       "type": "string",
       "minLength": 1,
-      "maxLength": 63,
+      "maxLength": 25,
       "pattern": "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
     },
     "redis": {
@@ -52,7 +52,7 @@
         "fullnameOverride": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 63,
+          "maxLength": 42,
           "pattern": "^[a-z0-9](?:[-a-z0-9]*[a-z0-9])?$"
         },
         "commonLabels": {
@@ -259,10 +259,9 @@
             "passwordFileInitImage": {
               "type": "object",
               "additionalProperties": false,
-              "required": ["repository", "tag", "digest", "pullPolicy"],
+              "required": ["repository", "digest", "pullPolicy"],
               "properties": {
                 "repository": { "type": "string", "minLength": 1 },
-                "tag": { "type": "string" },
                 "digest": { "type": "string", "pattern": "^(REQUIRED_SHA256_DIGEST|sha256:[0-9a-f]{64})$" },
                 "pullPolicy": { "const": "Always" }
               }

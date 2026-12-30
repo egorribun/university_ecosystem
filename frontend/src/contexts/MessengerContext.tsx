@@ -5,6 +5,7 @@ import { useProjectedMessengerChats } from "@/hooks/messengerProjection"
 import { announceRoomRevocation } from "@/hooks/roomRevocation"
 import { fetchLoadedChats } from "@/api/hooks/messenger"
 import { useAuth } from "./AuthContext"
+import { messageEpochMicroseconds } from "@/utils/messageOrder"
 import type { PresenceStatus, ChatsListResponse, Chat } from "@/api/chat"
 
 import { getUnreadChatCount, MessengerContext, useMessenger } from "./MessengerContextCore"
@@ -37,6 +38,23 @@ const isValidPresenceStatus = (value: unknown): value is PresenceStatus =>
   typeof value.active === "boolean" &&
   (value.last_seen_at === null ||
     (typeof value.last_seen_at === "string" && value.last_seen_at.length < 50))
+
+function applyMonotonicReadReceipt(
+  receipts: Chat["read_receipts"],
+  userId: string,
+  readAt: string
+): NonNullable<Chat["read_receipts"]> | null {
+  const current = Array.isArray(receipts) ? receipts : []
+  const existing = current.find((r) => r?.user_id === userId)
+  if (!existing) return [...current, { user_id: userId, last_read_at: readAt }]
+  if (existing.last_read_at === readAt) return null
+  const existingEpoch = messageEpochMicroseconds(existing.last_read_at)
+  const incomingEpoch = messageEpochMicroseconds(readAt)
+  if (existingEpoch !== null && (incomingEpoch === null || incomingEpoch <= existingEpoch)) {
+    return null
+  }
+  return current.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
+}
 
 export function MessengerProvider({ children }: { children: ReactNode }) {
   const { isAuth, user, endExpiredSession } = useAuth()
@@ -92,8 +110,9 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
 
   const socketState = useChatWebSocket({
     enabled: realtimeEnabled,
-    // For the hook's self-echo guard (drops the sender's own
-    // new_message/read echo that the room fan-out sends back).
+    // For the hook's self-echo handling (reconciles own new_message/read/
+    // reaction_changed echoes and drops own typing frames) and per-account
+    // replay checkpoints.
     currentUserId: user?.id,
     onAuthError: endExpiredSession,
     onRoomAccessRevoked: announceRoomRevocation,
@@ -166,12 +185,8 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
       // Update single chat detail cache
       queryClient.setQueryData<Chat | undefined>(["chats", chatId], (old) => {
         if (!old || typeof old !== "object") return old
-        const receipts = Array.isArray(old.read_receipts) ? old.read_receipts : []
-        const exists = receipts.some((r) => r?.user_id === userId)
-        const newReceipts = exists
-          ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
-          : [...receipts, { user_id: userId, last_read_at: readAt }]
-        return { ...old, read_receipts: newReceipts }
+        const newReceipts = applyMonotonicReadReceipt(old.read_receipts, userId, readAt)
+        return newReceipts === null ? old : { ...old, read_receipts: newReceipts }
       })
 
       // Update chats list cache (no-op when chat is absent)
@@ -180,12 +195,9 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
         let changed = false
         const items = old.items.map((chat) => {
           if (!chat || typeof chat !== "object" || chat.id !== chatId) return chat
+          const newReceipts = applyMonotonicReadReceipt(chat.read_receipts, userId, readAt)
+          if (newReceipts === null) return chat
           changed = true
-          const receipts = Array.isArray(chat.read_receipts) ? chat.read_receipts : []
-          const exists = receipts.some((r) => r?.user_id === userId)
-          const newReceipts = exists
-            ? receipts.map((r) => (r?.user_id === userId ? { ...r, last_read_at: readAt } : r))
-            : [...receipts, { user_id: userId, last_read_at: readAt }]
           return { ...chat, read_receipts: newReceipts }
         })
         return changed ? { ...old, items } : old

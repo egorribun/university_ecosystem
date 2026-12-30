@@ -83,7 +83,7 @@ async def create_trusted_device_token(
         binding_digest=_binding_digest(key, ip_address, user_agent),
         expires_at=expires_at,
         user_agent=user_agent[:512] if user_agent else None,
-        ip_address=ip_address[:64] if ip_address else None,
+        ip_address=ip_address[:45] if ip_address else None,
         mfa_epoch=int(user.mfa_epoch or 0),
     )
     db.add(device)

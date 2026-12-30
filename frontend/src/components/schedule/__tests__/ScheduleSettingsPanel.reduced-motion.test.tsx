@@ -19,7 +19,13 @@ function renderPanel() {
   )
 }
 
-const dialogOpacity = () => Number(getComputedStyle(screen.getByRole("dialog")).opacity || "1")
+// The dialog itself stays still for the export menu that is placed in it; the
+// card inside it, which holds the heading, is what fades in.
+const cardOpacity = () => {
+  const card = screen.getByRole("dialog").querySelector(":scope > :has(h2)")
+  if (!card) throw new Error("the settings dialog has no card")
+  return Number(getComputedStyle(card).opacity || "1")
+}
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -31,7 +37,7 @@ describe("ScheduleSettingsPanel entrance and the reduced-motion preference", () 
 
     renderPanel()
 
-    expect(dialogOpacity()).toBe(1)
+    expect(cardOpacity()).toBe(1)
   })
 
   it("fades the dialog in when reduced motion is not requested", () => {
@@ -39,6 +45,6 @@ describe("ScheduleSettingsPanel entrance and the reduced-motion preference", () 
 
     renderPanel()
 
-    expect(dialogOpacity()).toBeLessThan(1)
+    expect(cardOpacity()).toBeLessThan(1)
   })
 })

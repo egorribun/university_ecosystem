@@ -64,7 +64,6 @@ func TestConfiguredTemporalTransportWithoutAPIKey(t *testing.T) {
 			t.Setenv("FP_GRPC_ALLOWED_CLIENT_URIS", "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway")
 			t.Setenv("FP_PROCESSING_CAPABILITY_SECRET", hex.EncodeToString(randomSecret[:]))
 			t.Setenv("FP_JWT_SECRET", "")
-			t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 			t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 			t.Setenv("FP_JWKS_URL", "https://issuer.example/.well-known/jwks.json")
 

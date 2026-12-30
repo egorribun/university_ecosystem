@@ -25,7 +25,7 @@ const openLanguages = () => {
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <LanguageProvider>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </LanguageProvider>
       </ThemeProvider>
     </QueryClientProvider>

@@ -88,6 +88,11 @@ async def _verify_totp(async_client, challenge_token: str, code: str):
     )
 
 
+def _next_code(totp: pyotp.TOTP) -> str:
+    """The code after the present one: the confirmation used up the present one."""
+    return totp.at(time.time(), counter_offset=1)
+
+
 def _code_outside_current_window(totp: pyotp.TOTP) -> str:
     now = time.time()
     accepted = {totp.at(now, counter_offset=offset) for offset in range(-3, 4)}
@@ -111,7 +116,7 @@ async def test_totp_budget_is_shared_across_challenges_and_not_reset_by_success(
     totp = await _enroll_totp(async_client, user, password)
 
     first_challenge = await _issue_totp_login_challenge(async_client, user, password)
-    successful_code = totp.now()
+    successful_code = _next_code(totp)
     first_success = await _verify_totp(async_client, first_challenge, successful_code)
     assert first_success.status_code == status.HTTP_200_OK, first_success.text
 
@@ -181,7 +186,7 @@ async def test_totp_budget_isolated_between_users(
     for user in users:
         totp = await _enroll_totp(async_client, user, password)
         challenge = await _issue_totp_login_challenge(async_client, user, password)
-        response = await _verify_totp(async_client, challenge, totp.now())
+        response = await _verify_totp(async_client, challenge, _next_code(totp))
         assert response.status_code == status.HTTP_200_OK, response.text
 
 

@@ -163,7 +163,7 @@ func TestGatewayContract_WSTicketEndpoint(t *testing.T) {
 	)
 
 	router := gin.New()
-	router.POST("/ws/ticket", jwtMiddleware.Validate(t.Context()), handlers.ProxyHandler(newTestProxy(t, backend.URL), internalSecret))
+	router.POST("/ws/ticket", jwtMiddleware.Validate(), handlers.ProxyHandler(newTestProxy(t, backend.URL), internalSecret))
 
 	server := httptest.NewServer(router)
 	defer server.Close()
@@ -282,7 +282,7 @@ func TestGatewayContract_WSTicketEndpoint(t *testing.T) {
 			middleware.DefaultJWTIssuer,
 		)
 		offlineRouter := gin.New()
-		offlineRouter.POST("/ws/ticket", offlineJWT.Validate(t.Context()), handlers.ProxyHandler(newTestProxy(t, backend.URL), internalSecret))
+		offlineRouter.POST("/ws/ticket", offlineJWT.Validate(), handlers.ProxyHandler(newTestProxy(t, backend.URL), internalSecret))
 		offlineServer := httptest.NewServer(offlineRouter)
 		defer offlineServer.Close()
 
@@ -384,8 +384,8 @@ func TestGatewayContract_HeaderInjection(t *testing.T) {
 	proxy := newTestProxy(t, backend.URL)
 
 	router := gin.New()
-	router.GET("/api/v1/courses", jwtMiddleware.Validate(t.Context()), handlers.ProxyHandler(proxy, internalSecret))
-	router.GET("/api/v1/news", jwtMiddleware.Optional(t.Context()), handlers.ProxyHandler(proxy, internalSecret))
+	router.GET("/api/v1/courses", jwtMiddleware.Validate(), handlers.ProxyHandler(proxy, internalSecret))
+	router.GET("/api/v1/news", jwtMiddleware.Optional(), handlers.ProxyHandler(proxy, internalSecret))
 
 	server := httptest.NewServer(router)
 	defer server.Close()

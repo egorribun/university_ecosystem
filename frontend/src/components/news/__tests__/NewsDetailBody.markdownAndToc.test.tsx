@@ -98,10 +98,20 @@ describe("NewsDetailBody Markdown rendering, ToC, and localization", () => {
   })
 
   it("excludes whitespace-only linked headings from the table of contents count", () => {
-    render(<NewsDetailBody content={"## First\n\n## Second\n\n## [   ](/news/empty)"} />)
+    const { rerender } = render(
+      <NewsDetailBody content={"## First\n\n## Second\n\n## [   ](/news/empty)"} />
+    )
 
     expect(screen.getByRole("heading", { level: 2, name: "First" })).toBeInTheDocument()
     expect(screen.getByRole("heading", { level: 2, name: "Second" })).toBeInTheDocument()
+    expect(screen.queryByRole("navigation", { name: "Table of contents" })).not.toBeInTheDocument()
+
+    rerender(<NewsDetailBody content={"## [   ](/news/empty)\n\n## ???"} />)
+
+    const headings = screen.getAllByRole("heading", { level: 2 })
+    expect(headings).toHaveLength(2)
+    expect(headings[0]).toHaveAttribute("id", "")
+    expect(headings[1]).toHaveAttribute("id", "section")
     expect(screen.queryByRole("navigation", { name: "Table of contents" })).not.toBeInTheDocument()
   })
 
@@ -112,10 +122,23 @@ describe("NewsDetailBody Markdown rendering, ToC, and localization", () => {
 
     rerender(<NewsDetailBody content={"## First\n\n## Second\n\n## Third"} />)
 
+    const headings = screen.getAllByRole("heading", { level: 2 })
+    expect(headings.map((heading) => heading.id)).toEqual(["first", "second", "third"])
+
     const toc = screen.getByRole("navigation", { name: "Table of contents" })
     expect(within(toc).getByRole("button", { name: "First" })).toBeInTheDocument()
     expect(within(toc).getByRole("button", { name: "Second" })).toBeInTheDocument()
     expect(within(toc).getByRole("button", { name: "Third" })).toBeInTheDocument()
+
+    const secondHeading = headings[1]
+    if (!secondHeading) {
+      throw new Error("Expected second heading")
+    }
+    const scrollSpy = vi.fn()
+    secondHeading.scrollIntoView = scrollSpy
+    fireEvent.click(within(toc).getByRole("button", { name: "Second" }))
+    expect(secondHeading).toHaveFocus()
+    expect(scrollSpy).toHaveBeenCalledOnce()
   })
 
   it("does not generate a table of contents for legacy plain text with two-hyphen underlines", () => {
@@ -184,8 +207,14 @@ describe("NewsDetailBody Markdown rendering, ToC, and localization", () => {
     const allHeadings = Array.from(container.querySelectorAll<HTMLHeadingElement>("h1, h2"))
     expect(allHeadings).toHaveLength(6)
     const allIds = allHeadings.map((heading) => heading.id)
-    expect(allIds.every((id) => id.length > 0)).toBe(true)
-    expect(new Set(allIds).size).toBe(allHeadings.length)
+    expect(allIds).toEqual([
+      "overview",
+      "overview-2",
+      "overview-3",
+      "overview-2-2",
+      "section",
+      "section-2",
+    ])
 
     const scrollSpies = allHeadings.map((heading) => {
       const spy = vi.fn()

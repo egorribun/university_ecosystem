@@ -5,7 +5,7 @@ import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { Chat, MessagesListResponse } from "@/api/chat"
 import { chatsQueryKey } from "@/api/hooks/messenger"
-import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import {
   createControllerHarness,
   makeControllerChat as makeChat,
@@ -319,6 +319,90 @@ describe("useMessengerController — single-chat detail, access denial, and mess
 
     expect(result.current.messages[0]?.text).toBe("server normalized edit")
   })
+
+  it("prefers newer microsecond read_at and edited_at timestamps within the same millisecond when merging refetched messages", async () => {
+    const listedDm = makeChat("chat-1", { chat_type: "dm" })
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [listedDm],
+      has_more: false,
+      next_cursor: null,
+    })
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "initial edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123400Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123400Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    const { queryClient, HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+
+    await waitFor(() => {
+      expect(result.current.messages[0]?.text).toBe("initial edit")
+      expect(queryClient.getQueryState(["messages", "chat-1"])?.fetchStatus).toBe("idle")
+    })
+
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "newer edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123600Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123600Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    await waitFor(() => {
+      expect(result.current.messages[0]).toMatchObject({
+        text: "newer edit",
+        editedAt: "2026-12-01T12:00:00.123600Z",
+        readAt: "2026-12-01T12:00:00.123600Z",
+      })
+    })
+
+    mocks.chatApi.getMessages.mockResolvedValueOnce({
+      items: [
+        makeMessage("m-micro", {
+          sender_id: "user-1",
+          content: "stale edit",
+          created_at: "2026-12-01T12:00:00.123000Z",
+          edited_at: "2026-12-01T12:00:00.123200Z",
+          read_status: true,
+          read_at: "2026-12-01T12:00:00.123200Z",
+        }),
+      ],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    await act(async () => {
+      await result.current.refetchMessages()
+    })
+
+    expect(result.current.messages[0]).toMatchObject({
+      text: "newer edit",
+      editedAt: "2026-12-01T12:00:00.123600Z",
+      readAt: "2026-12-01T12:00:00.123600Z",
+    })
+  })
 })
 
 describe("useMessengerController — older history pagination abort guards", () => {
@@ -501,6 +585,254 @@ describe("useMessengerController — older history pagination abort guards", () 
       "chat-2-latest",
     ])
   })
+
+  it.each(["resolve", "reject"] as const)(
+    "ignores a stale older-message %s after an account switch on the same chat route",
+    async (outcome) => {
+      const chat1 = makeChat("chat-1")
+      mocks.paramsRef.current = { chatId: "chat-1" }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [chat1],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      let resolveUserAOlder!: (value: MessagesListResponse) => void
+      let rejectUserAOlder!: (reason: Error) => void
+
+      mocks.chatApi.getMessages.mockImplementation((chatId: string, cursor?: string) => {
+        if (chatId === "chat-1" && cursor === "cursor-user-a") {
+          return new Promise<MessagesListResponse>((resolve, reject) => {
+            resolveUserAOlder = resolve
+            rejectUserAOlder = reject
+          })
+        }
+        return Promise.resolve({
+          items: [makeMessage("user-a-latest", { chat_id: "chat-1", sender_id: "user-1" })],
+          has_more: true,
+          next_cursor: "cursor-user-a",
+        })
+      })
+
+      const { queryClient, HookWrapper } = createHarness()
+      const { result, rerender } = renderHook(() => useMessengerController(), {
+        wrapper: HookWrapper,
+      })
+
+      await waitFor(() => expect(result.current.messages[0]?.id).toBe("user-a-latest"))
+
+      let olderRequest!: Promise<void>
+      act(() => {
+        olderRequest = result.current.handleLoadOlderMessages()
+      })
+      await waitFor(() => expect(resolveUserAOlder).toBeTypeOf("function"))
+
+      mocks.authUserRef.current = {
+        id: "user-2",
+        email: "user2@example.com",
+        full_name: "User Two",
+        avatar_url: null,
+        is_active: true,
+        role: "student",
+      }
+      mocks.chatApi.getMessages.mockResolvedValue({
+        items: [],
+        has_more: false,
+        next_cursor: null,
+      })
+      act(() => {
+        invalidateSessionEpoch()
+        queryClient.clear()
+        rerender()
+      })
+      await waitFor(() => expect(result.current.currentUserId).toBe("user-2"))
+      await waitFor(() =>
+        expect(queryClient.getQueryState(["messages", "chat-1"])?.fetchStatus ?? "idle").toBe(
+          "idle"
+        )
+      )
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolveUserAOlder({
+            items: [
+              makeMessage("user-a-private", {
+                chat_id: "chat-1",
+                sender_id: "user-1",
+                content: "User A private message",
+                created_at: "2026-01-01T08:00:00Z",
+              }),
+            ],
+            has_more: true,
+            next_cursor: "cursor-user-a-older",
+          })
+        } else {
+          rejectUserAOlder(new Error("stale session failure"))
+        }
+        await olderRequest
+      })
+
+      const cached = queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])
+      expect(cached?.items.map((message) => message.id) ?? []).not.toContain("user-a-private")
+      expect(result.current.olderMessagesError).toBe(false)
+    }
+  )
+
+  it("ignores a late older-message response after clearing the chat", async () => {
+    const chat1 = makeChat("chat-1")
+    mocks.paramsRef.current = { chatId: "chat-1" }
+    mocks.chatApi.getChats.mockResolvedValue({
+      items: [chat1],
+      has_more: false,
+      next_cursor: null,
+    })
+
+    let resolveOlder!: (value: MessagesListResponse) => void
+    let resolveClearChat!: (value: { status: string }) => void
+    let cleared = false
+
+    mocks.chatApi.getMessages.mockImplementation((chatId: string, cursor?: string) => {
+      if (chatId === "chat-1" && cursor === "cursor-clear") {
+        return new Promise<MessagesListResponse>((resolve) => {
+          resolveOlder = resolve
+        })
+      }
+      if (cleared) {
+        return Promise.resolve({
+          items: [],
+          has_more: false,
+          next_cursor: null,
+        })
+      }
+      return Promise.resolve({
+        items: [makeMessage("c1-latest", { chat_id: "chat-1" })],
+        has_more: true,
+        next_cursor: "cursor-clear",
+      })
+    })
+    mocks.chatApi.clearChat.mockReturnValueOnce(
+      new Promise<{ status: string }>((resolve) => {
+        resolveClearChat = resolve
+      })
+    )
+
+    const { HookWrapper } = createHarness()
+    const { result } = renderHook(() => useMessengerController(), {
+      wrapper: HookWrapper,
+    })
+
+    await waitFor(() => expect(result.current.messages[0]?.id).toBe("c1-latest"))
+
+    let olderRequest!: Promise<void>
+    act(() => {
+      olderRequest = result.current.handleLoadOlderMessages()
+    })
+    await waitFor(() => expect(resolveOlder).toBeTypeOf("function"))
+
+    cleared = true
+    act(() => {
+      result.current.handleClearChat()
+    })
+    act(() => {
+      result.current.confirmDialog?.onConfirm()
+    })
+    await waitFor(() => expect(mocks.chatApi.clearChat).toHaveBeenCalledWith("chat-1"))
+    await act(async () => {
+      resolveClearChat({ status: "ok" })
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    await waitFor(() => expect(result.current.messages).toEqual([]))
+    expect(result.current.hasMoreMessages).toBe(false)
+
+    await act(async () => {
+      resolveOlder({
+        items: [
+          makeMessage("c1-older-after-clear", {
+            chat_id: "chat-1",
+            created_at: "2026-01-01T08:00:00Z",
+          }),
+        ],
+        has_more: true,
+        next_cursor: "cursor-after-clear",
+      })
+      await olderRequest
+    })
+
+    expect(result.current.messages).toEqual([])
+    expect(result.current.hasMoreMessages).toBe(false)
+  })
+
+  it.each(["resolve", "reject"] as const)(
+    "clears loading state and ignores a stale older-message %s when session epoch advances on the same account and chat",
+    async (outcome) => {
+      const chat1 = makeChat("chat-1")
+      mocks.paramsRef.current = { chatId: "chat-1" }
+      mocks.chatApi.getChats.mockResolvedValue({
+        items: [chat1],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      let resolveOlder!: (value: MessagesListResponse) => void
+      let rejectOlder!: (reason: Error) => void
+
+      mocks.chatApi.getMessages.mockImplementation((chatId: string, cursor?: string) => {
+        if (chatId === "chat-1" && cursor === "cursor-epoch") {
+          return new Promise<MessagesListResponse>((resolve, reject) => {
+            resolveOlder = resolve
+            rejectOlder = reject
+          })
+        }
+        return Promise.resolve({
+          items: [makeMessage("c1-latest", { chat_id: "chat-1" })],
+          has_more: true,
+          next_cursor: "cursor-epoch",
+        })
+      })
+
+      const { queryClient, HookWrapper } = createHarness()
+      const { result } = renderHook(() => useMessengerController(), {
+        wrapper: HookWrapper,
+      })
+
+      await waitFor(() => expect(result.current.messages[0]?.id).toBe("c1-latest"))
+
+      let olderRequest!: Promise<void>
+      act(() => {
+        olderRequest = result.current.handleLoadOlderMessages()
+      })
+      await waitFor(() => expect(resolveOlder).toBeTypeOf("function"))
+      expect(result.current.isLoadingOlderMessages).toBe(true)
+
+      act(() => {
+        invalidateSessionEpoch()
+      })
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolveOlder({
+            items: [
+              makeMessage("c1-stale-epoch", {
+                chat_id: "chat-1",
+                created_at: "2026-01-01T08:00:00Z",
+              }),
+            ],
+            has_more: true,
+            next_cursor: "cursor-stale-next",
+          })
+        } else {
+          rejectOlder(new Error("stale epoch failure"))
+        }
+        await olderRequest
+      })
+
+      expect(result.current.isLoadingOlderMessages).toBe(false)
+      const cached = queryClient.getQueryData<MessagesListResponse>(["messages", "chat-1"])
+      expect(cached?.items.map((message) => message.id) ?? []).not.toContain("c1-stale-epoch")
+      expect(result.current.olderMessagesError).toBe(false)
+    }
+  )
 })
 
 describe("useMessengerController — active chat matching and message formatting", () => {

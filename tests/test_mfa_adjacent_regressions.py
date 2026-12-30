@@ -642,7 +642,7 @@ async def test_a_long_device_description_is_cut_to_the_column_size(
             select(TrustedDevice).where(TrustedDevice.user_id == test_user.id)
         )
     ).one()
-    assert (device.user_agent, device.ip_address) == ("a" * 512, "1" * 64)
+    assert (device.user_agent, device.ip_address) == ("a" * 512, "1" * 45)
 
 
 @pytest.mark.asyncio

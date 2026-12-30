@@ -2,10 +2,12 @@ package hub
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/time/rate"
 )
@@ -40,7 +42,9 @@ func TestRejectedResumeDoesNotDeliverLaterLiveFramesFromExistingMembership(t *te
 				const room = "8ef3bb0c-a893-4f74-bdb4-01544a532626"
 				var previous *roomReplayState
 				if previousReplay {
-					_, previous = client.prepareRoomReplay(ctx, room)
+					h.mu.Lock()
+					previous = client.prepareRoomReplayLocked(ctx, room)
+					h.mu.Unlock()
 				} else {
 					client.JoinRoom(room)
 				}
@@ -83,13 +87,18 @@ func TestRejectedResumeDoesNotDeliverLaterLiveFramesFromExistingMembership(t *te
 				for range len(client.Send) {
 					frame := <-client.Send
 					if err := client.writeQueuedMessage(frame, true); err != nil {
-						require.ErrorIs(t, err, errSessionInactive)
+						require.ErrorIs(t, err, errConnectionClosed)
 						require.Error(t, ctx.Err())
 						break
 					}
 				}
 				notified := false
 				for _, write := range session.writes {
+					if write.messageType == websocket.CloseMessage {
+						require.GreaterOrEqual(t, len(write.data), 2)
+						require.Equal(t, websocket.CloseTryAgainLater, int(binary.BigEndian.Uint16(write.data[:2])))
+						continue
+					}
 					var frame map[string]any
 					require.NoError(t, json.Unmarshal(write.data, &frame))
 					if frame["code"] == tc.code && frame["room"] == room {
@@ -221,6 +230,9 @@ func TestRejectedResumeStopsWriterAlreadyPastSessionCheck(t *testing.T) {
 		t.Fatal("replay rejection did not finish after the writer released its mutex")
 	}
 	// Inspect only after both goroutines finish; never print signed frame data.
-	require.Zero(t, len(session.writes), "a rejected resume must not deliver the later signed cursor")
-	require.ErrorIs(t, writeErr, errSessionInactive)
+	require.Len(t, session.writes, 1, "a rejected resume must only write its retry close control frame")
+	require.Equal(t, websocket.CloseMessage, session.writes[0].messageType)
+	require.GreaterOrEqual(t, len(session.writes[0].data), 2)
+	require.Equal(t, websocket.CloseTryAgainLater, int(binary.BigEndian.Uint16(session.writes[0].data[:2])))
+	require.ErrorIs(t, writeErr, errConnectionClosed)
 }

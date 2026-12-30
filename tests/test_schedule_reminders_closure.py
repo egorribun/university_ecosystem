@@ -175,7 +175,12 @@ async def test_generate_reminders_deduplicates_and_skips_invalid_rows(monkeypatc
     assert create.await_args.kwargs["title_translations"] == {"en": "title-s2"}
     assert create.await_args.kwargs["body_translations"] == {"en": "body"}
     assert create.await_args.kwargs["actions"] == [
-        {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+        {
+            "action": "open-schedule",
+            "title": "Открыть расписание",
+            "title_en": "Open schedule",
+            "url": "/schedule",
+        }
     ]
     assert create.await_args.kwargs["payload_data"] == {"lessonId": "s2"}
     assert create.await_args.kwargs["topic"] == "schedule.changed"
@@ -260,7 +265,7 @@ def test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity():
     )
     assert (
         reminders._schedule_occurrence_in_window(
-            _lesson(**{**vars(schedule), "weekday": "sunday"}),
+            _lesson(**{**vars(schedule), "weekday": "tuesday"}),
             now_utc=now_utc,
             window_end_utc=now_utc + dt.timedelta(minutes=10),
             campus_timezone=zone,
@@ -283,17 +288,18 @@ def test_schedule_occurrence_uses_campus_date_wall_time_and_iso_week_parity():
 
 
 def test_schedule_occurrence_skips_dst_gap_and_uses_first_ambiguous_fold():
-    zone = ZoneInfo("America/New_York")
+    zone = ZoneInfo("Africa/Cairo")
     assert (
         reminders._resolve_schedule_occurrence(
-            _lesson(start_time=None), dt.date(2026, 3, 8), zone
+            _lesson(start_time=None), dt.date(2026, 4, 24), zone
         )
         is None
     )
-    nonexistent_now = dt.datetime(2026, 3, 8, 6, 25, tzinfo=dt.UTC)
+    # Friday 2026-04-24 00:00-00:59 does not exist in Cairo (spring forward).
+    nonexistent_now = dt.datetime(2026, 4, 23, 21, 55, tzinfo=dt.UTC)
     nonexistent = _lesson(
-        weekday="sunday",
-        start_time=dt.datetime(1970, 1, 4, 2, 30, tzinfo=dt.UTC),
+        weekday="friday",
+        start_time=dt.datetime(1970, 1, 9, 0, 30, tzinfo=dt.UTC),
     )
     assert (
         reminders._schedule_occurrence_in_window(
@@ -305,10 +311,11 @@ def test_schedule_occurrence_skips_dst_gap_and_uses_first_ambiguous_fold():
         is None
     )
 
-    ambiguous_now = dt.datetime(2026, 11, 1, 5, 25, tzinfo=dt.UTC)
+    # Thursday 2026-10-29 23:00-23:59 repeats in Cairo (fall back to +02:00).
+    ambiguous_now = dt.datetime(2026, 10, 29, 20, 25, tzinfo=dt.UTC)
     ambiguous = _lesson(
-        weekday="sunday",
-        start_time=dt.datetime(1970, 1, 4, 1, 30, tzinfo=dt.UTC),
+        weekday="thursday",
+        start_time=dt.datetime(1970, 1, 8, 23, 30, tzinfo=dt.UTC),
     )
     occurrence = reminders._schedule_occurrence_in_window(
         ambiguous,
@@ -318,9 +325,9 @@ def test_schedule_occurrence_skips_dst_gap_and_uses_first_ambiguous_fold():
     )
 
     assert occurrence is not None
-    assert occurrence == dt.datetime(2026, 11, 1, 1, 30, tzinfo=zone, fold=0)
+    assert occurrence == dt.datetime(2026, 10, 29, 23, 30, tzinfo=zone, fold=0)
     assert occurrence.astimezone(dt.UTC) == dt.datetime(
-        2026, 11, 1, 5, 30, tzinfo=dt.UTC
+        2026, 10, 29, 20, 30, tzinfo=dt.UTC
     )
 
 
@@ -788,7 +795,12 @@ async def test_due_lessons_are_handed_over_once_per_group_with_students(
         "url": "/schedule",
         "dedupe_key": dedupe,
         "actions": [
-            {"action": "open-schedule", "title": "Open schedule", "url": "/schedule"}
+            {
+                "action": "open-schedule",
+                "title": "Открыть расписание",
+                "title_en": "Open schedule",
+                "url": "/schedule",
+            }
         ],
         "payload_data": data,
         "user_ids": [student],

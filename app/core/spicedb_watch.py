@@ -18,7 +18,6 @@ normal authorization path.
 from __future__ import annotations
 
 import asyncio
-import time
 from typing import Any
 
 from app.core.config import settings
@@ -36,6 +35,12 @@ _MIN_BACKOFF_S: float = 1.0
 _MAX_BACKOFF_S: float = 60.0
 # authzed.api.v1.RelationshipUpdate.OPERATION_DELETE protobuf enum value.
 _OPERATION_DELETE: int = 3
+
+# The resource types whose permissions can come from a resource of the keyed
+# type, as the relations of schema.zed chain them (a test keeps the two equal).
+_INHERITING_TYPES: dict[str, frozenset[str]] = {
+    "semester": frozenset({"event"}),
+}
 
 
 async def _watch_once(token: str, host: str, port: int, use_ssl: bool) -> None:
@@ -93,13 +98,15 @@ async def _invalidate_for_update(
         is_user_subject and getattr(update, "operation", None) == _OPERATION_DELETE
     )
 
-    # 1. Local _permission_cache eviction (all relationship updates)
+    # 1. Local _permission_cache eviction (all relationship updates). Which
+    # children a resource has is not known here, so every cached decision of an
+    # inheriting type goes with it.
+    inheriting = _INHERITING_TYPES.get(resource_type, frozenset())
     keys_to_evict = [
         k
         for k in cache
         if len(k) >= 3
-        and k[1] == resource_type
-        and k[2] == resource_id
+        and ((k[1] == resource_type and k[2] == resource_id) or k[1] in inheriting)
         and (not is_user_subject or k[0] == user_id)
     ]
     for key in keys_to_evict:
@@ -118,9 +125,7 @@ async def _invalidate_for_update(
 
         redis_cache = get_cache()
         if is_user_subject:
-            await redis_cache.invalidate(
-                f"auth:perms:{user_id}*", f"auth:perms:{user_id}"
-            )
+            await redis_cache.invalidate(f"auth:perms:{user_id}*")
         else:
             await redis_cache.invalidate(f"auth:perms:*:{resource_id}")
     except Exception as exc:  # RZ-22-01-JUSTIFIED: defensive cache invalidation
@@ -192,13 +197,3 @@ async def start_permission_watch() -> None:
         await asyncio.sleep(backoff)
         backoff = min(backoff * 2, _MAX_BACKOFF_S)
         logger.info("SpiceDB Watch: reconnecting...")
-
-
-def get_watch_task_age() -> float | None:
-    """Return seconds since the watch cache was last populated, or None."""
-    from app.auth.rbac import _permission_cache
-
-    if not _permission_cache:
-        return None
-    oldest = min(v[1] for v in _permission_cache.values())
-    return time.monotonic() - oldest

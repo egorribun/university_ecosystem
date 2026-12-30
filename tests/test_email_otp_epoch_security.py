@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, create_autospec, patch
 from uuid import UUID
 
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.mfa.email_otp import EmailOtpService, IssuedEmailOtp, MfaOtpRejected
@@ -254,9 +254,7 @@ async def test_delayed_email_issuance_rejects_stale_validated_password_dto(
         patch("app.core.ratelimit.resolve_client_ip", return_value=IP),
     ):
         task = asyncio.create_task(
-            login.perform_login(
-                test_user.email, OLD_PASSWORD, request, Response(), BackgroundTasks()
-            )
+            login.perform_login(test_user.email, OLD_PASSWORD, request, Response())
         )
         await asyncio.wait_for(validated.wait(), timeout=5)
         try:
@@ -266,7 +264,7 @@ async def test_delayed_email_issuance_rejects_stale_validated_password_dto(
         with pytest.raises(MfaOtpRejected):
             await task
         result = await login.perform_login(
-            test_user.email, NEW_PASSWORD, request, Response(), BackgroundTasks()
+            test_user.email, NEW_PASSWORD, request, Response()
         )
     assert result is not None
     assert isinstance(result, PendingMfaResponse)

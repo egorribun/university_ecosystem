@@ -86,15 +86,15 @@ A new password must have at least 12 characters, including an uppercase
 letter, a lowercase letter, a digit and a special character. The server also
 rejects common passwords (zxcvbn score) and, when the breach check is enabled,
 passwords found in known breaches. The web client checks the length and the
-character classes before it submits; only the server runs the strength and
-breach checks.
+character classes before it submits (and shows an advisory strength meter);
+only the server enforces the strength and breach checks.
 
 Registration, `POST /api/v1/password/reset` and
 `POST /api/v1/users/me/password` report rejections as follows:
 
 - `422`: request validation. Each `detail` item names the rejected input in
   `loc`, for example `["body", "email"]`, and keeps `type`, `msg` and, where
-  present, `ctx`; `POST /api/v1/password/reset` and `/password/forgot` keep only
+  present, `ctx`; `POST /api/v1/password/reset` and `POST /api/v1/password/forgot` keep only
   `loc`, `msg` and `type`. No 422 echoes the submitted `input`. Email addresses on
   special-use domains (`.test`, `.local`, `.localhost`, `.invalid`, `.onion`,
   `.arpa`) are rejected here.

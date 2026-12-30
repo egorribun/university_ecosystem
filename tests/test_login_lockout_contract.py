@@ -264,6 +264,31 @@ async def test_new_lockout_has_same_public_response_for_known_and_unknown_email(
     assert int(known.headers["retry-after"]) == 30
 
 
+@pytest.mark.parametrize("endpoint", ["/auth/login", "/auth/login/json"])
+@pytest.mark.parametrize(("locale", "account_locale"), [("en", "ru"), ("ru", "en")])
+async def test_the_answer_never_shows_the_language_of_an_existing_account(
+    async_client, user_factory, endpoint, locale, account_locale
+):
+    password = make_test_password()
+    incorrect = make_test_password(excluding=(password,))
+    user = await user_factory(
+        hashed_password=await get_password_hash(password),
+        notification_language=account_locale,
+    )
+    unknown_email = _email()
+
+    statuses = []
+    for _ in range(5):
+        known = await _login(async_client, endpoint, user.email, incorrect, locale)
+        unknown = await _login(async_client, endpoint, unknown_email, incorrect, locale)
+        assert known.status_code == unknown.status_code
+        assert known.json()["detail"] == unknown.json()["detail"]
+        statuses.append(known.status_code)
+
+    # The refusals and the lock that the fifth one starts were both compared.
+    assert statuses == [401, 401, 401, 401, 423]
+
+
 async def test_distributed_guessing_delays_known_and_unknown_emails_alike(
     app, prepare_database, user_factory, db_session, lockout_clock, monkeypatch
 ):

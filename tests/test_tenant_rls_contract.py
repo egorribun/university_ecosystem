@@ -248,17 +248,6 @@ def test_baseline_downgrade_refuses_before_removing_tenant_controls(
     assert_downgrade_refuses(migration, operations)
 
 
-def test_non_postgres_baseline_refuses_before_catalog_or_ddl(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    migration, operations = bind_baseline(monkeypatch, dialect="sqlite")
-    with pytest.raises(RuntimeError, match="The MVP baseline requires PostgreSQL"):
-        migration.upgrade()
-    assert operations.bind_requests == 1
-    assert operations.bind.reads == []
-    assert operations.statements == []
-
-
 @pytest.mark.parametrize("mutation", ["missing", "duplicate"])
 def test_tenant_contract_rejects_missing_or_duplicate_security_statements(
     monkeypatch: pytest.MonkeyPatch, mutation: str

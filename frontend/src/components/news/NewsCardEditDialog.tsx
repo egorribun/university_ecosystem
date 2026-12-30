@@ -13,14 +13,16 @@ import { Button } from "@/components/ui/Button"
 import { Dialog } from "@/components/ui/Dialog"
 import SmartImage from "@/components/media/SmartImage"
 import { newsFormResolver, type NewsFormValues } from "@/features/news/schema"
-import { IMAGE_UPLOAD_ACCEPT } from "@/constants/uploads"
+import { IMAGE_UPLOAD_ACCEPT, checkImageUpload } from "@/constants/uploads"
 import { useLeaveGuard } from "@/hooks/useLeaveGuard"
 import { fetchNewsItem } from "@/api/news"
 import { EditConflictNotice, type ConflictField } from "@/components/feedback/EditConflictNotice"
 import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 export interface NewsEditData {
   title: string
@@ -86,12 +88,16 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   onSuccess,
 }) => {
   const { t } = useTranslation(["news", "common"])
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration, sessionCurrent])
+  const prevSessionKeyRef = useRef(sessionKey)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
   const submittingRef = useRef(false)
   const openSessionRef = useRef(0)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
   const [submissionError, setSubmissionError] = useState<"upload" | "save" | "text" | null>(null)
   const [discardConfirmationOpen, setDiscardConfirmationOpen] = useState(false)
   const [dialogTrapVersion, setDialogTrapVersion] = useState(0)
@@ -146,6 +152,27 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
 
+  // Handle image preview
+  useEffect(() => {
+    if (!(imageFile instanceof File)) return
+    let cancelled = false
+    const session = openSessionRef.current
+    void checkImageUpload(imageFile).then((refusal) => {
+      if (cancelled || openSessionRef.current !== session) return
+      setImagePreview(refusal ? null : URL.createObjectURL(imageFile))
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [imageFile])
+
+  useEffect(
+    () => () => {
+      if (imagePreview) URL.revokeObjectURL(imagePreview)
+    },
+    [imagePreview]
+  )
+
   // Reset form when dialog opens with new data, and abort any upload when closed.
   useEffect(() => {
     clearConflict()
@@ -159,8 +186,18 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       openSessionRef.current += 1
       submittingRef.current = false
       cancelUpload()
+      setImageLoading(false)
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
+
+  useEffect(() => {
+    if (prevSessionKeyRef.current === sessionKey) return
+    prevSessionKeyRef.current = sessionKey
+    openSessionRef.current += 1
+    submittingRef.current = false
+    cancelUpload()
+    setImageLoading(false)
+  }, [sessionKey, cancelUpload])
 
   useEffect(
     () => () => {
@@ -170,15 +207,6 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     },
     [cancelUpload]
   )
-
-  // Handle image preview
-  useEffect(() => {
-    if (imageFile instanceof File) {
-      const url = URL.createObjectURL(imageFile)
-      setImagePreview(url)
-      return () => URL.revokeObjectURL(url)
-    }
-  }, [imageFile])
 
   const discardAndClose = () => {
     cancelUpload()
@@ -218,40 +246,48 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     session: number
   ) => {
     if (openSessionRef.current !== session) return
+    const ownsSession = captureSessionEpoch()
+    const isStale = () => openSessionRef.current !== session || !ownsSession()
     setSubmissionError(null)
     try {
       let imgUrl = opened.image_url
 
       if (data.image instanceof File) {
         const image = data.image
-        const controller = new AbortController()
-        uploadAbortRef.current = controller
-        setImageLoading(true)
-        try {
-          const formData = new FormData()
-          formData.append("file", image)
-          await awaitUpload(
-            telemetryContext.run(() =>
-              api.post<{ url: string }>(`/news/upload_image`, formData, {
-                headers: { "Content-Type": "multipart/form-data" },
-                signal: controller.signal,
-              })
-            ),
-            controller.signal,
-            (res) => {
-              imgUrl = res.data.url
-            }
-          )
-        } catch (error) {
-          if (openSessionRef.current !== session) return
-          setSubmissionError("upload")
-          logError(error)
-          return
-        } finally {
-          if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-          setImageLoading(false)
+        const cachedImageUrl = uploadedImageCache.get(image)
+        if (cachedImageUrl !== undefined) {
+          imgUrl = cachedImageUrl
+        } else {
+          const controller = new AbortController()
+          uploadAbortRef.current = controller
+          setImageLoading(true)
+          try {
+            const formData = new FormData()
+            formData.append("file", image)
+            await awaitUpload(
+              telemetryContext.run(() =>
+                api.post<{ url: string }>(`/news/upload_image`, formData, {
+                  headers: { "Content-Type": "multipart/form-data" },
+                  signal: controller.signal,
+                })
+              ),
+              controller.signal,
+              (res) => {
+                imgUrl = res.data.url
+              }
+            )
+          } catch (error) {
+            if (isStale()) return
+            setSubmissionError("upload")
+            logError(error)
+            return
+          } finally {
+            if (uploadAbortRef.current === controller) uploadAbortRef.current = null
+            if (!isStale()) setImageLoading(false)
+          }
+          if (controller.signal.aborted || isStale()) return
+          uploadedImageCache.set(image, imgUrl)
         }
-        if (controller.signal.aborted) return
       }
 
       // Cleared translations must be sent as explicit null: the backend uses
@@ -269,13 +305,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           api.patch(`/news/${id}`, payload, { headers: ifMatch(opened.version) })
         )
       } catch (error) {
-        if (openSessionRef.current !== session) return
+        if (isStale()) return
         if (isEditConflict(error)) conflict.report(opened.version)
         else setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
         return
       }
-      if (openSessionRef.current !== session) return
+      if (isStale()) return
       telemetryContext.run(() => onSuccess?.())
       onClose()
     } catch (e) {
@@ -397,7 +433,7 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
             <Button
               form={`news-edit-form-${id}`}
               type="submit"
-              disabled={!isValid || isSubmitting || imageLoading || blocksSaving(conflict.state)}
+              disabled={!isValid || blocksSaving(conflict.state)}
               loading={isSubmitting || imageLoading}
               className="w-full sm:w-auto"
             >

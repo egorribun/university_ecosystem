@@ -19,11 +19,10 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 
 ---
 
-## 🔐 Zero-Trust ReBAC & Feature Flags
+## 🔐 Zero-Trust ReBAC
 
 - **Relationship-Based Access Control (ReBAC)**: Granular permission management is powered by **SpiceDB** (Zanzibar-inspired architecture defined in `schema.zed`).
-- **SpiceDB Watch Stream**: Real-time permission changes are monitored via `SpiceDB Watch API` (`app/core/spicedb_watch.py`) to trigger immediate cache invalidations and WebSocket session revocations.
-- **Feature Flags**: Dynamic feature flags managed via **OpenFeature** + **flagd** (`app/core/feature_flags.py`).
+- **SpiceDB Watch Stream**: Real-time permission changes are monitored via `SpiceDB Watch API` (`app/core/spicedb_watch.py`) to evict local cache entries, attempt best-effort Redis invalidation, and attempt best-effort WebSocket disconnect control events on user-subject deletions.
 
 ---
 
@@ -31,7 +30,6 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 
 - **JWKS Key Rotation & Hot Pre-Warming**:
   - Go Gateway executes `StartJWKSRefresher` for background polling and atomic key swaps.
-  - Go `ws-hub` subscribes to `keys.rotated` NATS subject for instant JWKS pre-warming.
 - **Rate Limiting & Circuit Breakers**:
   - `RedisCircuitBreaker` in `app/core/ratelimit/circuit_breaker.py` operates a 3-state machine with exponential backoff.
   - When rate-limit Redis is unavailable, the Go Gateway falls back to an in-memory limit of 3 requests per client key per 60-second window per process instance; excess requests receive HTTP 429. On non-exempt requests, the Gateway applies a client-IP front-door bucket; after JWT validation, authenticated requests also consume a separate verified user-ID bucket. This is a bounded local fallback, not a shared limit.
@@ -68,15 +66,15 @@ If you discover a vulnerability, do not publish technical details in an issue, p
 ## 📊 PII Redaction & Audit Logging
 
 - **PII Redaction**: All log events pass through `_redact_pii` structlog processor (`app/core/logging.py`) stripping emails and phone numbers.
-- **Authentication Audit Trail**: Authentication events emit structured JSON payloads (`event`, `user_id`, `ip`, `request_id`). Sensitive credentials (passwords, tokens) are strictly excluded.
+- **Authentication Audit Trail**: Authentication events emit structured JSON payloads (`event`, `user_id`, `request_id`, plus `ip`, `path`, `method` when present on the request and non-empty `reason`/extra fields; `None` values are omitted). Sensitive credentials (passwords, tokens) are redacted.
 - **Sanitized Static Storage**: `StaticFSStorage._resolve_validated_path()` verifies `is_relative_to(base_dir)` and rejects symlinks. The public image endpoint (`app/api/images.py`) reads media only through the storage backend, so on a local disk this check is what confines it; before that it refuses private attachment paths, and on S3 it serves only an allow-list of public prefixes.
 
 ---
 
 ## 🚨 Dependency Audit & Vulnerability Reporting
 
-- **Automated Dependency Audits**: CI runs `npm audit` on `frontend/package-lock.json`, `pip audit` on Python packages, and `govulncheck` on Go services.
-- **Automated Scanners**: Local pre-commit runs Semgrep (Docker-backed), Bandit, Gitleaks, and detect-secrets against `.secrets.baseline`. Hosted CI skips only the Semgrep hook, runs the other named hooks, performs Trivy image scans, and runs CodeQL analysis.
+- **Automated Dependency Audits**: CI runs `npm audit` on `frontend/package-lock.json`, `scripts/osv_batch_audit.py` (OSV batch audit emitting a `pip-audit`-format report) on Python packages, and `govulncheck` on Go services.
+- **Automated Scanners**: Local pre-commit runs Semgrep (Docker-backed), Bandit, Gitleaks, and detect-secrets against `.secrets.baseline`. Hosted CI omits only the Semgrep hook inside pre-commit (running Semgrep in a separate blocking `semgrep-sast` job in `.github/workflows/ci.yml`), runs the remaining CI pre-commit hooks, performs Trivy image scans, and runs CodeQL analysis.
 - **Reporting Vulnerabilities**: Follow [Reporting a Vulnerability](#reporting-a-vulnerability): request a private channel through a detail-free "Security contact request" issue. Private vulnerability reporting through the **Security** tab is not enabled.
 
 ### Response SLA

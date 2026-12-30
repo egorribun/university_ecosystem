@@ -80,48 +80,24 @@ function EventDetailContent({ id }: { id: string }) {
 
   /* ── Local state ── */
   const [snackbar, setSnackbar] = useState("")
-  const [nowFloor, setNowFloor] = useState(0)
 
   /* ── Registration ── */
-  const handleRegistrationNotify = useCallback((message: string) => {
-    setSnackbar(message)
-    setNowFloor((prev) => Math.max(prev, Date.now()))
-  }, [])
-
   const registration = useEventRegistration({
     eventId: id,
     user: user ?? null,
     initialRegistered: event?.is_registered ?? undefined,
     initialParticipantCount: event?.participant_count ?? 0,
-    onNotify: handleRegistrationNotify,
+    onNotify: setSnackbar,
   })
 
   /* ── Registration window ──
      The backend closes registration once the event is inactive or its end has
      passed (`registration_closed`), while an attendee may still cancel until
-     `ends_at` arrives. The minute clock advances the page past the end, and a
-     bounded timer fires at the exact boundary when the end is within an hour. */
+     `ends_at` arrives. The shared minute clock advances the page past the end. */
   const clock = useMinuteClock()
   const endsAtMs = event?.ends_at ? new Date(event.ends_at).getTime() : Number.NaN
-  const nowMs = Math.max(clock, nowFloor)
-  const eventEnded = !Number.isNaN(endsAtMs) && endsAtMs <= nowMs
+  const eventEnded = !Number.isNaN(endsAtMs) && endsAtMs <= clock
   const registrationClosed = !event?.is_active || eventEnded
-
-  useEffect(() => {
-    if (Number.isNaN(endsAtMs)) return
-    const now = Date.now()
-    if (now >= endsAtMs) {
-      setNowFloor((prev) => Math.max(prev, now))
-      return
-    }
-    const remaining = endsAtMs - now
-    if (remaining > 60 * 60_000) return
-    const timer = window.setTimeout(() => {
-      const reached = Date.now()
-      setNowFloor((prev) => Math.max(prev, reached))
-    }, remaining)
-    return () => window.clearTimeout(timer)
-  }, [endsAtMs, clock])
 
   /* ── View transition: set hero ID for back-nav morph ── */
   useEffect(() => {
@@ -136,6 +112,20 @@ function EventDetailContent({ id }: { id: string }) {
 
   const isAdmin = user?.role === "admin" || user?.role === "teacher"
   const canManage = canManageEvent(user, event?.created_by)
+  const managerOwner = canManage ? (user?.id ?? null) : null
+  const [prevManagerOwner, setPrevManagerOwner] = useState(managerOwner)
+  if (prevManagerOwner !== managerOwner) {
+    setPrevManagerOwner(managerOwner)
+    setEditOpen(false)
+    setConfirmDeleteOpen(false)
+  }
+
+  const ticketOwner = registration.isRegistered && !registrationClosed ? user?.id : undefined
+  const [prevTicketOwner, setPrevTicketOwner] = useState(ticketOwner)
+  if (prevTicketOwner !== ticketOwner) {
+    setPrevTicketOwner(ticketOwner)
+    setTicketOpen(false)
+  }
 
   const refreshEvent = useCallback(async () => {
     await Promise.all([
@@ -289,6 +279,7 @@ function EventDetailContent({ id }: { id: string }) {
               event={event}
               language={language}
               isAdmin={canManage}
+              managerOwner={managerOwner}
               onRefresh={refreshEvent}
               onError={setSnackbar}
               onSuccess={setSnackbar}
@@ -320,7 +311,7 @@ function EventDetailContent({ id }: { id: string }) {
       )}
 
       {/* Attendee check-in ticket (QR + manual code), loaded on demand */}
-      {ticketOpen && registration.isRegistered && !isAdmin && !registrationClosed && (
+      {ticketOpen && registration.isRegistered && !registrationClosed && (
         <Suspense fallback={null}>
           <EventTicketDialog
             open
@@ -332,17 +323,19 @@ function EventDetailContent({ id }: { id: string }) {
       )}
 
       {/* Delete confirmation */}
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title={t("events:card.dialogs.delete.title")}
-        message={t("events:card.dialogs.delete.description")}
-        confirmText={t("common:buttons.delete")}
-        cancelText={t("common:buttons.cancel")}
-        variant="danger"
-        onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmDeleteOpen(false)}
-        isLoading={deleting}
-      />
+      {canManage && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={t("events:card.dialogs.delete.title")}
+          message={t("events:card.dialogs.delete.description")}
+          confirmText={t("common:buttons.delete")}
+          cancelText={t("common:buttons.cancel")}
+          variant="danger"
+          onConfirm={() => void handleDelete()}
+          onCancel={() => setConfirmDeleteOpen(false)}
+          isLoading={deleting}
+        />
+      )}
 
       {/* Snackbar */}
       <Snackbar open={!!snackbar} message={snackbar} onClose={() => setSnackbar("")} />

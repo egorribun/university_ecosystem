@@ -61,9 +61,11 @@ func TestSupersededReplayRefusalKeepsCurrentOwnerThroughBlockedRevocation(t *tes
 	waitRoomMembershipSignal(t, session.writeStarted, "first room frame did not enter the blocked socket write")
 
 	// Two replays for the same room: the second supersedes the first, which is
-	// cancelled by prepareRoomReplay.
-	_, superseded := client.prepareRoomReplay(ctx, roomID)
-	_, current := client.prepareRoomReplay(ctx, roomID)
+	// cancelled by prepareRoomReplayLocked.
+	h.mu.Lock()
+	superseded := client.prepareRoomReplayLocked(ctx, roomID)
+	current := client.prepareRoomReplayLocked(ctx, roomID)
+	h.mu.Unlock()
 	client.replayMu.Lock()
 	require.Same(t, current, client.replays[roomID], "the newer replay must own the room")
 	client.replayMu.Unlock()
@@ -71,7 +73,7 @@ func TestSupersededReplayRefusalKeepsCurrentOwnerThroughBlockedRevocation(t *tes
 
 	// The superseded refusal runs while the writer is blocked. It must not touch the
 	// connection or the current owner.
-	client.runRoomReplay(ctx, roomID, 0, "", superseded)
+	client.runRoomReplay(ctx, roomID, 0, superseded)
 	require.NoError(t, ctx.Err(), "a superseded refusal must not close the connection")
 	require.True(t, client.isInRoom(roomID))
 	client.replayMu.Lock()
@@ -116,7 +118,7 @@ func TestSupersededReplayRefusalKeepsCurrentOwnerThroughBlockedRevocation(t *tes
 	require.False(t, stillOwned, "revocation must release the replay owner for the room")
 	require.Error(t, current.ctx.Err(), "revocation must cancel the current replay owner")
 	require.NoError(t, ctx.Err(), "revocation must not close the connection")
-	client.runRoomReplay(ctx, roomID, 0, "", superseded)
+	client.runRoomReplay(ctx, roomID, 0, superseded)
 	require.NoError(t, ctx.Err())
 
 	select {

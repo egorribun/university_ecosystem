@@ -84,7 +84,7 @@ func TestRunRoomReplayCancellationRacesWorkerRegistration(t *testing.T) {
 	})
 
 	go func() {
-		client.runRoomReplay(callerCtx, room, 0, "", state)
+		client.runRoomReplay(callerCtx, room, 0, state)
 		close(runDone)
 	}()
 	select {

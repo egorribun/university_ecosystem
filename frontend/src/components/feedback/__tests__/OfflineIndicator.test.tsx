@@ -96,7 +96,8 @@ describe("OfflineIndicator", () => {
     expect(toast).toHaveClass(
       "fixed",
       "inset-x-0",
-      "bottom-24",
+      "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
+      "md:bottom-6",
       "mx-auto",
       "w-fit",
       "z-toast",
@@ -104,6 +105,7 @@ describe("OfflineIndicator", () => {
       "border-(--warning-text)/[calc(var(--opacity-dim)*100%)]",
       "text-(--warning-text)"
     )
+    expect(toast).not.toHaveClass("bottom-24")
   })
 
   it("reacts to offline → online events and auto-hides the back-online toast", () => {

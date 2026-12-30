@@ -38,11 +38,13 @@ from app.core.events import MessageDeleted, MessageEdited
 from app.core.tenant import capture_tenant_id
 from app.models import Notification, User, UserProfile
 from app.models.chat import (
+    Attachment,
     Chat,
     ChatReadReceipt,
     Message,
     MessageReaction,
     chat_participants,
+    dm_key_for,
     utc_now,
 )
 from app.models.chat_send_receipt import ChatSendReceipt
@@ -57,6 +59,16 @@ def _account_erased() -> Any:
         User.is_active.is_(False),
         User.hashed_password == ANONYMIZED_USER_CREDENTIAL,
     )
+
+
+class ErasedParticipantError(Exception):
+    """Raised when a locked direct-chat participant row is already erased."""
+
+    def __init__(self, erased_ids: frozenset[uuid.UUID]) -> None:
+        self.erased_ids = erased_ids
+        super().__init__(
+            "Erased participant(s): " + ", ".join(sorted(str(i) for i in erased_ids))
+        )
 
 
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
@@ -122,11 +134,6 @@ class LockedChatMembership:
     chat_type: str
     created_by: uuid.UUID | None
     participant_ids: tuple[uuid.UUID, ...]
-
-
-def _receipt_utc(value: datetime) -> datetime:
-    """SQLite returns naive timestamps; receipt comparisons are always UTC."""
-    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
 
 
 def _rowcount(result: Any) -> int:
@@ -197,7 +204,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
 
     async def _send_receipt_now(self) -> datetime:
         value: Any = await self.db.scalar(select(self._send_receipt_clock()))
-        return _receipt_utc(value)
+        return self._ensure_utc(value)
 
     async def get_send_receipt(
         self, chat_id: uuid.UUID, user_id: uuid.UUID, key_digest: str
@@ -220,8 +227,8 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             return None
         return SendReceiptState(
             message_id=row[0],
-            expires_at=_receipt_utc(row[1]),
-            observed_at=_receipt_utc(row[2]),
+            expires_at=self._ensure_utc(row[1]),
+            observed_at=self._ensure_utc(row[2]),
         )
 
     async def create_send_receipt(
@@ -303,7 +310,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
     async def send_receipt_remaining_seconds(self, expires_at: datetime) -> int:
         """Never let a cache TTL outlive the fixed authoritative DB window."""
         now = await self._send_receipt_now()
-        return max(0, int((_receipt_utc(expires_at) - now).total_seconds()))
+        return max(0, int((self._ensure_utc(expires_at) - now).total_seconds()))
 
     async def get_by_id(self, chat_id: uuid.UUID) -> ChatDTO | None:
         """
@@ -697,6 +704,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         """
         Find an existing Direct Message (DM) chat between two users.
         """
+        by_key_stmt = (
+            select(Chat)
+            .where(Chat.dm_key == dm_key_for(user1_id, user2_id))
+            .limit(1)
+            .options(selectinload(Chat.participants))
+        )
+        by_key_result = await self.db.execute(by_key_stmt)
+        row = by_key_result.scalars().first()
+        if row is not None:
+            return self._to_dto(row)
+
         cp = chat_participants
         existing_chat_stmt = (
             select(Chat)
@@ -718,11 +736,36 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         row = result.scalars().first()
         return self._to_dto(row) if row else None
 
-    async def create_chat(self, participants: list[User]) -> ChatDTO:
+    async def create_chat(
+        self,
+        participants: list[User],
+        *,
+        reject_erased: bool = False,
+    ) -> ChatDTO:
         """
         Create a new chat with the given participants.
         """
-        new_chat = Chat()
+        dm_key: str | None = None
+        if len(participants) == 2 and participants[0].id != participants[1].id:
+            pair_ids = sorted((participants[0].id, participants[1].id))
+            # Share-lock both user rows in canonical UUID order (matching
+            # admin_delete_user's users -> chats lock order) so concurrent
+            # erasure either completes before this check or waits until our
+            # chat commits.
+            rows = (
+                await self.db.execute(
+                    select(User.id, _account_erased())
+                    .where(User.id.in_(pair_ids))
+                    .order_by(User.id)
+                    .with_for_update(read=True)
+                )
+            ).all()
+            erased_ids = frozenset(user_id for user_id, is_erased in rows if is_erased)
+            if reject_erased and erased_ids:
+                raise ErasedParticipantError(erased_ids)
+            if not erased_ids:
+                dm_key = dm_key_for(pair_ids[0], pair_ids[1])
+        new_chat = Chat(dm_key=dm_key)
         for p in participants:
             new_chat.participants.append(p)
         self.db.add(new_chat)
@@ -811,13 +854,17 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         The member who joined first wins. Members who joined at the same instant
         (the creation cohort, and rows backfilled from the chat's created_at) go to
         the lowest user id, the oldest account. The leaving member is never chosen;
-        None means nobody else is in the group.
+        None means no other non-erased member is in the group.
         """
+        erased = exists().where(
+            User.id == chat_participants.c.user_id, _account_erased()
+        )
         result = await self.db.execute(
             select(chat_participants.c.user_id)
             .where(
                 chat_participants.c.chat_id == chat_id,
                 chat_participants.c.user_id != leaving_user_id,
+                ~erased,
             )
             .order_by(chat_participants.c.joined_at, chat_participants.c.user_id)
             .limit(1)
@@ -952,6 +999,48 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
             result = await self.db.execute(stmt)
             deleted += max(_rowcount(result), 0)
         return deleted
+
+    async def delete_chat_notifications_for_user(
+        self, chat_id: uuid.UUID, user_id: uuid.UUID
+    ) -> int:
+        """Delete one member's bell entries for this chat. Returns the rowcount."""
+        stmt = delete(Notification).where(
+            Notification.user_id == user_id,
+            Notification.url == chat_notification_url(chat_id),
+            Notification.type.in_(
+                (CHAT_MESSAGE_NOTIFICATION_TYPE, CHAT_REPLY_NOTIFICATION_TYPE)
+            ),
+        )
+        tenant = capture_tenant_id()
+        if tenant is not None and self.db.get_bind().dialect.name == "postgresql":
+            stmt = stmt.where(
+                column("tenant_id", Uuid(as_uuid=True)) == uuid.UUID(str(tenant))
+            )
+        result = await self.db.execute(stmt)
+        return max(_rowcount(result), 0)
+
+    async def delete_message_attachments(
+        self,
+        message_id: uuid.UUID,
+        *,
+        chat_id: uuid.UUID,
+        user_id: uuid.UUID | None = None,
+    ) -> list[str]:
+        """Delete Attachment rows for a message in ``chat_id`` and return URLs."""
+        await self._set_message_rls_user(user_id)
+        result = await self.db.execute(
+            delete(Attachment)
+            .where(
+                Attachment.message_id.in_(
+                    select(Message.id).where(
+                        Message.id == message_id,
+                        Message.chat_id == chat_id,
+                    )
+                )
+            )
+            .returning(Attachment.url)
+        )
+        return [url for url in result.scalars().all() if url]
 
     async def rename_chat(self, chat_id: uuid.UUID, name: str) -> int:
         """Rename a chat (group display title). Returns affected rowcount.
@@ -1138,13 +1227,13 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         ``(read_at, affected_count)`` so the caller broadcasts a chat-level read
         receipt only when ``affected_count > 0`` (no re-SELECT, no churn).
 
-        The DM path is BYTE-IDENTICAL to (bulk update of
-        Message.read_status/read_at). The GROUP path uses the per-recipient
+        The DM path bulk-updates Message.read_status/read_at of messages that
+        are not deleted. The GROUP path uses the per-recipient
         ChatReadReceipt high-water-mark: (a) count messages from OTHER senders not
         yet covered by the mark BEFORE upserting, so the broadcast gate keeps DM
         semantics (only broadcast when something new became read); (b) upsert the
         receipt to ``read_at``, never moving it backwards; (c) return
-        ``(read_at, affected)``. The WS frame shape is UNCHANGED
+        ``(persisted_read_at, affected)``. The WS frame shape is UNCHANGED
         (``{type:"read", chat_id, user_id, read_at}``).
         """
         await self._set_message_rls_user(user_id)
@@ -1169,6 +1258,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                 .where(
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
+                    Message.deleted_at.is_(None),
                 )
             )
             if old_last_read_at is not None:
@@ -1189,11 +1279,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     index_elements=[ChatReadReceipt.chat_id, ChatReadReceipt.user_id],
                     set_={"last_read_at": monotonic_read_at},
                 )
+                .returning(ChatReadReceipt.last_read_at)
             )
-            await self.db.execute(receipt_stmt)
-            return read_at, int(affected)
+            persisted_read_at = (await self.db.execute(receipt_stmt)).scalar_one()
+            return self._ensure_utc(persisted_read_at), int(affected)
 
-        # DM path: unchanged.
+        # DM path: the read mark lives on the message rows.
         stmt = (
             update(Message)
             .where(
@@ -1201,6 +1292,7 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     Message.chat_id == chat_id,
                     Message.sender_id != user_id,
                     Message.read_status.is_(False),
+                    Message.deleted_at.is_(None),
                 )
             )
             .values(read_status=True, read_at=read_at)
@@ -1432,15 +1524,20 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         stmt = update(Chat).where(Chat.id == chat_id).values(updated_at=timestamp)
         await self.db.execute(stmt)
 
-    async def get_user(self, user_id: uuid.UUID) -> User | None:
-        """Fetch a User by primary key — used by ChatService to resolve participants."""
-        return await self.db.get(User, user_id)
+    async def get_user_not_erased(self, user_id: uuid.UUID) -> User | None:
+        """Fetch a User by primary key; an erased account is not found.
 
-    async def get_users_by_ids(self, user_ids: list[uuid.UUID]) -> list[User]:
-        """Fetch multiple User entities by primary keys in a single query."""
+        A deactivated account that is not erased is found: the website lists it.
+        """
+        stmt = select(User).where(User.id == user_id, ~_account_erased())
+        result = await self.db.execute(stmt)
+        return result.scalar_one_or_none()
+
+    async def get_users_not_erased(self, user_ids: list[uuid.UUID]) -> list[User]:
+        """Fetch User entities by primary keys, leaving out erased accounts."""
         if not user_ids:
             return []
-        stmt = select(User).where(User.id.in_(user_ids))
+        stmt = select(User).where(User.id.in_(user_ids), ~_account_erased())
         result = await self.db.execute(stmt)
         return list(result.scalars().all())
 

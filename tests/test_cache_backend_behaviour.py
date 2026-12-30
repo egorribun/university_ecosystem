@@ -817,15 +817,11 @@ async def test_a_memory_cache_needs_no_shared_level_unless_told_to():
 async def test_retention_of_tiers_needs_both_of_them():
     memory = MemoryCache(default_ttl=60, max_size=8)
 
-    assert await module.supports_bounded_retention(memory, 60) is True
-    assert await module.supports_bounded_retention(TieredCache(memory, memory), 60)
-    assert not await module.supports_bounded_retention(BaseCache(), 60)
-    assert not await module.supports_bounded_retention(
-        TieredCache(memory, BaseCache()), 60
-    )
-    assert not await module.supports_bounded_retention(
-        TieredCache(BaseCache(), memory), 60
-    )
+    assert await module.supports_bounded_retention(memory) is True
+    assert await module.supports_bounded_retention(TieredCache(memory, memory))
+    assert not await module.supports_bounded_retention(BaseCache())
+    assert not await module.supports_bounded_retention(TieredCache(memory, BaseCache()))
+    assert not await module.supports_bounded_retention(TieredCache(BaseCache(), memory))
 
 
 @pytest.mark.parametrize(
@@ -1004,17 +1000,6 @@ async def test_shutdown_also_closes_a_wrapped_second_level(monkeypatch):
 
     backend.close.assert_awaited_once_with()
     second.close.assert_awaited_once_with()
-
-
-@pytest.mark.parametrize("version", [1, 2, 2**31 - 1])
-def test_a_key_is_placed_in_the_recorded_namespace(version):
-    assert module.versioned_key_at("news:1", version) == f"v{version}:news:1"
-
-
-@pytest.mark.parametrize("version", [0, -1, 2**31, True, 1.0, "1", None])
-def test_an_impossible_namespace_version_is_refused(version):
-    with pytest.raises(ValueError, match=r"^Invalid cache key version$"):
-        module.versioned_key_at("news:1", version)
 
 
 @pytest.mark.parametrize(

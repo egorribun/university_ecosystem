@@ -17,18 +17,16 @@ import (
 
 // Config defines parameters for SPIFFE Workload API integration.
 type Config struct {
-	Enabled        bool          `mapstructure:"spiffe_enabled"`
-	SocketPath     string        `mapstructure:"spiffe_endpoint_socket"`
-	TrustDomain    string        `mapstructure:"spiffe_trust_domain"`
-	MySpiffeID     string        `mapstructure:"spiffe_my_id"`
-	ConnectTimeout time.Duration `mapstructure:"spiffe_connect_timeout"`
+	Enabled     bool
+	SocketPath  string
+	TrustDomain string
+	MySpiffeID  string
 }
 
 // Client manages the lifecycle of the SPIFFE X.509 source and builds mTLS configs.
 type Client struct {
-	source         x509Source
-	workloadSource *workloadapi.X509Source
-	trustDomain    spiffeid.TrustDomain
+	source      x509Source
+	trustDomain spiffeid.TrustDomain
 }
 
 type x509Source interface {
@@ -71,12 +69,7 @@ func NewClient(ctx context.Context, cfg Config, logger *slog.Logger) (*Client, e
 		opts = append(opts, workloadapi.WithClientOptions(workloadapi.WithAddr(cfg.SocketPath)))
 	}
 
-	timeout := cfg.ConnectTimeout
-	if timeout == 0 {
-		timeout = 10 * time.Second
-	}
-
-	initCtx, cancel := context.WithTimeout(ctx, timeout)
+	initCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 
 	source, err := newWorkloadX509Source(initCtx, opts...)
@@ -90,9 +83,8 @@ func NewClient(ctx context.Context, cfg Config, logger *slog.Logger) (*Client, e
 	)
 
 	return &Client{
-		source:         source,
-		workloadSource: source,
-		trustDomain:    td,
+		source:      source,
+		trustDomain: td,
 	}, nil
 }
 
@@ -102,14 +94,6 @@ func (c *Client) Close() error {
 		return nil
 	}
 	return c.source.Close()
-}
-
-// Source returns the underlying X509Source instance.
-func (c *Client) Source() *workloadapi.X509Source {
-	if c == nil {
-		return nil
-	}
-	return c.workloadSource
 }
 
 // ServerTLSConfig creates a *tls.Config that authorizes only the explicitly listed client SVIDs.

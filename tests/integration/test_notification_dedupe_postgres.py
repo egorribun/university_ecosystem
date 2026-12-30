@@ -90,7 +90,7 @@ async def test_concurrent_release_creates_one_notification(user_factory) -> None
             "app.services.notifications.delivery._is_push_configured", return_value=True
         ),
         patch(
-            "app.services.notifications.delivery.send_web_push",
+            "app.services.webpush.send_web_push",
             side_effect=AssertionError("push dispatched before commit"),
         ) as send,
     ):
@@ -143,7 +143,7 @@ async def test_concurrent_schedule_change_creates_one_notification(
             "app.services.notifications.delivery._is_push_configured", return_value=True
         ),
         patch(
-            "app.services.notifications.delivery.send_web_push",
+            "app.services.webpush.send_web_push",
             side_effect=AssertionError("push dispatched before commit"),
         ) as send,
     ):
@@ -191,13 +191,14 @@ async def test_concurrent_chat_event_creates_one_notification_per_recipient(
             pass
         return result
 
-    async def announce() -> None:
+    async def announce() -> dict[str, object]:
         async with database.async_session() as session:
             service = chat_notifications.ChatNotificationService(session)
-            await service.notify_new_message(
+            frame = await service.prepare_new_message_notifications(
                 message, [sender_dto, recipient_dto], sender_dto
             )
             await session.commit()
+            return frame
 
     with (
         patch.object(chat_notifications, "_already_notified", synchronized_read),
@@ -205,11 +206,12 @@ async def test_concurrent_chat_event_creates_one_notification_per_recipient(
             chat_notifications, "build_presence_map", new=AsyncMock(return_value={})
         ),
         patch.object(chat_notifications, "serialize_message", return_value={}),
-        patch.object(
-            chat_notifications.ws_manager, "broadcast_to_chat", new=AsyncMock()
-        ),
     ):
-        await asyncio.gather(announce(), announce())
+        frames = await asyncio.gather(announce(), announce())
 
+    assert (
+        frames
+        == [{"type": "new_message", "chat_id": str(message.chat_id), "message": {}}] * 2
+    )
     assert read_calls == 2
     assert await _notification_count(key) == 1

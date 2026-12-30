@@ -330,10 +330,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(10)
-		h.recordChatStreamSeqNak(8)
+		h.recordChatStreamSeqNakFor(8, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"2026-12-01T09:00:00Z",
 			true,
 			true,
@@ -358,10 +359,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(12)
-		h.recordChatStreamSeqNak(11)
+		h.recordChatStreamSeqNakFor(11, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"same",
 			false,
 			true,
@@ -385,10 +387,11 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 		h := setupTestHub()
 		h.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
 		h.recordChatStreamSeq(20)
-		h.recordChatStreamSeqNak(5)
+		h.recordChatStreamSeqNakFor(5, nil)
 
-		h.applyChatRecoveryState(
+		h.applyChatRecoveryStateFor(
 			context.Background(),
+			nil,
 			"same",
 			false,
 			true,
@@ -406,7 +409,7 @@ func TestApplyChatRecoveryStateClearsPendingNaksAndLogs(t *testing.T) {
 	})
 }
 
-func TestResubscribeChatAndNotificationsNormalizesStreamCreatedToUTC(t *testing.T) {
+func TestResubscribeChatNormalizesStreamCreatedToUTC(t *testing.T) {
 	utcCreated := time.Date(2026, time.December, 1, 8, 0, 0, 0, time.UTC)
 	sameInstantPlusTwo := utcCreated.In(time.FixedZone("plus2", 2*3600))
 	h, recorder, ctx := newWireChatRecoveryHub(t, utcCreated, nats.StreamState{
@@ -421,7 +424,7 @@ func TestResubscribeChatAndNotificationsNormalizesStreamCreatedToUTC(t *testing.
 		LastSeq:  12,
 	})
 
-	require.NoError(t, h.resubscribeChatAndNotifications(ctx))
+	require.NoError(t, h.resubscribeChat(ctx))
 
 	chatCfg := recorder.consumerForFilter(t, "chat.*")
 	assert.Equal(t, "by_start_sequence", chatCfg["deliver_policy"])

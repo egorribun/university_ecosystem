@@ -3,17 +3,20 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.encoders import jsonable_encoder
 from sqlalchemy import String, UniqueConstraint
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_password_hash_sync
-from app.models.chat import Chat, Message
+from app.models.chat import Chat, Message, dm_key_for
 from app.models.enums import UserRole
 from app.models.schedule import Group
 from app.models.users import EducationPath, User, UserProfile
+from app.repositories.chat_repository import ChatRepository
 from app.schemas.chat import ChatResponse
 from app.schemas.dtos.chat import ChatDTO
 from app.schemas.dtos.schedule import GroupDTO
@@ -387,32 +390,22 @@ async def test_second_peer_seed_key_collision_fails_closed(
 
 
 @pytest.mark.asyncio
-async def test_demo_dm_uses_ownership_key_and_reuses_exact_members(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_demo_dm_uses_ownership_key_and_reuses_exact_members() -> None:
     owner = _user("synthetic.owner@example.test")
     peer = _user("synthetic.peer@example.test")
     database = DemoOwnershipSession(chat_query_responses=[[]])
-    invalidations: list[tuple[UUID, tuple[UUID, ...]]] = []
-
-    async def record_invalidation(chat_id: UUID, participant_ids: tuple[UUID, ...]):
-        invalidations.append((chat_id, participant_ids))
-
-    monkeypatch.setattr(
-        seed_demo_data, "_invalidate_demo_chat_caches", record_invalidation
-    )
 
     chat = await seed_demo_data.seed_demo_dm(database, owner, peer)
 
     assert chat.demo_seed_key == seed_demo_data.DEMO_DM_SEED_KEY
     assert chat.chat_type == "dm"
+    assert chat.dm_key == dm_key_for(owner.id, peer.id)
     assert chat.name is None
     assert chat.created_by is None
     assert {participant.id for participant in chat.participants} == {
         owner.id,
         peer.id,
     }
-    assert invalidations == [(chat.id, (owner.id, peer.id))]
     prior_flush_count = database.flush_count
 
     reused = await seed_demo_data.seed_demo_dm(database, owner, peer)
@@ -420,7 +413,22 @@ async def test_demo_dm_uses_ownership_key_and_reuses_exact_members(
     assert reused is chat
     assert database.flush_count == prior_flush_count
     assert len(database.chats) == 1
-    assert invalidations == [(chat.id, (owner.id, peer.id))]
+
+
+@pytest.mark.asyncio
+async def test_demo_dm_sets_dm_key_and_prevents_duplicate_dm_chat(
+    db_session: AsyncSession, user_factory
+) -> None:
+    owner = await user_factory(is_active=True)
+    peer = await user_factory(is_active=True)
+
+    seeded = await seed_demo_data.seed_demo_dm(db_session, owner, peer)
+    await db_session.commit()
+
+    assert seeded.dm_key == dm_key_for(owner.id, peer.id)
+    with pytest.raises(IntegrityError):
+        await ChatRepository(db_session).create_chat([owner, peer])
+    await db_session.rollback()
 
 
 @pytest.mark.asyncio
@@ -459,21 +467,11 @@ async def test_demo_dm_owner_key_with_member_drift_fails_closed() -> None:
 
 
 @pytest.mark.asyncio
-async def test_demo_group_is_idempotent_and_preserves_user_edited_title(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+async def test_demo_group_is_idempotent_and_preserves_user_edited_title() -> None:
     owner = _user("synthetic.owner@example.test")
     first_peer = _user(seed_demo_data.DEMO_PEER_EMAIL)
     second_peer = _user(seed_demo_data.DEMO_SECOND_PEER_EMAIL)
     database = DemoOwnershipSession(chat_query_responses=[[]])
-    invalidations: list[tuple[UUID, tuple[UUID, ...]]] = []
-
-    async def record_invalidation(chat_id: UUID, participant_ids: tuple[UUID, ...]):
-        invalidations.append((chat_id, participant_ids))
-
-    monkeypatch.setattr(
-        seed_demo_data, "_invalidate_demo_chat_caches", record_invalidation
-    )
 
     chat = await seed_demo_data.seed_demo_group(
         database, owner, [first_peer, second_peer]
@@ -486,7 +484,6 @@ async def test_demo_group_is_idempotent_and_preserves_user_edited_title(
     assert chat.created_by == owner.id
     assert {participant.id for participant in chat.participants} == expected_members
     assert not chat.messages
-    assert invalidations == [(chat.id, tuple(sorted(expected_members, key=str)))]
     prior_flush_count = database.flush_count
 
     chat.name = "user-edited demo title"
@@ -507,7 +504,6 @@ async def test_demo_group_is_idempotent_and_preserves_user_edited_title(
     assert reused.messages == previous_messages
     assert database.flush_count == prior_flush_count
     assert len(database.chats) == 1
-    assert invalidations == [(chat.id, tuple(sorted(expected_members, key=str)))]
 
 
 @pytest.mark.asyncio

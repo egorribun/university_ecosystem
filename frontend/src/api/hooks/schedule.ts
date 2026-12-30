@@ -27,6 +27,7 @@
 import type { QueryFunctionContext } from "@tanstack/react-query"
 
 import api, { fetchAnonymousGroupSchedule, fetchAnonymousScheduleGroups } from "@/api/client"
+import { resolveAcceptLanguage } from "@/api/interceptors/language"
 import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 import {
   type Lesson,
@@ -45,7 +46,9 @@ export const anonymousScheduleQueryKey = (groupId: string) =>
 type AnonymousScheduleGroupsQueryKey = typeof anonymousScheduleGroupsQueryKey
 type AnonymousActiveScheduleQueryKey = ReturnType<typeof anonymousScheduleQueryKey>
 type SchedulePageQueryKey =
-  ActiveScheduleQueryKey | InactiveScheduleQueryKey | AnonymousActiveScheduleQueryKey
+  | readonly [...ActiveScheduleQueryKey, string]
+  | InactiveScheduleQueryKey
+  | readonly [...AnonymousActiveScheduleQueryKey, string]
 
 /** Kept in sync with `useScheduleData`'s historical values. */
 const QUERY_STALE_TIME_MS = 60_000
@@ -101,8 +104,8 @@ export const pageScheduleQueryOptions = (
 ) => ({
   queryKey: (groupId != null
     ? anonymous
-      ? anonymousScheduleQueryKey(groupId)
-      : scheduleQueryKey(groupId)
+      ? ([...anonymousScheduleQueryKey(groupId), language] as const)
+      : ([...scheduleQueryKey(groupId), language] as const)
     : (["schedule", "group", "none"] as const)) as SchedulePageQueryKey,
   queryFn: async ({ signal }: QueryFunctionContext<SchedulePageQueryKey>): Promise<Lesson[]> => {
     if (groupId == null) return []
@@ -114,7 +117,10 @@ export const pageScheduleQueryOptions = (
       const data: unknown = await response.json()
       return Array.isArray(data) ? (data as Lesson[]) : []
     }
-    const res = await api.get(`/schedule/${groupId}`, { signal })
+    const res = await api.get(`/schedule/${groupId}`, {
+      signal,
+      headers: { "Accept-Language": resolveAcceptLanguage(language) },
+    })
     return Array.isArray(res.data) ? (res.data as Lesson[]) : []
   },
   enabled: groupId != null,

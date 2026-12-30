@@ -42,19 +42,9 @@ def _creation_service(db_session) -> tuple[ChatCreationService, SimpleNamespace]
 
 
 def _side_effect_patches():
-    return (
-        patch(
-            "app.services.chat.creation_service.invalidate_chat_participants_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.invalidate_presence_audience_cache",
-            new=AsyncMock(),
-        ),
-        patch(
-            "app.services.chat.creation_service.build_presence_map",
-            new=AsyncMock(return_value={}),
-        ),
+    return patch(
+        "app.services.chat.creation_service.build_presence_map",
+        new=AsyncMock(return_value={}),
     )
 
 
@@ -106,8 +96,7 @@ async def test_create_chat_projects_participant_profiles(
         db_session.add(Chat(participants=[owner, peer]))
         await db_session.commit()
     service, lock = _creation_service(db_session)
-    invalidate_chat, invalidate_audience, presence = _side_effect_patches()
-    with invalidate_chat, invalidate_audience, presence:
+    with _side_effect_patches():
         response = await service.create_chat(owner, peer.id, "en")
 
     assert {
@@ -128,8 +117,7 @@ async def test_create_group_projects_participant_profiles(db_session, user_facto
     owner, peer, no_profile = await _owner_peer_and_no_profile(user_factory, db_session)
     await db_session.commit()
     service, _ = _creation_service(db_session)
-    invalidate_chat, invalidate_audience, presence = _side_effect_patches()
-    with invalidate_chat, invalidate_audience, presence:
+    with _side_effect_patches():
         response = await service.create_group(
             owner, "Project team", [peer.id, no_profile.id], "en"
         )

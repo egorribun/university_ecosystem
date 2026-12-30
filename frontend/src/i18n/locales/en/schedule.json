@@ -182,12 +182,12 @@
     "addDescription": "Fill in the details to add a new lesson to the schedule."
   },
   "buttons": {
-    "close": "Close",
     "add": "Add lesson"
   },
   "confirm": {
     "deleteTitle": "Delete lesson",
     "deleteMessage": "Are you sure you want to delete this lesson? This action cannot be undone.",
+    "deleteLessonMessage": "Are you sure you want to delete \"{{subject}}\" ({{time}})? This action cannot be undone.",
     "deleteConfirm": "Delete"
   },
   "settings": {

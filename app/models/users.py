@@ -59,8 +59,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         DateTime(timezone=True), nullable=True, index=True
     )
     # Language of this account's mails and pushes, "ru" or "en". NULL until a
-    # sign-in or a switch on the site names one. Not called ``language``:
-    # resolve_locale reads that attribute ahead of the request's own header.
+    # sign-in or a switch on the site names one.
     notification_language: Mapped[str | None] = mapped_column(String(), nullable=True)
 
     __table_args__ = (
@@ -201,7 +200,7 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
         cascade="all, delete-orphan",
         passive_deletes=True,
         # Changed from selectin to noload to prevent MissingGreenlet
-        # in async context. Use explicit selectinload() via USER_MFA_LOAD_OPTIONS
+        # in async context. Use explicit selectinload() via USER_AUTH_WITH_MFA_OPTIONS
         # when MFA data is actually needed.
         lazy="noload",
     )
@@ -244,8 +243,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-
         preferences_data = kwargs.pop("preferences", None)
         profile_data = kwargs.pop("profile", None) or kwargs.pop("profile_detail", None)
         education_data = kwargs.pop("education_path", None)
@@ -420,16 +417,6 @@ class InviteCode(Base, UUID7PrimaryKeyMixin):
         server_default=func.now(),
         index=True,
     )
-    used_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("users.id", ondelete="SET NULL"),
-        index=True,
-        nullable=True,
-    )
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
 
     def __repr__(self) -> str:
         return f"<InviteCode(id={self.id}, code='{self.code}', used={self.is_used})>"

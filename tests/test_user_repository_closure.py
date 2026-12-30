@@ -451,6 +451,38 @@ async def test_listing_is_ordered_by_identifier_and_capped_at_two_hundred(db_ses
     assert [user.id for user in listed] == sorted(ids)[:200]
 
 
+@pytest.mark.asyncio
+async def test_list_users_loads_education_preferences_and_totp_enrollments(
+    db_session, user_factory
+):
+    user = await user_factory(timezone="UTC")
+    user_id = user.id
+    enrollment = models.MfaTotpEnrollment(
+        user_id=user_id, secret=secrets.token_urlsafe(24), label="phone"
+    )
+    db_session.add_all(
+        [
+            EducationPath(user_id=user_id, program="Public administration"),
+            enrollment,
+        ]
+    )
+    await db_session.flush()
+    enrollment_id = enrollment.id
+    await db_session.commit()
+    db_session.expunge_all()
+
+    listed = await UserRepository(db_session).list_users(
+        schemas.UserSearchFilter(limit=200)
+    )
+    found = next(item for item in listed if item.id == user_id)
+
+    assert found.education_path is not None
+    assert found.education_path.program == "Public administration"
+    assert found.preferences is not None
+    assert found.preferences.timezone == "UTC"
+    assert [item.id for item in found.totp_enrollments] == [enrollment_id]
+
+
 def _private_records(owner_id, tag):
     """One of every record an account deletion erases."""
     moment = datetime.now(UTC)
@@ -561,8 +593,14 @@ async def test_account_erasure_removes_only_that_persons_records(
             select(DataAccessLog.actor_user_id, DataAccessLog.subject_user_id)
         )
     ).all()
-    assert len(logs) == 2
-    assert {tuple(row) for row in logs} == {(other.id, None), (None, other.id)}
+    # What the erased person looked at stays on record; what others looked at in
+    # that person's data goes.
+    assert len(logs) == 3
+    assert {tuple(row) for row in logs} == {
+        (leaver.id, None),
+        (other.id, None),
+        (None, other.id),
+    }
     names = {
         "alias@example.com": "by-account",
         "LEAVER@example.com": "by-address",

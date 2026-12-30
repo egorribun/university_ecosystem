@@ -32,11 +32,7 @@ import type { SetSnackbar } from "./types"
 interface SettingsSecurityProps {
   setSnackbar: SetSnackbar
   openStepUpFor: (action: () => Promise<void>) => void
-  /** Kept optional for compatibility with embedded security surfaces. */
-  isActive?: boolean
 }
-
-const ignoreOtpSubmit = () => undefined
 
 export function SettingsSecurity(props: SettingsSecurityProps) {
   const contentKey = useAccountContentKey({ perSession: true })
@@ -138,7 +134,6 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
   return (
     <div className="flex w-full flex-col gap-5 sm:gap-6 xl:max-w-(--layout-max-page) animate-fade-in delay-200">
       <EmailSection
-        setSnackbar={setSnackbar}
         emailValue={emailValue}
         emailPassword={emailPassword}
         emailBusy={emailBusy}
@@ -152,7 +147,6 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
       >
         {/* The card's title and subtitle cover the address and the password. */}
         <PasswordSection
-          setSnackbar={setSnackbar}
           currentPasswordValue={currentPasswordValue}
           newPasswordValue={newPasswordValue}
           confirmPasswordValue={confirmPasswordValue}
@@ -172,8 +166,8 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
       {/* MFA Section */}
       <SectionCard component="section">
         <div className="flex flex-col gap-2 mb-4">
-          <SectionTitle variant="subtitle1">{t("settings:security.title")}</SectionTitle>
-          <SectionSubtitle variant="body2">{t("settings:security.subtitle")}</SectionSubtitle>
+          <SectionTitle>{t("settings:security.title")}</SectionTitle>
+          <SectionSubtitle>{t("settings:security.subtitle")}</SectionSubtitle>
         </div>
 
         <div className="flex flex-col gap-3">
@@ -235,7 +229,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                     <SecurityOtpFieldset identityPending={identityPending}>
                       <OtpEntry
                         loading={totpBusy}
-                        onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmTotp}
+                        onSubmit={identityPending ? undefined : handleConfirmTotp}
                         error={totpError}
                         onErrorClear={clearTotpError}
                       />
@@ -300,7 +294,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                       loading={emailMfaBusy}
                       error={emailMfaError}
                       onErrorClear={clearEmailMfaError}
-                      onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmEmailMfa}
+                      onSubmit={identityPending ? undefined : handleConfirmEmailMfa}
                     />
                   </SecurityOtpFieldset>
                   <div className="flex flex-wrap gap-2">

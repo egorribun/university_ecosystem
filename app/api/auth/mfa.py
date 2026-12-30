@@ -103,7 +103,7 @@ async def _issue_email_challenge_for_session(
             session_identifier=str(session.id),
             client_fingerprint=extract_request_fingerprint(request),
             client_ip=resolve_client_ip(request) or "unknown",
-            locale=resolve_locale(request=request, user=user),
+            locale=resolve_locale(request=request),
         )
         await db.commit()
     except RateLimitExceeded as exc:
@@ -227,7 +227,7 @@ async def start_totp_enrollment_endpoint(
         user=user,
         label=label,
         reuse_existing=reuse_existing,
-        locale=resolve_locale(request=request, user=user),
+        locale=resolve_locale(request=request),
     )
     await db.commit()
     await db.refresh(enrollment)
@@ -263,20 +263,27 @@ async def confirm_totp_enrollment(
     audit: FromDishka[AuditService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> MfaTotpEnrollmentOut:
-    # complete_totp_enrollment owns the User -> enrollment lock order.
-    enrollment = await db.get(MfaTotpEnrollment, payload.enrollment_id)
+    # Of two confirmations at the same moment only the first may end the other
+    # sessions: wait for the account, then read what the other one saved. This
+    # is the User -> enrollment lock order of complete_totp_enrollment.
+    await db.execute(select(User.id).where(User.id == user.id).with_for_update())
+    enrollment = await db.get(
+        MfaTotpEnrollment, payload.enrollment_id, populate_existing=True
+    )
     if not enrollment or enrollment.user_id != user.id:
         raise HTTPException(
             status.HTTP_404_NOT_FOUND,
             mfa_enrollment_not_found_text(request, user),
         )
 
+    # A retry of a confirmation must not end the other sessions again.
+    retried = enrollment.confirmed_at is not None
     try:
         updated = await mfa.complete_totp_enrollment(
             db,
             enrollment=enrollment,
             code=payload.code,
-            locale=resolve_locale(request=request, user=user),
+            locale=resolve_locale(request=request),
         )
     except HTTPException:
         audit.log(
@@ -297,18 +304,19 @@ async def confirm_totp_enrollment(
             mfa_failed_text(request, user),
         )
     try:
-        pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
-            db,
-            user_id=user.id,
-            current_session_id=session.id,
-        )
-        await mfa.record_mfa_success(
-            db,
-            user=user,
-            session=session,
-            method=mfa.MFA_METHOD_TOTP,
-        )
-        await mfa.publish_mfa_session_revocations(pending_revocations)
+        if not retried:
+            pending_revocations = await mfa.revoke_sibling_sessions_for_factor_change(
+                db,
+                user_id=user.id,
+                current_session_id=session.id,
+            )
+            await mfa.record_mfa_success(
+                db,
+                user=user,
+                session=session,
+                method=mfa.MFA_METHOD_TOTP,
+            )
+            await mfa.publish_mfa_session_revocations(pending_revocations)
         await db.commit()
     except (
         Exception
@@ -439,6 +447,12 @@ async def generate_recovery_codes_endpoint(
     _: None = Depends(require_fresh_mfa),
     user: User = Depends(get_current_user_from_dishka),
 ) -> RecoveryCodesGenerateOut:
+    if user.email_mfa_enabled_at is None and not await mfa.has_totp_enabled(db, user):
+        raise_http_error(
+            status.HTTP_400_BAD_REQUEST,
+            "errors.auth.mfa_totp_missing",
+            resolve_locale(request=request),
+        )
     session: ActiveSession | None = getattr(request.state, "active_session", None)
     try:
         codes = await mfa.generate_recovery_codes(
@@ -453,7 +467,7 @@ async def generate_recovery_codes_endpoint(
                 "error": "mfa_step_up_required",
                 "message": translate(
                     "errors.auth.mfa_step_up_required",
-                    locale=resolve_locale(request=request, user=user),
+                    locale=resolve_locale(request=request),
                 ),
             },
         ) from exc
@@ -487,7 +501,7 @@ async def request_step_up(
     login_service: FromDishka[LoginService],
     user: User = Depends(get_current_user_from_dishka),
 ) -> auth_schemas.PendingMfaResponse:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     session: ActiveSession | None = getattr(request.state, "active_session", None)
 
     capabilities = await login_service._resolve_mfa_capabilities(user)

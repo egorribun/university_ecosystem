@@ -30,7 +30,7 @@ func TestLoad_IgnoresUnprefixedEnvironmentVariables(t *testing.T) {
 		clearFPSecretFileEnv(t, key)
 	}
 	t.Setenv("FP_ENVIRONMENT", "development")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "test-rsa-pem")
+	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "/run/secrets/jwt_rs256.pub.pem")
 	t.Setenv("GRPC_PORT", "19999")
 	t.Setenv("METRICS_PORT", "19998")
 	t.Setenv("TEMPORAL_API_KEY_FILE", "/wrong/temporal.key")

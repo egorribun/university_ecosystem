@@ -35,6 +35,8 @@ import api from "@/api/client"
 import { canManageLesson } from "@/features/schedule/permissions"
 import {
   buildTable,
+  getEndTimeStr,
+  getTimeStr,
   parseMinutes,
   resolveLessonTypeLabel,
   type Lesson,
@@ -101,6 +103,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     getDayLabel,
     getLessonTypeColor,
     applyScheduleUpdate,
+    captureScheduleReceipt,
     currentLesson,
     nextLesson,
     nowTick,
@@ -192,6 +195,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
   /* ── Confirm dialog + export state ─────────────────────── */
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null)
+  const pendingDeleteIdRef = useRef<string | null>(null)
   const suppressScopedActions =
     Boolean(isIdentityUnconfirmed) || Boolean(isPrivateIdentityUnavailable) || groupChanged
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -200,6 +204,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   useEffect(() => {
     if (!groupChanged) return
     closeDialog()
+    pendingDeleteIdRef.current = null
     setPendingDeleteId(null)
     setInteractionGroup(selectedGroup)
   }, [closeDialog, groupChanged, selectedGroup])
@@ -273,6 +278,12 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   /* ── Keyboard navigation ──────────────────────────────── */
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
   const [focusedCell, setFocusedCell] = useState<{ row: number; col: number } | null>(null)
+  const keyboardContextKey = `${selectedGroup ?? ""}|${weekOffset}|${scheduleData.currentParity ?? ""}|${showPastLessons}|${visibleWeekdayBackend.join(",")}`
+  const [prevKeyboardContextKey, setPrevKeyboardContextKey] = useState(keyboardContextKey)
+  if (keyboardContextKey !== prevKeyboardContextKey) {
+    setPrevKeyboardContextKey(keyboardContextKey)
+    setFocusedCell(null)
+  }
 
   const keyboardRows = useMemo(
     () => buildTable(displaySchedule, visibleWeekdayBackend),
@@ -312,6 +323,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
 
   /* ── Deletion with confirmation ────────────────────────── */
   const requestDeleteLesson = useCallback((id: string) => {
+    pendingDeleteIdRef.current = id
     setPendingDeleteId(id)
   }, [])
 
@@ -325,6 +337,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     colCount: visibleWeekdayBackend.length,
     rowCount: keyboardRows.length,
     todayColIdx: todayVisibleColIdx,
+    resetKey: keyboardContextKey,
     enabled:
       !suppressScopedActions &&
       !isMobile &&
@@ -381,16 +394,19 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }, [scrollDayRequest])
 
   const confirmDeleteLesson = useCallback(async () => {
-    const id = pendingDeleteId!
+    const id = pendingDeleteIdRef.current
+    if (!id) return
+    pendingDeleteIdRef.current = null
     setPendingDeleteId(null)
 
     let removed: { lesson: Lesson; index: number } | undefined
-    const receipt = applyScheduleUpdate((prev) => {
-      const index = prev.findIndex((lesson) => lesson.id === id)
-      if (index < 0) return prev
-      removed = { lesson: prev[index]!, index }
-      return prev.filter((lesson) => lesson.id !== id)
-    })
+    const receipt =
+      applyScheduleUpdate((prev) => {
+        const index = prev.findIndex((lesson) => lesson.id === id)
+        if (index < 0) return prev
+        removed = { lesson: prev[index]!, index }
+        return prev.filter((lesson) => lesson.id !== id)
+      }) ?? captureScheduleReceipt()
     const rollback = () => {
       if (receipt && !receipt.isCurrent()) {
         void receipt.invalidate()
@@ -417,7 +433,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
       showSnackbar(t("schedule:snackbar.deleteError"), "error")
       rollback()
     }
-  }, [pendingDeleteId, applyScheduleUpdate, isOnline, showSnackbar, t, refresh])
+  }, [applyScheduleUpdate, captureScheduleReceipt, isOnline, showSnackbar, t, refresh])
 
   // A failed request with nothing to show must not read as a week without
   // classes: the error banner replaces the lesson views and the "no more
@@ -458,9 +474,27 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
     onDeleteLesson: requestDeleteLesson,
     getLessonTypeColor,
     currentLesson: shownCurrentLesson,
-    currentProgress: shownCurrentProgress, //: was missing — glow urgency on desktop
+    currentProgress: shownCurrentProgress,
     todayComplete,
   }
+
+  const pendingDeleteLesson = pendingDeleteId
+    ? (rawSchedule.find((lesson) => lesson.id === pendingDeleteId) ??
+      schedule.find((lesson) => lesson.id === pendingDeleteId) ??
+      null)
+    : null
+  const pendingDeleteTimeRange = pendingDeleteLesson
+    ? [getTimeStr(pendingDeleteLesson), getEndTimeStr(pendingDeleteLesson)]
+        .filter(Boolean)
+        .join("–")
+    : ""
+  const deleteConfirmMessage =
+    pendingDeleteLesson?.subject && pendingDeleteTimeRange
+      ? t("schedule:confirm.deleteLessonMessage", {
+          subject: pendingDeleteLesson.subject,
+          time: pendingDeleteTimeRange,
+        })
+      : t("schedule:confirm.deleteMessage")
 
   return (
     <PageLayout variant="full">
@@ -469,7 +503,13 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
         <ScheduleHeader
           {...scheduleData}
           nowTick={nowTick}
-          scheduleUnavailable={scheduleUnavailable}
+          scheduleUnavailable={
+            scheduleUnavailable ||
+            selectedGroup === null ||
+            isSchedulePending ||
+            timeZone === null ||
+            (!isOnline && rawSchedule.length === 0)
+          }
           onOpenSettings={settingsReady ? () => setSettingsOpen(true) : undefined}
         />
 
@@ -557,9 +597,9 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           </section>
 
           {/* ── Mini-calendar sidebar (desktop only) ──────── */}
-          {/* Adaptive width — w-48 on tablet, w-56 on large screens */}
+          {/* Adaptive width — w-48 on tablet, w-[21rem] on large screens so seven 44px day cells fit */}
           {!isMobile && (
-            <aside className="hidden w-48 shrink-0 md:block lg:w-56">
+            <aside className="hidden w-48 shrink-0 md:block lg:w-[21rem]">
               <FadeSection>
                 <ScheduleMiniCalendar
                   className="sticky top-20"
@@ -598,12 +638,15 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
           <ConfirmDialog
             open={pendingDeleteId !== null}
             title={t("schedule:confirm.deleteTitle")}
-            message={t("schedule:confirm.deleteMessage")}
+            message={deleteConfirmMessage}
             confirmText={t("schedule:confirm.deleteConfirm")}
             cancelText={t("common:buttons.cancel")}
             variant="danger"
             onConfirm={confirmDeleteLesson}
-            onCancel={() => setPendingDeleteId(null)}
+            onCancel={() => {
+              pendingDeleteIdRef.current = null
+              setPendingDeleteId(null)
+            }}
           />
         )}
 

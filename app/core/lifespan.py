@@ -6,12 +6,14 @@ from typing import Any
 
 from fastapi import FastAPI
 
+from app.core import observability
 from app.core.config import settings
 from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.config.notifications import validate_api_smtp_configuration
 from app.core.database import Base, engine, init_database, wait_db
 from app.core.events import register_event_listeners
 from app.core.logging import get_logger
+from app.core.metrics import refresh_runtime_metrics
 from app.core.observability import shutdown_observability
 from app.deps.cache import shutdown_cache
 from app.services import webpush
@@ -55,13 +57,6 @@ async def _startup_database_and_di(app: FastAPI) -> None:
     app.state._lifespan_db_initialized = True
     # Bind FastAPI app so NATS task workers can resolve Dishka DI.
     nats_broker.set_app(app)
-
-
-async def _startup_feature_flags() -> None:
-    """Stage 2: feature flag recovery."""
-    from app.core.feature_flags import initialize_feature_flags
-
-    await initialize_feature_flags()
 
 
 async def _verify_database_readiness() -> None:
@@ -460,6 +455,24 @@ def _reset_closed_dishka_container(app: FastAPI) -> None:
     app.state._dishka_container_closed = False
 
 
+async def _startup_metrics_listener(app: FastAPI) -> None:
+    """Start the dedicated Prometheus metrics listener when configured."""
+    if not settings.backend_metrics_port:
+        return
+
+    metrics_app = observability.create_metrics_app(
+        title="backend metrics",
+        before_scrape=refresh_runtime_metrics,
+    )
+    app.state.metrics_listener_stopper = (
+        await observability.start_worker_monitoring_server(
+            metrics_app,
+            host=settings.backend_metrics_host,
+            port=settings.backend_metrics_port,
+        )
+    )
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Granular startup and shutdown orchestration (decomposition)."""
@@ -498,7 +511,6 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     try:
         # 1. Bootstrapping
         await _startup_database_and_di(app)
-        await _startup_feature_flags()
 
         # 2. Validation
         await _validate_di_container(app)
@@ -538,6 +550,8 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
             except Exception as exc:  # RZ-22-01-JUSTIFIED: handler-nak — warm cache failure is non-fatal
                 _logger.warning("Warm cache failed: %s", exc)
 
+        await _startup_metrics_listener(app)
+
         yield
     finally:
         await _shutdown_subsystems(app)
@@ -549,7 +563,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
     from app.auth.security import close_hibp_client
     from app.core import nats_broker
     from app.core.database import dispose_database
-    from app.core.feature_flags import shutdown_feature_flags
     from app.core.ratelimit import stop_memory_cleanup_task
     from app.core.ratelimit.strategies.base import close_shared_clients
     from app.core.spicedb import close_global_spicedb_channel
@@ -589,7 +602,6 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         cleanup.callback(shutdown_observability)
         cleanup.push_async_callback(close_global_spicedb_channel)
         cleanup.push_async_callback(stop_memory_cleanup_task)
-        cleanup.push_async_callback(shutdown_feature_flags)
 
         partition_stopper = getattr(app.state, "partition_stopper", None)
         if partition_stopper is not None:
@@ -601,5 +613,11 @@ async def _shutdown_subsystems(app: FastAPI) -> None:
         # Preserve restart detection even if a provider finalizer raises.
         app.state._state.update(_DISHKA_CONTAINER_CLOSED_STATE)
         dishka_container = getattr(app.state, "dishka_container", None)
-        if dishka_container is not None:
-            await dishka_container.close()
+        metrics_listener_stopper = getattr(app.state, "metrics_listener_stopper", None)
+        if metrics_listener_stopper is not None:
+            delattr(app.state, "metrics_listener_stopper")
+        async with AsyncExitStack() as listener_and_di:
+            if dishka_container is not None:
+                listener_and_di.push_async_callback(dishka_container.close)
+            if metrics_listener_stopper is not None:
+                listener_and_di.push_async_callback(metrics_listener_stopper)

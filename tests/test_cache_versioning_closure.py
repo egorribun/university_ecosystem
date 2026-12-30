@@ -470,6 +470,7 @@ async def test_reset_advances_redis_version_instead_of_writing_zero() -> None:
     ):
         await manager.reset(_redis_cache())
 
+    fallback.get.assert_awaited_once_with("events:list:version")
     fallback.set.assert_awaited_once_with("events:list:version", "5")
 
     missing_fallback = SimpleNamespace(
@@ -483,4 +484,5 @@ async def test_reset_advances_redis_version_instead_of_writing_zero() -> None:
     ):
         await manager.reset(_redis_cache())
 
+    missing_fallback.get.assert_awaited_once_with("events:list:version")
     missing_fallback.set.assert_awaited_once_with("events:list:version", "1")

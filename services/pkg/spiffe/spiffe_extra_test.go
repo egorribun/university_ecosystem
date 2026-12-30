@@ -14,9 +14,6 @@ func TestUninitializedClient(t *testing.T) {
 	if err := client.Close(); err != nil {
 		t.Errorf("expected nil error closing nil client, got %v", err)
 	}
-	if src := client.Source(); src != nil {
-		t.Errorf("expected nil source for nil client, got %v", src)
-	}
 
 	if _, err := client.ServerTLSConfig(); err == nil {
 		t.Errorf("expected error from ServerTLSConfig on nil client")
@@ -52,10 +49,9 @@ func TestInvalidIDsInTLSConfig(t *testing.T) {
 func TestNewClientTimeoutOnMissingSocket(t *testing.T) {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	cfg := Config{
-		Enabled:        true,
-		SocketPath:     "unix:///nonexistent/path/spire-agent.sock",
-		TrustDomain:    "university.ecosystem",
-		ConnectTimeout: 100 * time.Millisecond,
+		Enabled:     true,
+		SocketPath:  "unix:///nonexistent/path/spire-agent.sock",
+		TrustDomain: "university.ecosystem",
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)

@@ -141,10 +141,10 @@ async def test_publish_jetstream_propagates_subject_correctly() -> None:
     assert call_subject == "outbox.user_created"
 
 
-async def test_nats_jetstream_five_file_backed_streams_with_seven_day_retention() -> (
+async def test_nats_jetstream_three_file_backed_streams_with_seven_day_retention() -> (
     None
 ):
-    """NatsTaskBroker.connect() provisions 5 file-backed streams with 7-day retention."""
+    """NatsTaskBroker.connect() provisions 3 file-backed streams with 7-day retention."""
     broker = NatsTaskBroker()
 
     mock_js = AsyncMock()
@@ -155,12 +155,10 @@ async def test_nats_jetstream_five_file_backed_streams_with_seven_day_retention(
     with patch("app.core.nats_broker.NATS", return_value=mock_nc):
         await broker.connect()
 
-    assert mock_js.add_stream.await_count == 5
+    assert mock_js.add_stream.await_count == 3
     expected_streams = {
         "TASK_QUEUE": ["tasks.>"],
         "CHAT_EVENTS": ["chat.*"],
-        "NOTIFICATIONS_EVENTS": ["notifications.*"],
-        "OUTBOX_EVENTS": ["outbox.*"],
         "CACHE_INVALIDATIONS": ["cache.invalidate", "cache.revoke"],
     }
 

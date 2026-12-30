@@ -7,6 +7,7 @@ from datetime import datetime
 from typing import Any
 
 from pydantic import ConfigDict, Field, field_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from app.core.localization import translate
 from app.schemas.base import SecureBaseModel
@@ -157,15 +158,21 @@ class PushSubscriptionOut(SecureBaseModel):
         return []
 
 
+def _omit_optional_endpoint_default(schema: dict[str, Any]) -> None:
+    schema.pop("default", None)
+
+
 class PushSubscriptionTopicsUpdate(SecureBaseModel):
-    endpoint: str
+    endpoint: str | SkipJsonSchema[None] = Field(
+        default=None, json_schema_extra=_omit_optional_endpoint_default
+    )
     topics: list[str] = Field(default_factory=list, json_schema_extra={"default": []})
 
     @field_validator("endpoint", mode="before")
     @classmethod
-    def _normalize_endpoint(cls, value: Any) -> str:
+    def _normalize_endpoint(cls, value: Any) -> str | None:
         if value is None:
-            return ""
+            return None
         text = str(value).strip()
         if len(text) > 2048:
             raise ValueError("Push subscription endpoint exceeds maximum length")

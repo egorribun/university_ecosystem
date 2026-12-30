@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import tempfile
 import time
@@ -22,6 +23,8 @@ from app.core.database_error_privacy import (
 from app.core.logging import configure_logging, get_logger
 
 if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
 import asyncpg
@@ -30,10 +33,10 @@ from prometheus_client import REGISTRY, Counter, Gauge, Histogram
 from sqlalchemy import and_, case, func, or_, select, update
 from sqlalchemy.orm import aliased
 
+from app.core import observability
 from app.core.config import settings
 from app.core.database import async_session
 from app.core.events import (
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
     DurableEventDeferred,
     EventMetadata,
@@ -61,10 +64,7 @@ _IN_FLIGHT_EVENT_IDS: set[uuid.UUID] = set()
 # Below the ten seconds Compose waits before it kills a stopping container.
 _SHUTDOWN_DRAIN_SECONDS = 8.0
 
-_CRITICAL_CHAT_EVENTS = (
-    ChatParticipantRemoved.EVENT_TYPE,
-    ChatParticipantCacheInvalidation.EVENT_TYPE,
-)
+_CRITICAL_CHAT_EVENTS = (ChatParticipantRemoved.EVENT_TYPE,)
 
 # A push batch waits for its slowest provider, so push events are drained by a
 # loop of their own: they never hold back the others, sign-in code mail first.
@@ -157,6 +157,10 @@ OUTBOX_DLQ_TOTAL = _get_or_create_metric(
 
 class PermanentOutboxError(RuntimeError):
     """An invalid stored event that cannot become valid after a retry."""
+
+
+class InvalidMfaDeliveryIdError(RuntimeError):
+    """Raised when a terminal MFA email event carries an invalid delivery id."""
 
 
 class OutboxWorker:
@@ -348,16 +352,66 @@ class OutboxWorker:
         """
         async with async_session() as db:
             in_flight_snapshot = tuple(_IN_FLIGHT_EVENT_IDS)
+
+            def _membership_retry(target: Any) -> Any:
+                return and_(
+                    target.processed_at.is_(None),
+                    target.event_type.in_(_CRITICAL_CHAT_EVENTS),
+                    target.error_count > 0,
+                )
+
+            def _has_pending_predecessor(target: Any) -> Any:
+                # Aggregate identity is the non-null (type, textual ID) pair;
+                # StoredEvent has no separate tenant key. Compare the complete
+                # persisted order key without requiring contiguous sequence IDs.
+                prior = aliased(StoredEvent)
+                same_sequence = or_(
+                    prior.sequence_number == target.sequence_number,
+                    and_(
+                        prior.sequence_number.is_(None),
+                        target.sequence_number.is_(None),
+                    ),
+                )
+                prior_order_key_is_less = or_(
+                    and_(
+                        prior.sequence_number.is_not(None),
+                        target.sequence_number.is_(None),
+                    ),
+                    and_(
+                        prior.sequence_number.is_not(None),
+                        target.sequence_number.is_not(None),
+                        prior.sequence_number < target.sequence_number,
+                    ),
+                    and_(
+                        same_sequence,
+                        or_(
+                            prior.created_at < target.created_at,
+                            and_(
+                                prior.created_at == target.created_at,
+                                prior.id < target.id,
+                            ),
+                        ),
+                    ),
+                )
+                return (
+                    select(prior.id)
+                    .where(
+                        prior.aggregate_type == target.aggregate_type,
+                        prior.aggregate_id == target.aggregate_id,
+                        prior.processed_at.is_(None),
+                        prior_order_key_is_less,
+                    )
+                    .correlate(target)
+                    .exists()
+                )
+
             # Only the earliest pending row visible in this poll snapshot is
             # eligible for its aggregate. An in-flight or locked predecessor
             # keeps processed_at IS NULL, so the predecessor check still blocks
             # its committed successors from being claimed out of order. SKIP
             # LOCKED leaves rows another worker is dispatching to that worker.
-            membership_retry = and_(
-                StoredEvent.processed_at.is_(None),
-                StoredEvent.event_type.in_(_CRITICAL_CHAT_EVENTS),
-                StoredEvent.error_count > 0,
-            )
+            membership_retry = _membership_retry(StoredEvent)
+            has_pending_predecessor = _has_pending_predecessor(StoredEvent)
             normal_pending = and_(
                 StoredEvent.processed_at.is_(None),
                 StoredEvent.error_count < self.max_retries,
@@ -381,16 +435,20 @@ class OutboxWorker:
                 # Select one retry candidate ahead of ordinary work, then
                 # let the remaining batch slots retain the normal causal
                 # ordering.
-                retry_candidate_stmt = select(StoredEvent.id).where(membership_retry)
+                retry_event = aliased(StoredEvent)
+                retry_candidate_stmt = select(retry_event.id).where(
+                    _membership_retry(retry_event),
+                    ~_has_pending_predecessor(retry_event),
+                )
                 if in_flight_snapshot:
                     retry_candidate_stmt = retry_candidate_stmt.where(
-                        StoredEvent.id.not_in(in_flight_snapshot)
+                        retry_event.id.not_in(in_flight_snapshot)
                     )
                 retry_candidate_id = (
                     retry_candidate_stmt.order_by(
-                        StoredEvent.error_count,
-                        StoredEvent.created_at,
-                        StoredEvent.id,
+                        retry_event.error_count,
+                        retry_event.created_at,
+                        retry_event.id,
                     )
                     .limit(1)
                     .with_for_update(skip_locked=True)
@@ -408,8 +466,15 @@ class OutboxWorker:
                     else_=2,
                 )
 
+            pending_retry = aliased(StoredEvent)
             membership_retry_pending = (
-                select(StoredEvent.id).where(membership_retry).limit(1).exists()
+                select(pending_retry.id)
+                .where(
+                    _membership_retry(pending_retry),
+                    ~_has_pending_predecessor(pending_retry),
+                )
+                .limit(1)
+                .exists()
             )
             stmt = (
                 select(
@@ -418,48 +483,6 @@ class OutboxWorker:
                 )
                 if self.batch_size == 1
                 else select(StoredEvent)
-            )
-            # Aggregate identity is the non-null (type, textual ID) pair;
-            # StoredEvent has no separate tenant key. Compare the complete
-            # persisted order key without requiring contiguous sequence IDs.
-            prior = aliased(StoredEvent)
-            same_sequence = or_(
-                prior.sequence_number == StoredEvent.sequence_number,
-                and_(
-                    prior.sequence_number.is_(None),
-                    StoredEvent.sequence_number.is_(None),
-                ),
-            )
-            prior_order_key_is_less = or_(
-                and_(
-                    prior.sequence_number.is_not(None),
-                    StoredEvent.sequence_number.is_(None),
-                ),
-                and_(
-                    prior.sequence_number.is_not(None),
-                    StoredEvent.sequence_number.is_not(None),
-                    prior.sequence_number < StoredEvent.sequence_number,
-                ),
-                and_(
-                    same_sequence,
-                    or_(
-                        prior.created_at < StoredEvent.created_at,
-                        and_(
-                            prior.created_at == StoredEvent.created_at,
-                            prior.id < StoredEvent.id,
-                        ),
-                    ),
-                ),
-            )
-            has_pending_predecessor = (
-                select(prior.id)
-                .where(
-                    prior.aggregate_type == StoredEvent.aggregate_type,
-                    prior.aggregate_id == StoredEvent.aggregate_id,
-                    prior.processed_at.is_(None),
-                    prior_order_key_is_less,
-                )
-                .exists()
             )
             retry_age_order = []
             if self.batch_size == 1:
@@ -557,7 +580,6 @@ class OutboxWorker:
                 return [], pending_count
 
             claimed = [_ClaimedEvent.from_stored_event(se) for se in events]
-            _IN_FLIGHT_EVENT_IDS.update(ev.id for ev in claimed)
             return claimed, pending_count
 
     async def _process_claimed_event(self, claimed: _ClaimedEvent) -> int:
@@ -667,12 +689,13 @@ class OutboxWorker:
         ):
             try:
                 await self._move_to_dlq(db, row, error_text)
-            except RuntimeError:
-                # Poison-pill terminal row (e.g. invalid MFA delivery_id)
-                # must not abort earlier dispatched events.
+            except InvalidMfaDeliveryIdError:
+                # Poison-pill terminal row (invalid MFA delivery_id) cannot be
+                # moved to the DLQ; mark it failed so successors and backlog
+                # counts are not blocked forever.
                 row.error_count = max(row.error_count, self.max_retries)
-                _OUTBOX_BATCH_RETRY_PENDING.set(True)
-                deferred_delta = 1
+                row.status = "failed"
+                row.processed_at = datetime.now(UTC)
                 metric_status = "failed"
             else:
                 metric_status = "dead_lettered"
@@ -724,6 +747,7 @@ class OutboxWorker:
             ]
             deferred_count = 0
             remaining_in_flight = {ev.id for ev in claimed_events}
+            _IN_FLIGHT_EVENT_IDS.update(remaining_in_flight)
             try:
                 for claimed in claimed_events:
                     if self._stop_requested:
@@ -773,7 +797,7 @@ class OutboxWorker:
                     "OutboxWorker: terminal MFA event has invalid delivery id",
                     extra={"event_id": str(se.id)},
                 )
-                raise RuntimeError("invalid MFA delivery id") from None
+                raise InvalidMfaDeliveryIdError("invalid MFA delivery id") from None
 
         from app.models.failed_outbox_events import FailedOutboxEvent
 
@@ -950,8 +974,19 @@ async def main() -> None:
     )
 
     stop_event = asyncio.Event()
+    monitor_stop: Callable[[], Awaitable[None]] | None = None
 
     try:
+        if settings.outbox_worker_metrics_port:
+            metrics_app = observability.create_metrics_app(
+                title="outbox worker metrics"
+            )
+            monitor_stop = await observability.start_worker_monitoring_server(
+                metrics_app,
+                host=settings.outbox_worker_metrics_host,
+                port=settings.outbox_worker_metrics_port,
+            )
+
         async with asyncio.TaskGroup() as tg:
             worker_task = tg.create_task(worker.run_forever())
             tg.create_task(_wait_for_signals(stop_event))
@@ -963,9 +998,12 @@ async def main() -> None:
             await asyncio.wait([worker_task], timeout=_SHUTDOWN_DRAIN_SECONDS)
             worker_task.cancel()
     finally:
-        await nats_broker.close()
-        pid_path.unlink(missing_ok=True)
-        heartbeat_path.unlink(missing_ok=True)
+        async with contextlib.AsyncExitStack() as cleanup_stack:
+            cleanup_stack.callback(heartbeat_path.unlink, missing_ok=True)
+            cleanup_stack.callback(pid_path.unlink, missing_ok=True)
+            cleanup_stack.push_async_callback(nats_broker.close)
+            if monitor_stop is not None:
+                cleanup_stack.push_async_callback(monitor_stop)
 
     logger.info("Outbox worker stopped")
 

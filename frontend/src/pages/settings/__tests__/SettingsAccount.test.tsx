@@ -1,3 +1,4 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { LazyMotion, domAnimation } from "framer-motion"
@@ -52,6 +53,7 @@ import { SettingsAccount } from "../SettingsAccount"
 // No toast and nothing announced: only the Snackbar's empty live region remains.
 function expectNoProfileFeedback() {
   expect(screen.getByTestId("profile-save-feedback").textContent).toBe("")
+  expect(document.body.querySelector(".z-toast")).toBeNull()
 }
 
 const user = {
@@ -68,15 +70,21 @@ const user = {
   education_path: { course: "2", program: "Computer Science" },
 } as unknown as User
 
+const createQueryClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+let queryClient = createQueryClient()
+
 const view = (props: { editRequested?: boolean; onEditEnd?: () => void } = {}) => (
-  <LazyMotion features={domAnimation}>
-    <SettingsAccount setSnackbar={vi.fn()} {...props} />
-  </LazyMotion>
+  <QueryClientProvider client={queryClient}>
+    <LazyMotion features={domAnimation}>
+      <SettingsAccount setSnackbar={vi.fn()} {...props} />
+    </LazyMotion>
+  </QueryClientProvider>
 )
 
 const originalClipboard = Object.getOwnPropertyDescriptor(navigator, "clipboard")
 
 beforeEach(() => {
+  queryClient = createQueryClient()
   vi.clearAllMocks()
   rotateBrowserSession()
   authState.user = user
@@ -181,9 +189,11 @@ describe("SettingsAccount", () => {
   it("gives the avatar upload the page's message bar", () => {
     const setSnackbar = vi.fn()
     render(
-      <LazyMotion features={domAnimation}>
-        <SettingsAccount setSnackbar={setSnackbar} />
-      </LazyMotion>
+      <QueryClientProvider client={queryClient}>
+        <LazyMotion features={domAnimation}>
+          <SettingsAccount setSnackbar={setSnackbar} />
+        </LazyMotion>
+      </QueryClientProvider>
     )
 
     expect(avatarState.setSnackbar).toBe(setSnackbar)
@@ -419,7 +429,7 @@ describe("SettingsAccount", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "ada@example.com" }))
     })
-    expect(screen.getByTestId("profile-save-feedback")).toHaveTextContent(/error/iu)
+    expect(screen.getByRole("alert")).toHaveTextContent(/error/iu)
   })
 
   it("ignores a completed clipboard write after the session changes", async () => {

@@ -135,7 +135,10 @@ test("the asserted labels, breakpoint and trigger match the shipped prompt", asy
   }
   assert.match(prompt, /aria-label=\{t\("system:installPrompt\.notificationsClose"\)\}/u)
   assert.match(prompt, /notificationPermission === "default"/u)
-  assert.match(prompt, /className="fixed bottom-\[calc\(env\(safe-area-inset-bottom\)\+5rem\)\]/u)
+  assert.match(
+    prompt,
+    /className="fixed bottom-\[calc\(var\(--bottom-nav-h\)\+var\(--safe-area-bottom\)\+1rem\)\]/u
+  )
   assert.match(bottomNav, /aria-label=\{t\("navigation:aria\.mainNavigation"\)\}/u)
   assert.match(bottomNav, /\bmd:hidden\b/u)
   assert.match(registration, /if \(userId != null\) requestPushEducation\(String\(userId\)\)/u)

@@ -15,8 +15,6 @@ from app.deps.cache import (
     CacheEntry,
     MemoryCache,
     RedisCache,
-    TieredCache,
-    cached,
     etag_matches,
     get_cache,
     set_cache_backend,
@@ -115,41 +113,6 @@ async def test_redis_cache_pattern_scan_without_matches():
 
     client.scan.assert_awaited_once_with(0, match="pattern:*", count=100)
     client.delete.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_cached_decorator_bound_method_and_tiered_l1_ttl():
-    cache = MemoryCache(default_ttl=60)
-    set_cache_backend(cache)
-    calls = 0
-
-    class Service:
-        @cached(prefix="bound")
-        async def load(self, value: str) -> str:
-            nonlocal calls
-            calls += 1
-            return value
-
-    service = Service()
-    assert await service.load("value") == "value"
-    assert await service.load("value") == "value"
-    assert calls == 1
-
-    l1 = MemoryCache(default_ttl=60)
-    l2 = MemoryCache(default_ttl=60)
-    tiered = TieredCache(l1, l2)
-    set_cache_backend(tiered)
-
-    @cached(prefix="l1", ttl=10, _l1_ttl=2)
-    async def compute() -> dict[str, bool]:
-        return {"ok": True}
-
-    assert await compute() == {"ok": True}
-    assert (await l1.get("l1:")).ttl_seconds == 2
-    assert (await l2.get("l1:")).ttl_seconds == 10
-    assert (await tiered.get("l1:")).payload == {"ok": True}
-
-    set_cache_backend(None)
 
 
 def test_shared_backend_is_built_once_and_etag_edges():

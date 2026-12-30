@@ -3,9 +3,11 @@ import { describe, expect, it } from "vitest"
 import {
   BUILDING_COLORS,
   BUILDING_IDS,
+  MAP_CATEGORIES,
   extractFloorFromRoomId,
   getCampusBuildings,
 } from "@/data/campusBuildings"
+import { CAMPUS_POIS } from "@/data/campusPOI"
 import enMapData from "@/i18n/locales/en/map.json"
 import ruMapData from "@/i18n/locales/ru/map.json"
 
@@ -113,6 +115,58 @@ describe("campusBuildings palette and localization", () => {
     expect(buildingById("ГУК", "ru-RU")?.structureId).toBe("стр. 8")
     expect(buildingById("ГУК")?.structureId).toBe("bldg. 8")
     expect(buildingById("ГУК", "fr-FR")?.structureId).toBe("bldg. 8")
+  })
+})
+
+describe("campusBuildings category coverage and dining tags", () => {
+  it.each(["ru", "en"] as const)(
+    "covers every map category with at least one building (%s)",
+    (locale) => {
+      const buildings = getCampusBuildings(locale)
+      const poiCategories: ReadonlySet<string> = new Set(CAMPUS_POIS.map((poi) => poi.type))
+
+      expect(poiCategories.has("food")).toBe(true)
+      expect(MAP_CATEGORIES.some((category) => !poiCategories.has(category))).toBe(true)
+
+      for (const category of MAP_CATEGORIES) {
+        expect(buildings.some((building) => building.tags.includes(category))).toBe(true)
+      }
+    }
+  )
+
+  it.each(["ru", "en"] as const)(
+    "assigns the food tag strictly to ГУК, ПА, ЛК, and О2 (%s)",
+    (locale) => {
+      const buildings = getCampusBuildings(locale)
+      const diningLetters = buildings
+        .filter((building) => building.tags.includes("food"))
+        .map((building) => building.letter)
+
+      expect(diningLetters).toEqual(["ГУК", "ПА", "ЛК", "О2"])
+
+      for (const letter of ["А", "Б", "СК", "О6", "ЦИТ"] as const) {
+        expect(buildings.find((building) => building.letter === letter)?.tags).not.toContain("food")
+      }
+    }
+  )
+
+  it("exposes localized dining amenities and leaves О6 unchanged without the food tag", () => {
+    expect(buildingById("ПА", "ru")?.amenities).toContain("Буфет")
+    expect(buildingById("ЛК", "ru")?.amenities).toContain("Буфет")
+    expect(buildingById("О2", "ru")?.amenities).toContain("Столовая")
+    expect(buildingById("ГУК", "ru")?.amenities).toContain("Столовая")
+
+    expect(buildingById("ПА", "en")?.amenities).toContain("Snack bar")
+    expect(buildingById("ЛК", "en")?.amenities).toContain("Snack bar")
+    expect(buildingById("О2", "en")?.amenities).toContain("Cafeteria")
+    expect(buildingById("ГУК", "en")?.amenities).toContain("Cafeteria")
+
+    const dorm6Ru = buildingById("О6", "ru")
+    const dorm6En = buildingById("О6", "en")
+    expect(dorm6Ru?.amenities).toEqual(["Wi-Fi", "Кухня", "Прачечная"])
+    expect(dorm6En?.amenities).toEqual(["Wi-Fi", "Kitchen", "Laundry"])
+    expect(dorm6Ru?.tags).not.toContain("food")
+    expect(dorm6En?.tags).not.toContain("food")
   })
 })
 

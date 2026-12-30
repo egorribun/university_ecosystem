@@ -208,7 +208,8 @@ describe("useAvatarUpload edge cases", () => {
       mocks.post.mockReturnValueOnce(pending.promise)
       mocks.delete.mockReturnValueOnce(pending.promise)
       const setSnackbar = vi.fn()
-      const { wrapper } = createHookWrapper(await createSettingsI18n())
+      const { queryClient, wrapper } = createHookWrapper(await createSettingsI18n())
+      const invalidateSpy = vi.spyOn(queryClient, "invalidateQueries")
       const { result, rerender } = renderHook(() => useAvatarUpload(setSnackbar), { wrapper })
 
       let running!: Promise<void>
@@ -230,6 +231,7 @@ describe("useAvatarUpload edge cases", () => {
       expect(mocks.fetchCurrentUser).not.toHaveBeenCalled()
       expect(mocks.setUser).not.toHaveBeenCalled()
       expect(setSnackbar).not.toHaveBeenCalled()
+      expect(invalidateSpy).not.toHaveBeenCalled()
     }
   )
 

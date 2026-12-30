@@ -58,6 +58,13 @@ type RoomAuthorizationRefresher interface {
 	RefreshRoomAuthorization(ctx context.Context, userID, roomID string) (bool, error)
 }
 
+// RoomAuthCacheInvalidator is implemented by authorization clients that can
+// report failures while removing local (L1) and shared (L2) cache entries so
+// durable invalidation events are retried instead of acknowledged prematurely.
+type RoomAuthCacheInvalidator interface {
+	InvalidateRoomAuthorization(ctx context.Context, userID, roomID string) error
+}
+
 // authCacheTTL is the single source of truth for both L1 (in-process LRU)
 // and L2 (Redis) cache lifetimes. Keeping them
 // equal prevents an L1 miss from repopulating from Redis with data staler than
@@ -293,13 +300,7 @@ func isHTTPSBaseURL(raw string) bool {
 	return parsed.Scheme == "https" && parsed.Host != ""
 }
 
-// StartEviction is no longer needed since lru.Cache manages its own memory bound.
-// We keep it as a no-op to satisfy existing interfaces if any.
-func (c *InternalAPIAuthClient) StartEviction(ctx context.Context) {
-	_ = ctx
-	// The lru.Cache will naturally bound its size to 100k items.
-	// Expired entries are ignored on read and eventually evicted when space is needed.
-}
+const roomAuthCacheInvalidateTimeout = 1500 * time.Millisecond
 
 // Invalidate removes a (user, room) entry from the local cache.
 //
@@ -313,11 +314,23 @@ func (c *InternalAPIAuthClient) Invalidate(userID, roomID string) {
 	if !isValidUUID(userID) || (roomID != "" && !isValidUUID(roomID)) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(context.Background(), roomAuthCacheInvalidateTimeout)
 	defer cancel()
 	// This compatibility interface has no error result. Durable revocation
 	// uses RefreshRoomAuthorization, which propagates invalidation failures.
 	_ = c.invalidateRoomAuthorizationCache(ctx, userID, roomID) //nolint:errcheck // best-effort compatibility path; RefreshRoomAuthorization reports failures
+}
+
+// InvalidateRoomAuthorization removes local and shared authorization cache
+// entries for (userID, roomID), or all rooms for userID when roomID is empty,
+// returning any shared-store failure so durable consumers can retry.
+func (c *InternalAPIAuthClient) InvalidateRoomAuthorization(ctx context.Context, userID, roomID string) error {
+	if !isValidUUID(userID) || (roomID != "" && !isValidUUID(roomID)) {
+		return nil
+	}
+	invalidateCtx, cancel := context.WithTimeout(ctx, roomAuthCacheInvalidateTimeout)
+	defer cancel()
+	return c.invalidateRoomAuthorizationCache(invalidateCtx, userID, roomID)
 }
 
 func (c *InternalAPIAuthClient) addLocalCacheLocked(userID, key string, entry cacheEntry) {

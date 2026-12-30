@@ -20,7 +20,6 @@ package middleware
 // in auth_test.go.
 
 import (
-	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -60,7 +59,7 @@ func TestValidate_MalformedAuthorizationHeader(t *testing.T) {
 
 	for _, tc := range malformedCases {
 		t.Run(tc.name, func(t *testing.T) {
-			router := createTestRouter(middleware.Validate(context.Background()))
+			router := createTestRouter(middleware.Validate())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
 			req.Header.Set("Authorization", tc.header)
 			rec := httptest.NewRecorder()
@@ -89,7 +88,7 @@ func TestValidate_MalformedAuthorizationHeader(t *testing.T) {
 // response body surfaces the expected error context.
 func TestValidate_ExpiredJWT_Returns401(t *testing.T) {
 	middleware := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	router := createTestRouter(middleware.Validate(context.Background()))
+	router := createTestRouter(middleware.Validate())
 
 	// Mint a token that expired 1 hour ago.
 	expiredClaims := Claims{
@@ -99,7 +98,6 @@ func TestValidate_ExpiredJWT_Returns401(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)), // past
 		},
 		UserID:   "user-expired",
-		Role:     "student",
 		IsActive: true,
 	}
 	expiredToken := createValidToken(testSecret, expiredClaims)
@@ -146,7 +144,7 @@ func contains(s, substr string) bool {
 // test should be tightened to assert the header value as well.
 func TestValidate_ExpiredJWT_BodyIsJSON(t *testing.T) {
 	middleware := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	router := createTestRouter(middleware.Validate(context.Background()))
+	router := createTestRouter(middleware.Validate())
 
 	expiredClaims := Claims{
 		RegisteredClaims: jwt.RegisteredClaims{
@@ -155,7 +153,6 @@ func TestValidate_ExpiredJWT_BodyIsJSON(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)),
 		},
 		UserID:   "user-exp-2",
-		Role:     "student",
 		IsActive: true,
 	}
 	token := createValidToken(testSecret, expiredClaims)
@@ -183,7 +180,7 @@ func TestValidate_ExpiredJWT_BodyIsJSON(t *testing.T) {
 // visible in one place.
 func TestValidate_NoAuthorizationHeader_Returns401(t *testing.T) {
 	middleware := NewJWTMiddlewareWithConfig(testSecret, "", nil, DefaultL1CacheConfig())
-	router := createTestRouter(middleware.Validate(context.Background()))
+	router := createTestRouter(middleware.Validate())
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/test", nil)
 	rec := httptest.NewRecorder()

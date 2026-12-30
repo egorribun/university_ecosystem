@@ -130,6 +130,7 @@ async def test_confirmation_moves_the_address_and_ends_email_based_trust(
     new_email = f"moved-{uuid4().hex}@example.net"
     token = await _link(db_session, user_id, new_email=new_email)
     await _link(db_session, user_id)
+    test_user.pending_email = new_email
     service = _service(db_session)
     request = _request()
     before = datetime.now(UTC)
@@ -179,7 +180,7 @@ async def test_only_a_factor_independent_of_the_old_address_stays_required(
     user_id = test_user.id
     token = await _link(db_session, user_id)
 
-    await email_change.confirm_email_change_locked(
+    result = await email_change.confirm_email_change_locked(
         _service(db_session), test_user, token, _request()
     )
 
@@ -187,6 +188,7 @@ async def test_only_a_factor_independent_of_the_old_address_stays_required(
         select(User.mfa_required, User.mfa_default_method).where(User.id == user_id)
     )
     assert stored.tuples().one() == expected
+    assert len(result.totp_enrollments) == (1 if authenticator else 0)
 
 
 @pytest.mark.asyncio
@@ -275,7 +277,7 @@ async def test_a_missing_account_is_reported_by_its_identifier(db_session) -> No
     [
         ("ru", None, _INVALID_RU),
         ("en", None, _INVALID_EN),
-        ("ru", "en", _INVALID_EN),
+        ("ru", "en", _INVALID_RU),
     ],
 )
 @pytest.mark.parametrize(

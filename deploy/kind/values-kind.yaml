@@ -64,7 +64,6 @@ backend:
     mfaTotpActiveEncryptionKeyId: kind-totp-1
     # No clamd in the kind profile; staging and production require one.
     eventFileScannerEnabled: false
-    flagdPort: 8013
 
 frontend:
   replicaCount: 1

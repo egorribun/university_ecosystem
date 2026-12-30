@@ -16,7 +16,11 @@ from pydantic import ValidationError
 from starlette.requests import Request
 from starlette.responses import Response
 
-from tests.helpers.schedule_lessons import lesson_starting_in
+from tests.helpers.schedule_lessons import (
+    FIXED_MONDAY_UTC,
+    freeze_api_clock,
+    lesson_starting_in,
+)
 
 
 def _make_request(
@@ -318,7 +322,7 @@ async def test_api_027_push_test_request_resolves_locale_defaults_at_runtime(
     monkeypatch.setattr(push_router, "enforce_rate_limit", AsyncMock())
     monkeypatch.setattr(push_router, "deliver_and_process_push_results", _fake_deliver)
     uid = uuid.uuid4()
-    fake_user = SimpleNamespace(id=uid, preferred_locale="ru")
+    fake_user = SimpleNamespace(id=uid, preferred_locale="ru", is_active=True)
     fake_sub = SimpleNamespace(id=uuid.uuid4(), user_id=uid, session_id=None)
     db = MagicMock()
     db.get = AsyncMock(return_value=fake_user)
@@ -394,10 +398,12 @@ async def test_api_028_perf_015_check_schedule_avoids_n_plus_1_and_locks(
         schedule_occurrences_in_window,
     )
 
-    before = dt.datetime.now(dt.UTC)
+    before = FIXED_MONDAY_UTC
+    freeze_api_clock(monkeypatch, before)
     lessons = [
         lesson_starting_in(
             5 + i,
+            now=before,
             subject=f"Lesson {i}",
             room="101",
             teacher="Prof",

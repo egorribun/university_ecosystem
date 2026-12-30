@@ -61,7 +61,6 @@ redis:
     enabled: true
     passwordFileInitImage:
       repository: university-backend
-      tag: ""
       digest: REQUIRED_SHA256_DIGEST
       pullPolicy: Always
     image:

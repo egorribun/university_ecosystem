@@ -18,7 +18,6 @@ from app.services.chat.command_service import (
     AttachmentProcessorProtocol,
     ChatMessageDispatcher,
 )
-from app.services.chat.notification_service import ChatNotificationService
 
 
 class _Scalars[T]:
@@ -143,7 +142,6 @@ async def test_send_message_reloads_with_authorized_postgres_rls_context() -> No
     dispatcher = ChatMessageDispatcher(
         uow,
         cast(AttachmentProcessorProtocol, _NoAttachments()),
-        ChatNotificationService(cast(AsyncDatabaseSession, session)),
     )
 
     with (

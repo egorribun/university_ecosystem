@@ -19,7 +19,7 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -250,26 +250,6 @@ def test_generate_uuid7_monotonic() -> None:
     timestamps = [u.int >> 80 for u in uuids]
     # timestamps should be non-decreasing
     assert timestamps == sorted(timestamps)
-
-
-def test_extract_timestamp_from_uuid7() -> None:
-    from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
-
-    before = datetime.now(UTC) - timedelta(seconds=1)
-    u = generate_uuid7()
-    after = datetime.now(UTC) + timedelta(seconds=1)
-
-    ts = extract_timestamp_from_uuid_v7(u)
-    assert before <= ts <= after
-
-
-def test_extract_timestamp_from_uuid7_str() -> None:
-    from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
-
-    u = generate_uuid7()
-    ts = extract_timestamp_from_uuid_v7(str(u))
-    assert isinstance(ts, datetime)
-    assert ts.tzinfo is not None
 
 
 # ---------------------------------------------------------------------------

@@ -46,7 +46,7 @@ export type UserRole = "student" | "teacher" | "admin"
 
 export type AdminUser = {
   id: string
-  full_name: string
+  full_name: string | null
   email: string
   role: UserRole
   group_id: string | null
@@ -184,5 +184,6 @@ export const invalidateAllAdminUsers = async (queryClient: QueryClient) => {
   await Promise.all([
     queryClient.invalidateQueries({ queryKey: ["admin", "users"] }),
     queryClient.invalidateQueries({ queryKey: ["schedule", "teacher-accounts"] }),
+    queryClient.invalidateQueries({ queryKey: ["schedule", "unlinked-teachers"] }),
   ])
 }

@@ -151,6 +151,16 @@ describe("api/news closure", () => {
       throwOnError: true,
     })
 
+    const signal = new AbortController().signal
+    const file = new File(["image"], "image.png")
+    uploadNewsImage.mockResolvedValueOnce({ data: { url: "https://cdn.test/image.png" } })
+    await expect(uploadNewsImageItem(file, signal)).resolves.toBe("https://cdn.test/image.png")
+    expect(uploadNewsImage).toHaveBeenLastCalledWith({
+      body: { file },
+      signal,
+      throwOnError: true,
+    })
+
     uploadNewsImage.mockResolvedValueOnce({ data: { url: "   " } })
     await expect(uploadNewsImageItem(new File(["image"], "empty.png"))).rejects.toThrow()
   })

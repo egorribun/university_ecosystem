@@ -19,8 +19,8 @@ async def test_redis_strict_invalidation_reports_failure_and_retries_exact_keys(
     client = fakeredis.aioredis.FakeRedis(decode_responses=True)
     cache = cache_module.RedisCache("redis://localhost:6379/0", default_ttl=60)
     cache._client = client
-    await client.set("v1:chat:a:participants", "old")
-    await client.set("v1:user:a:presence_audience", "old")
+    await client.set("v1:example:a:items", "old")
+    await client.set("v1:example:a:members", "old")
     real_delete = client.delete
     attempts = 0
 
@@ -36,20 +36,16 @@ async def test_redis_strict_invalidation_reports_failure_and_retries_exact_keys(
     try:
         assert hasattr(cache, "invalidate_strict")
         with pytest.raises(cache_module.StrictCacheInvalidationError):
-            await cache.invalidate_strict(
-                "v1:chat:a:participants", "v1:user:a:presence_audience"
-            )
-        assert await client.get("v1:chat:a:participants") is None
-        assert await client.get("v1:user:a:presence_audience") == "old"
+            await cache.invalidate_strict("v1:example:a:items", "v1:example:a:members")
+        assert await client.get("v1:example:a:items") is None
+        assert await client.get("v1:example:a:members") == "old"
 
         monkeypatch.setattr(client, "delete", real_delete)
         assert (
-            await cache.invalidate_strict(
-                "v1:chat:a:participants", "v1:user:a:presence_audience"
-            )
+            await cache.invalidate_strict("v1:example:a:items", "v1:example:a:members")
             == "shared"
         )
-        assert await client.get("v1:user:a:presence_audience") is None
+        assert await client.get("v1:example:a:members") is None
     finally:
         await client.aclose()
 

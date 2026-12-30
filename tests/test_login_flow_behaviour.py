@@ -7,7 +7,6 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from fastapi import BackgroundTasks
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
@@ -162,7 +161,6 @@ class _StubSessionManager:
         user: User,
         request: Request,
         response: Response,
-        bg_tasks: BackgroundTasks,
         db_session: object,
         mfa_completed: bool = False,
         method: str = "password",
@@ -172,7 +170,6 @@ class _StubSessionManager:
                 "user": user,
                 "request": request,
                 "response": response,
-                "bg_tasks": bg_tasks,
                 "db_session": db_session,
                 "mfa_completed": mfa_completed,
                 "method": method,
@@ -194,12 +191,9 @@ async def test_perform_login_propagates_locales_defaults_and_persists_known_devi
 
     request = _make_request(accept_language="ru")
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     input_phrase = "sample-input-phrase"
-    result = await service.perform_login(
-        user.email, input_phrase, request, response, bg_tasks
-    )
+    result = await service.perform_login(user.email, input_phrase, request, response)
 
     assert result == expected
     assert validator.calls == [
@@ -224,7 +218,6 @@ async def test_perform_login_propagates_locales_defaults_and_persists_known_devi
             "user": user,
             "request": request,
             "response": response,
-            "bg_tasks": bg_tasks,
             "db_session": db_session,
             "mfa_completed": False,
             "method": "password",
@@ -244,7 +237,7 @@ async def test_perform_login_propagates_locales_defaults_and_persists_known_devi
 
 
 @pytest.mark.asyncio
-async def test_perform_login_prefers_user_locale_for_mfa_and_returns_challenge(
+async def test_perform_login_uses_request_locale_for_mfa_and_returns_challenge(
     db_session: AsyncSession,
 ) -> None:
     user = await _create_user(db_session, preferred_locale="ru")
@@ -260,7 +253,6 @@ async def test_perform_login_prefers_user_locale_for_mfa_and_returns_challenge(
 
     request = _make_request(accept_language="en")
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     input_phrase = "sample-input-phrase"
     result = await service.perform_login(
@@ -268,13 +260,12 @@ async def test_perform_login_prefers_user_locale_for_mfa_and_returns_challenge(
         input_phrase,
         request,
         response,
-        bg_tasks,
         trust_device=True,
     )
 
     assert result == pending
     assert validator.calls[0]["locale"] == "en"
-    assert mfa_coord.challenge_calls[0]["locale"] == "ru"
+    assert mfa_coord.challenge_calls[0]["locale"] == "en"
     assert mfa_coord.challenge_calls[0]["trust_device"] is True
     assert session_manager.calls == []
 
@@ -292,13 +283,11 @@ async def test_finalize_login_forwards_explicit_mfa_completion_and_method(
 
     request = _make_request(accept_language="en")
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     result = await service.finalize_login(
         user,
         request,
         response,
-        bg_tasks,
         mfa_completed=True,
         method="totp",
     )

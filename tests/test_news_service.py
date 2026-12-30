@@ -257,7 +257,7 @@ async def test_list_news_holds_twenty_items_unless_told_otherwise(
     ]
     mock_repo.list_news.side_effect = lambda **query: stored[: query["limit"]]
 
-    page = await news_service.list_news()
+    page = await news_service.list_news(locale="ru")
 
     assert [item.title for item in page.items] == [f"News {n}" for n in range(20)]
     assert page.has_more is True
@@ -332,6 +332,7 @@ class _RecordingNewsRepo:
         self.comment_dto: NewsCommentDTO | None = None
         self.get_interactions_calls: list[dict[str, object]] = []
         self.deleted_ids: list[uuid.UUID] = []
+        self.delete_result: bool = True
         self.deleted_comments: list[SimpleNamespace] = []
 
     async def list_news(
@@ -388,8 +389,9 @@ class _RecordingNewsRepo:
         del news_id, updates
         return self.update_result
 
-    async def delete(self, news_id: uuid.UUID) -> None:
+    async def delete(self, news_id: uuid.UUID) -> bool:
         self.deleted_ids.append(news_id)
+        return self.delete_result
 
     async def get_comment(self, comment_id: uuid.UUID) -> SimpleNamespace | None:
         del comment_id
@@ -425,11 +427,14 @@ class _RecordingUoW:
     def __init__(self, repo: _RecordingNewsRepo) -> None:
         self.news = repo
         self.commits = 0
+        self.depth = 0
 
     async def __aenter__(self) -> _RecordingUoW:
+        self.depth += 1
         return self
 
     async def __aexit__(self, *_exc: object) -> None:
+        self.depth -= 1
         return None
 
     async def commit(self) -> None:
@@ -461,7 +466,7 @@ async def test_list_news_defaults_forward_limit_locale_and_user() -> None:
         )
     ]
 
-    page = await service.list_news(current_user_id=user_id)
+    page = await service.list_news(current_user_id=user_id, locale="ru")
 
     assert repo.list_calls == [
         {
@@ -565,6 +570,38 @@ async def test_delete_news_deletes_exactly_that_news() -> None:
 
 
 @pytest.mark.asyncio
+async def test_delete_news_returns_false_without_commit_when_row_missing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    service, uow, repo = _make_service()
+    news_id = uuid.uuid4()
+    repo.get_result = _make_dto(news_id=news_id)
+    repo.delete_result = False
+    get_depths: list[int] = []
+    delete_depths: list[int] = []
+    orig_get = repo.get
+    orig_delete = repo.delete
+
+    async def tracked_get(item_id: uuid.UUID) -> NewsDTO | None:
+        get_depths.append(uow.depth)
+        return await orig_get(item_id)
+
+    async def tracked_delete(item_id: uuid.UUID) -> bool:
+        delete_depths.append(uow.depth)
+        return await orig_delete(item_id)
+
+    monkeypatch.setattr(repo, "get", tracked_get)
+    monkeypatch.setattr(repo, "delete", tracked_delete)
+
+    assert await service.delete_news(news_id) is False
+    assert repo.get_calls == [news_id]
+    assert repo.deleted_ids == [news_id]
+    assert get_depths == [1]
+    assert delete_depths == [1]
+    assert uow.commits == 0
+
+
+@pytest.mark.asyncio
 async def test_comment_errors_have_exact_messages_and_default_non_admin() -> None:
     service, uow, repo = _make_service()
     owner_id = uuid.uuid4()
@@ -627,18 +664,18 @@ async def test_list_news_offers_a_next_page_only_when_an_item_is_left_over() -> 
     service, _uow, repo = _make_service()
 
     repo.list_result = [_listing_at(3), _listing_at(2)]
-    full_page = await service.list_news(limit=2)
+    full_page = await service.list_news(limit=2, locale="ru")
 
     assert full_page.has_more is False
     assert full_page.next_cursor is None
 
     repo.list_result = [_listing_at(3), _listing_at(2), _listing_at(1)]
-    page = await service.list_news(limit=2)
+    page = await service.list_news(limit=2, locale="ru")
 
     assert page.has_more is True
     shown = repo.list_result[:2]
     assert [item.id for item in page.items] == [row.news.id for row in shown]
-    await service.list_news(limit=2, cursor=page.next_cursor)
+    await service.list_news(limit=2, cursor=page.next_cursor, locale="ru")
     assert repo.list_calls[-1]["cursor"] == (
         shown[-1].news.created_at,
         str(shown[-1].news.id),

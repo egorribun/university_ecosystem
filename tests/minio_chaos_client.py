@@ -16,6 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import timedelta
 from functools import partial
 from typing import TYPE_CHECKING
+from urllib.parse import urlparse
 
 from minio import Minio  # type: ignore[import-not-found]  # no stubs
 from minio.error import S3Error  # type: ignore[import-not-found]
@@ -222,8 +223,8 @@ def get_minio_client() -> MinIOClient:
         if _minio_client is None:
             from app.core.config import settings
 
-            access_key = getattr(settings, "minio_access_key", "minioadmin")
-            secret_key = getattr(settings, "minio_secret_key", "minioadmin")
+            access_key = settings.storage_s3_access_key_id or "minioadmin"
+            secret_key = settings.storage_s3_secret_access_key or "minioadmin"
 
             # Warn when default MinIO credentials are in use.  The
             # factory-default "minioadmin"/"minioadmin" credentials are publicly
@@ -237,11 +238,18 @@ def get_minio_client() -> MinIOClient:
                     "settings before staging or production"
                 )
 
+            raw_endpoint = settings.storage_s3_endpoint_url
+            endpoint = (
+                urlparse(
+                    raw_endpoint if "://" in raw_endpoint else f"http://{raw_endpoint}"
+                ).netloc
+                or "minio:9000"
+            )
             _minio_client = MinIOClient(
-                endpoint=getattr(settings, "minio_endpoint", "minio:9000"),
+                endpoint=endpoint,
                 access_key=access_key,
                 secret_key=secret_key,
-                default_bucket=getattr(settings, "minio_bucket", "uploads"),
+                default_bucket=settings.storage_s3_bucket or "uploads",
             )
         return _minio_client
 

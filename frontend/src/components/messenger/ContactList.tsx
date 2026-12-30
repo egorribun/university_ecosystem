@@ -324,6 +324,7 @@ export const ContactList = memo(function ContactList({
       className="flex-1 min-h-0 overflow-y-auto custom-scrollbar p-2 bg-surface"
     >
       <div
+        role="presentation"
         style={
           isVirtualized
             ? { height: `${virtualizer.getTotalSize()}px`, position: "relative" }

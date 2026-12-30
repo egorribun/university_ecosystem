@@ -10,7 +10,6 @@ import (
 	"log/slog"
 	"net"
 	"sort"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -19,11 +18,6 @@ import (
 	"github.com/nats-io/nats.go"
 	"golang.org/x/time/rate"
 )
-
-// ClientIdentity carries optional tenant context for a connected session.
-type ClientIdentity struct {
-	TenantID string
-}
 
 // Client represents a connected user session.
 type Client struct {
@@ -35,7 +29,6 @@ type Client struct {
 	SessionJTI string
 	// SessionExpiresAt is the immutable cutoff from the authenticated OTT.
 	SessionExpiresAt time.Time
-	Identity         *ClientIdentity
 	Conn             Session
 	Rooms            map[string]bool
 	Send             chan []byte
@@ -44,7 +37,7 @@ type Client struct {
 	// sessionGate serializes a revocation with an in-flight authorized action.
 	// It is never acquired while Hub.mu is held: disconnectSessionContext
 	// snapshots clients first, releases Hub.mu, and only then calls
-	// fenceClientsForDisconnect.
+	// disconnectClients.
 	sessionGate sync.RWMutex
 	// evictionScheduled ensures asynchronous eviction runs at most once per client.
 	evictionScheduled     atomic.Bool
@@ -143,6 +136,8 @@ const (
 // deterministically without making a test wait for the production 30-second
 // interval. Production keeps the 30-second heartbeat contract.
 var writePumpPingInterval = 30 * time.Second
+
+var errConnectionClosed = errors.New("connection is closed")
 
 var (
 	chMutexes                = make(map[chan []byte]*chEntry)
@@ -329,7 +324,7 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		return true
 	}
 	if c.rejectRateLimitedMessage() {
-		return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+		return !c.connectionCancelled(ctx)
 	}
 
 	var msg Message
@@ -347,6 +342,9 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 
 	msg.From = c.UserID
 	if err := c.authorizeAndHandleIncomingMessage(ctx, msg, data); err != nil {
+		if c.connectionCancelled(ctx) {
+			return false
+		}
 		if c.Hub != nil && c.Hub.Logger != nil {
 			c.Hub.Logger.WarnContext(ctx, "Rejected WebSocket action after session revocation check",
 				"client_id", c.ID,
@@ -358,12 +356,21 @@ func (c *Client) processNextMessage(ctx context.Context) bool {
 		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 		return false
 	}
-	return ctx.Err() == nil && (c.ctx == nil || c.ctx.Err() == nil)
+	return !c.connectionCancelled(ctx)
+}
+
+// connectionCancelled reports whether the pump or the client is shutting down.
+func (c *Client) connectionCancelled(ctx context.Context) bool {
+	return ctx.Err() != nil || (c.ctx != nil && c.ctx.Err() != nil)
 }
 
 func (c *Client) authorizeAndHandleIncomingMessage(ctx context.Context, msg Message, data []byte) error {
 	c.sessionGate.RLock()
 	defer c.sessionGate.RUnlock()
+
+	if (ctx != nil && ctx.Err() != nil) || (c.ctx != nil && c.ctx.Err() != nil) {
+		return errConnectionClosed
+	}
 
 	if err := c.authorizeSession(ctx, time.Now(), false); err != nil {
 		return err
@@ -506,7 +513,6 @@ type roomJoinDecision struct {
 	replayUnavailable bool
 	reconnectOnReject bool
 	replaySeq         uint64
-	replayCtx         context.Context
 	replayState       *roomReplayState
 	tokenErr          error
 }
@@ -530,7 +536,7 @@ func (c *Client) handleJoin(ctx context.Context, msg Message) {
 			c.cancelConnection()
 			return
 		}
-		c.rejectUnauthorizedRoomJoin(ctx, msg.Room)
+		c.rejectUnauthorizedRoomJoin(ctx)
 		return
 	}
 	c.finishAuthorizedRoomJoin(ctx, msg, decision)
@@ -645,7 +651,7 @@ func (c *Client) prepareAuthorizedRoomJoin(
 	if decision.tokenErr != nil {
 		return true
 	}
-	if !c.allowReplayJoin(msg.Room) {
+	if !c.allowReplayJoin() {
 		decision.replayLimited = true
 		decision.reconnectOnReject = c.cancelJoinedReplayForRetry(msg.Room)
 		if decision.reconnectOnReject {
@@ -653,7 +659,7 @@ func (c *Client) prepareAuthorizedRoomJoin(
 		}
 		return false
 	}
-	decision.replayCtx, decision.replayState = c.prepareRoomReplayLocked(ctx, msg.Room)
+	decision.replayState = c.prepareRoomReplayLocked(ctx, msg.Room)
 	return false
 }
 
@@ -669,8 +675,7 @@ func parseRoomJoinPayload(payload []byte, decision *roomJoinDecision) {
 	decision.legacyCursor = request.LastSeq > 0 || request.LastMsgID != ""
 }
 
-// Keep the join contract's room argument out of the diagnostic.
-func (c *Client) rejectUnauthorizedRoomJoin(ctx context.Context, _ string) {
+func (c *Client) rejectUnauthorizedRoomJoin(ctx context.Context) {
 	AuthFailuresTotal.WithLabelValues("room_join_denied").Inc() // wire existing metric
 	if c.Hub.Logger != nil {
 		c.Hub.Logger.WarnContext(ctx, "Unauthorized room join rejected")
@@ -703,7 +708,7 @@ func (c *Client) finishAuthorizedRoomJoin(
 			return
 		}
 		if decision.replayState != nil {
-			c.runRoomReplay(ctx, msg.Room, decision.replaySeq, "", decision.replayState)
+			c.runRoomReplay(ctx, msg.Room, decision.replaySeq, decision.replayState)
 		}
 		return
 	}
@@ -719,6 +724,7 @@ func (c *Client) cancelJoinedReplayForRetry(room string) bool {
 	if !c.isInRoom(room) {
 		return false
 	}
+	c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay retry required")
 	c.cancelConnection()
 	return true
 }
@@ -758,17 +764,12 @@ func (c *Client) roomJoinAdmissionCurrent(admission roomJoinAdmission) bool {
 	return !admission.tracked || c.Hub.natsReconnects() == admission.reconnects
 }
 
-// authorizeRoomJoin runs backend authorization outside the keyed mutex. A
-// revocation epoch check prevents a stale backend response from committing a
-// membership after an invalidation; invalidated joins retry only after the
-// current revocation barrier has completed. commitMembership is invoked only
-// after the authorization result is current and may decline membership for a
-// replay that will join after catch-up.
-func (c *Client) authorizeRoomJoin(ctx context.Context, room string, commitMembership func() bool) bool {
-	authorized, _ := c.authorizeRoomJoinWithStatus(ctx, room, commitMembership)
-	return authorized
-}
-
+// authorizeRoomJoinWithStatus runs backend authorization outside the keyed
+// mutex. A revocation epoch check prevents a stale backend response from
+// committing a membership after an invalidation; invalidated joins retry only
+// after the current revocation barrier has completed. commitMembership is
+// invoked only after the authorization result is current and may decline
+// membership for a replay that will join after catch-up.
 func (c *Client) authorizeRoomJoinWithStatus(
 	ctx context.Context,
 	room string,
@@ -900,12 +901,13 @@ func (c *Client) sendReplayJoinError(room, code, detail string) {
 		// the transport so its existing reconnect path retains the signed cursor.
 		// ReadPump owns the subsequent unregister; waiting on the Hub here could
 		// deadlock while the caller holds the session action gate.
+		c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay unavailable")
 		c.cancelConnection()
 		c.closeTransport("Failed to close session after replay rejection")
 	}
 }
 
-func (c *Client) allowReplayJoin(_ string) bool {
+func (c *Client) allowReplayJoin() bool {
 	c.replayMu.Lock()
 	if c.replayJoinLimiter == nil {
 		c.replayJoinLimiter = newReplayJoinLimiterFunc()
@@ -919,17 +921,10 @@ func (c *Client) allowReplayJoin(_ string) bool {
 	return false
 }
 
-// prepareRoomReplay installs the replay barrier and membership without starting
-// network work. Join authorization calls it while the keyed epoch is current,
-// then launches runRoomReplay only after releasing the membership mutex.
-func (c *Client) prepareRoomReplay(ctx context.Context, room string) (context.Context, *roomReplayState) {
-	c.Hub.mu.Lock()
-	defer c.Hub.mu.Unlock()
-	return c.prepareRoomReplayLocked(ctx, room)
-}
-
 // prepareRoomReplayLocked installs replay and membership while Hub.mu is held.
-func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) (context.Context, *roomReplayState) {
+// Join authorization calls it while the keyed epoch is current, then launches
+// runRoomReplay only after releasing the membership mutex.
+func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) *roomReplayState {
 	replayCtx, cancelReplay := context.WithCancel(ctx)
 	state := &roomReplayState{
 		ctx:      replayCtx,
@@ -949,14 +944,13 @@ func (c *Client) prepareRoomReplayLocked(ctx context.Context, room string) (cont
 	// Membership is established only after the replay barrier exists. Live
 	// messages are then buffered by enqueueRoomBroadcast until replay drains.
 	c.joinRoomLocked(room)
-	return replayCtx, state
+	return state
 }
 
 func (c *Client) runRoomReplay(
 	ctx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 	state *roomReplayState,
 ) {
 	if ctx.Err() != nil || state.ctx.Err() != nil {
@@ -975,7 +969,6 @@ func (c *Client) runRoomReplay(
 			replayCtx,
 			room,
 			lastSeq,
-			lastMsgID,
 		)
 		if !completed {
 			wasActive := replayCtx.Err() == nil
@@ -1006,9 +999,8 @@ func (c *Client) replayOfflineMessagesContext(
 	replayCtx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 ) (uint64, bool) {
-	sub, subscribed := c.subscribeOfflineReplay(replayCtx, room, lastSeq, lastMsgID)
+	sub, subscribed := c.subscribeOfflineReplay(replayCtx, room, lastSeq)
 	if !subscribed {
 		return lastSeq, false
 	}
@@ -1021,7 +1013,6 @@ func (c *Client) replayOfflineMessagesContext(
 		return lastSeq, false
 	}
 
-	foundLastMsgID := (lastMsgID == "" || lastSeq > 0)
 	maxSequence := lastSeq
 	for {
 		select {
@@ -1051,8 +1042,6 @@ func (c *Client) replayOfflineMessagesContext(
 			replayCtx,
 			room,
 			msgs,
-			lastMsgID,
-			&foundLastMsgID,
 			&maxSequence,
 		) {
 			return maxSequence, false
@@ -1064,7 +1053,6 @@ func (c *Client) subscribeOfflineReplay(
 	ctx context.Context,
 	room string,
 	lastSeq uint64,
-	lastMsgID string,
 ) (*nats.Subscription, bool) {
 	if ctx.Err() != nil {
 		return nil, false
@@ -1075,7 +1063,7 @@ func (c *Client) subscribeOfflineReplay(
 	sub, err := c.Hub.js.PullSubscribe(
 		"chat."+room,
 		"",
-		offlineReplaySubscriptionOptions(c.Hub.streamChat, lastSeq, lastMsgID)...,
+		offlineReplaySubscriptionOptions(c.Hub.streamChat, lastSeq)...,
 	)
 	if err != nil {
 		c.Hub.Logger.DebugContext(ctx, "Failed to create pull subscription for offline replay",
@@ -1085,7 +1073,7 @@ func (c *Client) subscribeOfflineReplay(
 	return sub, true
 }
 
-func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64, lastMsgID string) []nats.SubOpt {
+func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64) []nats.SubOpt {
 	if streamName == "" {
 		streamName = "CHAT_EVENTS"
 	}
@@ -1093,14 +1081,7 @@ func offlineReplaySubscriptionOptions(streamName string, lastSeq uint64, lastMsg
 	if lastSeq > 0 {
 		return append(opts, nats.StartSequence(lastSeq+1))
 	}
-	if lastMsgID == "" {
-		return opts
-	}
-	parsedSeq, err := strconv.ParseUint(lastMsgID, 10, 64)
-	if err == nil && parsedSeq > 0 {
-		return append(opts, nats.StartSequence(parsedSeq+1))
-	}
-	return append(opts, nats.DeliverAll())
+	return opts
 }
 
 func isExpectedOfflineReplayFetchError(err error) bool {
@@ -1116,15 +1097,13 @@ func (c *Client) deliverOfflineMessageBatch(
 	replayCtx context.Context,
 	room string,
 	msgs []*nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
 	maxSequence *uint64,
 ) bool {
 	for _, m := range msgs {
 		if replayCtx.Err() != nil {
 			return false
 		}
-		if !c.deliverOfflineMessage(replayCtx, room, m, lastMsgID, foundLastMsgID, maxSequence) {
+		if !c.deliverOfflineMessage(replayCtx, room, m, maxSequence) {
 			return false
 		}
 	}
@@ -1135,13 +1114,8 @@ func (c *Client) deliverOfflineMessage(
 	ctx context.Context,
 	room string,
 	msg *nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
 	maxSequence *uint64,
 ) bool {
-	if c.skipOfflineMessageBeforeCursor(ctx, msg, lastMsgID, foundLastMsgID) {
-		return true
-	}
 	raw, decodeErr := decodeOfflineReplayMessage(msg)
 	sequence, stream, metadataErr := offlineReplayMetadata(msg)
 	if decodeErr != nil || raw == nil || sequence == 0 {
@@ -1167,24 +1141,6 @@ func (c *Client) deliverOfflineMessage(
 		)
 	}
 	return c.deliverValidOfflineMessage(ctx, room, msg, raw, stream, sequence, maxSequence)
-}
-
-func (c *Client) skipOfflineMessageBeforeCursor(
-	ctx context.Context,
-	msg *nats.Msg,
-	lastMsgID string,
-	foundLastMsgID *bool,
-) bool {
-	if *foundLastMsgID {
-		return false
-	}
-	if natsMessageID(msg) == lastMsgID {
-		*foundLastMsgID = true
-	}
-	if err := ackOfflineMessageFunc(msg); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-		c.Hub.Logger.DebugContext(ctx, "Failed to ack skipped NATS replay message", "err", err)
-	}
-	return true
 }
 
 func natsMessageID(msg *nats.Msg) string {
@@ -1478,9 +1434,6 @@ func (c *Client) enqueueRoomBroadcast(msg *Message, data []byte) roomEnqueueResu
 	if c.ctx != nil && c.ctx.Err() != nil {
 		return roomEnqueueReplayFatal
 	}
-	if msg == nil || msg.Room == "" {
-		return enqueueDirectBroadcast(c.Send, data)
-	}
 	personalized, err := c.personalizeRoomBroadcast(msg, data)
 	if err != nil {
 		return roomEnqueueReplayFatal
@@ -1662,6 +1615,7 @@ func (c *Client) cancelAllRoomReplays() {
 }
 
 func (c *Client) failReplayConnection() {
+	c.reserveControlFrameClose(websocket.CloseTryAgainLater, "room replay interrupted")
 	c.cancelConnection()
 	c.closeTransport("Failed to close replay session")
 	if c.Hub == nil {
@@ -1732,6 +1686,7 @@ func (c *Client) rejectRateLimitedMessage() bool {
 	IncomingDropsTotal.Inc()
 	if !safeSend(c.Send, []byte(`{"type":"rate_limit_exceeded"}`)) {
 		// A dropped command cannot be retried if its rejection is also lost.
+		c.reserveControlFrameClose(websocket.CloseTryAgainLater, "rate limit exceeded")
 		c.cancelConnection()
 		c.closeTransport("Failed to close session after rate-limit rejection")
 	}
@@ -1781,13 +1736,7 @@ func (c *Client) WritePump() {
 			c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
 			return
 		case <-sessionTicker.C:
-			// Idle and pong-only clients must not depend on receiving a Pub/Sub
-			// notice. This also bounds lifetime when no private frames are queued.
-			c.sessionGate.RLock()
-			err := c.authorizeSession(c.ctx, time.Now(), true)
-			c.sessionGate.RUnlock()
-			if err != nil {
-				c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
+			if !c.recheckIdleSession() {
 				return
 			}
 		case <-ticker.C:
@@ -1796,6 +1745,26 @@ func (c *Client) WritePump() {
 			}
 		}
 	}
+}
+
+// recheckIdleSession verifies that an idle client's session remains active.
+func (c *Client) recheckIdleSession() bool {
+	if c.ctx != nil && c.ctx.Err() != nil {
+		return false
+	}
+	// Idle and pong-only clients must not depend on receiving a Pub/Sub
+	// notice. This also bounds lifetime when no private frames are queued.
+	c.sessionGate.RLock()
+	err := c.authorizeSession(c.ctx, time.Now(), true)
+	c.sessionGate.RUnlock()
+	if err != nil {
+		if c.ctx != nil && c.ctx.Err() != nil {
+			return false
+		}
+		c.RevokeSession(websocket.ClosePolicyViolation, "Session revoked")
+		return false
+	}
+	return true
 }
 
 // writePing sends a keepalive ping under writeMu; false means the write failed.
@@ -1816,9 +1785,9 @@ func (c *Client) writePing() bool {
 	return true
 }
 
-// writeQueuedMessage is the shared delivery boundary for live broadcasts,
-// replay, and user notifications. It waits for room admission only after
-// the write and session locks have been released.
+// writeQueuedMessage is the shared delivery boundary for live broadcasts and
+// replay. It waits for room admission only after the write and session locks
+// have been released.
 func (c *Client) writeQueuedMessage(msg []byte, ok bool) error {
 	var room string
 	var roomScoped bool
@@ -1835,7 +1804,7 @@ func (c *Client) writeQueuedMessage(msg []byte, ok bool) error {
 			return nil
 		}
 		if !c.waitForQueuedMessagePermit(wait) {
-			return errSessionInactive
+			return errConnectionClosed
 		}
 	}
 }
@@ -1861,7 +1830,13 @@ func (c *Client) tryWriteQueuedMessage(
 	}()
 
 	if ok {
+		if c.ctx != nil && c.ctx.Err() != nil {
+			return nil, errConnectionClosed
+		}
 		if err := c.authorizeSession(c.ctx, time.Now(), true); err != nil {
+			if c.ctx != nil && c.ctx.Err() != nil {
+				return nil, errConnectionClosed
+			}
 			return nil, errSessionInactive
 		}
 	}
@@ -1882,7 +1857,7 @@ func (c *Client) tryWriteQueuedMessage(
 	// Replay rejection cancels the session under this room admission lock.
 	// Authorization before waiting for the permit cannot observe that change.
 	if c.ctx != nil && c.ctx.Err() != nil {
-		return nil, errSessionInactive
+		return nil, errConnectionClosed
 	}
 	return nil, c.writeQueuedFrame(msg, ok, room, roomScoped)
 }
@@ -2029,6 +2004,10 @@ func (c *Client) reserveControlFrameClose(closeCode int, reason string) {
 }
 
 func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
+	c.closeTransportWithControlFrameLog(closeCode, reason, "Failed to close session connection")
+}
+
+func (c *Client) closeTransportWithControlFrameLog(closeCode int, reason, logMessage string) {
 	c.transportCloseStateMu.Lock()
 	if !c.controlCloseRequested {
 		c.controlCloseRequested = true
@@ -2054,7 +2033,7 @@ func (c *Client) closeTransportWithControlFrame(closeCode int, reason string) {
 				"error_type", fmt.Sprintf("%T", err))
 		}
 		if err := c.Conn.Close(); err != nil && c.Hub != nil && c.Hub.Logger != nil {
-			c.Hub.Logger.ErrorContext(c.ctx, "Failed to close session connection", "error_type", fmt.Sprintf("%T", err))
+			c.Hub.Logger.ErrorContext(c.ctx, logMessage, "error_type", fmt.Sprintf("%T", err))
 		}
 	})
 }
@@ -2065,7 +2044,7 @@ func (c *Client) closeTransport(logMessage string) {
 		closeCode := c.controlCloseCode
 		reason := c.controlCloseReason
 		c.transportCloseStateMu.Unlock()
-		c.closeTransportWithControlFrame(closeCode, reason)
+		c.closeTransportWithControlFrameLog(closeCode, reason, logMessage)
 		return
 	}
 	c.transportCloseStarted = true

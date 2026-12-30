@@ -139,7 +139,7 @@ def _change(current: str = _CURRENT, new: str = _REPLACEMENT) -> Any:
         (True, "errors.users.password_same"),
     ],
 )
-async def test_password_change_is_refused_in_the_account_language(
+async def test_password_change_is_refused_in_the_request_language(
     db_session, breach_lookup, knows_current, key
 ) -> None:
     user = await _account(db_session)
@@ -149,7 +149,7 @@ async def test_password_change_is_refused_in_the_account_language(
     original = user.hashed_password
 
     with pytest.raises(HTTPException) as raised:
-        await service.change_password(user, _change(given, given), _request("en"))
+        await service.change_password(user, _change(given, given), _request("ru"))
 
     assert raised.value.status_code == 400
     _refused(raised, key, "ru")
@@ -291,7 +291,7 @@ async def test_email_change_request_refusals(
 
     with pytest.raises(HTTPException) as raised:
         await service.initiate_email_change(
-            user, _email_change(email, password), _request("en")
+            user, _email_change(email, password), _request("ru")
         )
 
     assert raised.value.status_code == 400
@@ -367,7 +367,7 @@ async def test_email_change_request_mails_a_one_time_link_to_the_new_address(
         pending_email=None,
     )
     service = _service(db_session)
-    request = _request("en")
+    request = _request("ru")
     lifetime = timedelta(minutes=auth_module.RESET_TOKEN_EXPIRY_MINUTES)
     before = datetime.now(UTC)
 
@@ -542,7 +542,7 @@ async def test_email_change_confirmation_refuses_an_unusable_token(
     address = user.email
 
     with pytest.raises(HTTPException) as raised:
-        await confirm_email_change_locked(service, user, token, _request("en"))
+        await confirm_email_change_locked(service, user, token, _request("ru"))
 
     assert raised.value.status_code == 400
     _refused(raised, "errors.users.email_confirmation_invalid", "ru")
@@ -581,7 +581,7 @@ async def test_email_change_to_an_address_taken_meanwhile_burns_every_link(
     principal.preferred_locale = "ru"
 
     with pytest.raises(HTTPException) as raised:
-        await confirm_email_change_locked(service, principal, token, _request("en"))
+        await confirm_email_change_locked(service, principal, token, _request("ru"))
 
     assert raised.value.status_code == 400
     _refused(raised, "errors.users.email_confirmation_conflict", "ru")
@@ -800,7 +800,7 @@ async def test_reset_link_quotes_every_reserved_character(
     assert link.endswith("#token=a%2Fb%20c")
 
 
-async def test_reset_mail_prefers_the_language_of_the_account(
+async def test_reset_mail_uses_the_language_of_the_request(
     db_session, clock, naps
 ) -> None:
     user = await _account(db_session, email="owner@example.com")
@@ -811,7 +811,7 @@ async def test_reset_mail_prefers_the_language_of_the_account(
     service.user_repo.get_by_email = AsyncMock(return_value=account)
     background = BackgroundTasks()
 
-    await service.initiate_password_reset(user.email, _request("en"), background)
+    await service.initiate_password_reset(user.email, _request("ru"), background)
 
     assert background.tasks[0].args[3] == "ru"
 

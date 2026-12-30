@@ -258,7 +258,6 @@ def test_governance_quality_configuration_matches_contract() -> None:
     assert "@security-team" not in codeowners
     assert "@devops-team" not in codeowners
     for protected_path in (
-        "scripts/quality/check_go_benchmark_budget.py",
         "scripts/quality/compare_paired_benchmarks.py",
         "scripts/quality/capture_isolated_benchmarks.py",
         "containers/quality/Dockerfile.performance-rust",
@@ -447,7 +446,6 @@ def test_mutmut_uses_the_unit_population_instead_of_a_single_probe_file() -> Non
         "docs",
         "containers/quality",
         "k8s/kyverno",
-        "k8s/flagd",
         "frontend/scripts",
         "frontend/knip.json",
         "frontend/package.json",

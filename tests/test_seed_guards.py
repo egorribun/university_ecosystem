@@ -121,7 +121,7 @@ async def test_seeded_logs_verify_with_active_rotation_key(
 
     assert len(db.logs) == len(seed_admin_data.AUDIT_ACTIONS)
     verifier = audit_service.SecureAuditService(signing_key=active_key.encode())
-    assert all(verifier.verify_integrity(log) for log in db.logs.values())
+    assert all(verifier.signature_status(log).is_valid for log in db.logs.values())
 
 
 async def test_seed_uses_the_resolved_file_key_before_plain_environment(
@@ -145,7 +145,7 @@ async def test_seed_uses_the_resolved_file_key_before_plain_environment(
 
     assert len(db.logs) == len(seed_admin_data.AUDIT_ACTIONS)
     verifier = audit_service.SecureAuditService(signing_key=mounted_key.encode())
-    assert all(verifier.verify_integrity(log) for log in db.logs.values())
+    assert all(verifier.signature_status(log).is_valid for log in db.logs.values())
 
 
 @pytest.mark.parametrize("source", ["environment_file", "mounted_secret"])
@@ -193,7 +193,9 @@ with contextlib.redirect_stdout(io.StringIO()):
         "configured": "audit_log_secret" in seed_admin_data.settings.model_fields_set,
         "count": len(store.logs),
         "expected": len(seed_admin_data.AUDIT_ACTIONS),
-        "valid": all(verifier.verify_integrity(log) for log in store.logs.values()),
+        "valid": all(
+            verifier.signature_status(log).is_valid for log in store.logs.values()
+        ),
     }
 print(json.dumps(result))
 """

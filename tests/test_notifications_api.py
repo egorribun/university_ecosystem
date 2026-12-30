@@ -56,17 +56,14 @@ async def test_clear_notifications_removes_only_current_user(
             user_id=user.id,
             title="Первое уведомление",
             body="Тест 1",
-            _allow_system_managed_assignment=True,
         ),
         Notification(
             user_id=user.id,
             title="Второе уведомление",
-            _allow_system_managed_assignment=True,
         ),
         Notification(
             user_id=other.id,
             title="Чужое уведомление",
-            _allow_system_managed_assignment=True,
         ),
     ]
     db_session.add_all(notices)
@@ -119,7 +116,6 @@ async def test_list_notifications_handles_invalid_data(
         title="Странное уведомление",
         body="Странное тело",
         read=True,
-        _allow_system_managed_assignment=True,
     )
     db_session.add(notification)
     await db_session.commit()
@@ -188,14 +184,12 @@ async def test_list_notifications_sets_language_and_cache_headers(
             title="First",
             body="Test",
             created_at=now - timedelta(minutes=5),
-            _allow_system_managed_assignment=True,
         ),
         Notification(
             user_id=user.id,
             title="Second",
             body="Test",
             created_at=now,
-            _allow_system_managed_assignment=True,
         ),
     ]
     db_session.add_all(notifications)
@@ -294,7 +288,6 @@ def test_serialize_notification_accepts_orm_instance():
         type="system",
         url="/test",
         read=True,
-        _allow_system_managed_assignment=True,
     )
 
     serialized = _serialize_notification(notification, locale="ru")
@@ -355,12 +348,20 @@ async def test_check_schedule_creates_notifications(
 
     from unittest.mock import patch
 
-    from tests.helpers.schedule_lessons import reference_week_fields
+    from tests.helpers.schedule_lessons import (
+        FIXED_MONDAY_UTC,
+        freeze_api_clock,
+        reference_week_fields,
+    )
 
     # The schedule editor stores a reference-week wall time in the campus zone,
     # never a dated start; the reminder must still match the next occurrence.
-    with patch.object(settings, "campus_timezone", "Europe/Moscow"):
-        fields = reference_week_fields(datetime.now(UTC) + timedelta(minutes=10))
+    with (
+        pytest.MonkeyPatch.context() as monkeypatch,
+        patch.object(settings, "campus_timezone", "Europe/Moscow"),
+    ):
+        freeze_api_clock(monkeypatch, FIXED_MONDAY_UTC)
+        fields = reference_week_fields(FIXED_MONDAY_UTC + timedelta(minutes=10))
         assert fields["start_time"].year == 1970
         db_session.add(
             Schedule(

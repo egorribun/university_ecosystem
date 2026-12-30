@@ -334,7 +334,7 @@ describe("NotificationsBell", () => {
     }
   })
 
-  it("keeps the notification id retry target when its item is no longer in the list", async () => {
+  it("keeps the failed mark-read retry target without exposing the raw notification id when its item is no longer in the list", async () => {
     const state = baseState()
     state.mutationFailures = [
       {
@@ -354,15 +354,17 @@ describe("NotificationsBell", () => {
     render(<NotificationsBell />)
     await user.click(screen.getByRole("button", { name: "Open notifications" }))
     const alert = screen.getByRole("alert")
-    expect(alert).toHaveTextContent("Something went wrong: Mark as read: missing-notification")
+    expect(alert).toHaveTextContent("Something went wrong: Mark as read")
+    expect(alert).not.toHaveTextContent("missing-notification")
 
     await user.click(
       screen.getByRole("button", {
-        name: "Try again: Mark as read: missing-notification",
+        name: "Try again: Mark as read",
       })
     )
     expect(state.retryMutationFailure).toHaveBeenCalledWith(state.mutationFailures[0])
-    expect(screen.getByRole("alert")).toHaveTextContent("missing-notification")
+    expect(screen.getByRole("alert")).toHaveTextContent("Something went wrong: Mark as read")
+    expect(screen.getByRole("alert")).not.toHaveTextContent("missing-notification")
   })
 
   it("does not render an unread badge when the count is zero", async () => {

@@ -101,8 +101,6 @@ spec:
               value: {{ printf "/run/secrets/%s/%s" $connectionsSecretName (required "connections.redisRevocationURLKey must be set" .Values.connections.redisRevocationURLKey) | quote }}
             - name: BACKEND_INTERNAL_URL
               value: {{ printf "%s://%s:%v" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
-            - name: JWKS_URL
-              value: {{ printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port | quote }}
             {{- if .Values.internalHttpMTLS.enabled }}
             # ws-hub authenticates to the backend with its SVID; SPIFFE_ENABLED here
             # only switches the backend auth client (ws-hub has no file-processor gRPC).
@@ -118,8 +116,6 @@ spec:
               value: {{ .Values.internalHttpMTLS.backendSpiffeID | quote }}
             {{- end }}
             - name: ALLOWED_ORIGINS
-              value: {{ join "," .Values.wsHub.config.allowedOrigins | quote }}
-            - name: WS_ALLOWED_ORIGINS
               value: {{ join "," .Values.wsHub.config.allowedOrigins | quote }}
             - name: TRUSTED_PROXIES
               value: {{ join "," .Values.wsHub.config.trustedProxies | quote }}

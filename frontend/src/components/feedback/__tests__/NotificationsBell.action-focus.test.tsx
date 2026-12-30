@@ -1,4 +1,5 @@
-import { act, render, screen, within } from "@testing-library/react"
+import type { ReactNode } from "react"
+import { act, render, screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -320,5 +321,237 @@ describe("NotificationsBell action focus and error alert", () => {
 
     expect(screen.queryByRole("dialog", { name: "Notifications" })).not.toBeInTheDocument()
     expect(trigger).toHaveFocus()
+  })
+
+  it("moves focus to the panel when retrying a failed mark-all removes the retry button", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const retryMutationFailure = vi.fn().mockImplementation(async () => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          mutationFailures: [],
+          retryMutationFailure,
+        })
+      )
+      rerenderView(<NotificationsBell />)
+    })
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        mutationFailures: [
+          {
+            ownerId: "user-1",
+            ownerRevision: 1,
+            failureKey: JSON.stringify(["user-1", 1, "mark-all", null]),
+            attemptId: 1,
+            mutationSequence: 1,
+            operation: "mark-all",
+          },
+        ],
+        retryMutationFailure,
+      })
+    )
+
+    const { rerender } = render(<NotificationsBell />)
+    rerenderView = rerender
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+    const retryButton = screen.getByRole("button", { name: "Try again: Mark all as read" })
+    act(() => {
+      retryButton.focus()
+    })
+    expect(retryButton).toHaveFocus()
+
+    await user.keyboard("{Enter}")
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(retryMutationFailure).toHaveBeenCalledTimes(1)
+    expect(
+      screen.queryByRole("button", { name: "Try again: Mark all as read" })
+    ).not.toBeInTheDocument()
+    expect(panel.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(panel)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it("moves focus to the panel when retrying a first-load error starts refetching", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const refetch = vi.fn().mockImplementation(() => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          isError: true,
+          isRefetching: true,
+          refetch,
+        })
+      )
+      rerenderView(<NotificationsBell />)
+    })
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        isError: true,
+        isRefetching: false,
+        refetch,
+      })
+    )
+
+    const { rerender } = render(<NotificationsBell />)
+    rerenderView = rerender
+    await user.click(screen.getByRole("button", { name: "Open notifications" }))
+
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+    const retryButton = screen.getByRole("button", { name: "Try again" })
+    act(() => {
+      retryButton.focus()
+    })
+    expect(retryButton).toHaveFocus()
+
+    await user.keyboard("{Enter}")
+    await act(async () => {
+      await Promise.resolve()
+    })
+
+    expect(refetch).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("button", { name: "Try again" })).not.toBeInTheDocument()
+    expect(panel.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).toBe(panel)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it("moves focus to the panel when confirming clear disables the button and clearAll rejects", async () => {
+    const user = userEvent.setup()
+    let rejectClear!: (reason?: unknown) => void
+    const clearPromise = new Promise<void>((_resolve, reject) => {
+      rejectClear = reject
+    })
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const notification = {
+      id: "unread-1",
+      title: "Unread notice",
+      body: "Pending update",
+      created_at: "2026-05-01T12:00:00Z",
+      read: false,
+    }
+    const renderBell = () => (
+      <>
+        <main id="main-content" tabIndex={-1} />
+        <NotificationsBell />
+      </>
+    )
+    const clearAll = vi.fn().mockImplementation(() => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          data: [notification],
+          unreadCount: 1,
+          clearAll,
+          isClearing: true,
+        })
+      )
+      rerenderView(renderBell())
+      return clearPromise
+    })
+
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [notification],
+        unreadCount: 1,
+        clearAll,
+      })
+    )
+
+    const { rerender } = render(renderBell())
+    rerenderView = rerender
+    const mainContent = screen.getByRole("main")
+
+    await user.click(screen.getByRole("button", { name: "Open notifications: 1 unread" }))
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+
+    await user.click(screen.getByRole("button", { name: "Clear" }))
+
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "Delete all notifications?",
+    })
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete" }))
+
+    expect(clearAll).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    await act(async () => {
+      rejectClear(new Error("Clear failed"))
+      await clearPromise.catch(() => undefined)
+      await Promise.resolve()
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          data: [notification],
+          unreadCount: 1,
+          clearAll,
+          isClearing: false,
+        })
+      )
+      rerenderView(renderBell())
+    })
+
+    expect(screen.getByRole("dialog", { name: "Notifications" })).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(panel))
+    expect(panel.contains(document.activeElement)).toBe(true)
+    expect(document.activeElement).not.toBe(mainContent)
+    expect(document.activeElement).not.toBe(document.body)
+  })
+
+  it("returns focus to the bell trigger instead of the closing panel when Clear All resolves quickly", async () => {
+    const user = userEvent.setup()
+    let rerenderView: (ui: ReactNode) => void = () => {}
+    const notification = {
+      id: "quick-clear-1",
+      title: "Notice",
+      body: "Body",
+      created_at: "2026-05-01T12:00:00Z",
+      read: false,
+    }
+    const renderBell = () => (
+      <>
+        <main id="main-content" tabIndex={-1} />
+        <NotificationsBell />
+      </>
+    )
+    const clearAll = vi.fn().mockImplementation(() => {
+      useNotificationsMock.mockReturnValue(
+        createNotificationsState({
+          data: [notification],
+          unreadCount: 1,
+          clearAll,
+          isClearing: true,
+        })
+      )
+      rerenderView(renderBell())
+      return Promise.resolve(undefined)
+    })
+    useNotificationsMock.mockReturnValue(
+      createNotificationsState({
+        data: [notification],
+        unreadCount: 1,
+        clearAll,
+      })
+    )
+
+    const { rerender } = render(renderBell())
+    rerenderView = rerender
+    const bellTrigger = screen.getByRole("button", { name: "Open notifications: 1 unread" })
+    await user.click(bellTrigger)
+    const panel = screen.getByRole("dialog", { name: "Notifications" })
+
+    await user.click(screen.getByRole("button", { name: "Clear" }))
+    const confirmDialog = await screen.findByRole("alertdialog", {
+      name: "Delete all notifications?",
+    })
+    await user.click(within(confirmDialog).getByRole("button", { name: "Delete" }))
+
+    expect(clearAll).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(document.activeElement).toBe(bellTrigger))
+    expect(document.activeElement).not.toBe(panel)
   })
 })

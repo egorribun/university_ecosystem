@@ -1,4 +1,5 @@
 {{- if .Values.outboxWorker.enabled }}
+{{- $outboxMetricsPort := (.Values.outboxWorker.metrics | default dict).port -}}
 {{- $connectionSecret := required "connections.existingSecret must be set" .Values.connections.existingSecret -}}
 {{- $rateLimitURIKey := required "connections.rateLimitStorageURIKey must be set" .Values.connections.rateLimitStorageURIKey -}}
 {{- $applicationSecret := include "university-ecosystem.applicationSecretName" . -}}
@@ -50,6 +51,11 @@ spec:
         {{ printf "%s-nats-client" .Release.Name }}: "true"
       annotations:
         university-ecosystem.io/source-sha: {{ .Values.global.imageTag | quote }}
+        {{- if not (kindIs "invalid" $outboxMetricsPort) }}
+        prometheus.io/scrape: "true"
+        prometheus.io/port: {{ int $outboxMetricsPort | quote }}
+        prometheus.io/path: "/metrics"
+        {{- end }}
     spec:
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
@@ -83,9 +89,18 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          {{- if not (kindIs "invalid" $outboxMetricsPort) }}
+          ports:
+            - name: metrics
+              containerPort: {{ int $outboxMetricsPort }}
+              protocol: TCP
+          {{- end }}
           env:
             {{- $deliveryNames := include "university-ecosystem.deliveryEnvNames" . | fromJsonArray }}
             {{- range $key, $value := .Values.outboxWorker.env }}
+            {{- if has (upper $key) (list "OUTBOX_WORKER_METRICS_HOST" "OUTBOX_WORKER_METRICS_PORT") }}
+              {{- fail (printf "outboxWorker.env must not override reserved variable %s" (upper $key)) }}
+            {{- end }}
             {{- if and (not (has (upper $key) $deliveryNames)) (not (has (upper $key) (list "DATABASE_URL" "CACHE_REDIS_URL" "REVOCATION_REDIS_URL" "NATS_URL" "NATS_AUTH_TOKEN" "ENVIRONMENT" "SECRET_KEY" "ALGORITHM" "JWT_PRIVATE_KEY_PATH" "INTERNAL_HMAC_SECRET" "WS_HUB_INTERNAL_SECRET" "INTERNAL_AUTH_TOKEN" "CSRF_HMAC_SECRET" "SPICEDB_PRESHARED_KEY" "AUDIT_LOG_SECRET" "TOKEN_HMAC_SECRET" "IDEMPOTENCY_HMAC_SECRET" "APP_PROCESS_ROLE" "REVOCATION_REDIS_ACCESS_ENABLED" "MFA_TOTP_ENCRYPTION_KEYS" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID" "MFA_EMAIL_OTP_HMAC_KEYS_FILE" "MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID_FILE" "MFA_TOTP_ENCRYPTION_KEYS_FILE" "MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID_FILE" "MFA_EMAIL_DELIVERY_KEKS" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID" "MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID_FILE" "MFA_TRUSTED_DEVICE_HMAC_KEYS" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID" "MFA_TRUSTED_DEVICE_HMAC_KEYS_FILE" "MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID_FILE" "EVENT_FILE_SCANNER_ENABLED" "EVENT_FILE_SCANNER_HOST" "EVENT_FILE_SCANNER_PORT" "CAMPUS_TIMEZONE" "MVP_TENANT_ID" "KEDA_POSTGRESQL_CONNECTION" "DATABASE_URL_FILE" "CACHE_REDIS_URL_FILE" "REVOCATION_REDIS_URL_FILE" "NATS_URL_FILE" "NATS_AUTH_TOKEN_FILE" "SECRET_KEY_FILE" "INTERNAL_HMAC_SECRET_FILE" "WS_HUB_INTERNAL_SECRET_FILE" "INTERNAL_AUTH_TOKEN_FILE" "CSRF_HMAC_SECRET_FILE" "SPICEDB_PRESHARED_KEY_FILE" "AUDIT_LOG_SECRET_FILE" "TOKEN_HMAC_SECRET_FILE" "IDEMPOTENCY_HMAC_SECRET_FILE" "MFA_EMAIL_DELIVERY_KEKS_FILE" "STORAGE_BACKEND" "STORAGE_S3_BUCKET" "STORAGE_S3_REGION" "STORAGE_S3_ACCESS_KEY_ID" "STORAGE_S3_SECRET_ACCESS_KEY" "STORAGE_S3_ENDPOINT_URL" "STORAGE_S3_BASE_URL" "STORAGE_S3_ACCESS_KEY_ID_FILE" "STORAGE_S3_SECRET_ACCESS_KEY_FILE"))) (not (has (upper $key) (list "RATE_LIMIT_STORAGE_BACKEND" "RATE_LIMIT_STORAGE_URI" "RATE_LIMIT_STORAGE_URI_FILE"))) }}
             - name: {{ $key }}
               value: {{ tpl (ternary $value (toJson $value) (kindIs "string" $value)) $ | quote }}
@@ -135,7 +150,7 @@ spec:
             - name: STORAGE_S3_ENDPOINT_URL
               value: {{ .Values.backend.config.storageS3EndpointURL | quote }}
             - name: STORAGE_S3_BASE_URL
-              value: {{ .Values.backend.config.storageS3BaseURL | quote }}
+              value: {{ include "university-ecosystem.storageBaseURL" . | quote }}
             {{- if has .Values.backend.config.storageBackend (list "s3" "minio") }}
             - name: STORAGE_S3_ACCESS_KEY_ID_FILE
               value: {{ printf "/run/secrets/%s/%s" $applicationSecret "minio-access-key" | quote }}
@@ -148,10 +163,6 @@ spec:
             {{- end }}
             - name: EVENT_FILE_SCANNER_ENABLED
               value: {{ .Values.backend.config.eventFileScannerEnabled | quote }}
-            - name: EVENT_FILE_SCANNER_HOST
-              value: {{ .Values.backend.config.eventFileScannerHost | quote }}
-            - name: EVENT_FILE_SCANNER_PORT
-              value: {{ .Values.backend.config.eventFileScannerPort | quote }}
             {{- with .Values.backend.config.campusTimezone }}
             # Event notifications format their times in the API's campus zone.
             - name: CAMPUS_TIMEZONE
@@ -161,6 +172,12 @@ spec:
             # The same single-organization routing scope as the API (ADR-053).
             - name: MVP_TENANT_ID
               value: {{ . | quote }}
+            {{- end }}
+            {{- if not (kindIs "invalid" $outboxMetricsPort) }}
+            - name: OUTBOX_WORKER_METRICS_HOST
+              value: "0.0.0.0"
+            - name: OUTBOX_WORKER_METRICS_PORT
+              value: {{ int $outboxMetricsPort | quote }}
             {{- end }}
           startupProbe:
             exec:

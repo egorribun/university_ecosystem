@@ -25,8 +25,8 @@ const mapGestureTitles = [
   "live mobile map keeps pinch and one-finger pan inside the map",
 ]
 const authRoleTitles = [
-  "student is denied access to admin pages, user listing, and feature flags",
-  "teacher is denied access to admin pages, user listing, and feature flags",
+  "student is denied access to admin pages and user listing",
+  "teacher is denied access to admin pages and user listing",
 ]
 function freshPassword() {
   return `Aa1!${randomUUID()}`
@@ -344,7 +344,7 @@ test("auth role diagnostics require the exact denied student and teacher scenari
     ")," +
     'isLiveAuthRoleDenialScenario("desktop", ' +
     JSON.stringify(authRolesPath) +
-    ', "student is denied access to admin pages, user listing, and feature flags private-title"),' +
+    ', "student is denied access to admin pages and user listing private-title"),' +
     'isLiveAuthRoleDenialScenario("desktop", ' +
     JSON.stringify(authRolesPath) +
     ', "admin can read the seeded notification queue without changing it"),' +
@@ -367,7 +367,7 @@ test("auth role diagnostics expose only bounded route and error categories", () 
       'diagnostics.record(new TypeError("private-message"), "/login", "auth-roles");',
       'diagnostics.record(new ReferenceError("private-message"), "/dashboard", "auth-roles");',
       'diagnostics.record(new RangeError("private-message"), "/admin/users", "auth-roles");',
-      'diagnostics.record(new Error("Minified React error #418; private-token"), "/admin/feature-flags", "auth-roles");',
+      'diagnostics.record(new Error("Minified React error #418; private-token"), "/dashboard", "auth-roles");',
       'diagnostics.record(new TypeError("private-message"), "/admin/notifications", "auth-roles");',
       'diagnostics.record(new TypeError("private-message"), "/admin/users?private-token", "auth-roles");',
       'diagnostics.record(new Error("private-message"), "/reset-password", "auth-roles");',
@@ -380,7 +380,7 @@ test("auth role diagnostics expose only bounded route and error categories", () 
       "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=login type=type-error count=1\n",
       "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=dashboard type=reference-error count=1\n",
       "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=admin-users type=range-error count=1\n",
-      "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=admin-feature-flags type=react-418 count=1\n",
+      "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=dashboard type=react-418 count=1\n",
       "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=other type=type-error count=2\n",
       "UE_LIVE_PAGE_ERROR_V1 project=desktop check=auth-roles page=other type=error count=1\n",
     ].join("")
@@ -575,12 +575,8 @@ test("auth role fixture wires diagnostics only to its exact denied-role tests", 
     )
   )
   assert.ok(authRoleSpec.includes('for (const role of ["student", "teacher"] as const)'))
-  assert.ok(
-    authRoleSpec.includes("is denied access to admin pages, user listing, and feature flags")
-  )
-  assert.ok(
-    authRoleSpec.includes("role} is denied access to admin pages, user listing, and feature flags")
-  )
+  assert.ok(authRoleSpec.includes("is denied access to admin pages and user listing"))
+  assert.ok(authRoleSpec.includes("role} is denied access to admin pages and user listing"))
 })
 
 test("the actual automatic fixture emits only reset counts and still fails uncaught errors without a browser", async (t) => {

@@ -9,7 +9,7 @@
  * `?tab=2` (Security tab).
  *
  * The sessions list used to be fetched client-side via inline
- * `useQuery` inside `useSessionManagement` (gated by `tabActive`). Now
+ * `useQuery` inside `useSessionManagement` (enabled while a user is signed in). Now
  * the same factory is consumed by both the loader (SSR pre-fetch on
  * tab=2) and `useSessionManagement` (client-side runtime fetch on
  * security-tab activation), unifying the cache slot.
@@ -41,7 +41,7 @@
  * // Hook (component-side consumer)
  * useQuery({
  *   ...sessionsQueryOptions(user?.id ?? "me"),
- *   enabled: tabActive && Boolean(user),
+ *   enabled: Boolean(user),
  * })
  * ```
  */
@@ -49,6 +49,7 @@ import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query"
 
 import api from "@/api/client"
 import type { ActiveSession } from "@/types/Session"
+import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 
 /**
  * QueryKey for the active sessions list. Stable across SSR and browser
@@ -69,12 +70,6 @@ const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
 
 /**
- * Exponential backoff for flaky mobile connections (mirrors
- * Schedule.ts + users.ts).
- */
-const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
-
-/**
  * Pure factory for the `GET /auth/sessions` query.
  *
  * Used by:
@@ -83,7 +78,7 @@ const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
  *    server-side so the page renders with data already present, not a
  *    skeleton.
  *  - `useSessionManagement` (`pages/settings/hooks/useSessionManagement.ts`)
- *    on the client side when `tabActive` becomes true.
+ *    on the client side while a user is signed in.
  */
 export const sessionsQueryOptions = (userId: string) => ({
   queryKey: sessionsQueryKey(userId),
@@ -94,8 +89,8 @@ export const sessionsQueryOptions = (userId: string) => ({
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
   // Active sessions contain sensitive session metadata (IPs, user agents, IDs);
   // never persist them into IndexedDB.
   meta: { persist: false },

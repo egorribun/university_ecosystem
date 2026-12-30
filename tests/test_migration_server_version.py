@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from typing import cast
 
@@ -19,13 +20,20 @@ def _dialect(name: str, version: tuple[int, ...] | None) -> Dialect:
 def test_an_older_postgresql_server_is_refused(version: tuple[int, ...]) -> None:
     running = ".".join(str(part) for part in version)
 
-    with pytest.raises(RuntimeError, match=f"17 or newer .* runs {running};"):
+    with pytest.raises(
+        RuntimeError,
+        match=(
+            rf"17 or newer .* runs {re.escape(running)}; "
+            "upgrade the server, then run the migration again"
+        ),
+    ):
         require_supported_server(_dialect("postgresql", version))
 
 
 @pytest.mark.parametrize(
     ("name", "version"),
     [
+        ("postgresql", (17,)),
         ("postgresql", (17, 0)),
         ("postgresql", (18,)),
         ("postgresql", None),

@@ -637,6 +637,122 @@ describe("MessengerContext", () => {
       })
     })
 
+    it.each([
+      [
+        "retains the newer timestamp when an older read receipt arrives",
+        "2026-12-01T20:00:00Z",
+        "2026-12-01T19:00:00Z",
+        "2026-12-01T20:00:00Z",
+      ],
+      [
+        "retains the newer timestamp across a sub-millisecond regression",
+        "2026-12-01T20:00:00.000500Z",
+        "2026-12-01T20:00:00.000100Z",
+        "2026-12-01T20:00:00.000500Z",
+      ],
+      [
+        "advances the timestamp when a newer read receipt arrives",
+        "2026-12-01T19:00:00Z",
+        "2026-12-01T20:00:00Z",
+        "2026-12-01T20:00:00Z",
+      ],
+      ["replaces an unparseable existing timestamp with the incoming value", "old", "new", "new"],
+      [
+        "retains a valid timestamp when an unparseable value arrives",
+        "2026-12-01T20:00:00Z",
+        "invalid",
+        "2026-12-01T20:00:00Z",
+      ],
+    ])("%s", (_label, firstReadAt, secondReadAt, expectedReadAt) => {
+      renderHook(() => useMessenger(), { wrapper })
+      const queryClient = currentQueryClient!
+      const callArgs = mocks.useChatWebSocket.mock.calls[0]![0] as {
+        onRead: (chatId: string, userId: string, readAt: string) => void
+      }
+
+      const chatId = "chat-1"
+      const userId = "user-2"
+      const initialChat = {
+        id: chatId,
+        participants: [],
+        unread_count: 0,
+        created_at: "",
+        updated_at: "",
+        read_receipts: [] as Array<{ user_id: string; last_read_at: string }>,
+      }
+      queryClient.setQueryData(["chats", chatId], initialChat)
+      queryClient.setQueryData(["chats"], {
+        items: [initialChat],
+        has_more: false,
+        next_cursor: null,
+      })
+
+      act(() => {
+        callArgs.onRead(chatId, userId, firstReadAt)
+        callArgs.onRead(chatId, userId, secondReadAt)
+      })
+
+      const expectedReceipt = [{ user_id: userId, last_read_at: expectedReadAt }]
+      const updatedChat = queryClient.getQueryData<{
+        read_receipts: Array<{ user_id: string; last_read_at: string }>
+      }>(["chats", chatId])
+      const updatedList = queryClient.getQueryData<{
+        items: Array<{ read_receipts: Array<{ user_id: string; last_read_at: string }> }>
+      }>(["chats"])
+
+      expect(updatedChat?.read_receipts).toEqual(expectedReceipt)
+      expect(updatedList?.items[0]?.read_receipts).toEqual(expectedReceipt)
+    })
+
+    it.each([
+      ["identical timestamp", "2026-12-01T20:00:00.000000Z", "2026-12-01T20:00:00.000000Z"],
+      [
+        "equivalent offset timestamp",
+        "2026-12-01T20:00:00.000000Z",
+        "2026-12-01T23:00:00.000000+03:00",
+      ],
+    ])(
+      "preserves cached references when an %s read receipt arrives",
+      async (_label, initialReadAt, incomingReadAt) => {
+        renderHook(() => useMessenger(), { wrapper })
+        const queryClient = currentQueryClient!
+        const callArgs = mocks.useChatWebSocket.mock.calls[0]![0] as {
+          onRead: (chatId: string, userId: string, readAt: string) => void
+        }
+
+        await waitFor(() => expect(queryClient.getQueryData(["chats"])).toBeDefined())
+
+        const chatId = "chat-1"
+        const userId = "user-2"
+        const initialChat = {
+          id: chatId,
+          participants: [],
+          unread_count: 0,
+          created_at: "",
+          updated_at: "",
+          read_receipts: [{ user_id: userId, last_read_at: initialReadAt }],
+        }
+        const initialList = {
+          items: [initialChat],
+          has_more: false,
+          next_cursor: null,
+        }
+        queryClient.setQueryData(["chats", chatId], initialChat)
+        queryClient.setQueryData(["chats"], initialList)
+        const beforeChat = queryClient.getQueryData(["chats", chatId])
+        const beforeList = queryClient.getQueryData(["chats"])
+        expect(beforeChat).toBeDefined()
+        expect(beforeList).toBeDefined()
+
+        act(() => {
+          callArgs.onRead(chatId, userId, incomingReadAt)
+        })
+
+        expect(queryClient.getQueryData(["chats", chatId])).toBe(beforeChat)
+        expect(queryClient.getQueryData(["chats"])).toBe(beforeList)
+      }
+    )
+
     it("clears presenceMap on logout and user switch, and ignores stale callbacks", async () => {
       const qc = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } })
       let latest!: ReturnType<typeof useMessenger>

@@ -5,7 +5,6 @@ from typing import Any
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     Form,
     HTTPException,
@@ -30,6 +29,7 @@ from app.api.validation import (
 from app.auth import constants, mfa
 from app.auth.handlers.logout import router as logout_router
 from app.auth.mfa.email_otp import (
+    OTP_MAX_FAILED_ATTEMPTS,
     MfaNotEmailChallenge,
     MfaOtpCooldown,
     MfaOtpRejected,
@@ -129,7 +129,6 @@ def _session_ended_error(request: Request) -> HTTPException:
 async def login(
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
     trust_device: bool = Form(False),
@@ -141,7 +140,6 @@ async def login(
             password=form_data.password,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             trust_device=trust_device,
         )
     except MfaOtpRejected as exc:
@@ -186,7 +184,6 @@ async def login_json(
     payload: LoginIn,
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
 ) -> TokenWithProfile | PendingMfaResponse:
@@ -196,7 +193,6 @@ async def login_json(
             password=payload.password,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             trust_device=payload.trust_device,
         )
     except MfaOtpRejected as exc:
@@ -241,7 +237,6 @@ async def verify_mfa_challenge(
     payload: MfaVerifyIn,
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
 ) -> TokenWithProfile:
@@ -439,7 +434,6 @@ async def verify_mfa_challenge(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         mfa_completed=True,
         method=payload.method,
     )
@@ -518,9 +512,9 @@ async def resend_email_mfa_challenge(
         method=constants.MFA_METHOD_EMAIL_OTP,
         challenge_token=issued.challenge_token,
         challenge_expires_at=issued.expires_at,
-        attempt_count=0,
-        attempt_limit=5,
-        remaining_attempts=5,
+        attempt_count=issued.attempt_count,
+        attempt_limit=OTP_MAX_FAILED_ATTEMPTS,
+        remaining_attempts=max(0, OTP_MAX_FAILED_ATTEMPTS - issued.attempt_count),
         resend_available_at=issued.resend_available_at,
         revision=issued.revision,
         delivery_hint=issued.delivery_hint,

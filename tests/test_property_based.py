@@ -186,14 +186,12 @@ def test_pagination_bounds_clamped(offset: int, limit: int) -> None:
 @given(dt=st.datetimes(min_value=datetime(2020, 1, 1), max_value=datetime(2030, 1, 1)))
 def test_uuidv7_round_trip_timestamp(dt: datetime) -> None:
     """UUIDv7 stores the timestamp with millisecond precision."""
-    from app.utils.uuid_v7 import extract_timestamp_from_uuid_v7, generate_uuid7
+    from app.utils.uuid_v7 import generate_uuid7
 
     dt_utc = dt.replace(tzinfo=UTC)
     u = generate_uuid7(dt_utc)
-    extracted = extract_timestamp_from_uuid_v7(u)
 
-    # We expect ms precision. Compare with 2ms tolerance for float drift.
-    assert abs((dt_utc - extracted).total_seconds()) < 0.002
+    assert u.int >> 80 == int(dt_utc.timestamp() * 1000)
 
 
 @hypo_settings(max_examples=30)

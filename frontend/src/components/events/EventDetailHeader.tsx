@@ -22,7 +22,7 @@ interface EventDetailHeaderProps {
   speaker?: string
   isRegistered: boolean
   isEnded: boolean
-  /** Closes new registrations and tickets; defaults to `isEnded`. */
+  /** Closes new registrations and tickets before the event ends; ended events are always closed. */
   registrationClosed?: boolean
   isAdmin: boolean
   /** Shows edit/delete; true only when the backend allows changing this event. */
@@ -61,7 +61,7 @@ export function EventDetailHeader({
 }: EventDetailHeaderProps) {
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
-  const isRegistrationClosed = registrationClosed ?? isEnded
+  const isRegistrationClosed = isEnded || registrationClosed
   const formatShortDateTime = (value: string) =>
     formatCampusDate(
       value,
@@ -71,7 +71,7 @@ export function EventDetailHeader({
         year: "numeric",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
       },
       i18n.language === "ru" ? "ru-RU" : "en-US",
       timeZone
@@ -146,30 +146,30 @@ export function EventDetailHeader({
         </Button>
 
         {/* Register / Unregister — aria-live for screen reader announcements */}
-        {!isAdmin &&
-          (isRegistered
-            ? !isEnded && (
-                <>
-                  {onTicketOpen && !isRegistrationClosed && (
-                    <Button
-                      variant="solid"
-                      size="sm"
-                      onClick={onTicketOpen}
-                      leadingIcon={<Ticket size={15} aria-hidden />}
-                    >
-                      {t("events:ticket.open")}
-                    </Button>
-                  )}
-                  <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
-                    {t("events:card.actions.unregister")}
+        {isRegistered
+          ? !isEnded && (
+              <>
+                {onTicketOpen && !isRegistrationClosed && (
+                  <Button
+                    variant="solid"
+                    size="sm"
+                    onClick={onTicketOpen}
+                    leadingIcon={<Ticket size={15} aria-hidden />}
+                  >
+                    {t("events:ticket.open")}
                   </Button>
-                </>
-              )
-            : !isRegistrationClosed && (
-                <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
-                  {t("events:card.actions.register")}
+                )}
+                <Button variant="outline" size="sm" onClick={onUnregister} disabled={registering}>
+                  {t("events:card.actions.unregister")}
                 </Button>
-              ))}
+              </>
+            )
+          : !isAdmin &&
+            !isRegistrationClosed && (
+              <Button variant="solid" size="sm" onClick={onRegister} disabled={registering}>
+                {t("events:card.actions.register")}
+              </Button>
+            )}
 
         {/* Admin actions */}
         {canManage && (

@@ -12,7 +12,7 @@ from pydantic import ValidationError
 from app.models import User
 from app.models.enums import UserRole
 from app.schemas import schemas
-from app.schemas.schedule import ScheduleCreate
+from app.schemas.schedule import ScheduleCreate, ScheduleOut, ScheduleUpdate
 
 USER_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NOW = datetime(2026, 7, 23, 9, 0, tzinfo=UTC)
@@ -214,7 +214,7 @@ def test_lesson_text_is_accepted_up_to_its_limit(changes):
         ({"lesson_type": "l" * 51}, "lesson_type must be at most 50 characters"),
         (
             {"weekday": "Monday"},
-            "weekday must be one of ['friday', 'monday', 'saturday', 'sunday', "
+            "weekday must be one of ['friday', 'monday', 'saturday', "
             "'thursday', 'tuesday', 'wednesday']",
         ),
         ({"parity": "weekly"}, "parity must be one of ['both', 'even', 'odd']"),
@@ -233,3 +233,63 @@ def test_a_refused_lesson_names_the_broken_rule(changes, message):
         _lesson(**changes)
 
     assert [item["msg"] for item in error.value.errors()] == [f"Value error, {message}"]
+
+
+WEEKDAY_ERROR = (
+    "Value error, weekday must be one of "
+    "['friday', 'monday', 'saturday', 'thursday', 'tuesday', 'wednesday']"
+)
+
+
+@pytest.mark.parametrize(
+    "weekday",
+    ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday"],
+)
+def test_schedule_create_accepts_monday_through_saturday(weekday: str) -> None:
+    assert _lesson(weekday=weekday).weekday == weekday
+
+
+def test_schedule_create_rejects_sunday() -> None:
+    with pytest.raises(ValidationError) as error:
+        _lesson(weekday="sunday")
+
+    assert [item["msg"] for item in error.value.errors()] == [WEEKDAY_ERROR]
+
+
+@pytest.mark.parametrize(
+    "weekday",
+    ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", None],
+)
+def test_schedule_update_accepts_monday_through_saturday_and_none(
+    weekday: str | None,
+) -> None:
+    assert ScheduleUpdate(weekday=weekday).weekday == weekday
+
+
+@pytest.mark.parametrize("weekday", ["sunday", "Monday"])
+def test_schedule_update_rejects_invalid_weekday(weekday: str) -> None:
+    with pytest.raises(ValidationError) as error:
+        ScheduleUpdate(weekday=weekday)
+
+    assert [item["msg"] for item in error.value.errors()] == [WEEKDAY_ERROR]
+
+
+@pytest.mark.parametrize("schema", [ScheduleCreate, ScheduleUpdate])
+def test_schedule_schemas_reject_non_string_weekday(
+    schema: type[ScheduleCreate | ScheduleUpdate],
+) -> None:
+    with pytest.raises(ValidationError) as error:
+        if schema is ScheduleCreate:
+            _lesson(weekday=123)
+        else:
+            ScheduleUpdate(weekday=123)
+
+    assert [item["type"] for item in error.value.errors()] == ["string_type"]
+
+
+def test_a_stored_sunday_lesson_is_still_answered() -> None:
+    # Only a write refuses Sunday: an answer built from an older row or from a
+    # cached one must not fail the whole timetable.
+    stored = _lesson().model_dump() | {"id": uuid.UUID(int=2), "weekday": "sunday"}
+
+    assert ScheduleOut.model_validate(stored).weekday == "sunday"

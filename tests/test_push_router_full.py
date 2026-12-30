@@ -12,16 +12,18 @@ from unittest.mock import MagicMock
 
 import pytest
 from httpx import AsyncClient
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.security import get_password_hash
 from app.core.config import settings
+from app.core.constants import ANONYMIZED_USER_CREDENTIAL
 from app.models import PushSubscription, UserPushTopic
-from app.models.users import UserPreferences
+from app.models.users import UserPreferences, UserProfile
 from app.routers import notifications as notifications_router
+from app.services import webpush as webpush_module
 from app.services.push_topics import get_allowed_topics
-from app.services.webpush import WebPushResult
+from app.services.webpush import ANNOUNCEMENT_KEY, WebPushResult
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -601,6 +603,196 @@ class TestSendTest:
         ]
 
     @pytest.mark.asyncio
+    async def test_send_test_strips_reserved_keys_and_binds_recipient_id(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        other_id = str(uuid.uuid4())
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-reserved",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Reserved keys",
+                "topic": "system",
+                "user_id": target_id,
+                "data": {
+                    "notificationId": "fake-id",
+                    "recipientUserId": other_id,
+                    "type": "chat.message",
+                    "topic": "spoofed",
+                    "url": "https://evil.example",
+                    ANNOUNCEMENT_KEY: "fake-key",
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == target_id
+        assert data["custom"] == "kept"
+        assert isinstance(data[ANNOUNCEMENT_KEY], str)
+        assert data[ANNOUNCEMENT_KEY]
+        assert data[ANNOUNCEMENT_KEY] != "fake-key"
+        for reserved_key in ("notificationId", "type", "topic", "url"):
+            assert reserved_key not in data
+
+    @pytest.mark.asyncio
+    async def test_send_test_strips_caller_action_urls_and_uses_action_definitions(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-action-urls",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Action URL guard",
+                "topic": "system",
+                "user_id": target_id,
+                "actions": [{"action": "open", "title": "Open", "url": "/schedule"}],
+                "data": {
+                    "actionUrls": {"open": "/spoofed"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "actionUrls" not in data
+        assert data["custom"] == "kept"
+        wire, _meta = webpush_module._normalize_payload(delivered_payload)
+        assert wire["data"]["actionUrls"] == {"open": "/schedule"}
+
+    @pytest.mark.asyncio
+    async def test_send_test_strips_caller_report_keys(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        alice = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=alice)
+        target_uuid = alice.id
+        target_id = str(target_uuid)
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_delivery(_subscription, payload):
+            captured_payloads.append(dict(payload))
+            return WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/synthetic-report-keys",
+                user_id=target_uuid,
+                status="sent",
+            )
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            "app.services.push_service._deliver_to_subscription", capture_delivery
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Report key guard",
+                "topic": "system",
+                "user_id": target_id,
+                "data": {
+                    "reportUrl": "/api/v1/admin/users",
+                    "reportPayload": {"role": "admin"},
+                    "custom": "kept",
+                },
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert len(captured_payloads) == 1
+        delivered_payload = captured_payloads[0]
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert "reportUrl" not in data
+        assert "reportPayload" not in data
+        assert data["custom"] == "kept"
+
+    @pytest.mark.asyncio
     async def test_target_user_not_found(
         self, async_client: AsyncClient, user_factory, db_session, mock_deliver_push
     ):
@@ -651,6 +843,179 @@ class TestSendTest:
         assert data["sent"] == 0
         assert data["detail"] is not None  # failure detail present
 
+    @pytest.mark.asyncio
+    async def test_binds_target_recipient_user_id_for_custom_payload(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        mock_deliver_push,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        target_id = str(target.id)
+        await push_subscription_factory(user=target)
+
+        mock_deliver_push.return_value = [
+            WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/test-recipient",
+                user_id=target.id,
+                status="sent",
+            )
+        ]
+
+        headers = await _login(async_client, admin.email)
+        resp = await async_client.post(
+            "/push/test",
+            json={
+                "user_id": target_id,
+                "title": "Custom title",
+                "body": "Custom body",
+                "url": "/schedule",
+            },
+            headers=headers,
+        )
+
+        assert resp.status_code == 200
+        assert resp.json()["sent"] == 1
+        mock_deliver_push.assert_called_once()
+        delivered_payload = mock_deliver_push.call_args.args[1]
+        assert delivered_payload["title"] == "Custom title"
+        assert delivered_payload["body"] == "Custom body"
+        assert delivered_payload["url"] == "/schedule"
+        data = delivered_payload["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == target_id
+        assert isinstance(data[ANNOUNCEMENT_KEY], str)
+        assert data[ANNOUNCEMENT_KEY]
+
+    @pytest.mark.asyncio
+    async def test_spoofed_recipient_user_id_does_not_change_announcement_key(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        mock_deliver_push,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        other_user = await user_factory(hashed_password=hashed, is_active=True)
+        target_id = str(target.id)
+        other_user_id = str(other_user.id)
+        await push_subscription_factory(user=target)
+
+        mock_deliver_push.return_value = [
+            WebPushResult(
+                subscription_id=uuid.uuid4(),
+                endpoint="https://push.example.com/test-announcement-key",
+                user_id=target.id,
+                status="sent",
+            )
+        ]
+
+        headers = await _login(async_client, admin.email)
+        base_body = {
+            "user_id": target_id,
+            "title": "Custom title",
+            "body": "Custom body",
+            "url": "/schedule",
+        }
+        first_resp = await async_client.post(
+            "/push/test",
+            json={**base_body, "data": {"custom": "value"}},
+            headers=headers,
+        )
+        second_resp = await async_client.post(
+            "/push/test",
+            json={
+                **base_body,
+                "data": {"custom": "value", "recipientUserId": other_user_id},
+            },
+            headers=headers,
+        )
+
+        assert first_resp.status_code == 200
+        assert second_resp.status_code == 200
+        assert first_resp.json()["sent"] == 1
+        assert second_resp.json()["sent"] == 1
+        assert len(mock_deliver_push.call_args_list) == 2
+        first_data = mock_deliver_push.call_args_list[0].args[1]["data"]
+        second_data = mock_deliver_push.call_args_list[1].args[1]["data"]
+        assert isinstance(first_data, dict)
+        assert isinstance(second_data, dict)
+        assert first_data["recipientUserId"] == target_id
+        assert second_data["recipientUserId"] == target_id
+        assert isinstance(first_data[ANNOUNCEMENT_KEY], str)
+        assert first_data[ANNOUNCEMENT_KEY]
+        assert second_data[ANNOUNCEMENT_KEY] == first_data[ANNOUNCEMENT_KEY]
+
+    @pytest.mark.asyncio
+    async def test_typed_payload_preserves_type_and_binds_recipient(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+        await push_subscription_factory(user=target)
+        target_id = target.id
+        captured_payloads: list[dict[str, object]] = []
+
+        async def capture_deliver(
+            subscriptions, payload, *, topic=None, concurrency=20
+        ):
+            captured_payloads.append(payload)
+            return [
+                WebPushResult(
+                    subscription_id=sub.id,
+                    endpoint=sub.endpoint,
+                    user_id=sub.user_id,
+                    status="sent",
+                )
+                for sub in subscriptions
+            ]
+
+        async def ignore_result_processing(_results) -> None:
+            return None
+
+        monkeypatch.setattr(
+            notifications_router, "deliver_push_to_subscriptions", capture_deliver
+        )
+        monkeypatch.setattr(
+            "app.services.webpush.process_push_results", ignore_result_processing
+        )
+
+        headers = await _login(async_client, admin.email)
+        response = await async_client.post(
+            "/push/test",
+            json={
+                "title": "Typed Push",
+                "topic": "system",
+                "type": "system.test",
+                "data": {"custom": "value"},
+                "user_id": str(target_id),
+            },
+            headers=headers,
+        )
+
+        assert response.status_code == 200
+        assert response.json()["sent"] == 1
+        assert len(captured_payloads) == 1
+        sent = captured_payloads[0]
+        assert sent["type"] == "system.test"
+        data = sent["data"]
+        assert isinstance(data, dict)
+        assert data["recipientUserId"] == str(target_id)
+        assert data["custom"] == "value"
+        wire, _meta = webpush_module._normalize_payload(sent)
+        assert wire["data"]["type"] == "system.test"
+
 
 # ---------------------------------------------------------------------------
 # GET /push/admin/topics/{user_id}
@@ -674,6 +1039,48 @@ class TestAdminGetTopics:
         data = resp.json()
         assert data["user_id"] == str(target.id)
         assert isinstance(data["topics"], list)
+
+    @pytest.mark.asyncio
+    async def test_default_user_without_preference_row_returns_all_allowed_topics(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+
+        headers = await _login(async_client, admin.email)
+        resp = await async_client.get(
+            f"/push/admin/topics/{target.id}", headers=headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["user_id"] == str(target.id)
+        assert sorted(data["topics"]) == sorted(get_allowed_topics(settings))
+        assert data["updated_at"] is None
+
+    @pytest.mark.asyncio
+    async def test_explicitly_opted_out_user_returns_empty_topics_with_updated_at(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ):
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(hashed_password=hashed, is_active=True)
+
+        headers = await _login(async_client, admin.email)
+        put_resp = await async_client.put(
+            f"/push/admin/topics/{target.id}",
+            json={"topics": []},
+            headers=headers,
+        )
+        assert put_resp.status_code == 200
+
+        resp = await async_client.get(
+            f"/push/admin/topics/{target.id}", headers=headers
+        )
+        assert resp.status_code == 200
+        data = resp.json()
+        assert data["topics"] == []
+        assert data["updated_at"] is not None
 
     @pytest.mark.asyncio
     async def test_non_admin_forbidden(
@@ -790,6 +1197,107 @@ class TestAdminUpdateTopics:
             headers=headers,
         )
         assert resp.status_code == 404
+
+    @pytest.mark.asyncio
+    async def test_profileless_erased_target_rejected_on_get_put_and_send_test(
+        self,
+        async_client: AsyncClient,
+        user_factory,
+        push_subscription_factory,
+        db_session: AsyncSession,
+        mock_deliver_push,
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        admin_email = admin.email
+        target = await user_factory(
+            hashed_password=ANONYMIZED_USER_CREDENTIAL, is_active=False
+        )
+        target_id = target.id
+        await push_subscription_factory(user=target)
+        await db_session.execute(
+            delete(UserProfile).where(UserProfile.user_id == target_id)
+        )
+        await db_session.commit()
+        db_session.expunge_all()
+
+        profile_row = (
+            await db_session.execute(
+                select(UserProfile).where(UserProfile.user_id == target_id)
+            )
+        ).scalar_one_or_none()
+        assert profile_row is None
+
+        headers = await _login(async_client, admin_email)
+        get_resp = await async_client.get(
+            f"/push/admin/topics/{target_id}", headers=headers
+        )
+        assert get_resp.status_code == 404
+        assert get_resp.json()["code"] == "user_not_found"
+
+        put_resp = await async_client.put(
+            f"/push/admin/topics/{target_id}",
+            json={"topics": ["system"]},
+            headers=headers,
+        )
+        assert put_resp.status_code == 404
+        assert put_resp.json()["code"] == "user_not_found"
+
+        test_resp = await async_client.post(
+            "/push/test",
+            json={"title": "Test", "user_id": str(target_id)},
+            headers=headers,
+        )
+        assert test_resp.status_code == 404
+        assert test_resp.json()["code"] == "user_not_found"
+        mock_deliver_push.assert_not_called()
+
+        rows = (
+            (
+                await db_session.execute(
+                    select(UserPushTopic)
+                    .where(UserPushTopic.user_id == target_id)
+                    .execution_options(populate_existing=True)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert rows == []
+
+    @pytest.mark.asyncio
+    async def test_inactive_non_erased_user_with_deleted_profile_status_returns_ok(
+        self, async_client: AsyncClient, user_factory, db_session: AsyncSession
+    ) -> None:
+        hashed = await get_password_hash(_TEST_PASSWORD)
+        admin = await user_factory(hashed_password=hashed, is_active=True, role="admin")
+        target = await user_factory(
+            hashed_password=hashed, is_active=False, status="deleted"
+        )
+        target_id = target.id
+        assert target.hashed_password != ANONYMIZED_USER_CREDENTIAL
+        profile = (
+            await db_session.execute(
+                select(UserProfile).where(UserProfile.user_id == target_id)
+            )
+        ).scalar_one_or_none()
+        assert profile is not None
+        assert profile.status == "deleted"
+
+        headers = await _login(async_client, admin.email)
+        get_resp = await async_client.get(
+            f"/push/admin/topics/{target_id}", headers=headers
+        )
+        assert get_resp.status_code == 200
+        assert get_resp.json()["user_id"] == str(target_id)
+
+        put_resp = await async_client.put(
+            f"/push/admin/topics/{target_id}",
+            json={"topics": ["system"]},
+            headers=headers,
+        )
+        assert put_resp.status_code == 200
+        assert put_resp.json()["user_id"] == str(target_id)
 
 
 # ---------------------------------------------------------------------------

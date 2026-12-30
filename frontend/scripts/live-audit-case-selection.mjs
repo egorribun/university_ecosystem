@@ -17,12 +17,6 @@ const CASES = Object.freeze({
     grep: /a removed member loses detail, history, reactor, attachment, send, and live access/u,
     projects: Object.freeze(["desktop"]),
   }),
-  "aud375-service-worker": Object.freeze({
-    file: "tests/e2e/sw-offline-replay.spec.ts",
-    title: "real service-worker replay",
-    grep: /real service-worker replay/u,
-    projects: Object.freeze(["desktop"]),
-  }),
   "aud321-rate-limit-ux": Object.freeze({
     file: "tests/e2e/rate-limit-ux.spec.ts",
     title: "Rate limit UX",

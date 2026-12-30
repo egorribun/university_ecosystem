@@ -105,12 +105,7 @@ func TestReplayDisconnectCleansClientBeforeSameUserReconnect(t *testing.T) {
 	})
 
 	frame := []byte(`{"type":"new_message","room":"reconnect-room"}`)
-	h.deliverBroadcastRecipient(
-		ctx,
-		&Message{Type: "new_message", Room: roomID},
-		frame,
-		recipient{client: reconnected, evictOnFull: true},
-	)
+	h.deliverBroadcastRecipient(&Message{Type: "new_message", Room: roomID}, frame, reconnected)
 	select {
 	case got := <-reconnected.Send:
 		assert.Equal(t, frame, got, "the replacement connection should receive room traffic")

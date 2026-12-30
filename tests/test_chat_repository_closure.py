@@ -185,12 +185,6 @@ async def test_message_and_user_lookup_helpers() -> None:
     assert result[OTHER_ID].sender.is_active is False
     db.execute.side_effect = None
 
-    user_a = SimpleNamespace(id=USER_ID)
-    user_b = SimpleNamespace(id=OTHER_ID)
-    assert await repo.get_users_by_ids([]) == []
-    db.execute.return_value = _result(rows=[user_a, user_b])
-    assert await repo.get_users_by_ids([USER_ID, OTHER_ID]) == [user_a, user_b]
-
     assert await repo.get_user_display_names([]) == {}
     result = _result(rows=[(USER_ID, "Alice"), (OTHER_ID, None)])
     db.execute.return_value = result
@@ -446,14 +440,14 @@ async def test_create_message_and_mark_read_dm_and_group() -> None:
 
     old_read = _result(scalar_one_or_none=None)
     count = _result(scalar_one=2)
-    insert_result = _result()
+    insert_result = _result(scalar_one=NOW)
     db.execute.side_effect = [old_read, count, insert_result]
     _, affected = await repo.mark_messages_read(CHAT_ID, USER_ID, "group")
     assert affected == 2
 
     old_read = _result(scalar_one_or_none=NOW)
     count = _result(scalar_one=1)
-    update_result = _result()
+    update_result = _result(scalar_one=NOW)
     db.execute.side_effect = [old_read, count, update_result]
     _, affected = await repo.mark_messages_read(CHAT_ID, USER_ID, "group")
     assert affected == 1
@@ -585,8 +579,6 @@ async def test_reactors_deletes_and_simple_crud_helpers() -> None:
 
     await repo.delete_chat(CHAT_ID)
     await repo.update_timestamp_by_id(CHAT_ID, NOW)
-    db.get.return_value = "user-row"
-    assert await repo.get_user(USER_ID) == "user-row"
 
 
 async def test_delete_messages_scopes_delete_to_requested_chat() -> None:

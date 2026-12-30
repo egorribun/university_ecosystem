@@ -1,5 +1,5 @@
 #!/bin/sh
-# PRIVATE REVIEW CANDIDATE. Must share Temporal's network namespace.
+# Temporal namespace initializer. Must share Temporal's network namespace.
 set -eu
 
 profile=/run/temporal-bootstrap/profile.toml

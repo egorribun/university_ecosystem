@@ -197,6 +197,69 @@ describe("applyReadFrame", () => {
       expect(applyReadFrame(cache, { user_id: PEER, read_at: readAt })).toBe(cache)
     }
   )
+
+  it.each([
+    [
+      "keeps a newer existing read_at when an older read frame arrives",
+      "2026-08-25T12:05:00.000000Z",
+      READ_AT,
+      "2026-08-25T12:05:00.000000Z",
+    ],
+    [
+      "advances read_at when a newer read frame arrives",
+      "2026-08-25T12:05:00.000000Z",
+      "2026-08-25T12:10:00.000000Z",
+      "2026-08-25T12:10:00.000000Z",
+    ],
+    [
+      "replaces an unparseable existing read_at with a valid incoming timestamp",
+      "not-a-timestamp",
+      READ_AT,
+      READ_AT,
+    ],
+    [
+      "keeps a newer existing read_at across a sub-millisecond regression",
+      "2026-08-25T12:00:00.123457Z",
+      READ_AT,
+      "2026-08-25T12:00:00.123457Z",
+    ],
+  ])("%s", (_label, existingReadAt, incomingReadAt, expectedReadAt) => {
+    const alreadyRead = makeMessage({
+      id: MSG_EARLIER,
+      read_status: true,
+      read_at: existingReadAt,
+    })
+    const cache = makeHistory([alreadyRead])
+    const updated = applyReadFrame(cache, { user_id: PEER, read_at: incomingReadAt })!
+
+    expect(updated.items[0]).toMatchObject({
+      id: MSG_EARLIER,
+      read_status: true,
+      read_at: expectedReadAt,
+    })
+  })
+
+  it.each([
+    ["the exact same read_at timestamp", READ_AT, READ_AT],
+    [
+      "an equivalent read_at instant with a different offset",
+      "2026-08-25T15:00:00.123456+03:00",
+      READ_AT,
+    ],
+    ["an older incoming read_at timestamp", "2026-08-25T12:05:00.000000Z", READ_AT],
+    ["an unparseable incoming read_at timestamp", READ_AT, "not-a-timestamp"],
+  ])("preserves cache and item references for %s", (_label, existingReadAt, incomingReadAt) => {
+    const alreadyRead = makeMessage({
+      id: MSG_EARLIER,
+      read_status: true,
+      read_at: existingReadAt,
+    })
+    const cache = makeHistory([alreadyRead])
+    const updated = applyReadFrame(cache, { user_id: PEER, read_at: incomingReadAt })
+
+    expect(updated).toBe(cache)
+    expect(updated?.items[0]).toBe(alreadyRead)
+  })
 })
 
 describe("useChatWebSocket read frame handling", () => {

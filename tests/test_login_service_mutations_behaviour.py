@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -96,7 +96,7 @@ async def test_finalize_login_stores_normalized_language_after_session_expires_u
     response = Response()
 
     result = await service.finalize_login(
-        user, _make_request(accept_language), response, BackgroundTasks()
+        user, _make_request(accept_language), response
     )
 
     stored_language = await _sqlite_session.scalar(
@@ -127,9 +127,7 @@ async def test_finalize_login_leaves_language_unset_when_session_creation_fails(
     response = Response()
 
     with pytest.raises(RuntimeError, match=r"^session creation failed$"):
-        await service.finalize_login(
-            user, _make_request("en-GB,en;q=0.9"), response, BackgroundTasks()
-        )
+        await service.finalize_login(user, _make_request("en-GB,en;q=0.9"), response)
 
     stored_language = await _sqlite_session.scalar(
         select(User.notification_language).where(User.id == saved_user_id)

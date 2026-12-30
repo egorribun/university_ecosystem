@@ -184,42 +184,6 @@ def test_spicedb_event_file_permission_preserves_independent_grants(
             ],
         ),
     ]
-    for role in ("member", "student", "admin"):
-        name = "campus-" + role
-        cases.append(
-            (
-                name,
-                True,
-                [
-                    relationship("event", name, "campus", "campus", name),
-                    relationship("campus", name, role, "user", "user"),
-                ],
-            )
-        )
-    for role in ("admin", "member"):
-        name = "tenant-" + role
-        cases.append(
-            (
-                name,
-                True,
-                [
-                    relationship("event", name, "tenant", "tenant", name),
-                    relationship("tenant", name, role, "user", "user"),
-                ],
-            )
-        )
-        name = "campus-tenant-" + role
-        cases.append(
-            (
-                name,
-                True,
-                [
-                    relationship("event", name, "campus", "campus", name),
-                    relationship("campus", name, "tenant", "tenant", name),
-                    relationship("tenant", name, role, "user", "user"),
-                ],
-            )
-        )
     cases.append(
         (
             "creator-and-attendee",

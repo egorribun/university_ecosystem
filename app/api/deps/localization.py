@@ -16,9 +16,9 @@ async def get_locale(
     current_user: Annotated[User, Depends(get_current_user_from_dishka)],
 ) -> str:
     """
-    Resolve locale from request parameters, user preference, or Accept-Language.
+    Resolve locale from request parameters or Accept-Language.
     """
-    return resolve_locale(request=request, user=current_user)
+    return resolve_locale(request=request)
 
 
 __all__ = ["get_locale", "resolve_locale"]

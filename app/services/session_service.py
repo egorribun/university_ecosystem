@@ -6,15 +6,12 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import jwt
-from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import RedisError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from app.auth.mfa.lifecycle import (
     retire_push_subscriptions,
     retire_sign_in_push_subscriptions,
 )
-from app.auth.redis_session import get_session_backend
 from app.core.config import settings
 from app.core.logging import get_logger
 from app.models import ActiveSession
@@ -23,39 +20,6 @@ from app.schemas.dtos import ActiveSessionDTO
 from app.services.auth.known_devices import KnownDevices
 
 logger = get_logger(__name__)
-
-
-async def register_session_bg(
-    user_id: UUID,
-    jti: str,
-    expires_at: datetime,
-    ip_address: str | None,
-    user_agent: str | None,
-) -> None:
-    """Best-effort cache registration for a durably persisted database session."""
-    try:
-        session_backend = await get_session_backend()
-        await session_backend.register_session(
-            user_id=str(user_id),
-            jti=jti,
-            expires_at=expires_at,
-            metadata={
-                "ip_address": ip_address,
-                "user_agent": user_agent,
-            },
-        )
-    except (RedisConnectionError, RedisTimeoutError, OSError) as exc:
-        # Cache connection failures (including cache credentials) must not discard
-        # a committed login. Redis driver exceptions are not built-in OSErrors.
-        # Mandatory revocation checks and writes remain fail-closed elsewhere.
-        logger.warning(
-            "Failed to cache session in Redis",
-            extra={
-                "component": "session_backend",
-                "operation": "register",
-                "error_type": type(exc).__name__,
-            },
-        )
 
 
 class SessionService:
@@ -72,7 +36,6 @@ class SessionService:
     async def create_access_token(
         self,
         sub: str | Any,
-        expires_delta_minutes: int | None = None,
         metadata: dict[str, Any] | None = None,
         extra_claims: dict[str, Any] | None = None,
     ) -> tuple[str, ActiveSessionDTO]:
@@ -83,15 +46,13 @@ class SessionService:
         1. JTI and expiration generation.
         2. Database persistence with advisory lock and concurrency limits.
         3. JWT encoding.
-        4. Redis session backend registration.
         """
         from app.core.tenant import require_mvp_tenant
 
         tenant_id = await require_mvp_tenant(self.db)
         user_id = self._normalize_sub(sub)
         now = datetime.now(UTC)
-        minutes = expires_delta_minutes or settings.access_token_expire_minutes
-        expires_at = now + timedelta(minutes=minutes)
+        expires_at = now + timedelta(minutes=settings.access_token_expire_minutes)
         jti = str(uuid4())
 
         # Fix (audit 2026-03-04): Removed explicit asynchronous and synchronous database/Redis
@@ -202,9 +163,6 @@ class SessionService:
         # 4. Mint JWT (Stable access token creation)
         token = self._mint_jwt(user_id, jti, now, expires_at, token_claims)
 
-        # 5. Best-effort cache registration outside the database lock
-        await self._sync_to_redis(session, user_id, jti, expires_at)
-
         return token, session
 
     def _normalize_sub(self, sub: Any) -> UUID:
@@ -270,19 +228,6 @@ class SessionService:
             headers={"kid": settings.jwt_signing_active_kid},
         )
 
-    async def _sync_to_redis(
-        self,
-        session: ActiveSessionDTO,
-        user_id: UUID,
-        jti: str,
-        expires_at: datetime,
-    ) -> None:
-        # Await the cache attempt before returning the JWT. The DB record is
-        # already committed; cache transport failures must not strand it without
-        # delivering the token. Auth still checks durable revocations and the DB.
-        args = (user_id, jti, expires_at, session.ip_address, session.user_agent)
-        await register_session_bg(*args)
-
     async def get_active_sessions_for_user(
         self, user_id: UUID
     ) -> list[ActiveSessionDTO]:
@@ -292,6 +237,7 @@ class SessionService:
             select(ActiveSession)
             .where(ActiveSession.user_id == user_id)
             .where(ActiveSession.revoked_at.is_(None))
+            .where(ActiveSession.expires_at > datetime.now(UTC))
             .order_by(ActiveSession.created_at.desc())
         )
         result = await self.db.execute(stmt)
@@ -341,6 +287,7 @@ class SessionService:
         where_parts = [
             ActiveSession.user_id == user_id,
             ActiveSession.revoked_at.is_(None),
+            ActiveSession.expires_at > datetime.now(UTC),
         ]
         if current_jti:
             where_parts.append(ActiveSession.jti != current_jti)

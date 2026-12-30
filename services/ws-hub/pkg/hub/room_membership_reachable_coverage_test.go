@@ -36,7 +36,7 @@ func TestAuthorizeRoomJoinRejectsCanceledCallerBeforeBackend(t *testing.T) {
 	cancel()
 	var commitCalled atomic.Bool
 
-	allowed := client.authorizeRoomJoin(ctx, roomID, func() bool {
+	allowed, _ := client.authorizeRoomJoinWithStatus(ctx, roomID, func() bool {
 		commitCalled.Store(true)
 		return true
 	})
@@ -124,7 +124,7 @@ func TestQueuedRoomWriteStopsWaitingWhenClientContextCancels(t *testing.T) {
 	select {
 	case err := <-writerDone:
 		writerFinished = true
-		require.ErrorIs(t, err, errSessionInactive,
+		require.ErrorIs(t, err, errConnectionClosed,
 			"a queued room frame must stop when its client is canceled behind revocation")
 	case <-time.After(2 * time.Second):
 		t.Fatal("queued room writer ignored client cancellation")
@@ -368,10 +368,11 @@ func TestAuthorizeRoomJoinRetriesAfterMembershipBarrierChanges(t *testing.T) {
 	caller := &observedDoneContext{Context: context.Background(), observed: make(chan struct{})}
 	go func() {
 		defer close(joinExited)
-		joinDone <- client.authorizeRoomJoin(caller, roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(caller, roomID, func() bool {
 			commitCalls.Add(1)
 			return true
 		})
+		joinDone <- allowed
 	}()
 	joinStarted = true
 	waitRoomMembershipSignal(t, caller.observed, "join did not wait at the active revocation barrier")
@@ -441,10 +442,11 @@ func TestAuthorizeRoomJoinStopsWhenCallerContextCancelsBehindRevocation(t *testi
 	caller := &observedDoneContext{Context: callerCtx, observed: make(chan struct{})}
 	go func() {
 		defer close(joinExited)
-		joinDone <- client.authorizeRoomJoin(caller, roomID, func() bool {
+		allowed, _ := client.authorizeRoomJoinWithStatus(caller, roomID, func() bool {
 			commitCalls.Add(1)
 			return true
 		})
+		joinDone <- allowed
 	}()
 	joinStarted = true
 	waitRoomMembershipSignal(t, caller.observed, "join did not wait on the active barrier")
@@ -476,7 +478,9 @@ func TestFinishAuthorizedRoomJoinSkipsReplayAfterCallerCancellation(t *testing.T
 		Hub: h, Rooms: make(map[string]bool), Send: make(chan []byte, 1),
 		ctx: callerCtx, cancel: cancelCaller,
 	}
-	replayCtx, state := client.prepareRoomReplay(callerCtx, roomID)
+	h.mu.Lock()
+	state := client.prepareRoomReplayLocked(callerCtx, roomID)
+	h.mu.Unlock()
 	pullStarted := make(chan struct{})
 	releasePull := make(chan struct{})
 	h.js = &scriptedPullSubscription{pull: func(string, string, ...nats.SubOpt) (*nats.Subscription, error) {
@@ -496,7 +500,6 @@ func TestFinishAuthorizedRoomJoinSkipsReplayAfterCallerCancellation(t *testing.T
 	cancelCaller()
 	client.finishAuthorizedRoomJoin(callerCtx, Message{Type: "join", Room: roomID}, &roomJoinDecision{
 		replayEnabled: true,
-		replayCtx:     replayCtx,
 		replayState:   state,
 	})
 	require.ErrorIs(t, state.ctx.Err(), context.Canceled)

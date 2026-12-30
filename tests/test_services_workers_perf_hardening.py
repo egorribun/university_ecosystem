@@ -26,6 +26,7 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
     from app.repositories.chat_repository import ChatRepository
 
     executed: list[Any] = []
+    persisted = dt.datetime(2026, 12, 1, 20, 0, tzinfo=dt.UTC)
 
     async def _fake_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
         executed.append(stmt)
@@ -34,6 +35,8 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
             res.scalar_one_or_none.return_value = None
         elif len(executed) == 2:
             res.scalar_one.return_value = 3
+        elif len(executed) == 3:
+            res.scalar_one.return_value = persisted
         return res
 
     db = MagicMock()
@@ -52,11 +55,13 @@ async def test_svc_016_group_mark_messages_read_uses_atomic_monotonic_upsert() -
     )
     assert affected == 3
     assert isinstance(read_at, dt.datetime)
+    assert read_at == persisted
 
     upsert_sql = str(executed[-1].compile(dialect=postgresql.dialect())).upper()
     assert "ON CONFLICT" in upsert_sql
     assert "DO UPDATE" in upsert_sql
     assert "CASE" in upsert_sql
+    assert "RETURNING" in upsert_sql
 
 
 @pytest.mark.asyncio
@@ -438,7 +443,6 @@ async def test_svc_031_legacy_idempotency_hit_strips_deleted_attachments(
     svc = cmd_mod.ChatMessageDispatcher(
         uow=uow,
         attachment_service=MagicMock(),
-        notification_service=MagicMock(),
     )
     user = SimpleNamespace(id=user_id)
     resp = await svc.send_message(
@@ -563,12 +567,13 @@ async def test_svc_016_and_027_sqlite_dialect_branches() -> None:
     from app.services.push_topics import upsert_user_topics
 
     executed: list[Any] = []
+    naive_persisted = dt.datetime(2026, 12, 1, 20, 0)
 
     async def _fake_execute(stmt: Any, *args: Any, **kwargs: Any) -> Any:
         executed.append(stmt)
         res = MagicMock()
         res.scalar_one_or_none.return_value = None
-        res.scalar_one.return_value = 0
+        res.scalar_one.return_value = naive_persisted if len(executed) == 3 else 0
         res.all.return_value = []
         return res
 
@@ -580,9 +585,13 @@ async def test_svc_016_and_027_sqlite_dialect_branches() -> None:
 
     repo = ChatRepository(db)
     repo._set_message_rls_user = AsyncMock()
-    await repo.mark_messages_read(uuid.uuid4(), uuid.uuid4(), chat_type="group")
+    read_at, _ = await repo.mark_messages_read(
+        uuid.uuid4(), uuid.uuid4(), chat_type="group"
+    )
     sql_receipt = str(executed[-1].compile(dialect=sqlite.dialect())).upper()
     assert "ON CONFLICT" in sql_receipt
+    assert "RETURNING" in sql_receipt
+    assert read_at == naive_persisted.replace(tzinfo=dt.UTC)
 
     executed.clear()
     await repo._get_chats_for_user_impl(uuid.uuid4(), cursor=None, limit=10)
@@ -636,7 +645,7 @@ async def test_perf_009_dlq_quarantine_contention_falls_back_to_single_row_cas(
 
 
 @pytest.mark.asyncio
-async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -> None:
+async def test_perf_016_verify_chains_multi_batch_keyset_pagination() -> None:
     from app.services.audit_service import SecureAuditService
 
     svc = SecureAuditService(signing_keys=[b"test-audit-key-32-bytes-minimum!"])
@@ -676,10 +685,12 @@ async def test_perf_016_verify_chain_integrity_multi_batch_keyset_pagination() -
     db = MagicMock()
     db.execute = AsyncMock(side_effect=[p1, p2, marks, marks])
 
-    ok, failed_id, err = await svc.verify_chain_integrity(
+    report = await svc.verify_chains(
         db, aggregate_type="schedule", aggregate_id=agg_id, batch_size=2
     )
-    assert (ok, failed_id, err) == (True, None, None)
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
     # Two pages of records, the chain's mark, then marks without any record.
     assert db.execute.await_count == 4
 
@@ -703,7 +714,7 @@ async def test_services_diff_coverage_edge_paths(
     coro_db.get_bind = lambda: _dummy_bind()
     await lock_notification_dedupe(cast(Any, coro_db), "k")
 
-    # 3. AuditService.verify_chain_integrity with sequence_number=None cursor page
+    # 3. AuditService.verify_chains with sequence_number=None cursor page
     now = dt.datetime.now(dt.UTC)
     ev_none_seq = SimpleNamespace(
         id=uuid.uuid4(),
@@ -727,10 +738,8 @@ async def test_services_diff_coverage_edge_paths(
     monkeypatch.setattr(
         aud_svc, "_verify_events_batch", lambda *a, **kw: (True, None, None)
     )
-    ok, _failed_id, _err = await aud_svc.verify_chain_integrity(
-        cast(Any, db_aud), batch_size=1
-    )
-    assert ok is True
+    report = await aud_svc.verify_chains(cast(Any, db_aud), batch_size=1)
+    assert report.is_valid is True
 
     # 4. strip_image_metadata converts DecompressionBombError to ImagePixelLimitError
     monkeypatch.setattr(

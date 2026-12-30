@@ -201,6 +201,7 @@ func TestRunServer_ManagedMetricsServerErrorsAreLoggedAndJoined(t *testing.T) {
 	})
 	metricsListenAddr = "127.0.0.1:0"
 	listenCalled := make(chan struct{})
+	listenErr := errors.New("synthetic metrics listen error")
 	listenAndServeMetricsFunc = func(srv *http.Server) error {
 		assert.Equal(t, 5*time.Second, srv.ReadHeaderTimeout)
 		assert.Equal(t, 10*time.Second, srv.ReadTimeout)
@@ -208,7 +209,7 @@ func TestRunServer_ManagedMetricsServerErrorsAreLoggedAndJoined(t *testing.T) {
 		assert.Equal(t, 60*time.Second, srv.IdleTimeout)
 		assert.Equal(t, 1<<13, srv.MaxHeaderBytes)
 		close(listenCalled)
-		return errors.New("synthetic metrics listen error")
+		return listenErr
 	}
 	shutdownCalled := false
 	shutdownMetricsServerFunc = func(srv *http.Server, ctx context.Context) error {
@@ -228,11 +229,10 @@ func TestRunServer_ManagedMetricsServerErrorsAreLoggedAndJoined(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("metrics server was not started")
 	}
-	quit <- os.Interrupt
 
 	select {
 	case err := <-done:
-		require.NoError(t, err)
+		require.ErrorIs(t, err, listenErr)
 	case <-time.After(2 * time.Second):
 		t.Fatal("runServer did not exit")
 	}

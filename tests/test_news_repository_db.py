@@ -75,10 +75,10 @@ async def test_comment_crud_and_get(news_repo_db, db_session, user_factory):
 async def test_comment_writes_do_not_reselect_the_noload_author(
     news_repo_db, db_session, user_factory
 ):
-    """``NewsComment.user`` is ``lazy="noload"`` and no comment response reads it.
+    """Comment responses never read an author relationship on ``NewsComment``.
 
-    ``refresh(comment, ["user"])`` selected the row id again and still left the
-    author unloaded, so a create or an edit writes the row without a SELECT.
+    A former ``refresh(comment, ["user"])`` selected the row id again and still
+    left the author unloaded, so a create or edit writes without a SELECT.
     """
     user = await user_factory()
     news = await _add_news(db_session)

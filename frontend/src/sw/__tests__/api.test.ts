@@ -5,7 +5,7 @@
  * plugins) and the browser `caches` API, everything is mocked via vi.mock /
  * vitest.stubGlobal so no actual service worker is required.
  *
- * The exported pure functions (setSessionHash, getSessionHash, isOnline,
+ * The exported pure functions (setSessionHash, captureSessionFence,
  * clearSessionCaches) are exercised directly.  The route-matching predicates
  * from initApiCaching are captured via the registerRoute mock and exercised
  * in isolation — this validates the *routing decisions* without needing a
@@ -151,11 +151,13 @@ beforeEach(async () => {
     clients: {
       get: async () => ({
         type: "window",
-        postMessage: (_data: unknown, ports: MessagePort[]) =>
+        postMessage: (_data: unknown, ports: MessagePort[]) => {
+          const scope = mod.captureSessionFence().scope
           ports[0]!.postMessage({
-            sessionHash: mod.getSessionHash(),
-            sessionScope: mod.getSessionCacheScope(),
-          }),
+            sessionHash: scope?.split(":", 1)[0] ?? null,
+            sessionScope: scope,
+          })
+        },
       }),
     },
   })
@@ -175,36 +177,20 @@ afterEach(() => {
 // 1. Pure state helpers
 // =============================================================================
 
-describe("setSessionHash / getSessionHash", () => {
+describe("setSessionHash / captureSessionFence", () => {
   it("returns null before any hash is set", () => {
-    expect(mod.getSessionHash()).toBeNull()
+    expect(mod.captureSessionFence().scope).toBeNull()
   })
 
   it("stores and retrieves the session hash", () => {
     mod.setSessionHash("abc123")
-    expect(mod.getSessionHash()).toBe("abc123")
+    expect(mod.captureSessionFence().scope?.startsWith("abc123:")).toBe(true)
   })
 
   it("can be reset to null", () => {
     mod.setSessionHash("xyz")
     mod.setSessionHash(null)
-    expect(mod.getSessionHash()).toBeNull()
-  })
-})
-
-// =============================================================================
-// 2. isOnline
-// =============================================================================
-
-describe("isOnline", () => {
-  it("returns true when navigator.onLine is true", () => {
-    vi.stubGlobal("navigator", { onLine: true })
-    expect(mod.isOnline()).toBe(true)
-  })
-
-  it("returns false when navigator.onLine is false", () => {
-    vi.stubGlobal("navigator", { onLine: false })
-    expect(mod.isOnline()).toBe(false)
+    expect(mod.captureSessionFence().scope).toBeNull()
   })
 })
 
@@ -228,7 +214,7 @@ describe("clearSessionCaches", () => {
     mod.setSessionHash("expired")
     await mod.clearSessionCaches()
 
-    expect(mod.getSessionHash()).toBeNull()
+    expect(mod.captureSessionFence().scope).toBeNull()
     expect(deletedCaches).toContain("api-cache")
     expect(deletedCaches).toContain("api-cache:user-42")
     expect(deletedCaches).toContain("media-private:avatar")
@@ -410,7 +396,9 @@ describe("initApiCaching — route matching", () => {
       )
 
       expect(response.status).toBe(200)
-      expect(networkFirstOptions.at(-1)?.cacheName).toBe(`api-cache:${mod.getSessionCacheScope()}`)
+      expect(networkFirstOptions.at(-1)?.cacheName).toBe(
+        `api-cache:${mod.captureSessionFence().scope}`
+      )
     })
 
     it("uses network only when no confirmed identity exists", async () => {
@@ -572,14 +560,14 @@ describe("initApiCaching — route matching", () => {
 
     it("does not take a later login that reuses its scope for its own session", async () => {
       const { plugin } = await startPrivateRequest("same-account")
-      const scope = mod.getSessionCacheScope()!
+      const scope = mod.captureSessionFence().scope!
       const fresh = new Response("fresh", { status: 200 })
       const cached = new Response("cached", { status: 200 })
 
       await mod.clearSessionCaches()
       mod.setSessionHash("same-account", scope)
 
-      expect(mod.getSessionCacheScope()).toBe(scope)
+      expect(mod.captureSessionFence().scope).toBe(scope)
       await expect(plugin.cacheWillUpdate({ response: fresh })).resolves.toBeNull()
       await expect(plugin.cachedResponseWillBeUsed({ cachedResponse: cached })).resolves.toBeNull()
     })
@@ -663,7 +651,7 @@ describe("initApiCaching — route matching", () => {
       const response = new Response("denied", { status: 401 })
 
       await expect(plugin.fetchDidSucceed({ response, request })).resolves.toBe(response)
-      expect(mod.getSessionHash()).toBeNull()
+      expect(mod.captureSessionFence().scope).toBeNull()
       expect(openedCaches).toEqual([])
     })
 

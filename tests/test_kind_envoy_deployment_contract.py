@@ -10,7 +10,6 @@ has until its first run, so each one names the failure it prevents.
 from __future__ import annotations
 
 import asyncio
-import copy
 import functools
 import ipaddress
 import json
@@ -308,7 +307,6 @@ def test_dependency_image_pins_equal_compose_and_chart() -> None:
         "SEAWEEDFS_IMAGE",
         "SPICEDB_IMAGE",
         "TEMPORAL_TOOLS_IMAGE",
-        "FLAGD_IMAGE",
     ):
         assert f"image: {pins[name]}" in compose, name
     values = _read(CHART / "values.yaml")
@@ -1093,113 +1091,10 @@ INSTALLED_CRD_GROUPS = {
 }
 
 
-def _document_id(doc: dict[str, Any]) -> tuple[str, str, str]:
-    return doc["apiVersion"], doc["kind"], doc["metadata"]["name"]
-
-
-def _flagd_documents() -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-    """The base documents of k8s/flagd and what deploy/kind/flagd leaves of them.
-
-    Kustomize is not needed for this: the overlay only lists one base directory and
-    deletes an object by name, which is all this reads.
-    """
-    overlay = yaml.safe_load(_read(KIND / "flagd" / "kustomization.yaml"))
-    base_documents: list[dict[str, Any]] = []
-    for resource in overlay["resources"]:
-        base = (KIND / "flagd" / resource).resolve()
-        for name in yaml.safe_load(_read(base / "kustomization.yaml"))["resources"]:
-            base_documents.extend(_load_all(base / name))
-    deleted = set()
-    for patch in overlay["patches"]:
-        body = yaml.safe_load(patch["patch"])
-        target = patch["target"]
-        assert isinstance(body, dict)
-        assert body["$patch"] == "delete"
-        deleted.add(_document_id(body))
-        assert (target["kind"], target["name"]) == (
-            body["kind"],
-            body["metadata"]["name"],
-        )
-    kept = [
-        copy.deepcopy(doc) for doc in base_documents if _document_id(doc) not in deleted
-    ]
-    assert deleted <= {_document_id(doc) for doc in base_documents}
-    return base_documents, kept
-
-
-def test_flagd_overlay_only_drops_the_service_monitor() -> None:
-    script = _read(SCRIPT)
-    assert 'kc apply -k "${SCRIPT_DIR}/flagd"' in script
-    assert "k8s/flagd" not in script.replace("(k8s/flagd)", "")
-    base, kept = _flagd_documents()
-    # The ServiceMonitor CRD (Prometheus Operator) is not installed by the script.
-    assert {doc["kind"] for doc in base} - {doc["kind"] for doc in kept} == {
-        "ServiceMonitor"
-    }
-    assert {doc["kind"] for doc in kept} == {"Deployment", "Service", "NetworkPolicy"}
-    # Nothing else is changed: the Service keeps its name and the chart's default
-    # flagd host reaches it.
-    service = next(doc for doc in kept if doc["kind"] == "Service")
-    assert service["metadata"]["name"] == "flagd"
-    values = yaml.safe_load(_read(KIND / "values-kind.yaml"))
-    assert "flagdHost" not in values["backend"]["config"]
-    backend = next(
-        doc
-        for doc in _rendered()
-        if doc["kind"] == "Deployment"
-        and doc["metadata"]["labels"].get("app.kubernetes.io/component") == "backend"
-    )
-    env = {
-        item["name"]: item.get("value")
-        for item in backend["spec"]["template"]["spec"]["containers"][0]["env"]
-    }
-    assert env["FLAGD_HOST"] == service["metadata"]["name"] == "flagd"
-
-
-def _setting_env_names() -> set[str]:
-    from app.core.config import Settings
-
-    names: set[str] = set()
-    for name, field in Settings.model_fields.items():
-        names.add(name.upper())
-        alias = field.validation_alias
-        if isinstance(alias, str):
-            names.add(alias.upper())
-        else:
-            names.update(
-                choice.upper()
-                for choice in getattr(alias, "choices", ())
-                if isinstance(choice, str)
-            )
-    return names
-
-
-def test_chart_pods_skip_service_links_so_flagd_keeps_its_name() -> None:
+def test_chart_pods_disable_service_links() -> None:
     # Every pod of a namespace gets NAME_PORT=tcp://ip:port for each Service NAME
-    # unless it sets enableServiceLinks: false. A Service called "flagd" produced
-    # FLAGD_PORT, which Settings.flagd_port cannot parse as an integer; the
-    # migration Job crashed on it in the first real run. The chart's pods now opt
-    # out, which is why the flagd Service keeps its name.
-    names = _setting_env_names()
-    assert {"FLAGD_PORT", "FLAGD_HOST"} <= names
-    services = {
-        doc["metadata"]["name"]
-        for source in (_kind_manifests("deps"), _flagd_documents()[1], _rendered())
-        for doc in source
-        if doc["kind"] == "Service"
-    }
-    assert {"flagd", "postgres", "minio", "spicedb", "temporal"} <= services
-    clashing = {
-        service
-        for service in services
-        for prefix in [service.upper().replace("-", "_")]
-        if any(
-            name == f"{prefix}_PORT"
-            or name.startswith((f"{prefix}_PORT_", f"{prefix}_SERVICE_"))
-            for name in names
-        )
-    }
-    assert clashing == {"flagd"}
+    # unless it sets enableServiceLinks: false, and such a variable can populate an
+    # unset application setting of the same name. The chart's pods opt out.
     pods = _pod_specs(_rendered())
     assert {name for name, _ in pods} >= {
         f"{RELEASE}-university-ecosystem-backend",
@@ -1213,7 +1108,6 @@ def test_every_applied_kind_is_core_or_a_crd_the_script_installs() -> None:
     sources = {
         "deploy/kind/deps": _kind_manifests("deps"),
         "deploy/kind/edge": _kind_manifests("edge"),
-        "deploy/kind/flagd": _flagd_documents()[1],
         "the application chart": list(_rendered()),
     }
     groups_used: set[str] = set()

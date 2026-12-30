@@ -20,14 +20,12 @@ servers as public production servers.
 ### 1. Token Usage
 
 **NEVER** use "magic values" (arbitrary pixels or percentages) in your code.
-Always use the design tokens defined in the CSS layers under `src/styles/tokens/`
-and `src/styles/partials/` (mirrored in the generated `src/theme/tokens.ts`; see
-[`src/styles/tokens/README.md`](src/styles/tokens/README.md)).
+Always use the design tokens under `src/styles/tokens/` and `src/styles/partials/` (see [`src/styles/tokens/README.md`](src/styles/tokens/README.md)).
 
 - **Good**: `w-(--size-icon-sm)`
 - **Bad**: `w-[22px]` or `w-[clamp(18px,4.5vw,22px)]`
 
-If you need a new value, add it to the right token layer first, then run:
+If you need a new value, add it to the right token layer first. To regenerate `src/theme/tokens.ts` for `--motion-*` duration tokens (not general CSS tokens like `--size-icon-sm`), run:
 
 ```bash
 npm run tokens:sync

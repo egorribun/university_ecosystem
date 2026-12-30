@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import type { ChangeEvent } from "react"
 import { isAxiosError } from "axios"
 import { useTranslation } from "react-i18next"
@@ -8,17 +8,18 @@ import { Alert, Button, TextField, SectionCard, StatusMessage } from "@/componen
 import { fetchAdminUserTopics, updateAdminUserTopics } from "@/api/notifications"
 import PageFadeIn from "@/components/motion/PageFadeIn"
 import { ReleaseAnnouncementCard } from "./components/ReleaseAnnouncementCard"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { NOTIFICATION_TOPIC_LABEL_KEYS, normalizeNotificationTopic } from "@/notifications/contract"
+import { useAuthStore } from "@/stores/useAuthStore"
 
 function getErrorMessage(error: unknown, fallback: string): string {
   if (isAxiosError(error)) {
-    const detail = error.response?.data as { detail?: unknown } | undefined
-    const message = detail && typeof detail.detail === "string" ? detail.detail : undefined
-    // The transport's own message is English and names no cause.
-    return message || fallback
-  }
-  if (error instanceof Error && error.message) {
-    return error.message
+    const detail = (error.response?.data as { detail?: unknown } | undefined)?.detail
+    if (typeof detail === "string" && detail) return detail
+    if (detail && typeof detail === "object") {
+      const message = (detail as { message?: unknown }).message
+      if (typeof message === "string" && message) return message
+    }
   }
   return fallback
 }
@@ -37,6 +38,13 @@ const checkboxClassName =
  * <ReleaseAnnouncementCard />.
  */
 export function AdminNotificationsFeature() {
+  const actingUserId = useAuthStore((s) => s.user?.id ?? null)
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const ownerScope = `${actingUserId ?? "none"}:${sessionEpoch}:${sessionGeneration}:${sessionCurrent}`
+  return <AdminNotificationsFeatureContent key={ownerScope} />
+}
+
+function AdminNotificationsFeatureContent() {
   const { t } = useTranslation(["admin", "common"])
   const [topicsUserIdInput, setTopicsUserIdInput] = useState("")
   const [topicsData, setTopicsData] = useState<Awaited<
@@ -46,6 +54,7 @@ export function AdminNotificationsFeature() {
   const [topicsMessage, setTopicsMessage] = useState<string | null>(null)
   const [topicsError, setTopicsError] = useState<string | null>(null)
   const [topicsBusy, setTopicsBusy] = useState(false)
+  const inFlightRef = useRef(false)
 
   const buildTopicState = useCallback(
     (allowed: readonly string[], selectedTopics: readonly string[]) => {
@@ -68,12 +77,14 @@ export function AdminNotificationsFeature() {
   }
 
   const handleLoadTopics = useCallback(async () => {
+    if (inFlightRef.current) return
     const trimmed = topicsUserIdInput.trim()
     if (!trimmed) {
       setTopicsError(t("admin:notifications.topics.invalidId"))
       setTopicsData(null)
       return
     }
+    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
@@ -90,6 +101,7 @@ export function AdminNotificationsFeature() {
       setTopicsData(null)
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.loadError")))
     } finally {
+      inFlightRef.current = false
       setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsUserIdInput])
@@ -103,7 +115,9 @@ export function AdminNotificationsFeature() {
   )
 
   const handleSaveTopics = useCallback(async () => {
+    if (inFlightRef.current) return
     const currentTopics = topicsData!
+    inFlightRef.current = true
     resetTopicFeedback()
     setTopicsBusy(true)
     try {
@@ -117,6 +131,7 @@ export function AdminNotificationsFeature() {
     } catch (error) {
       setTopicsError(getErrorMessage(error, t("admin:notifications.topics.saveError")))
     } finally {
+      inFlightRef.current = false
       setTopicsBusy(false)
     }
   }, [buildTopicState, t, topicsData, topicsState])

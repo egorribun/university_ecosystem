@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 from app.models.enums import UserRole
 from app.schemas import schemas
@@ -73,7 +73,6 @@ async def test_finalize_login_returns_session_signing_key_and_no_body_token() ->
     db_session = MagicMock(scalar=AsyncMock(return_value=3))
     request = _build_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     with (
         patch(
@@ -88,7 +87,6 @@ async def test_finalize_login_returns_session_signing_key_and_no_body_token() ->
             user=user,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             db_session=db_session,
         )
 
@@ -98,8 +96,6 @@ async def test_finalize_login_returns_session_signing_key_and_no_body_token() ->
     assert result.user.email == "student@example.com"
     assert result.user.recovery_codes_left == 3
     assert result.session == SessionSigningKeyOut(signing_key=signing_ref)
-    assert bg_tasks.tasks == []
-    assert "bg_tasks" not in session_service.create_access_token.await_args.kwargs
     assert request.state.rotate_csrf is True
     db_session.scalar.assert_awaited_once()
 

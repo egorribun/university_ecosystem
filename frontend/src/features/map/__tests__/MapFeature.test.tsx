@@ -1,4 +1,4 @@
-import { act, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import type { ComponentType } from "react"
 import { Suspense } from "react"
 import { afterEach, describe, expect, it, vi } from "vitest"
@@ -20,8 +20,14 @@ vi.mock("react-i18next", () => ({
 const mq = vi.hoisted(() => ({ value: false }))
 vi.mock("@/hooks/useMediaQuery", () => ({ default: () => mq.value }))
 
-/* Sidestep the entire maplibre stack — the lazy child is replaced with null. */
-vi.mock("@/components/map/MapLibreMap", () => ({ MapLibreMapComponent: () => null }))
+const capturedMapProps = vi.hoisted(() => ({ current: {} as Record<string, unknown> }))
+/* Sidestep the entire maplibre stack — the lazy child captures props and renders null. */
+vi.mock("@/components/map/MapLibreMap", () => ({
+  MapLibreMapComponent: (props: Record<string, unknown>) => {
+    capturedMapProps.current = props
+    return null
+  },
+}))
 
 /* MapFeature's lazy loader also imports MapLibre's worker asset. Mock the
    loader at this unit-test boundary so shell renders never depend on the
@@ -46,7 +52,16 @@ vi.mock("@/hooks/useScheduleData", () => ({
     isOwnGroupSelected: false,
   }),
 }))
-vi.mock("@/hooks/useMapEvents", () => ({ useMapEvents: () => ({ events: [], isLoading: false }) }))
+const mapEventsState = vi.hoisted(() => ({
+  events: [] as unknown[],
+  hasMoreEvents: false,
+  isLoadingMoreEvents: false,
+  isError: false,
+  isFetchNextPageError: false,
+  loadMoreEvents: vi.fn(),
+  refetch: vi.fn(),
+}))
+vi.mock("@/hooks/useMapEvents", () => ({ useMapEvents: () => mapEventsState }))
 vi.mock("@/hooks/useMapWeather", () => ({
   useMapWeather: () => ({ data: undefined, isLoading: false }),
 }))
@@ -71,6 +86,14 @@ async function renderFeature() {
 describe("MapFeature", () => {
   afterEach(() => {
     mq.value = false
+    capturedMapProps.current = {}
+    mapEventsState.events = []
+    mapEventsState.hasMoreEvents = false
+    mapEventsState.isLoadingMoreEvents = false
+    mapEventsState.isError = false
+    mapEventsState.isFetchNextPageError = false
+    mapEventsState.loadMoreEvents = vi.fn()
+    mapEventsState.refetch = vi.fn()
   })
 
   it("renders the feature shell with header, search bar, and category filter (wide)", async () => {
@@ -107,5 +130,56 @@ describe("MapFeature", () => {
     const { container } = await renderFeature()
     expect(screen.getByRole("heading", { name: /page\.title/ })).toBeInTheDocument()
     expect(container.querySelector(".map-theme")).not.toBeNull()
+  })
+
+  it("shows a load error alert and retries loading events", async () => {
+    mapEventsState.isError = true
+    mapEventsState.isFetchNextPageError = false
+    await renderFeature()
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("events.loadError")
+    fireEvent.click(screen.getByRole("button", { name: "events.retry" }))
+    expect(mapEventsState.refetch).toHaveBeenCalledOnce()
+  })
+
+  it("shows a load more error alert and retries loading the next page", async () => {
+    mapEventsState.isError = true
+    mapEventsState.isFetchNextPageError = true
+    mapEventsState.hasMoreEvents = true
+    await renderFeature()
+
+    const alert = screen.getByRole("alert")
+    expect(alert).toHaveTextContent("events.loadMoreError")
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.loadMore" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "events.retry" }))
+    expect(mapEventsState.loadMoreEvents).toHaveBeenCalledOnce()
+  })
+
+  it("shows a load more error alert even when isError is false", async () => {
+    mapEventsState.isError = false
+    mapEventsState.isFetchNextPageError = true
+    mapEventsState.hasMoreEvents = true
+    await renderFeature()
+
+    expect(screen.getByRole("alert")).toHaveTextContent("events.loadMoreError")
+    expect(
+      screen.queryByRole("button", { name: "common:buttons.loadMore" })
+    ).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole("button", { name: "events.retry" }))
+    expect(mapEventsState.loadMoreEvents).toHaveBeenCalledOnce()
+  })
+
+  it("passes suppressBuildingPopup when narrow and not fullscreen", async () => {
+    mq.value = false
+    const { unmount } = await renderFeature()
+    expect(capturedMapProps.current.suppressBuildingPopup).toBe(false)
+    unmount()
+
+    mq.value = true
+    await renderFeature()
+    expect(capturedMapProps.current.suppressBuildingPopup).toBe(true)
   })
 })

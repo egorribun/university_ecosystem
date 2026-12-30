@@ -78,6 +78,19 @@ test.describe("Visual regression tests", () => {
     await page.goto("/messenger")
     await page.waitForURL(/\/messenger$/)
     await waitForVisualReady(page, "main h1")
+    await page.waitForFunction(() => {
+      const nodes = Array.from(document.querySelectorAll('main [role="status"] > div'))
+      return (
+        nodes.length >= 2 &&
+        nodes.every((element) => {
+          const style = getComputedStyle(element)
+          return (
+            style.opacity === "1" &&
+            (style.transform === "none" || style.transform === "matrix(1, 0, 0, 1, 0, 0)")
+          )
+        })
+      )
+    })
 
     await expect(page).toHaveScreenshot("messenger.png", {
       maxDiffPixelRatio: 0.005, // 0.5% threshold

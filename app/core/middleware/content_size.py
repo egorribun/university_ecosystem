@@ -228,7 +228,7 @@ class ContentSizeLimitMiddleware:
             title_key="titles.bad_request",
             detail_key="errors.config.invalid_content_length",
             locale=locale,
-            instance=str(request.url),
+            instance=request.url.path,
         )
 
     async def _send_payload_error(
@@ -249,6 +249,6 @@ class ContentSizeLimitMiddleware:
             title_key="titles.bad_request",
             detail_key=detail_key,
             locale=locale,
-            instance=str(request.url),
+            instance=request.url.path,
             limit=shown,
         )

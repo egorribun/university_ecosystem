@@ -3,10 +3,11 @@
 ## Status
 
 Accepted by the owner on 2026-12-19, for v1.1. Phase 1 (the manifest, the tool, the
-publishing workflow, the contract tests and the documentation) is implemented.
-Phase 2 (switching the Dockerfiles to the published image) lands after the
-first publication, because the image cannot exist before the workflow has run on
-`main`. The [runbook](../runbooks/alpine-apk-mirror.md) holds the exact steps.
+publishing workflow, the contract tests and the documentation) and Phase 2
+(switching the consuming Dockerfiles to the published image digest) are both
+implemented; `services/caddy/Dockerfile` and `frontend.Dockerfile` mount
+`ghcr.io/egorribun/university_ecosystem/alpine-apk-mirror@sha256:2a55c9516e349a66e142cb524498f33142ebdb26d21c4e493335eee0871c6893`.
+The [runbook](../runbooks/alpine-apk-mirror.md) holds the exact steps.
 
 ## Context
 

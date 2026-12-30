@@ -567,3 +567,126 @@ async def test_check_email_exists_accepts_string_exclusion_and_rejects_invalid_i
         )
         is False
     )
+
+
+@pytest.mark.asyncio
+async def test_change_password_if_current_deletes_only_live_unconfirmed_totp_enrollments(
+    user_repo, test_user, db_session
+):
+    now = datetime.datetime.now(datetime.UTC)
+    initial_epoch = int(test_user.mfa_epoch or 0)
+    original_hash = test_user.hashed_password
+    replacement_hash = f"replaced-{uuid.uuid4().hex}"
+
+    other_user = models.User(
+        email=f"other-{uuid.uuid4().hex}@example.com",
+        hashed_password=f"other-{uuid.uuid4().hex}",
+        is_active=True,
+        role=UserRole.STUDENT,
+    )
+    db_session.add(other_user)
+    await db_session.flush()
+
+    unconfirmed_live = models.MfaTotpEnrollment(
+        user_id=test_user.id,
+        secret=uuid.uuid4().hex,
+        label="pending",
+        is_active=False,
+        confirmed_at=None,
+        revoked_at=None,
+    )
+    confirmed_active = models.MfaTotpEnrollment(
+        user_id=test_user.id,
+        secret=uuid.uuid4().hex,
+        label="confirmed",
+        is_active=True,
+        confirmed_at=now,
+        revoked_at=None,
+    )
+    unconfirmed_revoked = models.MfaTotpEnrollment(
+        user_id=test_user.id,
+        secret=uuid.uuid4().hex,
+        label="revoked",
+        is_active=False,
+        confirmed_at=None,
+        revoked_at=now,
+    )
+    other_unconfirmed = models.MfaTotpEnrollment(
+        user_id=other_user.id,
+        secret=uuid.uuid4().hex,
+        label="other-pending",
+        is_active=False,
+        confirmed_at=None,
+        revoked_at=None,
+    )
+    db_session.add_all(
+        [unconfirmed_live, confirmed_active, unconfirmed_revoked, other_unconfirmed]
+    )
+    await db_session.commit()
+
+    next_epoch = await user_repo.change_password_if_current(
+        test_user.id,
+        expected_hash=original_hash,
+        new_hash=replacement_hash,
+    )
+    assert next_epoch == initial_epoch + 1
+
+    # Query inside the same transaction before commit to verify atomic cleanup.
+    remaining_ids = set(
+        (await db_session.execute(select(models.MfaTotpEnrollment.id))).scalars().all()
+    )
+    assert unconfirmed_live.id not in remaining_ids
+    assert {
+        confirmed_active.id,
+        unconfirmed_revoked.id,
+        other_unconfirmed.id,
+    } <= remaining_ids
+
+    updated_hash, updated_epoch = (
+        await db_session.execute(
+            select(models.User.hashed_password, models.User.mfa_epoch).where(
+                models.User.id == test_user.id
+            )
+        )
+    ).one()
+    assert updated_hash == replacement_hash
+    assert updated_epoch == initial_epoch + 1
+
+
+@pytest.mark.asyncio
+async def test_change_password_if_current_wrong_hash_preserves_unconfirmed_totp_enrollments(
+    user_repo, test_user, db_session
+):
+    original_hash = test_user.hashed_password
+    wrong_hash = f"mismatch-{uuid.uuid4().hex}"
+    replacement_hash = f"replaced-{uuid.uuid4().hex}"
+
+    unconfirmed_live = models.MfaTotpEnrollment(
+        user_id=test_user.id,
+        secret=uuid.uuid4().hex,
+        label="pending",
+        is_active=False,
+        confirmed_at=None,
+        revoked_at=None,
+    )
+    db_session.add(unconfirmed_live)
+    await db_session.commit()
+
+    next_epoch = await user_repo.change_password_if_current(
+        test_user.id,
+        expected_hash=wrong_hash,
+        new_hash=replacement_hash,
+    )
+    assert next_epoch is None
+
+    remaining_ids = set(
+        (await db_session.execute(select(models.MfaTotpEnrollment.id))).scalars().all()
+    )
+    assert unconfirmed_live.id in remaining_ids
+
+    current_hash = (
+        await db_session.execute(
+            select(models.User.hashed_password).where(models.User.id == test_user.id)
+        )
+    ).scalar_one()
+    assert current_hash == original_hash

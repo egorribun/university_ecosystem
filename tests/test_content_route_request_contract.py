@@ -91,6 +91,19 @@ async def test_mutations_keep_localization_and_canonical_cache_contract(
                 data = schemas.NewsUpdate(title="Updated")
                 kwargs["data"] = data
                 service.update_news = AsyncMock(return_value=record)
+                interactions = SimpleNamespace(
+                    likes_count=3, comments_count=1, is_liked=True
+                )
+                service.get_interactions = AsyncMock(return_value=interactions)
+                serialized_news = MagicMock()
+                updated_payload = {
+                    "id": record.id,
+                    "likes_count": 3,
+                    "comments_count": 1,
+                    "is_liked": True,
+                }
+                serialized_news.model_copy.return_value = updated_payload
+                service.serialize_news.return_value = serialized_news
             else:
                 service.delete_news = AsyncMock(return_value=True)
     else:
@@ -131,7 +144,10 @@ async def test_mutations_keep_localization_and_canonical_cache_contract(
         assert result == {"ok": True}
         getattr(service, handler.__name__).assert_awaited_once_with(record.id)
     else:
-        assert result == {"id": record.id}
+        if handler is news.update_news:
+            assert result == updated_payload
+        else:
+            assert result == {"id": record.id}
         serialize = (
             service.serialize_news if module is news else service.serialize_event
         )
@@ -144,9 +160,15 @@ async def test_mutations_keep_localization_and_canonical_cache_contract(
             service.update_news.assert_awaited_once_with(
                 record.id, data, owner_user_id=user.id, if_match=None
             )
+            service.get_interactions.assert_awaited_once_with(
+                record.id, user.id, limit=0, offset=0
+            )
+            serialized_news.model_copy.assert_called_once_with(
+                update={"likes_count": 3, "comments_count": 1, "is_liked": True}
+            )
         else:
             service.update_event.assert_awaited_once_with(
-                record.id, data, if_match=None
+                record.id, data, if_match=None, locale="ru"
             )
         if handler is events.update_event:
             assert serialize.call_args.kwargs == {"participant_count": 2, "files": []}

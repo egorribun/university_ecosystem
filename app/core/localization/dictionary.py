@@ -917,7 +917,6 @@ TRANSLATIONS: Mapping[str, Mapping[str, str]] = {
     "schedule.weekday.thursday": {"ru": "Четверг", "en": "Thursday"},
     "schedule.weekday.friday": {"ru": "Пятница", "en": "Friday"},
     "schedule.weekday.saturday": {"ru": "Суббота", "en": "Saturday"},
-    "schedule.weekday.sunday": {"ru": "Воскресенье", "en": "Sunday"},
     "validation.dnd.times_required": {
         "ru": "Укажите время начала и окончания тихих часов",
         "en": "Provide both start and end times for quiet hours",

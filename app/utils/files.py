@@ -2,10 +2,12 @@ import asyncio
 import mimetypes
 import re
 import secrets
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Final
 
 from fastapi import HTTPException, UploadFile, status
+from sqlalchemy.sql import Select
 
 from app.core.config import settings
 from app.core.localization import translate
@@ -326,9 +328,9 @@ def _cache_control_for_subdir(subdir: str) -> str:
     return "public, max-age=31536000, immutable"
 
 
-async def save_image(
-    upload: UploadFile, subdir: str, prefix: str, *, locale: str | None = None
-) -> str:
+async def _read_validated_image(
+    upload: UploadFile, *, locale: str | None = None
+) -> tuple[bytes, str]:
     declared_type = (upload.content_type or "").lower()
     if declared_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -352,6 +354,42 @@ async def save_image(
             status_code=status.HTTP_415_UNSUPPORTED_MEDIA_TYPE,
             detail=translate("errors.files.unsupported_type", locale=locale),
         )
+    return data, detected_type
+
+
+def make_quarantine_handler(
+    *,
+    subdir: str,
+    prefix: str,
+) -> Callable[[bytes, str | None], Awaitable[None]]:
+    """Build a malware quarantine callback backed by ``_quarantine_payload``."""
+
+    async def _handle(payload: bytes, signature: str | None) -> None:
+        await _quarantine_payload(
+            payload,
+            subdir=subdir,
+            prefix=prefix,
+            reason=f"signature-{signature or 'unknown'}",
+            metadata={"signature": signature},
+        )
+
+    return _handle
+
+
+async def validate_image_upload(
+    upload: UploadFile, *, locale: str | None = None
+) -> bytes:
+    """Validate image MIME, size, magic bytes, and polyglot rules before scanning."""
+
+    data, _detected_type = await _read_validated_image(upload, locale=locale)
+    await upload.seek(0)
+    return data
+
+
+async def save_image(
+    upload: UploadFile, subdir: str, prefix: str, *, locale: str | None = None
+) -> str:
+    data, detected_type = await _read_validated_image(upload, locale=locale)
     try:
         optimized_data, optimized_type = await asyncio.to_thread(
             optimize_image,
@@ -576,7 +614,7 @@ async def save_attachment(
     relative_path = f"{sanitized_subdir}/{name}" if sanitized_subdir else name
     canonical_url = (
         backend.canonical_file_url(relative_path)
-        if canonical_static_url and isinstance(backend, StaticFSStorage)
+        if canonical_static_url and isinstance(backend, (StaticFSStorage, S3Storage))
         else None
     )
     await _prepare_local_storage(backend, sanitized_subdir)
@@ -614,3 +652,37 @@ async def save_attachment(
 async def delete_static_file(file_url: str) -> None:
     backend = _get_storage_backend()
     await backend.delete_file(file_url)
+
+
+async def cleanup_unreferenced_upload(
+    url: str,
+    *,
+    reference_stmt: Select[Any],
+    check_failed_event: str,
+    delete_failed_event: str,
+    delete_file: Callable[[str], Awaitable[None]],
+) -> None:
+    """Delete an uploaded object only if a fresh primary query finds no row."""
+    from botocore.exceptions import BotoCoreError, ClientError
+    from sqlalchemy.exc import SQLAlchemyError
+
+    from app.core import database
+
+    try:
+        async with database.async_session() as verify_db:
+            existing_id = await verify_db.scalar(reference_stmt)
+    except (SQLAlchemyError, ConnectionError, OSError, RuntimeError):
+        logger.warning(check_failed_event)
+        return
+    if existing_id is None:
+        try:
+            await delete_file(url)
+        except (
+            OSError,
+            ConnectionError,
+            TimeoutError,
+            ValueError,
+            BotoCoreError,
+            ClientError,
+        ):
+            logger.warning(delete_failed_event)

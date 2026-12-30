@@ -208,8 +208,14 @@ describe("Feedback primitives", () => {
       expect(screen.getByText("Bottom", { ignore: ".sr-only" })).toHaveClass(
         "bottom-[calc(var(--bottom-nav-h)+var(--safe-area-bottom)+1rem)]",
         "md:bottom-8",
-        "left-1/2",
+        "inset-x-4",
+        "flex",
+        "justify-center",
         "toast"
+      )
+      expect(screen.getByText("Bottom", { ignore: ".sr-only" })).not.toHaveClass(
+        "left-1/2",
+        "-translate-x-1/2"
       )
 
       rerender(
@@ -224,7 +230,9 @@ describe("Feedback primitives", () => {
       )
       expect(screen.getByText("Top", { ignore: ".sr-only" })).toHaveClass(
         "top-[calc(var(--navbar-height)+1rem)]",
-        "right-8"
+        "right-4",
+        "sm:right-8",
+        "max-w-[calc(100vw-2rem)]"
       )
 
       rerender(
@@ -232,7 +240,12 @@ describe("Feedback primitives", () => {
           Default
         </Snackbar>
       )
-      expect(screen.getByText("Default", { ignore: ".sr-only" })).toHaveClass("top-1/2", "left-8")
+      expect(screen.getByText("Default", { ignore: ".sr-only" })).toHaveClass(
+        "top-1/2",
+        "left-4",
+        "sm:left-8",
+        "max-w-[calc(100vw-2rem)]"
+      )
     })
 
     it("auto-closes after the configured duration and cleans up on rerender", () => {
@@ -339,5 +352,67 @@ describe("Feedback primitives", () => {
       expect(screen.getByRole("status")).not.toBe(alert)
       expect(politeRegion(container)?.textContent).toBe("Saved again")
     })
+
+    it("portals an open toast to document.body while keeping the live region inline", () => {
+      const { container } = render(
+        <div className="vt-page-content" data-testid="stacking-ancestor">
+          <Snackbar
+            open
+            message="Saved"
+            onClose={vi.fn()}
+            anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+          >
+            <Alert severity="success">Saved</Alert>
+          </Snackbar>
+        </div>
+      )
+
+      const ancestor = screen.getByTestId("stacking-ancestor")
+      const region = politeRegion(container)
+      const status = screen.getByRole("status")
+      const toastWrapper = status.parentElement
+
+      expect(region).toBeInTheDocument()
+      expect(ancestor).toContainElement(region)
+      expect(toastWrapper).not.toBeNull()
+      expect(toastWrapper?.parentElement).toBe(document.body)
+      expect(ancestor).not.toContainElement(toastWrapper)
+    })
+
+    it("centers bottom-center toasts with inset-x-4 flex justify-center without left-1/2 translation", () => {
+      render(
+        <Snackbar
+          open
+          message="Centered"
+          onClose={vi.fn()}
+          anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
+        >
+          Centered
+        </Snackbar>
+      )
+
+      const toastWrapper = screen.getByText("Centered", { ignore: ".sr-only" })
+      expect(toastWrapper).toHaveClass("inset-x-4", "flex", "justify-center")
+      expect(toastWrapper).not.toHaveClass("left-1/2", "-translate-x-1/2")
+    })
+
+    it.each(["right", "left"] as const)(
+      "bounds bottom-%s toast width to the viewport",
+      (horizontal) => {
+        render(
+          <Snackbar
+            open
+            message={`Bottom ${horizontal}`}
+            onClose={vi.fn()}
+            anchorOrigin={{ vertical: "bottom", horizontal }}
+          >
+            {`Bottom ${horizontal}`}
+          </Snackbar>
+        )
+
+        const toastWrapper = screen.getByText(`Bottom ${horizontal}`, { ignore: ".sr-only" })
+        expect(toastWrapper).toHaveClass("max-w-[calc(100vw-2rem)]")
+      }
+    )
   })
 })

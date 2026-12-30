@@ -15,7 +15,6 @@ from app.core.lifespan import (
     _start_quarantine_retention_worker,
     _startup_background_workers,
     _startup_database_and_di,
-    _startup_feature_flags,
     _validate_di_container,
     _verify_database_readiness,
     lifespan,
@@ -35,16 +34,6 @@ async def test_startup_database_and_di_initializes_the_database_and_broker() -> 
     mock_init_db.assert_called_once_with()
     mock_set_app.assert_called_once_with(app)
     assert app.state._lifespan_db_initialized is True
-
-
-@pytest.mark.asyncio
-async def test_startup_feature_flags() -> None:
-    with patch(
-        "app.core.feature_flags.initialize_feature_flags", new_callable=AsyncMock
-    ) as mock_flags:
-        await _startup_feature_flags()
-
-    mock_flags.assert_awaited_once_with()
 
 
 @pytest.mark.asyncio
@@ -694,9 +683,6 @@ async def test_lifespan_context_manager() -> None:
             "app.core.lifespan._startup_database_and_di", new_callable=AsyncMock
         ) as mock_db_di,
         patch(
-            "app.core.lifespan._startup_feature_flags", new_callable=AsyncMock
-        ) as mock_flags_startup,
-        patch(
             "app.core.lifespan._validate_di_container", new_callable=AsyncMock
         ) as mock_di_val,
         patch(
@@ -727,11 +713,11 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
 
         async with lifespan(app):
             # Lifespan context entered
             mock_db_di.assert_awaited_once_with(app)
-            mock_flags_startup.assert_awaited_once_with()
             mock_di_val.assert_awaited_once_with(app)
             mock_db_ready.assert_awaited_once()
             mock_schema.assert_awaited_once()
@@ -747,7 +733,6 @@ async def test_lifespan_context_manager() -> None:
     # Lifespan hot-reload registered check bypass, warm_cache fails, prewarm fails
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -771,6 +756,7 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
 
         # Force registration flag to be True
         import app.core.lifespan as lifespan_module
@@ -811,9 +797,6 @@ async def test_shutdown_subsystems() -> None:
                 "app.core.lifespan.shutdown_cache", new_callable=AsyncMock
             ) as mock_cache,
             patch(
-                "app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock
-            ) as mock_flags,
-            patch(
                 "app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock
             ) as mock_ratelimit,
             patch(
@@ -837,7 +820,6 @@ async def test_shutdown_subsystems() -> None:
             mock_webpush.assert_called_once()
             mock_cache.assert_awaited_once()
             mock_stopper.assert_awaited_once()
-            mock_flags.assert_awaited_once()
             mock_ratelimit.assert_awaited_once()
             mock_spicedb.assert_awaited_once()
             mock_otel.assert_called_once()
@@ -857,7 +839,6 @@ async def test_shutdown_subsystems() -> None:
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),
@@ -995,7 +976,6 @@ async def test_lifespan_edge_cases_coverage() -> None:
     # 9. lifespan catch error in _prewarm_jwt_public_key_cache
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1019,6 +999,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
         async with lifespan(app):
             pass
         mock_logger.warning.assert_called_with(
@@ -1327,7 +1308,6 @@ async def test_periodic_scheduler_loop_all_hours(
 async def test_lifespan_warm_cache_production() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1349,6 +1329,7 @@ async def test_lifespan_warm_cache_production() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1359,7 +1340,6 @@ async def test_lifespan_warm_cache_production() -> None:
 async def test_lifespan_warm_cache_testing() -> None:
     with (
         patch("app.core.lifespan._startup_database_and_di", new_callable=AsyncMock),
-        patch("app.core.lifespan._startup_feature_flags", new_callable=AsyncMock),
         patch("app.core.lifespan._validate_di_container", new_callable=AsyncMock),
         patch("app.core.lifespan._verify_database_readiness", new_callable=AsyncMock),
         patch(
@@ -1375,6 +1355,7 @@ async def test_lifespan_warm_cache_testing() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "testing"
+        mock_settings.backend_metrics_port = 0
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1466,6 +1447,8 @@ def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
             "environment": environment,
             "smtp_host": "relay.invalid",
             "smtp_port": 587,
+            "backend_metrics_host": "127.0.0.1",
+            "backend_metrics_port": 0,
         },
     )()
 
@@ -1539,7 +1522,6 @@ async def test_lifespan_starts_in_development_when_jwt_key_file_is_missing(
         patch("app.core.lifespan.validate_api_smtp_configuration"),
         patch("app.core.lifespan._reset_closed_dishka_container"),
         patch("app.core.lifespan._startup_database_and_di", new=startup),
-        patch("app.core.lifespan._startup_feature_flags", new=AsyncMock()),
         patch("app.core.lifespan._validate_di_container", new=AsyncMock()),
         patch("app.core.lifespan._verify_database_readiness", new=AsyncMock()),
         patch("app.core.lifespan._handle_schema_and_extensions", new=AsyncMock()),
@@ -1665,7 +1647,7 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
             ),
             patch(
                 "app.core.config.settings",
-                SimpleNamespace(environment="production"),
+                SimpleNamespace(environment="production", app_process_role="api"),
             ),
         ):
             provided_broker = await asyncio.wait_for(
@@ -1753,7 +1735,7 @@ async def test_di_no_servers_error_yields_broker_for_worker_retry() -> None:
             ),
             patch(
                 "app.core.config.settings",
-                SimpleNamespace(environment="production"),
+                SimpleNamespace(environment="production", app_process_role="api"),
             ),
         ):
             provided = await asyncio.wait_for(provider.__anext__(), timeout=1)
@@ -1917,7 +1899,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             )
         for target, name in (
             ("app.core.lifespan.shutdown_cache", "cache"),
-            ("app.core.feature_flags.shutdown_feature_flags", "flags"),
             ("app.core.ratelimit.stop_memory_cleanup_task", "ratelimit"),
             ("app.core.spicedb.close_global_spicedb_channel", "spicedb"),
             ("app.auth.security.close_hibp_client", "hibp"),
@@ -1960,7 +1941,6 @@ async def test_shutdown_attempts_independent_finalizers_in_order(
             "webpush",
             "cache",
             "partition",
-            "flags",
             "ratelimit",
             "spicedb",
             "observability",
@@ -2334,7 +2314,6 @@ async def test_shutdown_subsystems_clears_tasks_and_skips_uninitialized_db_dispo
         patch("app.core.lifespan._SCHEDULER_STOP"),
         patch("app.core.lifespan.webpush.cleanup"),
         patch("app.core.lifespan.shutdown_cache", new_callable=AsyncMock),
-        patch("app.core.feature_flags.shutdown_feature_flags", new_callable=AsyncMock),
         patch("app.core.ratelimit.stop_memory_cleanup_task", new_callable=AsyncMock),
         patch("app.core.spicedb.close_global_spicedb_channel", new_callable=AsyncMock),
         patch("app.core.lifespan.shutdown_observability"),

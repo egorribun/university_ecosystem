@@ -88,11 +88,10 @@ class CredentialValidator:
         verified = await verify_password(password, str(user.hashed_password))
 
         if not verified:
-            from app.core.localization import resolve_locale
-
-            user_locale = resolve_locale(request=request, user=user)
+            # The language of the request, as for an unknown e-mail: the one of the
+            # account would tell that it exists.
             await self._handle_invalid_password(
-                user, normalized_email, request, user_locale, device
+                user, normalized_email, request, locale, device
             )
 
         # Failures recorded while this login waited for its hash slot may have
@@ -188,7 +187,7 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        device: DeviceClaim | None = None,
+        device: DeviceClaim,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
@@ -233,7 +232,7 @@ class CredentialValidator:
         email: str,
         request: Request,
         locale: str,
-        device: DeviceClaim | None = None,
+        device: DeviceClaim,
     ) -> NoReturn:
         client_ip, _ = self.session_manager.extract_client_info(request)
         lock_until, triggered, _ = await self.lockout_service.register_failed_attempt(
@@ -242,11 +241,7 @@ class CredentialValidator:
         if lock_until and not triggered:
             # Decided under a lock: answered, audited and counted exactly as the
             # correct password is at this moment (ADR-063).
-            from app.core.localization import resolve_locale
-
-            self._raise_locked(
-                user, request, resolve_locale(request=request), lock_until
-            )
+            self._raise_locked(user, request, locale, lock_until)
         self.audit.log(
             "auth.login.failure",
             request,

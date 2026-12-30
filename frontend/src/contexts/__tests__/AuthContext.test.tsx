@@ -592,18 +592,14 @@ describe("AuthProvider dashboard prefetch", () => {
   }
 
   const preparePrefetchSpies = async () => {
-    const [storiesModule, newsModule, eventsModule, eventsApiModule] = await Promise.all([
+    const [storiesModule, eventsModule, eventsApiModule] = await Promise.all([
       import("@/hooks/useDashboardStories"),
-      import("@/hooks/useDashboardNews"),
       import("@/hooks/useDashboardEvents"),
       import("@/api/hooks/events"),
     ])
 
     const storiesSpy = vi
       .spyOn(storiesModule, "prefetchDashboardStories")
-      .mockImplementation(async () => undefined)
-    const newsSpy = vi
-      .spyOn(newsModule, "prefetchDashboardNews")
       .mockImplementation(async () => undefined)
     const eventsSpy = vi
       .spyOn(eventsModule, "prefetchDashboardEvents")
@@ -614,7 +610,6 @@ describe("AuthProvider dashboard prefetch", () => {
 
     return {
       storiesSpy,
-      newsSpy,
       eventsSpy,
       eventsListSpy,
       eventsPageSize: eventsApiModule.EVENTS_PAGE_SIZE,
@@ -641,8 +636,7 @@ describe("AuthProvider dashboard prefetch", () => {
       throw new Error(`Unexpected url: ${url}`)
     })
 
-    const { storiesSpy, newsSpy, eventsSpy, eventsListSpy } = await preparePrefetchSpies()
-    const language = resolveActiveLanguage()
+    const { storiesSpy, eventsSpy, eventsListSpy } = await preparePrefetchSpies()
     const { queryClient, wrapper } = setup()
     const { result } = renderHook(() => useAuth(), { wrapper })
 
@@ -660,13 +654,11 @@ describe("AuthProvider dashboard prefetch", () => {
       () => {
         expect(postSpy).toHaveBeenCalled()
         expect(storiesSpy).toHaveBeenCalledTimes(1)
-        expect(newsSpy).toHaveBeenCalledTimes(1)
         expect(eventsSpy).toHaveBeenCalledTimes(1)
       },
       { timeout: 15000 }
     )
 
-    expect(newsSpy).toHaveBeenCalledWith(expect.anything(), language)
     expect(eventsListSpy).not.toHaveBeenCalled()
 
     queryClient.clear()
@@ -693,8 +685,7 @@ describe("AuthProvider dashboard prefetch", () => {
       throw new Error(`Unexpected url: ${url}`)
     })
 
-    const { storiesSpy, newsSpy, eventsSpy, eventsListSpy, eventsPageSize } =
-      await preparePrefetchSpies()
+    const { storiesSpy, eventsSpy, eventsListSpy, eventsPageSize } = await preparePrefetchSpies()
     const language = resolveActiveLanguage()
     const { queryClient, wrapper } = setup()
     const { result } = renderHook(() => useAuth(), { wrapper })
@@ -713,7 +704,6 @@ describe("AuthProvider dashboard prefetch", () => {
       () => {
         expect(postSpy).toHaveBeenCalled()
         expect(storiesSpy).toHaveBeenCalledTimes(1)
-        expect(newsSpy).toHaveBeenCalledTimes(1)
         expect(eventsSpy).toHaveBeenCalledTimes(1)
         expect(eventsListSpy).toHaveBeenCalledTimes(1)
       },

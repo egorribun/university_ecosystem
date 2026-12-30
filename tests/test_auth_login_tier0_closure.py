@@ -51,7 +51,6 @@ async def test_login_and_json_commit_only_for_pending_mfa():
     result_pending = await _original("login")(
         MagicMock(),
         MagicMock(),
-        MagicMock(),
         login_service,
         db,
         True,
@@ -61,7 +60,6 @@ async def test_login_and_json_commit_only_for_pending_mfa():
         ),
     )
     result_login_token = await _original("login")(
-        MagicMock(),
         MagicMock(),
         MagicMock(),
         login_service,
@@ -79,7 +77,6 @@ async def test_login_and_json_commit_only_for_pending_mfa():
         ),
         MagicMock(),
         MagicMock(),
-        MagicMock(),
         login_service,
         db,
     )
@@ -88,7 +85,6 @@ async def test_login_and_json_commit_only_for_pending_mfa():
             email="student@example.com",
             password="password",  # pragma: allowlist secret
         ),
-        MagicMock(),
         MagicMock(),
         MagicMock(),
         login_service,
@@ -135,7 +131,6 @@ async def test_login_rejection_locale_does_not_reveal_account_preferences(
         )
     )
     response = MagicMock()
-    bg_tasks = MagicMock()
     db = MagicMock()
 
     invalid_login_marker = uuid4().hex
@@ -145,7 +140,6 @@ async def test_login_rejection_locale_does_not_reveal_account_preferences(
             await _original("login")(
                 response,
                 request,
-                bg_tasks,
                 login_service,
                 db,
                 False,
@@ -162,7 +156,6 @@ async def test_login_rejection_locale_does_not_reveal_account_preferences(
                 ),
                 response,
                 request,
-                bg_tasks,
                 login_service,
                 db,
             )
@@ -185,7 +178,6 @@ async def test_login_preserves_non_auth_http_errors(route_name: str) -> None:
     login_service = MagicMock()
     login_service.perform_login = AsyncMock(side_effect=error)
     response = MagicMock()
-    bg_tasks = MagicMock()
     db = MagicMock()
 
     invalid_login_marker = uuid4().hex
@@ -194,7 +186,6 @@ async def test_login_preserves_non_auth_http_errors(route_name: str) -> None:
             await _original("login")(
                 response,
                 request,
-                bg_tasks,
                 login_service,
                 db,
                 False,
@@ -211,7 +202,6 @@ async def test_login_preserves_non_auth_http_errors(route_name: str) -> None:
                 ),
                 response,
                 request,
-                bg_tasks,
                 login_service,
                 db,
             )

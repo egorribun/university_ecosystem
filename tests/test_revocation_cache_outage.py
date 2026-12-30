@@ -132,7 +132,7 @@ async def test_session_backend_revocation_survives_cache_outage(
     ).revoke_session(jti)
 
     assert await mock_global_redis.get(f"revoked:jti:{jti}") == "1"
-    assert cache.deleted == [f"session:{jti}"]
+    assert cache.deleted == [f"session:v2:{jti}"]
 
 
 async def test_logout_succeeds_while_only_the_cache_redis_is_down(

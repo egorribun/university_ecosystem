@@ -162,24 +162,34 @@ func TestProcessFile_MapsTemporalStartErrors(t *testing.T) {
 	}
 
 	unmappedCases := []struct {
-		name    string
-		execErr error
+		name        string
+		execErr     error
+		wantCode    codes.Code
+		wantMessage string
 	}{
 		{
-			name:    "serviceerror_internal",
-			execErr: serviceerror.NewInternal("internal failure"),
+			name:        "serviceerror_internal",
+			execErr:     serviceerror.NewInternal("internal failure"),
+			wantCode:    codes.Internal,
+			wantMessage: "failed to start workflow",
 		},
 		{
-			name:    "serviceerror_invalid_argument",
-			execErr: serviceerror.NewInvalidArgument("invalid workflow options"),
+			name:        "serviceerror_invalid_argument",
+			execErr:     serviceerror.NewInvalidArgument("invalid workflow options"),
+			wantCode:    codes.Internal,
+			wantMessage: "failed to start workflow",
 		},
 		{
-			name:    "dial_canceled",
-			execErr: &net.OpError{Op: "dial", Net: "tcp", Err: context.Canceled},
+			name:        "dial_canceled",
+			execErr:     &net.OpError{Op: "dial", Net: "tcp", Err: context.Canceled},
+			wantCode:    codes.Canceled,
+			wantMessage: "workflow start canceled",
 		},
 		{
-			name:    "generic_error",
-			execErr: errors.New("unexpected workflow error"),
+			name:        "generic_error",
+			execErr:     errors.New("unexpected workflow error"),
+			wantCode:    codes.Internal,
+			wantMessage: "failed to start workflow",
 		},
 	}
 
@@ -196,10 +206,11 @@ func TestProcessFile_MapsTemporalStartErrors(t *testing.T) {
 			_, err := s.ProcessFile(context.Background(), req)
 			require.Error(t, err)
 			st, ok := status.FromError(err)
-			assert.False(t, ok, "unmapped error should stay wrapped, got status: %v", err)
-			assert.Equal(t, codes.Unknown, st.Code())
-			assert.Contains(t, err.Error(), "failed to start workflow")
-			assert.ErrorIs(t, err, tc.execErr)
+			require.True(t, ok, "expected gRPC status error, got %T: %v", err, err)
+			assert.Equal(t, tc.wantCode, st.Code())
+			assert.Equal(t, tc.wantMessage, st.Message())
+			assert.NotErrorIs(t, err, tc.execErr)
+			assert.NotContains(t, err.Error(), tc.execErr.Error())
 		})
 	}
 }
@@ -336,9 +347,9 @@ func TestWorkflowStartOutageIsLoggedAsAnErrorWithoutItsText(t *testing.T) {
 		{"dns", &net.OpError{Op: "dial", Net: "tcp", Err: &net.DNSError{Err: private, Name: private}}, "Unavailable", "dns"},
 		{"timeout", fmt.Errorf("%s: %w", private, context.DeadlineExceeded), "DeadlineExceeded", "timeout"},
 		{"exhausted", &serviceerror.ResourceExhausted{Message: private}, "ResourceExhausted", "resource_exhausted"},
-		// Not outages: the caller left, or the error goes on to the gateway as it is.
+		// Caller cancellation is not logged; unhandled errors are logged as sanitized statuses.
 		{"caller_left", context.Canceled, "", ""},
-		{"other", errors.New(private), "", ""},
+		{"other", errors.New(private), "Internal", "internal"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -352,11 +363,11 @@ func TestWorkflowStartOutageIsLoggedAsAnErrorWithoutItsText(t *testing.T) {
 			})
 
 			require.Error(t, mapWorkflowStartError(t.Context(), tc.err))
-
 			if tc.code == "" {
 				assert.Empty(t, output.String())
 				return
 			}
+
 			var record map[string]any
 			require.NoError(t, json.Unmarshal(output.Bytes(), &record), "one record: %s", output.String())
 			assert.Equal(t, "ERROR", record["level"])

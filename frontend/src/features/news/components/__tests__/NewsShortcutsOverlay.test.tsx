@@ -317,4 +317,91 @@ describe("NewsShortcutsOverlay", () => {
     expect(screen.getByRole("dialog", { name: "Keyboard shortcuts" })).toBeInTheDocument()
     expect(opener).not.toHaveFocus()
   })
+
+  it("ignores shortcut keys originating inside an alert dialog", () => {
+    render(
+      <>
+        <div role="alertdialog" aria-label="Confirm">
+          <button type="button">Cancel</button>
+        </div>
+        <NewsShortcutsOverlay />
+      </>
+    )
+    const cancelButton = screen.getByRole("button", { name: "Cancel" })
+
+    fireEvent.keyDown(cancelButton, { key: "?" })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    fireEvent.keyDown(cancelButton, { key: "Escape" })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores keydown events whose target is not an Element", () => {
+    renderOverlay()
+    const errors: Event[] = []
+    const onError = (event: Event) => {
+      errors.push(event)
+      event.preventDefault()
+    }
+    window.addEventListener("error", onError)
+    try {
+      expect(() => fireEvent.keyDown(window, { key: "?" })).not.toThrow()
+      expect(errors).toHaveLength(0)
+      expect(screen.queryByRole("dialog")).toBeNull()
+    } finally {
+      window.removeEventListener("error", onError)
+    }
+  })
+
+  it("ignores '?' and Escape keydown events that are already defaultPrevented", () => {
+    renderOverlay()
+
+    const openEvent = new KeyboardEvent("keydown", { key: "?", bubbles: true, cancelable: true })
+    openEvent.preventDefault()
+    expect(openEvent.defaultPrevented).toBe(true)
+    act(() => {
+      document.body.dispatchEvent(openEvent)
+    })
+    expect(screen.queryByRole("dialog")).toBeNull()
+
+    pressKey("?")
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+
+    const closeEvent = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    closeEvent.preventDefault()
+    expect(closeEvent.defaultPrevented).toBe(true)
+    act(() => {
+      document.body.dispatchEvent(closeEvent)
+    })
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("opens when '?' is pressed on a non-HTML Element such as SVG", () => {
+    const { container } = renderOverlay()
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg")
+    container.appendChild(svg)
+
+    fireEvent.keyDown(svg, { key: "?" })
+
+    expect(screen.getByRole("dialog")).toBeInTheDocument()
+  })
+
+  it("ignores '?' inside a contenteditable element", () => {
+    const { container } = renderOverlay()
+    const div = document.createElement("div")
+    div.setAttribute("contenteditable", "true")
+    Object.defineProperty(div, "isContentEditable", { value: true, configurable: true })
+    container.appendChild(div)
+
+    fireEvent.keyDown(div, { key: "?" })
+
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
 })

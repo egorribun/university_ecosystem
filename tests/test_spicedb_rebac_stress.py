@@ -33,7 +33,9 @@ async def test_spicedb_cache_key_tenant_and_campus_isolation():
     mock_channel = MagicMock()
     checker = PermissionChecker(mock_channel)
     user_id = str(uuid.uuid4())
-    campus_id = "campus-shared-id"
+    event_id = str(uuid.uuid4())
+    campus_a = "campus-alpha"
+    campus_b = "campus-beta"
     tenant1 = "tenant-alpha"
     tenant2 = "tenant-beta"
 
@@ -46,8 +48,13 @@ async def test_spicedb_cache_key_tenant_and_campus_isolation():
                 permissionship=CheckPermissionResponse.PERMISSIONSHIP_HAS_PERMISSION
             )
         )
-        res1 = await checker.check_campus_permission(
-            campus_id, "view", user_id, tenant_id=tenant1
+        res1 = await checker.check_permission(
+            "event",
+            event_id,
+            "view",
+            user_id,
+            tenant_id=tenant1,
+            campus_id=campus_a,
         )
         assert res1 is True
 
@@ -57,17 +64,34 @@ async def test_spicedb_cache_key_tenant_and_campus_isolation():
                 permissionship=CheckPermissionResponse.PERMISSIONSHIP_NO_PERMISSION
             )
         )
-        res2 = await checker.check_campus_permission(
-            campus_id, "view", user_id, tenant_id=tenant2
+        res2 = await checker.check_permission(
+            "event",
+            event_id,
+            "view",
+            user_id,
+            tenant_id=tenant2,
+            campus_id=campus_a,
         )
         assert res2 is False
 
-        # Verify cache has two distinct entries
-        assert len(rbac._permission_cache) == 2
-        key1 = (user_id, "campus", campus_id, "view", tenant1, campus_id)
-        key2 = (user_id, "campus", campus_id, "view", tenant2, campus_id)
+        # Distinct campus for same tenant gets its own cache entry
+        res3 = await checker.check_permission(
+            "event",
+            event_id,
+            "view",
+            user_id,
+            tenant_id=tenant1,
+            campus_id=campus_b,
+        )
+        assert res3 is False
+
+        assert len(rbac._permission_cache) == 3
+        key1 = (user_id, "event", event_id, "view", tenant1, campus_a)
+        key2 = (user_id, "event", event_id, "view", tenant2, campus_a)
+        key3 = (user_id, "event", event_id, "view", tenant1, campus_b)
         assert rbac._permission_cache[key1][0] is True
         assert rbac._permission_cache[key2][0] is False
+        assert rbac._permission_cache[key3][0] is False
 
 
 @pytest.mark.asyncio

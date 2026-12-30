@@ -9,7 +9,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/require"
-	"github.com/university-ecosystem/gateway/internal/config"
 	"github.com/university-ecosystem/gateway/middleware"
 )
 
@@ -22,7 +21,7 @@ func gatewayRateLimitedRouter(t *testing.T, trustedProxies []string) *gin.Engine
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	router := gin.New()
-	require.NoError(t, configureTrustedProxies(router, &config.Config{TrustedProxies: trustedProxies}))
+	require.NoError(t, callSetTrustedProxies(router, trustedProxies))
 	limiter := middleware.NewFallbackRateLimiter()
 	t.Cleanup(func() { require.NoError(t, limiter.Close()) })
 	router.Use(limiter.Middleware(ctx))

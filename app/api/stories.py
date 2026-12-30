@@ -1,6 +1,8 @@
+import asyncio
 import uuid
 from typing import Annotated, Any
 
+import anyio
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -9,6 +11,7 @@ from fastapi import (
     Depends,
     File,
     Header,
+    HTTPException,
     Query,
     Request,
     Response,
@@ -33,6 +36,7 @@ from app.core.di.read_replica import READ_COMPONENT
 from app.core.localization import (
     resolve_locale,
 )
+from app.core.logging import get_logger
 from app.core.ratelimit import sensitive_route_limit
 from app.deps.cache import get_cache
 from app.schemas import schemas
@@ -42,6 +46,13 @@ from app.services.story_service import (
     StoryCoverNotUploaded,
     StoryService,
 )
+from app.utils.files import (
+    delete_static_file,
+    make_quarantine_handler,
+    validate_image_upload,
+)
+
+logger = get_logger(__name__)
 
 router = APIRouter(prefix="/stories", tags=["stories"])
 
@@ -89,7 +100,7 @@ async def list_all_stories(
     offset: int = Query(0, ge=0, le=100_000),
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> list[schemas.StoryOut]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     response.headers["Cache-Control"] = "private, no-store"
     return await service.list_all_stories(locale, offset=offset, limit=limit)
 
@@ -108,7 +119,7 @@ async def create_story(
     service: FromDishka[StoryService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.StoryOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
     try:
         record = await service.create_story(data, created_by=user.id)
     except InvalidStoryPeriod:
@@ -145,7 +156,7 @@ async def update_story(
     data: schemas.StoryUpdate | None = Body(default=None),
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> schemas.StoryOut:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     try:
         updated = await service.update_story(story_id, data or schemas.StoryUpdate())
@@ -184,7 +195,7 @@ async def delete_story(
     service: FromDishka[StoryService],
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, bool]:
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     deleted = await service.delete_story(story_id)
     if not deleted:
@@ -208,9 +219,35 @@ async def upload_story_cover(
     request: Request,
     user: models.User = Depends(get_current_admin_user_from_dishka),
 ) -> dict[str, str]:
-    locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    locale = resolve_locale(request=request)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="story_covers",
+            prefix="stories",
+        ),
+    )
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     url = await save_upload(file, "story_covers", "stories", locale=locale)
+    if await request.is_disconnected():
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await delete_static_file(str(url))
+            except (OSError, TimeoutError, RuntimeError):
+                logger.warning("story_cover_disconnect_cleanup_failed")
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     return {"url": url}
 
 

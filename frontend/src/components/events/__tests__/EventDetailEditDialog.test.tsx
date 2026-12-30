@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query"
 import { beforeEach, describe, it, expect, vi } from "vitest"
@@ -46,6 +46,7 @@ vi.mock("@/api/client", () => ({
 vi.mock("@/app/logger", () => ({ logError: mocks.logError }))
 
 import { EventDetailEditDialog } from "@/components/events/EventDetailEditDialog"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { editConflictError } from "@/tests/helpers/editConflictError"
 import * as eventDateTime from "@/utils/eventDateTime"
 import type { Event } from "@/types/Event"
@@ -684,6 +685,14 @@ describe("EventDetailEditDialog", () => {
     )
     await user.click(screen.getByRole("button", { name: "common:buttons.cancel" }))
     expect(screen.getByLabelText("events:form.title_en")).toHaveValue("Updated event title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+    await waitFor(() =>
+      expect(mocks.patch).toHaveBeenCalledWith(
+        "/events/evt-2",
+        {},
+        { headers: {}, params: { lang: "en" } }
+      )
+    )
   })
 
   it("reports image upload failures and does not issue a patch", async () => {
@@ -702,6 +711,10 @@ describe("EventDetailEditDialog", () => {
 
       await waitFor(() => expect(onError).toHaveBeenCalledWith("events:card.messages.saveFailure"))
       expect(mocks.patch).not.toHaveBeenCalled()
+      expect(screen.queryByText("common:statuses.uploading")).not.toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "common:buttons.save" })).not.toHaveAttribute(
+        "aria-disabled"
+      )
     } finally {
       createObjectUrl.mockRestore()
       revokeObjectUrl.mockRestore()
@@ -906,12 +919,57 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     )
   })
 
+  it("reuses the uploaded image when saving anyway after a conflict", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const user = userEvent.setup()
+      const onClose = vi.fn()
+      mocks.uploadEventImage.mockResolvedValue("https://cdn.example/mine.png")
+      mocks.get.mockResolvedValue({
+        data: { ...theirs, image_url: "https://cdn.example/theirs.png" },
+      })
+      renderDialog({
+        ...baseProps,
+        event: { ...baseEvent, version: "v1" },
+        onClose,
+      })
+
+      fireEvent.change(title(), { target: { value: "My title" } })
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, new File([PNG_BYTES], "mine.png", { type: "image/png" }))
+      await waitFor(() =>
+        expect(screen.getByAltText("events:alt.preview")).toHaveAttribute("src", "blob:mine")
+      )
+      await user.click(save())
+      await screen.findByRole("button", { name: "editConflict.show" })
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      expect(await screen.findByText("Dr. Petrova")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      expect(mocks.uploadEventImage).toHaveBeenCalledTimes(1)
+      expect(mocks.patch).toHaveBeenCalledTimes(2)
+      expect(mocks.patch).toHaveBeenLastCalledWith(
+        "/events/evt-1",
+        { title_en: "My title", image_url: "https://cdn.example/mine.png" },
+        { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
+      )
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
   it("takes the new version into the form when asked to", async () => {
     const { user } = await refuseSave()
 
     await user.click(screen.getByRole("button", { name: "editConflict.show" }))
     await user.click(await screen.findByRole("button", { name: "editConflict.useLatest" }))
 
+    expect(screen.getByRole("status")).toHaveTextContent("editConflict.replaced")
     expect(title()).toHaveValue("Their title")
     expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
     await user.click(save())
@@ -954,6 +1012,7 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
     await user.click(await screen.findByRole("button", { name: "editConflict.saveAnyway" }))
 
     await waitFor(() => expect(onError).toHaveBeenCalledWith("events:card.messages.saveFailure"))
+    expect(screen.getByLabelText("events:form.speaker")).toHaveValue("Dr. Petrova")
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
     await user.click(save())
@@ -963,5 +1022,268 @@ describe("EventDetailEditDialog - somebody else saved first", () => {
       { title_en: "My title" },
       { headers: { "If-Match": '"v2"' }, params: { lang: "en" } }
     )
+  })
+})
+
+describe("EventDetailEditDialog async lifecycle guards", () => {
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+  const title = () => screen.getByLabelText("events:form.title_en")
+
+  const createDeferred = <T,>() => {
+    let resolve!: (value: T) => void
+    let reject!: (reason?: unknown) => void
+    const promise = new Promise<T>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  const settleMicrotasks = async () => {
+    for (let i = 0; i < 4; i += 1) await Promise.resolve()
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    language.current = "en"
+    campusTimezone.current = "America/New_York"
+    mocks.patch.mockReset().mockResolvedValue({ data: {} })
+    mocks.uploadEventImage.mockReset().mockResolvedValue("")
+  })
+
+  it("reports a late refusal as a failed save, not as a conflict of the form opened again", async () => {
+    const patch = createDeferred<{ data: Event }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onError = vi.fn()
+    const { client, rerender } = renderDialog({
+      ...baseProps,
+      onError,
+      event: { ...baseEvent, version: "v1" },
+    })
+
+    fireEvent.click(save())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog
+          {...baseProps}
+          onError={onError}
+          open={false}
+          event={{ ...baseEvent, version: "v1" }}
+        />
+      </QueryClientProvider>
+    )
+
+    await act(async () => {
+      patch.reject(editConflictError())
+      await settleMicrotasks()
+    })
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog
+          {...baseProps}
+          onError={onError}
+          open
+          event={{ ...baseEvent, version: "v1" }}
+        />
+      </QueryClientProvider>
+    )
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(onError).toHaveBeenCalledExactlyOnceWith("events:card.messages.saveFailure")
+    expect(save()).toBeEnabled()
+  })
+
+  it("ignores a stale save completion after closing and reopening with a new title", async () => {
+    const patch = createDeferred<{ data: Event }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    const { client, rerender } = renderDialog({ ...baseProps, onClose, onSuccess })
+
+    fireEvent.click(save())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog
+          {...baseProps}
+          open={false}
+          onClose={onClose}
+          onSuccess={onSuccess}
+        />
+      </QueryClientProvider>
+    )
+    rerender(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog {...baseProps} open onClose={onClose} onSuccess={onSuccess} />
+      </QueryClientProvider>
+    )
+
+    fireEvent.change(title(), { target: { value: "New reopened title" } })
+    expect(title()).toHaveValue("New reopened title")
+
+    await act(async () => {
+      patch.resolve({ data: { ...baseEvent, version: "2" } })
+      await settleMicrotasks()
+    })
+
+    expect(onClose).not.toHaveBeenCalled()
+    expect(title()).toHaveValue("New reopened title")
+  })
+
+  it.each(["close", "unmount"] as const)(
+    "aborts a pending image upload on %s and does not call patch when it resolves",
+    async (action) => {
+      const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:abort-upload")
+      const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+      const upload = createDeferred<string>()
+      mocks.uploadEventImage.mockReturnValueOnce(upload.promise)
+      try {
+        const user = userEvent.setup()
+        const { client, rerender, unmount } = renderDialog()
+        const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+        await user.upload(input, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+        await screen.findByAltText("events:alt.preview")
+        await user.click(save())
+        await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledOnce())
+
+        const uploadSignal: unknown = mocks.uploadEventImage.mock.calls[0]?.[2]
+        if (!(uploadSignal instanceof AbortSignal)) {
+          throw new Error("Expected AbortSignal passed to uploadEventImage")
+        }
+        expect(uploadSignal.aborted).toBe(false)
+
+        if (action === "close") {
+          rerender(
+            <QueryClientProvider client={client}>
+              <EventDetailEditDialog {...baseProps} open={false} />
+            </QueryClientProvider>
+          )
+        } else {
+          unmount()
+        }
+
+        expect(uploadSignal.aborted).toBe(true)
+        await act(async () => {
+          upload.resolve("https://cdn.example/late.png")
+          await settleMicrotasks()
+        })
+        expect(mocks.patch).not.toHaveBeenCalled()
+      } finally {
+        createObjectUrl.mockRestore()
+        revokeObjectUrl.mockRestore()
+      }
+    }
+  )
+
+  it("submits patch only once when two form submits fire before re-render", async () => {
+    const patch = createDeferred<{ data: Event }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    renderDialog()
+
+    const form = save().closest("form")
+    if (!form) throw new Error("Expected Save button inside form")
+    act(() => {
+      fireEvent.submit(form)
+      fireEvent.submit(form)
+    })
+
+    expect(mocks.patch).toHaveBeenCalledOnce()
+
+    await act(async () => {
+      patch.resolve({ data: { ...baseEvent, version: "2" } })
+      await settleMicrotasks()
+    })
+    expect(mocks.patch).toHaveBeenCalledOnce()
+  })
+
+  it("does not report success or update the detail cache after the session epoch advances", async () => {
+    const patch = createDeferred<{ data: Event }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    const cachedEvent: Event = { ...baseEvent, speaker: "Original speaker", version: "1" }
+    const key = ["events", "detail", cachedEvent.id, "en"]
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    client.setQueryData(key, cachedEvent)
+
+    render(
+      <QueryClientProvider client={client}>
+        <EventDetailEditDialog
+          {...baseProps}
+          event={cachedEvent}
+          onClose={onClose}
+          onSuccess={onSuccess}
+        />
+      </QueryClientProvider>
+    )
+
+    fireEvent.click(save())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      patch.resolve({ data: { ...cachedEvent, speaker: "Updated speaker", version: "2" } })
+      await settleMicrotasks()
+    })
+
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(client.getQueryData<Event>(key)).toEqual(cachedEvent)
+  })
+
+  it("does not call patch when the session epoch advances during a pending upload", async () => {
+    const createObjectUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:epoch-upload")
+    const revokeObjectUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const upload = createDeferred<string>()
+    mocks.uploadEventImage.mockReturnValueOnce(upload.promise)
+    const onError = vi.fn()
+    try {
+      const user = userEvent.setup()
+      renderDialog({ ...baseProps, onError })
+      const input = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(input, new File([PNG_BYTES], "cover.png", { type: "image/png" }))
+      await screen.findByAltText("events:alt.preview")
+      await user.click(save())
+      await waitFor(() => expect(mocks.uploadEventImage).toHaveBeenCalledOnce())
+
+      invalidateSessionEpoch()
+
+      await act(async () => {
+        upload.resolve("https://cdn.example/stale.png")
+        await settleMicrotasks()
+      })
+
+      expect(mocks.patch).not.toHaveBeenCalled()
+      expect(onError).not.toHaveBeenCalled()
+      expect(mocks.logError).not.toHaveBeenCalled()
+    } finally {
+      createObjectUrl.mockRestore()
+      revokeObjectUrl.mockRestore()
+    }
+  })
+
+  it("ignores a failed patch after the session epoch advances", async () => {
+    const patch = createDeferred<{ data: Event }>()
+    mocks.patch.mockReturnValueOnce(patch.promise)
+    const onError = vi.fn()
+    renderDialog({ ...baseProps, onError })
+
+    fireEvent.click(save())
+    await waitFor(() => expect(mocks.patch).toHaveBeenCalledOnce())
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      patch.reject(editConflictError())
+      await settleMicrotasks()
+    })
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(onError).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
   })
 })

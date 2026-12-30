@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -67,8 +66,9 @@ func TestFileRPCForwardsMiddlewareSelectedCredential(t *testing.T) {
 			if testCase.revoked {
 				require.NoError(t, mr.Set("revoked:jti:session-a", "1"))
 			}
-			authMiddleware := middleware.NewJWTMiddlewareWithConfig(
+			authMiddleware := middleware.NewJWTMiddlewareWithConfigAndIssuer(
 				"", publicPEM, rc, middleware.DefaultL1CacheConfig(),
+				middleware.DefaultJWTAudience, middleware.DefaultJWTIssuer,
 			)
 			client := &capabilityCaptureClient{}
 			processRequest := &pb.ProcessFileRequest{
@@ -77,7 +77,7 @@ func TestFileRPCForwardsMiddlewareSelectedCredential(t *testing.T) {
 			}
 			capability := gatewayCapabilityToken(t, processRequest, "user-a", "session-a")
 			router := gin.New()
-			router.POST("/sync", authMiddleware.Validate(context.Background()),
+			router.POST("/sync", authMiddleware.Validate(),
 				FileProcessSyncHandler(&grpc.ClientConn{}, client, nil, []byte(gatewayCapabilityKey)))
 			request := httptest.NewRequest(http.MethodPost, "/sync", bytes.NewBufferString(
 				`{"id":"550e8400-e29b-41d4-a716-446655440000","type":"image_resize","source_key":"users/user-a/source.png","dest_key":"users/user-a/dest.png"}`,

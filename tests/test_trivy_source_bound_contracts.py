@@ -242,7 +242,6 @@ def test_prepare_profiles_binds_only_chart_values_to_verified_backend(
     }
     assert revocation["redis"]["metrics"]["passwordFileInitImage"] == {
         "repository": IMAGE_REPOSITORY,
-        "tag": "",
         "digest": manifest_digest,
         "pullPolicy": "Always",
     }

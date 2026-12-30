@@ -63,15 +63,15 @@ async def test_record_domain_event_hmac_chain(db_session):
     assert e3.hash is not None
 
     # Verify chain integrity
-    is_valid, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id
     )
-    assert is_valid is True
-    assert failed_id is None
-    assert err_msg is None
+    assert report.is_valid is True
+    assert report.chain_failures == ()
+    assert report.head_problems == ()
 
 
-async def test_verify_chain_integrity_tamper_detection(db_session):
+async def test_verify_chains_tamper_detection(db_session):
     audit_service = get_secure_audit_service()
     agg_id = uuid.uuid4()
 
@@ -92,21 +92,23 @@ async def test_verify_chain_integrity_tamper_detection(db_session):
     )
 
     # Initial integrity check passes
-    is_valid, _, _ = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid is True
+    assert report.is_valid is True
 
     # Tamper with e2 payload directly
     e2.payload = {"old_score": 85.0, "new_score": 100.0}
     await db_session.flush()
 
-    is_valid_tampered, failed_id, err_msg = await audit_service.verify_chain_integrity(
+    report = await audit_service.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id
     )
-    assert is_valid_tampered is False
+    assert report.is_valid is False
+    assert len(report.chain_failures) == 1
+    failed_id, err_msg = report.chain_failures[0]
     assert failed_id == str(e2.id)
-    assert "tampering detected" in err_msg
+    assert err_msg is not None and "tampering detected" in err_msg
 
 
 async def test_grade_service_domain_events(db_session, user_factory):
@@ -210,25 +212,23 @@ async def test_interleaved_multi_aggregate_events_integrity(db_session):
     await db_session.commit()
 
     # Verify per-aggregate chain integrity for Schedule A
-    valid_a, failed_a, err_a = await audit_service.verify_chain_integrity(
+    report_a = await audit_service.verify_chains(
         db_session, aggregate_type="schedule", aggregate_id=agg_id_a
     )
-    assert valid_a is True
-    assert failed_a is None
-    assert err_a is None
+    assert report_a.is_valid is True
+    assert report_a.chain_failures == ()
+    assert report_a.head_problems == ()
 
     # Verify per-aggregate chain integrity for Grade B
-    valid_b, failed_b, err_b = await audit_service.verify_chain_integrity(
+    report_b = await audit_service.verify_chains(
         db_session, aggregate_type="grade", aggregate_id=agg_id_b
     )
-    assert valid_b is True
-    assert failed_b is None
-    assert err_b is None
+    assert report_b.is_valid is True
+    assert report_b.chain_failures == ()
+    assert report_b.head_problems == ()
 
     # Verify global chain integrity (unfiltered)
-    valid_global, failed_g, err_g = await audit_service.verify_chain_integrity(
-        db_session
-    )
-    assert valid_global is True
-    assert failed_g is None
-    assert err_g is None
+    report_global = await audit_service.verify_chains(db_session)
+    assert report_global.is_valid is True
+    assert report_global.chain_failures == ()
+    assert report_global.head_problems == ()

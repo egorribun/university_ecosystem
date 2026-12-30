@@ -18,8 +18,6 @@ interface ImportMetaEnv {
   readonly VITE_ENABLE_WEB_VITALS?: string
   readonly VITE_WEB_VITALS_ENDPOINT?: string
   readonly VITE_E2E_MODE?: string
-  readonly VITE_RELEASE?: string
-  readonly VITE_SENTRY_RELEASE?: string
   readonly VITE_QUERY_STALE_TIME_MS?: string
   readonly VITE_QUERY_CACHE_TTL_MS?: string
   readonly VITE_TRACE_HEADER?: string

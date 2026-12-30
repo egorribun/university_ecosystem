@@ -307,7 +307,6 @@ async def test_bound_and_opaque_loaders_fail_closed_for_missing_or_mismatched_ro
     result.scalar_one_or_none.return_value = None
     db = AsyncMock()
     db.execute.return_value = result
-    db.scalar.return_value = None
 
     with pytest.raises(MfaOtpRejected):
         await service._load_bound_challenge(
@@ -318,8 +317,6 @@ async def test_bound_and_opaque_loaders_fail_closed_for_missing_or_mismatched_ro
             session_identifier="login-session",
             client_fingerprint="f" * 64,
         )
-    with pytest.raises(MfaOtpRejected):
-        await service._user_id_from_token(db, token)
     with pytest.raises(MfaNotEmailChallenge):
         await service._load_opaque_challenge(
             db,
@@ -866,7 +863,6 @@ async def test_login_boundaries_rollback_security_failures(
             await login_api.login.__dishka_orig_func__(
                 MagicMock(),
                 _api_request(),
-                MagicMock(),
                 service,
                 db,
                 False,
@@ -883,7 +879,6 @@ async def test_login_boundaries_rollback_security_failures(
                 ),
                 MagicMock(),
                 _api_request(),
-                MagicMock(),
                 service,
                 db,
             )
@@ -916,7 +911,6 @@ async def test_mfa_verify_requires_code_for_code_based_methods(method: str) -> N
             MagicMock(),
             request,
             MagicMock(),
-            MagicMock(),
             db,
         )
 
@@ -947,7 +941,6 @@ async def test_email_mfa_verify_maps_security_outage_to_503() -> None:
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -980,7 +973,6 @@ async def test_successful_mfa_challenge_rejects_deleted_user() -> None:
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1017,7 +1009,6 @@ async def test_trusted_device_issuance_failure_rolls_back_verified_challenge() -
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1050,7 +1041,6 @@ async def test_step_up_challenge_requires_active_session_at_completion() -> None
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1107,7 +1097,6 @@ async def test_email_mfa_enablement_revokes_sibling_sessions_before_commit() -> 
             ),
             MagicMock(),
             request,
-            MagicMock(),
             login_service,
             db,
         )
@@ -1586,7 +1575,7 @@ async def test_email_factor_start_commits_and_returns_delivery_contract() -> Non
             user=user,  # type: ignore[arg-type]
         )
 
-    resolve_locale.assert_called_once_with(request=request, user=user)
+    resolve_locale.assert_called_once_with(request=request)
     extract_fingerprint.assert_called_once_with(request)
     assert email_service.issue.await_args.kwargs["session_identifier"] == str(
         session.id
@@ -1671,7 +1660,7 @@ async def test_disable_email_endpoint_publishes_revocations_and_audits() -> None
 @pytest.mark.asyncio
 async def test_totp_confirmation_without_active_session_rolls_back() -> None:
     user = SimpleNamespace(id=uuid.uuid4())
-    enrollment = SimpleNamespace(id=uuid.uuid4(), user_id=user.id)
+    enrollment = SimpleNamespace(id=uuid.uuid4(), user_id=user.id, confirmed_at=None)
     db = AsyncMock()
     db.get.return_value = enrollment
     audit = MagicMock()
@@ -1853,7 +1842,6 @@ async def test_mfa_verify_rejects_unknown_method_before_challenge_lookup() -> No
             MagicMock(),
             _api_request(),
             MagicMock(),
-            MagicMock(),
             db,
         )
 
@@ -1897,7 +1885,6 @@ async def test_verified_login_sets_trusted_cookie_and_finalizes_session() -> Non
             ),
             response,
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1919,6 +1906,7 @@ async def test_resend_email_challenge_commits_rotated_contract() -> None:
         resend_available_at=datetime.now(UTC) + timedelta(seconds=60),
         delivery_hint="s***@e***.edu",
         revision=5,
+        attempt_count=0,
     )
     email_service = MagicMock()
     email_service.resend_opaque = AsyncMock(return_value=issued)
@@ -2432,22 +2420,6 @@ def test_trusted_device_keyring_has_no_stand_in_for_the_testing_environment(
 
     with pytest.raises(RuntimeError, match="key configuration unavailable"):
         trusted_device_module._configured_keyring()
-
-
-@pytest.mark.asyncio
-async def test_opaque_token_routes_to_its_embedded_user() -> None:
-    service = _service()
-    challenge_id = uuid.uuid4()
-    expected_user_id = uuid.uuid4()
-    db = AsyncMock()
-    db.scalar.return_value = expected_user_id
-
-    user_id = await service._user_id_from_token(
-        db, email_otp_module._generate_challenge_token(challenge_id)
-    )
-
-    assert user_id == expected_user_id
-    db.scalar.assert_awaited_once()
 
 
 @pytest.mark.asyncio

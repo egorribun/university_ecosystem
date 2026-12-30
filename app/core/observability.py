@@ -8,10 +8,15 @@ import socket
 import threading
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
-from contextlib import asynccontextmanager, suppress
+from contextlib import (
+    AbstractContextManager,
+    asynccontextmanager,
+    nullcontext,
+    suppress,
+)
 from contextvars import ContextVar
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, NoReturn, cast
 
 import uvicorn
 from fastapi import FastAPI
@@ -373,7 +378,7 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 reader = PeriodicExportingMetricReader(metric_exporter)
                 meter_readers.append(reader)
 
-            if getattr(settings, "enable_metrics_endpoint", False) is True:
+            if settings.enable_metrics_endpoint or settings.backend_metrics_port:
                 try:
                     from opentelemetry.exporter.prometheus import PrometheusMetricReader
                 except ImportError:
@@ -765,12 +770,61 @@ def get_periodic_task_metrics(
     return metrics
 
 
+def _create_metrics_asgi_app(
+    *,
+    title: str,
+    registry: Any,
+    before_scrape: Callable[[], Awaitable[None]] | None = None,
+    disable_telemetry: bool = True,
+) -> FastAPI:
+    """Build a lightweight ASGI app serving Prometheus metrics."""
+
+    kwargs: dict[str, Any] = {
+        "title": title,
+        "docs_url": None,
+        "redoc_url": None,
+        "openapi_url": None,
+    }
+    if disable_telemetry:
+        kwargs["telemetry"] = {
+            "auto_configure": False,
+            "tracing": False,
+            "metrics": False,
+            "logs": False,
+            "operation_spans": False,
+        }
+    app = FastAPI(**kwargs)
+
+    @app.get("/metrics")
+    async def metrics_endpoint() -> Response:
+        if before_scrape is not None:
+            try:
+                await before_scrape()
+            except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
+                _logger.warning("Metrics before_scrape hook failed", exc_info=True)
+        content = generate_latest(registry)
+        return Response(
+            content,
+            media_type=CONTENT_TYPE_LATEST,
+            headers={
+                "Cache-Control": "no-store",
+                "Pragma": "no-cache",
+            },
+        )
+
+    return app
+
+
 def create_worker_monitoring_app(
     *, worker_name: str, metrics: WorkerMetrics
 ) -> FastAPI:
     """Build a lightweight ASGI app exposing worker metrics and health."""
 
-    app = FastAPI(title=f"{worker_name} worker monitor", docs_url=None, redoc_url=None)
+    app = _create_metrics_asgi_app(
+        title=f"{worker_name} worker monitor",
+        registry=metrics.registry,
+        disable_telemetry=False,
+    )
 
     @app.get("/healthz")
     async def healthz() -> JSONResponse:
@@ -783,12 +837,38 @@ def create_worker_monitoring_app(
         }
         return JSONResponse(payload)
 
-    @app.get("/metrics")
-    async def metrics_endpoint() -> Response:
-        content = generate_latest(metrics.registry)
-        return Response(content, media_type=CONTENT_TYPE_LATEST)
-
     return app
+
+
+def create_metrics_app(
+    *,
+    title: str,
+    before_scrape: Callable[[], Awaitable[None]] | None = None,
+) -> FastAPI:
+    """Build an isolated ASGI app serving Prometheus metrics only."""
+
+    return _create_metrics_asgi_app(
+        title=title,
+        registry=REGISTRY,
+        before_scrape=before_scrape,
+    )
+
+
+def _raise_monitoring_startup_error(
+    task: asyncio.Task[BaseException | None], *, host: str, port: int
+) -> NoReturn:
+    exc: BaseException | None = task.exception()
+    if exc is None:
+        exc = task.result()
+    if exc is not None:
+        raise RuntimeError(
+            f"Metrics server failed to start on {host}:{port}: {exc}"
+        ) from exc
+    raise RuntimeError(f"Metrics server on {host}:{port} exited before starting")
+
+
+def _no_signal_capture() -> AbstractContextManager[None]:
+    return nullcontext()
 
 
 async def start_worker_monitoring_server(
@@ -809,19 +889,31 @@ async def start_worker_monitoring_server(
         lifespan="on",
     )
     server = uvicorn.Server(config)
-    task = asyncio.create_task(server.serve())
+    # Prevent uvicorn from replacing the worker's or API's SIGTERM/SIGINT handlers.
+    vars(server)["capture_signals"] = _no_signal_capture
 
-    # Wait for server to start - handle both old (Event) and new (bool) Uvicorn versions
-    started = getattr(server, "started", None)
-    if started is not None and hasattr(started, "wait"):
-        # Old Uvicorn: started is an asyncio.Event
-        await started.wait()
+    async def _run_server() -> BaseException | None:
+        try:
+            await server.serve()
+        except SystemExit as exc:
+            return exc
+        return None
+
+    task: asyncio.Task[BaseException | None] = asyncio.create_task(_run_server())
+
+    for _ in range(100):  # 10 second timeout
+        if server.started:
+            break
+        if task.done():
+            _raise_monitoring_startup_error(task, host=host, port=port)
+        await asyncio.sleep(0.1)
     else:
-        # New Uvicorn (0.30+): started is a bool, poll until ready
-        for _ in range(100):  # 10 second timeout
-            if getattr(server, "started", False):
-                break
-            await asyncio.sleep(0.1)
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+        raise RuntimeError(
+            f"Metrics server on {host}:{port} timed out after 10s while starting"
+        )
 
     async def _stop() -> None:
         if not server.should_exit:

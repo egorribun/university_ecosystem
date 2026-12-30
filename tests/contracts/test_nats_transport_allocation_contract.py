@@ -462,7 +462,6 @@ _CONSUMER_SELECTORS = (
     "tests/test_auth_email_delivery.py::test_protected_replay_reopens_original_legacy_job_without_hash_drift",
     "tests/test_auth_email_delivery.py::test_real_worker_legacy_failure_keeps_sentry_event_secret_free",
     "tests/test_chat_remove_cache_failure.py",
-    "tests/test_cache_outbox.py",
     "tests/test_auth_email_delivery.py::test_sentry_events_do_not_capture_plaintext_frames",
     "tests/test_auth_email_delivery.py::test_worker_event_processor_copies_only_target_stack_paths",
     "tests/test_auth_email_delivery.py::test_worker_event_processor_tolerates_optional_sdk_fields",

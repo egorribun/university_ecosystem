@@ -164,7 +164,7 @@ class StoriesVersionResolver:
     """Use a shared, finite-lived generation for the stories list."""
 
     async def cache_allowed(self, cache: BaseCache) -> bool:
-        return await supports_bounded_retention(cache, STORIES_GENERATION_TTL_SECONDS)
+        return await supports_bounded_retention(cache)
 
     async def get_version(self, cache: BaseCache) -> str:
         cache = _shared_version_cache(cache)

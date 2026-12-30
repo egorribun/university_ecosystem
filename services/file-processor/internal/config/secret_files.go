@@ -103,7 +103,6 @@ func applySecretFileOverrides() error {
 		{key: "minio_access_key", env: "FP_MINIO_ACCESS_KEY"},
 		{key: "minio_secret_key", env: "FP_MINIO_SECRET_KEY"},
 		{key: "processing_capability_secret", env: "FP_PROCESSING_CAPABILITY_SECRET"},
-		{key: "jwt_secret", env: "FP_JWT_SECRET"},
 		{key: "revocation_redis_url", env: "FP_REVOCATION_REDIS_URL"},
 	} {
 		path, configured := os.LookupEnv(item.env + "_FILE")

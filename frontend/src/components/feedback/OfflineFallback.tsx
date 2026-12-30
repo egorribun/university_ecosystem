@@ -34,7 +34,7 @@ export function NoConnection({
   onRetry,
   className,
 }: OfflineFallbackProps & { className?: string }) {
-  const { t } = useTranslation("common")
+  const { t } = useTranslation()
   useRetryWhenBackOnline(onRetry)
 
   return (

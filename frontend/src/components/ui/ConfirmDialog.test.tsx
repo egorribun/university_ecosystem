@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest"
-import { render, screen } from "@testing-library/react"
+import { act, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { axe } from "jest-axe"
 import { readFileSync } from "node:fs"
@@ -152,6 +152,29 @@ describe("ConfirmDialog — loading state", () => {
     await user.click(screen.getByRole("button", { name: "Delete" }))
     expect(onCancel).not.toHaveBeenCalled()
     expect(onConfirm).not.toHaveBeenCalled()
+  })
+
+  it("moves focus to the dialog and prevents Escape from canceling when loading starts", () => {
+    const onCancel = vi.fn()
+    const props = { ...baseProps, onCancel }
+    const { rerender } = render(<ConfirmDialog {...props} />)
+    const confirm = screen.getByRole("button", { name: "Delete" })
+    act(() => confirm.focus())
+    expect(confirm).toHaveFocus()
+
+    rerender(<ConfirmDialog {...props} isLoading />)
+    expect(screen.getByRole("alertdialog")).toHaveFocus()
+
+    const escape = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    })
+    act(() => {
+      document.dispatchEvent(escape)
+    })
+    expect(escape.defaultPrevented).toBe(true)
+    expect(onCancel).not.toHaveBeenCalled()
   })
 })
 

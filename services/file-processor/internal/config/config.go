@@ -69,12 +69,11 @@ type Config struct {
 	// own exact JOSE kid.
 	JWTActiveKID       string `mapstructure:"jwt_active_kid"`
 	RevocationRedisURL string `mapstructure:"revocation_redis_url"`
-	// RSA public key PEM for RS256
+	// RSAPublicKeyFile holds the PEM public key for RS256
 	// verification. When configured, authentication is RS256-only; HS256 remains
 	// available only in development/test when no RSA trust root is present.
 	// Release deployments must use the bounded JWKS/key-set path or this static
 	// public key as an explicitly reviewed trust root.
-	RSAPublicKeyPEM  string `mapstructure:"rsa_public_key_pem"`
 	RSAPublicKeyFile string `mapstructure:"rsa_public_key_file"`
 	Environment      string `mapstructure:"environment"`
 
@@ -186,7 +185,6 @@ func bindConfigEnvironment() error {
 		"jwks_refresh_interval",
 		"jwt_active_kid",
 		"revocation_redis_url",
-		"rsa_public_key_pem",
 		"rsa_public_key_file",
 		"otlp_endpoint",
 		"otlp_insecure",
@@ -218,9 +216,9 @@ func validateConfig(cfg *Config) error {
 		return fmt.Errorf("FP_MINIO_ACCESS_KEY and FP_MINIO_SECRET_KEY are required")
 	}
 
-	if cfg.JWTSecret == "" && cfg.RSAPublicKeyPEM == "" && cfg.RSAPublicKeyFile == "" && cfg.JWKSURL == "" {
+	if cfg.JWTSecret == "" && cfg.RSAPublicKeyFile == "" && cfg.JWKSURL == "" {
 		return fmt.Errorf(
-			"one of FP_JWT_SECRET, FP_RSA_PUBLIC_KEY_PEM, FP_RSA_PUBLIC_KEY_FILE, or FP_JWKS_URL must be set",
+			"one of FP_JWT_SECRET, FP_RSA_PUBLIC_KEY_FILE, or FP_JWKS_URL must be set",
 		)
 	}
 

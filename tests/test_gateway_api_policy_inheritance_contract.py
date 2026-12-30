@@ -60,8 +60,9 @@ def test_buffer_policies_opt_into_the_correct_gateway_rate_policy(
         f"internalHttpMTLS.enabled={str(internal_mtls).lower()}",
     ]
     if long_fullname:
-        overrides.extend(("--set-string", f"fullnameOverride={'a' * 63}"))
-    result = _render_gateway_template_isolated(*overrides)
+        result = _render_gateway_template_isolated(*overrides, release_name="a" * 53)
+    else:
+        result = _render_gateway_template_isolated(*overrides)
     assert result.returncode == 0, result.stderr
     resources = [item for item in yaml.safe_load_all(result.stdout) if item]
     gateway = next(item for item in resources if item["kind"] == "Gateway")

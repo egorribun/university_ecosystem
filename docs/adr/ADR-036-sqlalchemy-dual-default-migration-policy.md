@@ -446,6 +446,8 @@ this online revision.
 Revision `202612260001` (owner decision, 2026-12-26; ADR-064) later drops
 `vector_chunks`, so the retained metadata covers `user_stats` only.
 
+Status note (2026-12-29): revision `202612290004` subsequently dropped `user_stats` and removed its definition from `app/core/db/retained_table_metadata.py`.
+
 ## 2026-10-20: quarantine storage inventory update
 
 Revision `202610200001` adds `quarantine_storage_scopes` and

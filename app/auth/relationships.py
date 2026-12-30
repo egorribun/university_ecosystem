@@ -1,15 +1,12 @@
-"""Write event ownership and attendance relationships to SpiceDB.
+"""Write event and group relationships to SpiceDB.
 
-``schema.zed`` grants ``event`` permissions through the ``creator`` and
-``attendee`` relations, but application code previously never wrote them. This
-module is the writer for those relations. Both are written best effort on the
+This module writes three relations defined in ``schema.zed`` best effort on the
 backend request path after the domain commit:
 
-- ``creator`` by the event service after ``create_event`` commits.
-- ``attendee`` by the attendance service after register/unregister commits.
-- ``group`` ``participant`` by the registration/create handlers and profile
-  service after a ``group_id`` change commits (see ``sync_group_participant``).
-  Group schedules are gated by ``group#view``, which includes ``participant``.
+- ``event#creator`` by the event service after ``create_event`` commits.
+- ``event#attendee`` by EventService after register/unregister commits.
+- ``group#participant`` by the registration/create handlers and profile service
+  after a ``group_id`` change commits (see ``sync_group_participant``).
 
 A transient SpiceDB failure is retried a bounded number of times within the
 write timeout; the creator grant also gets a bounded number of further full
@@ -161,7 +158,10 @@ def _relationship_update(
 
 
 class EventRelationshipWriter:
-    """Writes event creator/attendee relations through an open async channel."""
+    """Writes event creator/attendee and group participant relations.
+
+    Sends updates through an open async channel.
+    """
 
     def __init__(self, channel: grpc.aio.Channel) -> None:
         self._channel = channel
@@ -171,36 +171,11 @@ class EventRelationshipWriter:
             [_update("touch", CREATOR_RELATION, event_id, user_id)],
         )
 
-    async def delete_creator(self, event_id: UUID | int, user_id: UUID | int) -> None:
-        await self.write([_update("delete", CREATOR_RELATION, event_id, user_id)])
-
     async def touch_attendee(self, event_id: UUID | int, user_id: UUID | int) -> None:
         await self.write([_update("touch", ATTENDEE_RELATION, event_id, user_id)])
 
     async def delete_attendee(self, event_id: UUID | int, user_id: UUID | int) -> None:
         await self.write([_update("delete", ATTENDEE_RELATION, event_id, user_id)])
-
-    async def touch_group_participant(
-        self, group_id: UUID | int, user_id: UUID | int
-    ) -> None:
-        await self.write(
-            [
-                build_group_participant_update(
-                    operation="touch", group_id=group_id, user_id=user_id
-                )
-            ]
-        )
-
-    async def delete_group_participant(
-        self, group_id: UUID | int, user_id: UUID | int
-    ) -> None:
-        await self.write(
-            [
-                build_group_participant_update(
-                    operation="delete", group_id=group_id, user_id=user_id
-                )
-            ]
-        )
 
     async def write(self, updates: Sequence[RelationshipUpdate]) -> None:
         """Send one WriteRelationships request; raise on any unconfirmed failure.

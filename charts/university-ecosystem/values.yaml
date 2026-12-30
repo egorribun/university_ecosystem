@@ -166,7 +166,7 @@ migrations:
 
 # Backend Service (Python/FastAPI)
 backend:
-  replicaCount: 2
+  replicaCount: 4
   image:
     repository: university-backend
     pullPolicy: Always
@@ -175,21 +175,21 @@ backend:
   service:
     type: ClusterIP
     port: 8000
-  # Host header of the kubelet HTTP probes. Empty keeps the kubelet default, the pod
-  # IP, which the API rejects with 400 whenever ALLOWED_HOSTS is set and does not
-  # list it. Set it to one of the ALLOWED_HOSTS entries to validate Host headers.
+  metrics:
+    port: 9104
+  # Optional Host header for kubelet HTTP probes when ALLOWED_HOSTS is set.
   probeHostHeader: ""
   resources:
     requests:
-      cpu: 250m
-      memory: 768Mi
+      cpu: 125m
+      memory: 384Mi
     limits:
-      cpu: 1500m
-      memory: 1536Mi
+      cpu: 1000m
+      memory: 768Mi
   autoscaling:
     enabled: false
-    minReplicas: 2
-    maxReplicas: 8
+    minReplicas: 4
+    maxReplicas: 16
     targetCPUUtilizationPercentage: 70
     targetMemoryUtilizationPercentage: 80
   # Non-secret extra environment variables. Connection variables are sourced
@@ -244,10 +244,6 @@ backend:
     # Leave empty to derive https://<ingress.hosts[0].host>; staging/production
     # require it to equal that ingress origin.
     frontendOrigin: ""
-    # OpenFeature RPC provider endpoint. The flagd Service is deployed from
-    # k8s/flagd/ in the same namespace by the GitOps stack.
-    flagdHost: "flagd"
-    flagdPort: 8013
     # IANA campus timezone rendered as CAMPUS_TIMEZONE for the API and both
     # workers (backend.env must stay empty in staging/production). Empty keeps
     # the application default, UTC. The production release sets Europe/Moscow
@@ -456,6 +452,8 @@ outboxWorker:
     pullPolicy: Always
     digest: ""
     tag: ""
+  metrics:
+    port: 9105
   resources:
     requests:
       cpu: 100m
@@ -617,9 +615,7 @@ networkPolicy:
     exceptIPv6CIDRs:
       - fc00::/7
       - fe80::/10
-  # only these Prometheus pods may scrape the ws-hub metrics listener.
-  # Other pods in the monitoring namespace are denied. Override both selectors
-  # when the cluster's Prometheus pods use different labels.
+  # Prometheus pods permitted to scrape dedicated workload metrics listeners.
   prometheus:
     namespaceSelector:
       "kubernetes.io/metadata.name": monitoring
@@ -636,17 +632,6 @@ networkPolicy:
 # Infrastructure (Dependencies)
 # Official Redis and NATS dependencies use bounded workload resources.
 # Run `helm dependency update` after modifying.
-postgres:
-  enabled: true  # External — managed by CloudNativePG or external RDS
-  config:
-    # Required by the LISTEN/NOTIFY outbox recovery watermark.
-    track_commit_timestamp: true
-
-postgresql:
-  enabled: true
-  config:
-    track_commit_timestamp: true
-
 # First-party Redis cache and official NATS chart contract.
 redis:
   enabled: true
@@ -654,7 +639,6 @@ redis:
     enabled: true
     allowExternal: false
     allowExternalEgress: false
-  architecture: standalone
   image:
     registry: docker.io
     repository: redis
@@ -860,10 +844,7 @@ nats:
   natsBox:
     enabled: false
 
-minio:
-  enabled: true  # External — managed separately
 temporal:
-  enabled: true  # External — managed separately
   # The PostgreSQL-backed, JWT-authorized Temporal server of the Compose stack.
   # Off by default. Enabling it needs fileProcessor.config.temporalHost
   # "temporal:7233" and temporalTLSDisabled false (see the chart README).
@@ -946,8 +927,8 @@ keda:
 
   backend:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 8
+    minReplicas: 4
+    maxReplicas: 16
     cooldownPeriod: 300
     pollingInterval: 30
     natsJetstream:
@@ -992,8 +973,8 @@ hibernation:
       maxReplicasDay: 5
     backend:
       enabled: true
-      minReplicasDay: 2
-      maxReplicasDay: 8
+      minReplicasDay: 4
+      maxReplicasDay: 16
     gateway:
       enabled: true
       minReplicasDay: 2
@@ -1001,11 +982,9 @@ hibernation:
     fileProcessor:
       enabled: true
       minReplicasDay: 1
-      maxReplicasDay: 5
     outboxWorker:
       enabled: true
       minReplicasDay: 2
-      maxReplicasDay: 10
 
 # Outgoing mail of the backend and the outbox worker (password reset, e-mail
 # change, MFA codes, notifications). Staging and production refuse to render

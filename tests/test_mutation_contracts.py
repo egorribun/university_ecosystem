@@ -240,7 +240,6 @@ async def test_push_redelivery_records_delivery_and_counts_two_successes(
         .all()
     )
     assert {row.subscription_id for row in rows} == {first_sub.id, second_sub.id}
-    assert all(row.delivered_at is not None for row in rows)
 
 
 def test_email_delivery_and_outbox_contracts() -> None:
@@ -274,23 +273,6 @@ def test_email_delivery_and_outbox_contracts() -> None:
     assert subject == "Your verification code"
     assert plain.startswith("Hello!\nVerification code: 654321\n")
     assert "<p>Hello!<br>Verification code: 654321<br>" in html
-
-
-@pytest.mark.asyncio
-async def test_user_id_from_token_uses_exact_challenge_identity_predicate() -> None:
-    service = _email_service()
-    challenge_id = uuid.uuid4()
-    from app.auth.mfa.email_otp import _generate_challenge_token
-
-    token = _generate_challenge_token(challenge_id)
-    db = MagicMock()
-    db.scalar = AsyncMock(return_value=uuid.uuid4())
-
-    await service._user_id_from_token(db, token)
-
-    sql = _compiled(db.scalar.await_args.args[0])
-    assert "mfa_challenges.id =" in sql
-    assert "mfa_challenges.id !=" not in sql
 
 
 def _challenge(*, flow: str = "login", revision: int = 2) -> SimpleNamespace:

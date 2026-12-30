@@ -204,9 +204,9 @@ async function persistSubscriptionWithBackoff(
   const attempts = Array.from({ length: PERSIST_MAX_ATTEMPTS }, (_, index) => index + 1)
 
   for (const attempt of attempts) {
-    // Queued or retried writes may start after the account changed.
-    if (readActiveUserId() !== owner) throw pushIdentityError()
+    // Queued or retried writes may start after authorization changed.
     if (!stillAuthorized()) return
+    if (readActiveUserId() !== owner) throw pushIdentityError()
     let response: Awaited<ReturnType<typeof saveSubscription>>
     try {
       response = await saveSubscription(payload, topics)
@@ -232,9 +232,9 @@ async function persistSubscriptionWithBackoff(
       await sleep(delay)
       continue
     }
-    // The response is only meaningful for the account that sent it.
-    if (readActiveUserId() !== owner) throw pushIdentityError()
+    // The response is only meaningful while still authorized for the account that sent it.
     if (!stillAuthorized()) return
+    if (readActiveUserId() !== owner) throw pushIdentityError()
     pushSubStorage.set(payload)
     pushOwnerStorage.set(owner)
     // Implicit writes follow the server-side canonical preference and must
@@ -261,7 +261,8 @@ export function setPushConsent(consented: boolean, options?: { explicit?: boolea
 }
 
 /**
- * Recovers push consent from browser state when localStorage was cleared.
+ * Recovers a missing push consent flag from browser state while the stored
+ * owner marker (`push:last_owner`) still matches the confirmed account.
  * If Notification.permission is 'granted' and the browser still has an active
  * push subscription, re-binds it to the confirmed account (without choosing
  * topics) and restores the consent flag only after the server accepted it.
@@ -269,8 +270,8 @@ export function setPushConsent(consented: boolean, options?: { explicit?: boolea
  * @returns true if consent was recovered
  */
 export async function recoverPushConsentFromBrowser(
-  registration?: ServiceWorkerRegistration,
-  owner?: string
+  registration: ServiceWorkerRegistration | undefined,
+  owner: string
 ): Promise<boolean> {
   if (!isPushSupported()) return false
 
@@ -280,17 +281,31 @@ export async function recoverPushConsentFromBrowser(
   // Browser permission not granted, can't recover
   if (Notification.permission !== "granted") return false
 
+  if (!owner || readActiveUserId() !== owner) return false
+
   // Check if browser still has an active push subscription
   const reg = await resolveServiceWorkerRegistration(registration)
   if (!reg) return false
+  if (readActiveUserId() !== owner) return false
 
   try {
     if (!(await reg.pushManager.getSubscription())) return false
+    if (readActiveUserId() !== owner) return false
     // A browser subscription alone does not prove that the authenticated
     // account owns it on the server. Recover consent only after persistence.
-    if (!(await ensurePushSubscription({ registration: reg, owner }))) return false
+    if (!(await ensurePushSubscription({ registration: reg, owner, preserveOptOut: true }))) {
+      return false
+    }
   } catch (error) {
     logWarning("Failed to re-sync recovered push subscription", error)
+    return false
+  }
+
+  if (
+    pushConsentStorage.get() === "denied" ||
+    readActiveUserId() !== owner ||
+    pushOwnerStorage.get() !== owner
+  ) {
     return false
   }
 
@@ -425,6 +440,8 @@ type EnsurePushSubscriptionOptions = {
   requestPermission?: boolean
   /** Abort unless this account is still the confirmed one. */
   owner?: string
+  /** Keep an explicit opt-out and owner binding intact while recovering consent. */
+  preserveOptOut?: boolean
   /** A worker notice must re-read the browser and must not restore consent. */
   subscriptionChange?: boolean
   isCurrentSession?: () => boolean
@@ -527,6 +544,7 @@ export async function ensurePushSubscription(
   const exclusive =
     options?.topics !== undefined ||
     options?.subscriptionChange === true ||
+    options?.preserveOptOut === true ||
     options?.droppedEndpoint !== undefined
   const previous = ensureTail
   if (previous?.owner === owner && !previous.exclusive && !exclusive) {
@@ -554,12 +572,25 @@ async function runEnsurePushSubscription(
   options?: EnsurePushSubscriptionOptions
 ): Promise<PushSubscription | null> {
   const topics = options?.topics
-  const stillAuthorized = () =>
-    !options?.subscriptionChange ||
-    (options.isCurrentSession?.() === true &&
-      readActiveUserId() === owner &&
-      pushOwnerStorage.get() === owner &&
-      hasPushConsent())
+  const stillAuthorized = () => {
+    if (options?.subscriptionChange) {
+      return (
+        options.isCurrentSession?.() === true &&
+        readActiveUserId() === owner &&
+        pushOwnerStorage.get() === owner &&
+        hasPushConsent()
+      )
+    }
+    if (options?.preserveOptOut) {
+      if (pushConsentStorage.get() === "denied") return false
+      if (readActiveUserId() !== owner) return false
+      return pushOwnerStorage.get() === owner
+    }
+    if (options?.owner !== undefined) {
+      return readActiveUserId() === owner
+    }
+    return true
+  }
   if (!stillAuthorized()) return null
   const reg = await resolveServiceWorkerRegistration(options?.registration)
   if (!stillAuthorized()) return null
@@ -608,6 +639,9 @@ async function runEnsurePushSubscription(
       expiresAt > 0 && expiresAt - Date.now() < SUBSCRIPTION_EXPIRY_THRESHOLD_MS
 
     if (!matches || isExpiringSoon || sub.endpoint === options?.droppedEndpoint) {
+      if (sub.endpoint === options?.droppedEndpoint) {
+        pushSubStorage.remove()
+      }
       try {
         await sub.unsubscribe()
       } catch (error) {
@@ -633,6 +667,7 @@ async function runEnsurePushSubscription(
   // POST that re-binds an endpoint after an account change.
   const shouldPersist =
     topics !== undefined ||
+    options?.droppedEndpoint === sub.endpoint ||
     pushOwnerStorage.get() !== owner ||
     JSON.stringify(pushSubStorage.get()) !== JSON.stringify(payload)
 
@@ -780,14 +815,26 @@ async function retireForeignSubscription(
   registration: ServiceWorkerRegistration | undefined,
   keepOwner: string | null
 ) {
-  pushOwnerStorage.remove()
   pushSubStorage.remove()
   setPushConsent(false)
   prunePushTopicsStorage(keepOwner)
   const subscription = await getExistingPushSubscription(registration)
-  await subscription?.unsubscribe().catch((error: unknown) => {
+  if (!subscription) {
+    pushOwnerStorage.remove()
+    return
+  }
+  let revoked: boolean
+  try {
+    revoked = await subscription.unsubscribe()
+  } catch (error: unknown) {
     logWarning("Failed to retire another account's push subscription", error)
-  })
+    return
+  }
+  if (revoked) {
+    pushOwnerStorage.remove()
+  } else {
+    logWarning("Failed to retire another account's push subscription")
+  }
 }
 
 /**
@@ -813,9 +860,18 @@ export async function releasePushServerBinding(): Promise<void> {
       } catch {
         logWarning("Failed to release push subscription binding")
         // The server may still route this account's notifications here:
-        // revoke the endpoint itself and require an explicit re-enable.
-        pushOwnerStorage.remove()
-        await subscription.unsubscribe()
+        // revoke the endpoint itself and keep the owner marker unless revoked.
+        let revoked: boolean
+        try {
+          revoked = await subscription.unsubscribe()
+        } catch {
+          revoked = false
+        }
+        if (revoked) {
+          pushOwnerStorage.remove()
+        } else {
+          logWarning("Failed to revoke push subscription in browser")
+        }
       }
     })
     .catch(() => {

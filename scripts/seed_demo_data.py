@@ -18,7 +18,6 @@ import sys
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import cast
-from uuid import UUID
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -42,7 +41,7 @@ from app.auth.security import get_password_hash_sync
 from app.core.database import async_session, init_database
 from app.core.exceptions.domain import BusinessRuleViolation
 from app.core.localization import translate
-from app.models.chat import Chat, chat_participants
+from app.models.chat import Chat, chat_participants, dm_key_for
 from app.models.enums import UserRole
 from app.models.events import Event
 from app.models.news import News
@@ -1053,18 +1052,6 @@ async def seed_demo_second_peer_user(db: AsyncSession, group: Group) -> User:
     )
 
 
-async def _invalidate_demo_chat_caches(
-    chat_id: UUID, participant_ids: tuple[UUID, ...]
-) -> None:
-    from app.api.ws.presence import (
-        invalidate_chat_participants_cache,
-        invalidate_presence_audience_cache,
-    )
-
-    await invalidate_chat_participants_cache(chat_id)
-    await invalidate_presence_audience_cache(*participant_ids)
-
-
 async def seed_demo_dm(db: AsyncSession, owner: User, peer: User) -> Chat:
     """Ensure the live-demo pair has one normal two-member Messenger DM."""
     if owner.id is None or peer.id is None or owner.id == peer.id:
@@ -1091,12 +1078,15 @@ async def seed_demo_dm(db: AsyncSession, owner: User, peer: User) -> Chat:
     if existing_pair:
         raise RuntimeError("reserved demo DM participant pair is already occupied")
 
-    chat = Chat(chat_type="dm", demo_seed_key=DEMO_DM_SEED_KEY)
+    chat = Chat(
+        chat_type="dm",
+        demo_seed_key=DEMO_DM_SEED_KEY,
+        dm_key=dm_key_for(owner.id, peer.id),
+    )
     chat.participants.append(owner)
     chat.participants.append(peer)
     db.add(chat)
     await db.flush()
-    await _invalidate_demo_chat_caches(chat.id, (owner.id, peer.id))
     print("  ✓ Synthetic Messenger DM prepared")
     return chat
 
@@ -1181,7 +1171,6 @@ async def seed_demo_group(db: AsyncSession, owner: User, peers: list[User]) -> C
     chat.participants.extend(participants)
     db.add(chat)
     await db.flush()
-    await _invalidate_demo_chat_caches(chat.id, tuple(sorted(participant_ids, key=str)))
     print("  ✓ Synthetic Messenger group prepared")
     return chat
 

@@ -1,59 +1,25 @@
 definition user {}
 
-definition tenant {
-    relation admin: user
-    relation member: user
-
-    permission manage = admin
-    permission view = admin + member
-}
-
-definition campus {
-    relation tenant: tenant
-    relation admin: user
-    relation student: user
-    relation member: user
-
-    permission manage = admin + tenant->manage
-    permission view = member + student + admin + tenant->view
-}
-
 definition semester {
-    relation campus: campus
     relation admin: user
 
-    permission view = admin + campus->view
-    permission manage = admin + campus->manage
-}
-
-definition course {
-    relation campus: campus
-    relation semester: semester
-    relation teacher: user
-    relation student: user
-
-    permission view = student + teacher + semester->admin + campus->admin
-    permission manage = teacher + semester->admin + campus->manage
+    permission view = admin
+    permission manage = admin
 }
 
 definition group {
-    relation course: course
-    relation campus: campus
     relation participant: user
 
-    permission view = participant + course->view + campus->admin
-    permission manage = course->manage + campus->manage
+    permission view = participant
 }
 
 definition event {
-    relation tenant: tenant
-    relation campus: campus
     relation semester: semester
     relation creator: user
     relation attendee: user
 
-    permission view_without_attendee = creator + semester->admin + campus->view + tenant->view
-    permission view = attendee + creator + semester->admin + campus->view + tenant->view
-    permission edit = creator + semester->admin + campus->manage + tenant->manage
-    permission delete = creator + semester->admin + campus->manage + tenant->manage
+    permission view_without_attendee = creator + semester->admin
+    permission view = attendee + creator + semester->admin
+    permission edit = creator + semester->admin
+    permission delete = creator + semester->admin
 }

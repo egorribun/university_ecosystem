@@ -80,7 +80,7 @@ function useSustainedDisconnect(isConnected: boolean) {
  */
 function ConnectionStatusBanner({
   isConnected,
-  tooManyTabs = false,
+  tooManyTabs,
 }: {
   isConnected: boolean
   tooManyTabs?: boolean

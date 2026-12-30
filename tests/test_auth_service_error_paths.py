@@ -26,6 +26,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi import HTTPException, Request
 from sqlalchemy.orm import exc as orm_exc
+from starlette.datastructures import Headers
 
 import app.auth.security as security_module
 import app.core.csrf as csrf_module
@@ -880,16 +881,34 @@ async def test_initiate_email_change_passes_safe_recipient_name(
 @pytest.mark.parametrize(
     ("locale_headers", "user_locale", "case", "expected_status", "expected_detail"),
     [
-        ({}, "ru", "wrong-current", 400, "Текущий пароль указан неверно"),
         (
-            {},
+            {"accept-language": "ru"},
+            "ru",
+            "wrong-current",
+            400,
+            "Текущий пароль указан неверно",
+        ),
+        (
+            {"accept-language": "ru"},
             "ru",
             "same-password",
             400,
             "Новый пароль должен отличаться от текущего",
         ),
-        ({}, "ru", "hibp", 400, "Некорректный запрос: weak-choice"),
-        ({}, "ru", "stale-hash", 401, "Не удалось подтвердить учётные данные"),
+        (
+            {"accept-language": "ru"},
+            "ru",
+            "hibp",
+            400,
+            "Некорректный запрос: weak-choice",
+        ),
+        (
+            {"accept-language": "ru"},
+            "ru",
+            "stale-hash",
+            401,
+            "Не удалось подтвердить учётные данные",
+        ),
         (
             {"accept-language": "en"},
             None,
@@ -917,7 +936,7 @@ async def test_change_password_errors_use_resolved_locale(
     req = MagicMock(spec=Request)
     req.state = MagicMock()
     req.state.active_session = None
-    req.headers = locale_headers
+    req.headers = Headers(locale_headers)
     old_value = "old-value-123"
     new_value = "new-value-456"
     payload = schemas.UserPasswordChangeIn(

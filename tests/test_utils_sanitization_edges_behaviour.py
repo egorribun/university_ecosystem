@@ -8,7 +8,11 @@ import structlog
 from fastapi import HTTPException
 from structlog.testing import LogCapture
 
-from app.utils.sanitization import sanitize_filename, sanitize_rich_text
+from app.utils.sanitization import (
+    escape_text_angles,
+    sanitize_filename,
+    sanitize_rich_text,
+)
 
 
 @pytest.mark.parametrize(
@@ -199,3 +203,54 @@ def test_sanitize_rich_text_logs_failure_with_module_logger(
             "logger": "app.utils.sanitization",
         }
     ]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<!-->List<Q> text", "List<Q> text"),
+        ("<!-->List<B> text", "List<B> text"),
+        ("<!--->List<Q> text", "List<Q> text"),
+        ("<!----!>List<Q> text", "List<Q> text"),
+        ("<!-- note --!>List<Q> text", "List<Q> text"),
+        ("<!---!>List<Q> text", ""),
+        ("<!--a--!-->List<Q> text", "List<Q> text"),
+    ],
+)
+def test_sanitize_rich_text_handles_html5_comment_closers(
+    raw: str, expected: str
+) -> None:
+    assert sanitize_rich_text(raw) == expected
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        ("<!-->List<A>", "<!-->List&lt;A>"),
+        ("<!--->List<A>", "<!--->List&lt;A>"),
+        ("<!-- note --!>List<A>", "<!-- note --!>List&lt;A>"),
+        ("<div title=<!--x><b>ok</b> List<B>", "<div title=<!--x><b>ok</b> List&lt;B>"),
+    ],
+)
+def test_escape_text_angles_handles_html5_comment_closers(
+    raw: str, expected: str
+) -> None:
+    assert escape_text_angles(raw) == expected
+
+
+def test_sanitize_rich_text_unquoted_attribute_angle_does_not_open_comment() -> None:
+    assert sanitize_rich_text("<div title=<!--x>List<B>hello") == "List<B>hello"
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "<div title=<!--x\n\n>List<B>hello",
+        '<div title="a<!--x"\n\n>List<B>hello',
+        "<div title=a\n\n<!--x>List<B>hello",
+    ],
+)
+def test_sanitize_rich_text_comment_marker_in_attribute_does_not_hide_blank_line(
+    raw: str,
+) -> None:
+    assert "<b>" not in sanitize_rich_text(raw)

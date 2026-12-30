@@ -15,7 +15,7 @@ class RateLimitStrategy(Protocol):
     """
 
     async def check(
-        self, key: str, limit: int, window_seconds: int, *, record: bool = True
+        self, key: str, limit: int, window_seconds: int, *, record: bool = ...
     ) -> RateLimitInfo:
         """Check if the request is allowed according to the algorithm.
 

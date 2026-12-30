@@ -2,7 +2,7 @@ type FocusTrapModule = typeof import("focus-trap")
 type ApiClientModule = typeof import("@/api/client")
 
 import { useState } from "react"
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
@@ -77,6 +77,7 @@ vi.mock("@/app/logger", () => ({
 }))
 
 import { NewsCardEditDialog, type NewsEditData } from "@/components/news/NewsCardEditDialog"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { deferred } from "@/tests/helpers/testHarness"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
@@ -117,6 +118,9 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
   })
 
   afterEach(() => {
+    cleanup()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+    acceptBrowserSessionGeneration()
     vi.restoreAllMocks()
   })
 
@@ -132,10 +136,14 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     await user.click(screen.getByRole("button", { name: "Save" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Save failed")
 
-    rerender(
-      <NewsCardEditDialog id="news-1" open={false} onClose={onClose} initialData={INITIAL_DATA} />
-    )
-    rerender(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+    await act(async () => {
+      rerender(
+        <NewsCardEditDialog id="news-1" open={false} onClose={onClose} initialData={INITIAL_DATA} />
+      )
+    })
+    await act(async () => {
+      rerender(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+    })
 
     expect(await screen.findByRole("dialog", { name: "Edit article" })).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
@@ -243,5 +251,214 @@ describe("NewsCardEditDialog lifecycle and containment", () => {
     })
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+  })
+
+  it("aborts an in-flight upload and clears the uploading state when the session identity changes", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:https://example.test/session-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let capturedSignal: AbortSignal | undefined
+    const upload = deferred<{ data: { url: string } }>()
+    apiMocks.post.mockImplementationOnce((_url, _body, config?: { signal?: AbortSignal }) => {
+      capturedSignal = config?.signal
+      return upload.promise
+    })
+
+    render(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    fireEvent.change(fileInput!, {
+      target: { files: [new File([PNG_BYTES], "session.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/session-upload"
+      )
+    )
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledOnce())
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+
+    expect(capturedSignal?.aborted).toBe(true)
+    await waitFor(() => expect(screen.queryByText("Uploading")).not.toBeInTheDocument())
+
+    await act(async () => {
+      upload.resolve({ data: { url: "https://example.test/stale.png" } })
+      await Promise.resolve()
+    })
+    expect(apiMocks.patch).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("aborts an in-flight upload and clears the uploading state when session validity flips via storage event", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:https://example.test/storage-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let capturedSignal: AbortSignal | undefined
+    const upload = deferred<{ data: { url: string } }>()
+    apiMocks.post.mockImplementationOnce((_url, _body, config?: { signal?: AbortSignal }) => {
+      capturedSignal = config?.signal
+      return upload.promise
+    })
+
+    render(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    fireEvent.change(fileInput!, {
+      target: { files: [new File([PNG_BYTES], "storage.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/storage-upload"
+      )
+    )
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledOnce())
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      localStorage.setItem("ecosystem.session.generation.v1", "not-json")
+      window.dispatchEvent(new StorageEvent("storage", { key: "ecosystem.session.generation.v1" }))
+      await Promise.resolve()
+    })
+
+    expect(capturedSignal?.aborted).toBe(true)
+    await waitFor(() => expect(screen.queryByText("Uploading")).not.toBeInTheDocument())
+
+    await act(async () => {
+      upload.resolve({ data: { url: "https://example.test/stale-storage.png" } })
+      await Promise.resolve()
+    })
+    expect(apiMocks.patch).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("clears the uploading state when the dialog closes and reopens during an upload", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:https://example.test/close-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    let capturedSignal: AbortSignal | undefined
+    const upload = deferred<{ data: { url: string } }>()
+    apiMocks.post.mockImplementationOnce((_url, _body, config?: { signal?: AbortSignal }) => {
+      capturedSignal = config?.signal
+      return upload.promise
+    })
+
+    const { rerender } = render(
+      <NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />
+    )
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(fileInput).not.toBeNull()
+    fireEvent.change(fileInput!, {
+      target: { files: [new File([PNG_BYTES], "close.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/close-upload"
+      )
+    )
+
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledOnce())
+    expect(capturedSignal?.aborted).toBe(false)
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      rerender(
+        <NewsCardEditDialog id="news-1" open={false} onClose={onClose} initialData={INITIAL_DATA} />
+      )
+    })
+    await act(async () => {
+      rerender(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+    })
+
+    expect(capturedSignal?.aborted).toBe(true)
+    expect(screen.queryByText("Uploading")).not.toBeInTheDocument()
+  })
+
+  it("keeps the uploading state for a reopened upload when a previous upload settles in the same epoch", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    vi.spyOn(URL, "createObjectURL")
+      .mockReturnValueOnce("blob:https://example.test/first-upload")
+      .mockReturnValueOnce("blob:https://example.test/second-upload")
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    const firstUpload = deferred<{ data: { url: string } }>()
+    const secondUpload = deferred<{ data: { url: string } }>()
+    apiMocks.post
+      .mockImplementationOnce(() => firstUpload.promise)
+      .mockImplementationOnce(() => secondUpload.promise)
+
+    const { rerender } = render(
+      <NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />
+    )
+
+    const firstInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(firstInput).not.toBeNull()
+    fireEvent.change(firstInput!, {
+      target: { files: [new File([PNG_BYTES], "first.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/first-upload"
+      )
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(1))
+
+    await act(async () => {
+      rerender(
+        <NewsCardEditDialog id="news-1" open={false} onClose={onClose} initialData={INITIAL_DATA} />
+      )
+    })
+    await act(async () => {
+      rerender(<NewsCardEditDialog id="news-1" open onClose={onClose} initialData={INITIAL_DATA} />)
+    })
+
+    const secondInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    expect(secondInput).not.toBeNull()
+    fireEvent.change(secondInput!, {
+      target: { files: [new File([PNG_BYTES], "second.png", { type: "image/png" })] },
+    })
+    await waitFor(() =>
+      expect(screen.getByRole("img", { name: "Preview" })).toHaveAttribute(
+        "src",
+        "blob:https://example.test/second-upload"
+      )
+    )
+    await user.click(screen.getByRole("button", { name: "Save" }))
+    await waitFor(() => expect(apiMocks.post).toHaveBeenCalledTimes(2))
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      firstUpload.resolve({ data: { url: "https://example.test/stale.png" } })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.getByText("Uploading")).toBeInTheDocument()
+
+    await act(async () => {
+      secondUpload.resolve({ data: { url: "https://example.test/fresh.png" } })
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
   })
 })

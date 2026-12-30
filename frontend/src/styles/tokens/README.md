@@ -1,34 +1,37 @@
 # Design Tokens
 
-This directory holds the project's design tokens. Tokens are CSS custom
-properties (`--*`) imported via `tailwind.css` into `@layer base`, available
-to every component, every Tailwind utility, and exported to TypeScript via
-`scripts/sync-tokens.mjs` for JS consumers (Framer Motion, computed styles).
+Core sheets (`primitives.css`, `semantics.css`, `components.css`) define CSS
+custom properties in `@layer base`, imported via `theme.css` (from `tailwind.css`);
+feature sheets are imported directly by their route pages.
 
 ## Layered Structure
 
-The token system has three layers, each with a clear responsibility:
+The token system has three shared layers plus feature-scoped sheets, each with a clear responsibility:
 
 ```
 primitives.css     — raw values: color scales, spacing, opacities, motion timings
-       │             (no semantic intent; just numeric constants)
+       │             (raw values; no theme semantics)
        ▼
-semantics.css      — semantic mappings: --bg-page, --text-primary, --color-brand,
+semantics.css      — semantic mappings: --bg-page, --text-primary, --primary-main,
        │             --raw-shadow-focus, category badge palette (cat-*)
        │             (theme-aware: :root for light, .dark for dark overrides)
        ▼
-scoped tokens      — feature-page tokens scoped to .{events,news,schedule,...}-theme
-                     (events.css, news.css, schedule.css, activity.css, map.css,
-                      dashboard.css, messenger.css, components.css)
+components.css     — global :root/.dark component tokens loaded via theme.css
+       ▼
+scoped tokens      — feature-page tokens scoped to .{news,schedule,activity,map,messenger}-theme
+                     (news.css, schedule.css, activity.css, map.css,
+                      messenger.css)
 ```
 
-`admin.css` and `auth.css` are intentionally empty: those pages use the shared
-tokens and only keep their route style boundary.
+`events.css` and `dashboard.css` hold styles with no custom properties. `admin.css` and `auth.css`
+are intentionally empty: those pages use the shared tokens and only keep their
+route style boundary.
 
 The complementary `../partials/` directory holds primitives that aren't
-semantic mappings but cross-cut layers — `_modern-css.css` for `@property`
-registrations and modern-CSS utilities, `_micro-interactions.css` for
-hover/focus animations. Surfaces are flat: a solid semantic fill and a 1px
+semantic mappings but cross-cut layers — `_modern-css.css` for the
+`@property --opacity-medium` registration and modern-CSS utilities,
+`_micro-interactions.css` for focus, skeleton-morph, and refetch-shimmer
+transitions/animations and reduced-motion rules. Surfaces are flat: a solid semantic fill and a 1px
 subtle border, with no glass, blur, noise, orbs or decorative gradients
 ([ADR-057](../../../../docs/adr/ADR-057-flat-minimal-design-system.md)).
 
@@ -54,10 +57,11 @@ Both themes are built from warm neutrals and one blue accent:
 | `--primary-subtle-text` | blue-700 `#1d4ed8`  | cobalt-200 `#a9c4ff`            |
 | `--bg-popover`          | white               | graphite-750 `#322f2c`          |
 
-- `--primary-main` (Tailwind `brand`) is the accent of links, icons, focus
-  rings and selection marks. Solid primary buttons use `--primary-solid`
+- `--primary-main` (Tailwind `brand`) is the accent of links, icons and focus
+  rings. Solid primary buttons and selection marks use `--primary-solid`
   (`bg-brand-solid`, `hover:bg-brand-solid-hover`) under `--text-on-primary`
-  (`text-on-brand`); in light both resolve to blue-600, in dark the fill is
+  (`text-on-brand`); in light both `--primary-main` and `--primary-solid`
+  resolve to blue-600 (while `--text-on-primary` is white), and in dark the fill is
   the deeper cobalt-500 so white copy keeps 4.5:1. `text-inverse-text` is the
   copy on accent (`bg-brand`) and status fills.
 - Soft accent chips pair `--primary-subtle` / `--primary-subtle-bg` with
@@ -65,9 +69,10 @@ Both themes are built from warm neutrals and one blue accent:
 - Form fields use `--input-border` (the `--border-control` boundary, 3:1 on
   every fill) and the disabled pair `--bg-disabled` / `--text-disabled`
   instead of fading the control.
-- `slate` primitives remain only for feature code that still names them;
-  theme tokens never resolve to them. Stone 450/550 are in-between steps that
-  keep 3:1 and 4.5:1 on the stone-100 hover fill.
+- No `--color-slate-*` primitives are defined; the `slate` category name maps to
+  warm neutrals (`--color-stone-600` in light, `--color-graphite-300` in dark).
+  Stone 450/550 are in-between steps that keep 3:1 and 4.5:1 on the stone-100
+  hover fill.
 
 `src/tests/accessibility/tokenContrast.test.ts` resolves these sheets and
 checks every key pair in both themes (text 4.5:1, control boundaries 3:1,
@@ -87,7 +92,7 @@ themed page or responsive container a scoped value. The canonical example:
 ```css
 /* schedule.css → desktop week-grid baseline */
 .schedule-theme {
-  --sched-grid-col-min: 169px;
+  --sched-grid-col-min: 150px;
 }
 
 /* schedule.css → fluid column width inside a narrower container */
@@ -98,15 +103,10 @@ themed page or responsive container a scoped value. The canonical example:
 }
 ```
 
-This is **intentional design**, not token drift.
-A scoped override does NOT mean the global value is wrong — it means the
-scoped context has a different design language.
-
 If you find a duplicated token across scoped files (same name, same value
-in two `.{events,news,…}-theme` blocks) without a semantic difference,
+in two `.{news,schedule,…}-theme` blocks) without a semantic difference,
 that **IS** drift — consolidate to `semantics.css`, as was done for the
-`--cat-{color}-text` palette (it was duplicated identically across
-`events.css` + `news.css` and now lives in `semantics.css :root` + `.dark`).
+`--cat-{color}-text` palette.
 
 ## Focus Rings
 
@@ -167,11 +167,11 @@ Tokens follow `--{category}-{prop}-{variant}`:
 Some legacy categories exist (e.g. `--fs-*` for font-size, `--space-*`
 for spacing, `--radius-*` for radii, `--ease-*` for easing curves).
 Don't introduce a new prefix without checking the existing inventory
-first — search via `grep -rE '^\s*--(prefix-)' src/styles/`.
+first — search via `grep -rE '^\s*--<prefix>-' src/styles/`.
 
 ## Sync Workflow
 
-`tokens.ts` is **auto-generated** from CSS by `scripts/sync-tokens.mjs`.
+`tokens.ts` is generated by `scripts/sync-tokens.mjs`.
 Don't edit `src/theme/tokens.ts` directly — your changes will be wiped
 on the next `npm run build`.
 
@@ -191,18 +191,14 @@ To add a new token:
    `scripts/sync-tokens.mjs` (add a pattern that matches your token).
 4. Commit both the CSS change AND the regenerated `tokens.ts`.
 
-CI gates the sync via `npm run tokens:sync && git diff --exit-code`. If
-this fails, somebody's CSS source got out of sync with `tokens.ts` —
-re-run the sync and commit the result.
+CI gates the sync via `npm run tokens:sync && git diff --exit-code src/theme/tokens.ts`.
 
 ## Usage Rules
 
 1. Never hardcode colors, spacing, radii, shadows or durations — use a token.
 2. Prefer semantic tokens (`--bg-surface`, `--text-primary`) over raw scale
    values; raw primitives belong in `primitives.css` only.
-3. In `framer-motion` code, take durations and easings from the `motion`
-   export of `@/theme/tokens` so JS animation stays in step with CSS.
+3. In `framer-motion` code, take durations from `motion` in `@/theme/tokens` (it exports durations only; CSS easing `--ease-premium` is not mirrored into JS).
 4. Use Tailwind `ring` utilities for status glows instead of bespoke
    `box-shadow` values.
-5. When a token is retired, delete it from its CSS layer and re-run
-   `npm run tokens:sync`; history lives in git, not in this file.
+5. When a token is retired, delete it from its CSS layer and re-run `npm run tokens:sync`.

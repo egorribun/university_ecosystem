@@ -41,18 +41,10 @@ const mocks = vi.hoisted(() => ({
   syncPushForConfirmedIdentity: vi.fn(async (..._a: unknown[]) => null as unknown),
   releasePushServerBinding: vi.fn(async () => undefined as void),
   prefetchDashboardStories: vi.fn(),
-  prefetchDashboardNews: vi.fn(),
   prefetchDashboardEvents: vi.fn(),
   prefetchEventsListQuery: vi.fn(),
   logWarning: vi.fn(),
   logError: vi.fn(),
-  captureOfflineSession: vi.fn((): string | null => null),
-  discardOfflineSession: vi.fn(async (_session: string) => {}),
-}))
-
-vi.mock("@/api/offlineSession", () => ({
-  captureOfflineSession: mocks.captureOfflineSession,
-  discardOfflineSession: mocks.discardOfflineSession,
 }))
 
 vi.mock("@/api/client", () => ({
@@ -78,10 +70,6 @@ vi.mock("@/i18n/config", () => ({ default: mocks.i18n }))
 
 vi.mock("@/hooks/useDashboardStories", () => ({
   prefetchDashboardStories: mocks.prefetchDashboardStories,
-}))
-
-vi.mock("@/hooks/useDashboardNews", () => ({
-  prefetchDashboardNews: mocks.prefetchDashboardNews,
 }))
 
 vi.mock("@/hooks/useDashboardEvents", () => ({
@@ -207,8 +195,6 @@ beforeEach(() => {
   mocks.hasPushConsent.mockReturnValue(false)
   mocks.syncPushForConfirmedIdentity.mockResolvedValue(null)
   mocks.releasePushServerBinding.mockResolvedValue(undefined)
-  mocks.captureOfflineSession.mockReturnValue(null)
-  mocks.discardOfflineSession.mockResolvedValue(undefined)
   useLogoutNoticeStore.setState({
     notice: null,
     signedOut: false,
@@ -710,7 +696,6 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     expect(mocks.prefetchDashboardStories).not.toHaveBeenCalled()
-    expect(mocks.prefetchDashboardNews).not.toHaveBeenCalled()
     expect(mocks.prefetchDashboardEvents).not.toHaveBeenCalled()
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()
   })
@@ -727,9 +712,8 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     await waitFor(() => {
-      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything())
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchEventsListQuery).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ language: "en", is_active: true, limit: 20 })
@@ -742,23 +726,30 @@ describe("login → prefetchDashboardData branches", () => {
     mocks.i18n.resolvedLanguage = undefined
     mocks.i18n.language = "fr"
     const w = makeWires()
-    mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser() } })
+    mocks.apiPost.mockResolvedValue({
+      status: 200,
+      data: { user: fullUser({ group_id: "grp-1" }) },
+    })
     const { result } = renderApi(w)
 
     await act(async () => {
       await result.current.login("a@b.dev", "pw")
     })
 
-    await waitFor(() =>
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "ru")
-    )
+    await waitFor(() => {
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "ru")
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "ru")
+    })
   })
 
   it("uses English from the configured language when the resolved language is absent", async () => {
     mocks.i18n.resolvedLanguage = undefined
     mocks.i18n.language = "en"
     const w = makeWires()
-    mocks.apiPost.mockResolvedValue({ status: 200, data: { user: fullUser() } })
+    mocks.apiPost.mockResolvedValue({
+      status: 200,
+      data: { user: fullUser({ group_id: "grp-1" }) },
+    })
     const { result } = renderApi(w)
 
     await act(async () => {
@@ -766,7 +757,10 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     await waitFor(() =>
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
+      expect(mocks.prefetchEventsListQuery).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ language: "en" })
+      )
     )
   })
 
@@ -866,11 +860,9 @@ describe("login → prefetchDashboardData branches", () => {
 
     await waitFor(() => {
       expect(mocks.prefetchDashboardStories).toHaveBeenCalledOnce()
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledOnce()
       expect(mocks.prefetchDashboardEvents).toHaveBeenCalledOnce()
     })
     expect(mocks.prefetchDashboardStories.mock.calls[0]?.[0]).toBe(secondClient)
-    expect(mocks.prefetchDashboardNews.mock.calls[0]?.[0]).toBe(secondClient)
     expect(mocks.prefetchDashboardEvents.mock.calls[0]?.[0]).toBe(secondClient)
   })
 })
@@ -906,51 +898,6 @@ describe("logout", () => {
     expect(mocks.setPushConsent).toHaveBeenCalledWith(false)
     expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
     expect(w.handleUnauthorized).toHaveBeenCalled()
-  })
-
-  it("discards the ending session's offline records before signing out", async () => {
-    const w = makeWires({ user: fullUser() })
-    mocks.captureOfflineSession.mockReturnValue("session-A")
-    let finishDiscard!: () => void
-    mocks.discardOfflineSession.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishDiscard = resolve
-        })
-    )
-    const { result } = renderApi(w)
-
-    let signOut!: Promise<unknown>
-    await act(async () => {
-      signOut = result.current.logout()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    // The answer to the sign-out request may clear this origin's storage, so it waits.
-    expect(mocks.discardOfflineSession).toHaveBeenCalledExactlyOnceWith("session-A")
-    expect(mocks.apiPost).not.toHaveBeenCalled()
-
-    await act(async () => {
-      finishDiscard()
-      await signOut
-    })
-    expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
-    expect(w.handleUnauthorized).toHaveBeenCalledOnce()
-  })
-
-  it("discards nothing for a session that was never verified", async () => {
-    const w = makeWires({ user: fullUser() })
-    mocks.captureOfflineSession.mockReturnValue("session-A")
-    const { result } = renderApi(w)
-    await act(async () => {
-      await result.current.logout()
-    })
-    expect(mocks.discardOfflineSession).toHaveBeenCalledWith("session-A")
-
-    mocks.captureOfflineSession.mockReturnValue(null)
-    await act(async () => {
-      await result.current.logout()
-    })
-    expect(mocks.discardOfflineSession).toHaveBeenCalledOnce()
   })
 
   it("unbinds this browser endpoint on the server before ending the session", async () => {
@@ -1014,6 +961,33 @@ describe("logout", () => {
     })
     // The tab no longer hears its own broadcast, so it records this itself.
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+  })
+
+  it("completes anonymous logout without calling the server or touching IndexedDB", async () => {
+    const open = vi.fn()
+    const deleteDatabase = vi.fn()
+    const databases = vi.fn()
+    vi.stubGlobal("indexedDB", { open, deleteDatabase, databases })
+    const w = makeWires({ user: null })
+    const { result } = renderApi(w)
+
+    try {
+      let signedOut: boolean | undefined
+      await act(async () => {
+        signedOut = await result.current.logout()
+      })
+
+      expect(signedOut).toBe(true)
+      expect(mocks.apiPost).not.toHaveBeenCalled()
+      expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
+      expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
+      expect(open).not.toHaveBeenCalled()
+      expect(deleteDatabase).not.toHaveBeenCalled()
+      expect(databases).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("continues confirmed current-session cleanup when generation persistence fails", async () => {
@@ -1716,26 +1690,6 @@ describe("logout", () => {
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
   })
 
-  it("reports supersession without local sign-out when an anonymous logout loses its session", async () => {
-    const w = makeWires({ user: null })
-    mocks.captureOfflineSession.mockReturnValue("session-anon")
-    mocks.discardOfflineSession.mockImplementationOnce(async () => {
-      rotateBrowserSession()
-    })
-    const { result } = renderApi(w)
-    let signedOut: boolean | undefined
-
-    await act(async () => {
-      signedOut = await result.current.logout()
-    })
-
-    expect(signedOut).toBe(false)
-    expect(w.handleUnauthorized).not.toHaveBeenCalled()
-    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
-      "Logout was superseded by another session change"
-    )
-  })
-
   it("keeps logout uncertainty when a second unconfirmed caller joins a failing sign-out", async () => {
     const w = makeWires({ user: fullUser() })
     const logoutResponse = deferred<never>()
@@ -1897,9 +1851,8 @@ describe("submitMfaChallenge", () => {
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
 
     await waitFor(() => {
-      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything())
-      expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
     })
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()
   })

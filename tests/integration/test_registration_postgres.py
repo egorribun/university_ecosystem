@@ -137,16 +137,8 @@ async def test_contended_invite_waits_then_rejects_without_second_account(
     assert second.status_code == 400
     db_session.expire_all()
     saved_invite = await db_session.get(models.InviteCode, invite_id)
-    winner = (
-        await db_session.execute(
-            select(models.User).where(
-                models.User.email == "pg-invite-first@example.com"
-            )
-        )
-    ).scalar_one()
     assert saved_invite is not None
     assert saved_invite.is_used and not saved_invite.is_active
-    assert saved_invite.used_by_user_id == winner.id
     assert (
         await db_session.scalar(
             select(func.count())

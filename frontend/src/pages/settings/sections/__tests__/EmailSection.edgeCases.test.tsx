@@ -12,7 +12,6 @@ import { EmailSection } from "../EmailSection"
 const SAMPLE_INPUT = ["example", "input"].join("-")
 
 const makeProps = () => ({
-  setSnackbar: vi.fn(),
   emailValue: "student@example.test",
   emailPassword: SAMPLE_INPUT,
   emailBusy: false,

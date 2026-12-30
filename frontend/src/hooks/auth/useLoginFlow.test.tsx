@@ -6,6 +6,7 @@ import { resolveAuthErrorMessage, useLoginForm, useMfaFlow } from "./useLoginFlo
 import { ChallengeLockedError } from "@/types/Auth"
 import type { LoginOutcome, PendingMfaState } from "@/types/Auth"
 import { MfaChallengeView } from "@/components/auth/MfaChallengeView"
+import { useRegistrationNoticeStore } from "@/stores/registrationNoticeStore"
 
 // ---------------------------------------------------------------------------
 // Module mocks — auth API + router. No real network.
@@ -249,6 +250,7 @@ describe("useLoginForm.onSubmit", () => {
     expect(mocks.navigate).not.toHaveBeenCalled()
     expect(window.localStorage.getItem("auth:lastEmail")).toBeNull()
     expect(result.current.submitError).toBe("auth:login.sessionChanged")
+    expect(result.current.form.formState.errors.root?.type).toBe("server")
   })
 
   it("remembers the email without requesting trusted-device MFA bypass", async () => {
@@ -434,6 +436,22 @@ describe("useLoginForm.onSubmit", () => {
     const { result } = renderHook(() => useLoginForm())
 
     expect(result.current.activeEmail).toBe("saved@example.com")
+  })
+
+  it("does not opt a newly registered email into rememberEmail when another address is saved", () => {
+    try {
+      window.localStorage.setItem("auth:lastEmail", JSON.stringify("old@example.com"))
+      useRegistrationNoticeStore.getState().remember("new@example.com")
+      const { result, unmount } = renderHook(() => useLoginForm())
+      try {
+        expect(result.current.form.getValues("email")).toBe("new@example.com")
+        expect(result.current.form.getValues("rememberEmail")).toBe(false)
+      } finally {
+        unmount()
+      }
+    } finally {
+      useRegistrationNoticeStore.getState().clear()
+    }
   })
 
   it("starts with hidden caps-lock and password state and no active email", () => {
@@ -1275,6 +1293,27 @@ describe("useMfaFlow challenge lifecycle", () => {
       expect(result.current.mfaError).toBeNull()
     }
   )
+
+  it.each(["totp", "email_otp", "recovery_code"] as const)(
+    "reports a generic banner error when %s verification resolves false",
+    async (method) => {
+      mocks.pendingMfa = mfaLogin()
+      mocks.submitMfaChallenge.mockResolvedValueOnce(false)
+      const { result } = renderHook(() => useMfaFlow())
+
+      await act(async () => {
+        if (method === "totp") await result.current.handleOtpVerify("123456")
+        else if (method === "email_otp") await result.current.handleEmailOtpVerify("123456")
+        else await result.current.handleRecoveryVerify("RECOVERY-123")
+      })
+
+      expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
+      expect(result.current.mfaBusy).toBe(false)
+      expect(result.current.mfaError).toBe("auth:mfa.errors.generic")
+      expect(result.current.mfaErrorSource).toBe("general")
+      expect(result.current.generalMfaError).toBe("auth:mfa.errors.generic")
+    }
+  )
 })
 
 // ---------------------------------------------------------------------------
@@ -1348,6 +1387,19 @@ describe("MfaChallengeView automatic code submission", () => {
     expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
     expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toBeEnabled()
   })
+
+  it.each(["totp", "email_otp"] as const)(
+    "announces a generic error without repeating when %s verification resolves false",
+    async (method) => {
+      const attempt = openSignIn(method)
+
+      await act(async () => attempt.accept(false))
+
+      expect(mocks.submitMfaChallenge).toHaveBeenCalledOnce()
+      expect(screen.getByRole("button", { name: "mfa.otp.submit" })).toBeEnabled()
+      expect(screen.getByRole("alert")).toHaveTextContent("auth:mfa.errors.generic")
+    }
+  )
 
   it("sends the same code again when it is typed anew after a refusal", async () => {
     const attempt = openSignIn("totp")

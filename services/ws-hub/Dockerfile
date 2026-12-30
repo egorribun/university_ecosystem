@@ -8,7 +8,6 @@ WORKDIR /app
 RUN apk add --no-cache git ca-certificates
 
 # Copy required dependencies for the replace directive
-COPY go.mod go.sum ./
 COPY services/pkg/logging ./services/pkg/logging
 COPY services/pkg/spiffe ./services/pkg/spiffe
 COPY services/ws-hub/go.mod services/ws-hub/go.sum* ./services/ws-hub/

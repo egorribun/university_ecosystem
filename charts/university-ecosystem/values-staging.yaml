@@ -63,8 +63,8 @@ backend:
     pullPolicy: Always
   autoscaling:
     enabled: true
-    minReplicas: 2
-    maxReplicas: 6
+    minReplicas: 4
+    maxReplicas: 12
     targetCPUUtilizationPercentage: 70
     targetMemoryUtilizationPercentage: 80
   config:
@@ -75,7 +75,6 @@ backend:
     # bucket itself remains private and is never exposed by the Ingress.
     storageS3BaseURL: /api/v1/img
     eventFileScannerEnabled: true
-    flagdHost: REQUIRED_FLAGD_HOST
 
 frontend:
   image:

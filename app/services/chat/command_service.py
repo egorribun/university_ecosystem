@@ -39,8 +39,6 @@ if TYPE_CHECKING:
     )
     from app.schemas.dtos.chat import AttachmentDTO, MessageDTO
 
-    from .notification_service import ChatNotificationService
-
 from fastapi import HTTPException, status
 from nats.errors import (
     ConnectionClosedError,
@@ -50,6 +48,7 @@ from nats.errors import (
     NoServersError,
     StaleConnectionError,
 )
+from nats.errors import Error as NatsError
 from redis.exceptions import (
     ConnectionError as RedisConnectionError,
 )
@@ -70,17 +69,11 @@ from app.api.validation import (
     raise_validation_error,
 )
 from app.api.ws.connection_manager import manager as ws_manager
-from app.api.ws.presence import (
-    invalidate_chat_participants_cache,
-    invalidate_participant_caches_strict,
-    invalidate_presence_audience_cache,
-)
 from app.core.chat_constants import CHAT_ATTACHMENT_FILENAME_MAX_LENGTH
 from app.core.config import settings
 from app.core.events import EventEmitterMixin, MessageSent
 from app.core.localization import normalize_locale
 from app.core.logging import get_logger
-from app.deps.cache import StrictCacheInvalidationError, current_cache_key_version
 from app.models import Message
 from app.models.chat import Attachment
 from app.models.enums import UserRole
@@ -101,7 +94,6 @@ from app.services.chat.group_deletion import (
 
 logger = get_logger(__name__)
 
-_MEMBERSHIP_CACHE_BATCH_SIZE = 128
 # Width of messages.forwarded_from_name; a user name may be longer.
 _FORWARDED_FROM_NAME_LENGTH = 128
 _MEMBERSHIP_FAST_PATH_SECONDS = 2.0
@@ -277,13 +269,11 @@ class ChatMessageDispatcher:
         self,
         uow: UnitOfWork,
         attachment_service: AttachmentProcessorProtocol,
-        notification_service: ChatNotificationService,
     ) -> None:
         self.uow = uow
         self.repository = uow.chats
         self.session = uow.session
         self.attachment_service = attachment_service
-        self.notification_service = notification_service
 
     async def _cleanup_unreferenced_uploaded_files(self, urls: list[str]) -> None:
         """Delete failed-transaction files only when no Attachment owns their URL.
@@ -622,6 +612,12 @@ class ChatMessageDispatcher:
                         raise cast(HTTPException, leaves[0]) from None
                     raise
 
+                processed_total_size = sum(
+                    int(str(meta.get("size") or 0)) for meta in processed_attachments
+                )
+                if processed_total_size > settings.chat_attachment_max_total_bytes:
+                    raise_validation_error("errors.files.total_size_exceeded", locale)
+
         except asyncio.CancelledError:
 
             async def _cleanup_cancelled_uploads() -> None:
@@ -913,12 +909,6 @@ class ChatMessageDispatcher:
                 ),
             )
 
-        # Notification handling moved to OutboxWorker / EventHandlers
-        # for reliability. Direct call removed.
-        # await self.notification_service.notify_new_message(
-        #     message, chat.participants, user
-        # )
-
         return msg_data
 
     async def forward_messages(
@@ -1022,6 +1012,12 @@ class ChatMessageDispatcher:
                     copied_urls.append(str(metadata["url"]))
                     copied[mid].append(metadata)
 
+            copied_total_size = sum(
+                int(metadata["size"]) for items in copied.values() for metadata in items
+            )
+            if copied_total_size > settings.chat_attachment_max_total_bytes:
+                raise_validation_error("errors.files.total_size_exceeded", locale)
+
             for mid in ordered_ids:
                 src = sources[mid]
                 sender_name = sender_names.get(src.sender_id)
@@ -1029,14 +1025,10 @@ class ChatMessageDispatcher:
                     chat_id=dest_chat_id,
                     sender_id=user.id,
                     content=src.content,
-                    # Snapshot the ORIGINAL sender's name (the only forwarded-from datum
-                    # the FE renders), resolved via the profile-loaded batch above. The
-                    # audit-only *_id columns record provenance but are never serialized
-                    # / dereferenced cross-chat (privacy).
+                    # Snapshot the original sender's name (the only forwarded-from
+                    # datum stored or rendered), resolved via the batch above.
                     forwarded_from_name=sender_name
                     and sender_name[:_FORWARDED_FROM_NAME_LENGTH],
-                    forwarded_from_chat_id=source_chat_id,
-                    forwarded_from_message_id=src.id,
                 )
                 await self.repository.create_message(message)
                 # Record the event right after the flush (see send_message /
@@ -1243,18 +1235,30 @@ class ChatMaintenanceService:
         if user.id not in participant_ids:
             raise_forbidden(locale, "errors.chat.not_participant")
 
-        _, affected = await self.repository.soft_delete_message(
-            message_id, user.id, chat_id=chat_id
-        )
-        if affected == 0:
-            raise_not_found("message", locale)
+        try:
+            _, affected = await self.repository.soft_delete_message(
+                message_id, user.id, chat_id=chat_id
+            )
+            if affected == 0:
+                raise_not_found("message", locale)
 
-        # The recipients' bell entries quote the message's first characters, so
-        # they go with it, in the same transaction.
-        await self.repository.delete_message_notifications(chat_id, [message_id])
+            # The recipients' bell entries quote the message's first characters, so
+            # they go with it, in the same transaction.
+            await self.repository.delete_message_notifications(chat_id, [message_id])
+            attachment_urls = await self.repository.delete_message_attachments(
+                message_id, chat_id=chat_id, user_id=user.id
+            )
+            stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
 
-        async with self.uow:
             await self.uow.commit()
+        except (
+            BaseException
+        ):  # RZ-22-01-JUSTIFIED: rollback before re-raising transaction failure
+            try:
+                await self.uow.rollback()
+            except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
+                logger.warning("chat_soft_delete_rollback_failed")
+            raise
 
     async def add_reaction(
         self,
@@ -1427,10 +1431,9 @@ class ChatMaintenanceService:
     ) -> None:
         """Add a member to a group (any participant may add).
 
-        After commit, delete the former chat-participant and presence-audience
-        cache keys of the new and existing members. Membership itself needs no
-        cache: broadcast_to_chat and the ws-hub join gate read the roster from
-        the database. No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
+        broadcast_to_chat reads the roster from the database. After commit,
+        ws-hub's cached join answer for the added user and chat is invalidated.
+        No live roster frame is pushed (FE refetches ["chats"] after the 200 — G3 adds
         member-change frames). add_participant is idempotent (added == False ⇒ no
         membership change ⇒ skip the invalidation).
         """
@@ -1447,7 +1450,7 @@ class ChatMaintenanceService:
                     locale,
                     max_members=settings.chat_group_max_members,
                 )
-            target = await self.repository.get_user(new_user_id)
+            target = await self.repository.get_user_not_erased(new_user_id)
             ensure_exists(target, "users", locale)
             added = await self.repository.add_participant(chat_id, new_user_id)
             if added:
@@ -1466,8 +1469,28 @@ class ChatMaintenanceService:
             raise
 
         if added:
-            await invalidate_chat_participants_cache(chat_id)
-            await invalidate_presence_audience_cache(new_user_id, *participant_ids)
+            from app.services.ws_hub_client import invalidate_ws_hub_cache
+
+            try:
+                async with asyncio.timeout(_MEMBERSHIP_FAST_PATH_SECONDS):
+                    await invalidate_ws_hub_cache(
+                        str(new_user_id),
+                        str(chat_id),
+                        evict_room=False,
+                        raise_on_failure=True,
+                    )
+            except (
+                ConnectionError,
+                TimeoutError,
+                OSError,
+                NatsError,
+            ):
+                logger.warning("chat_add_participant_hub_invalidation_failed")
+            except RuntimeError as error:
+                # The broker uses this exact error when JetStream is unavailable.
+                if str(error) != "NATS JetStream not available":
+                    raise
+                logger.warning("chat_add_participant_hub_invalidation_failed")
 
     async def remove_participant(
         self,
@@ -1479,14 +1502,11 @@ class ChatMaintenanceService:
         """Remove a member from a group.
 
         The owner (created_by) may remove anyone; any member may remove themselves
-        (leave); anyone else → 403 remove_forbidden. After commit, invalidate the
-        same caches as add (security invariant). A permitted no-op retries the
-        fast cache cleanup without creating additional outbox events.
+        (leave); anyone else → 403 remove_forbidden.
 
         When the last member leaves, the group goes with its messages and files
         in this same transaction; erased accounts do not keep a group alive.
         """
-        from app.core.events import ChatParticipantCacheInvalidation
         from app.core.events import ChatParticipantRemoved as _ChatParticipantRemoved
         from app.models.domain_events import StoredEvent as _StoredEvent
         from app.utils.uuid_v7 import generate_uuid7 as _generate_uuid7
@@ -1498,14 +1518,16 @@ class ChatMaintenanceService:
             if target_user_id != user_id and snapshot.created_by != user_id:
                 raise_forbidden(locale, "errors.chat.remove_forbidden")
 
-            participant_ids = sorted(set(snapshot.participant_ids) | {target_user_id})
-            cache_version = current_cache_key_version()
             others = [p for p in snapshot.participant_ids if p != target_user_id]
             # The roster is locked: whoever leaves or adds at the same moment
-            # waits, then sees what this transaction did.
-            last_member = target_user_id in snapshot.participant_ids and not (
-                others and await self.repository.any_account_not_erased(others)
+            # waits, then sees what this transaction did. One query determines
+            # whether any non-erased peer remains and who inherits ownership.
+            heir = (
+                await self.repository.select_group_heir(chat_id, target_user_id)
+                if target_user_id in snapshot.participant_ids and others
+                else None
             )
+            last_member = target_user_id in snapshot.participant_ids and heir is None
             if last_member:
                 await delete_locked_chat(
                     self.repository,
@@ -1519,13 +1541,15 @@ class ChatMaintenanceService:
                 affected = await self.repository.remove_participant(
                     chat_id, target_user_id
                 )
-            if affected and not last_member and snapshot.created_by == target_user_id:
+            if affected and not last_member:
+                await self.repository.delete_chat_notifications_for_user(
+                    chat_id, target_user_id
+                )
+            if affected and heir is not None and snapshot.created_by == target_user_id:
                 # The owner left: hand the group to the member who joined first
                 # (ties go to the oldest account), so someone can still remove
                 # members. The roster is still locked from the snapshot above.
-                heir = await self.repository.select_group_heir(chat_id, target_user_id)
-                if heir is not None:
-                    await self.repository.set_group_owner(chat_id, heir)
+                await self.repository.set_group_owner(chat_id, heir)
             if affected:
                 removal_event_id = _generate_uuid7()
                 self.repository.add(
@@ -1540,28 +1564,6 @@ class ChatMaintenanceService:
                         },
                     )
                 )
-                for start in range(
-                    0, len(participant_ids), _MEMBERSHIP_CACHE_BATCH_SIZE
-                ):
-                    cache_event_id = _generate_uuid7()
-                    batch = participant_ids[
-                        start : start + _MEMBERSHIP_CACHE_BATCH_SIZE
-                    ]
-                    self.repository.add(
-                        _StoredEvent(
-                            id=cache_event_id,
-                            event_type=ChatParticipantCacheInvalidation.EVENT_TYPE,
-                            aggregate_type="ChatMembershipCache",
-                            aggregate_id=str(cache_event_id),
-                            payload={
-                                "chat_id": str(chat_id),
-                                "cache_key_version": cache_version,
-                                "participant_ids": [
-                                    str(participant) for participant in batch
-                                ],
-                            },
-                        )
-                    )
             await self.uow.commit()
         except (
             BaseException
@@ -1571,22 +1573,6 @@ class ChatMaintenanceService:
             except Exception:  # RZ-22-01-JUSTIFIED: cleanup preserves original failure
                 logger.warning("chat_remove_participant_rollback_failed")
             raise
-
-        async def invalidate_caches() -> None:
-            try:
-                async with asyncio.timeout(_MEMBERSHIP_FAST_PATH_SECONDS):
-                    for start in range(
-                        0, len(participant_ids), _MEMBERSHIP_CACHE_BATCH_SIZE
-                    ):
-                        await invalidate_participant_caches_strict(
-                            chat_id,
-                            participant_ids[
-                                start : start + _MEMBERSHIP_CACHE_BATCH_SIZE
-                            ],
-                            cache_version,
-                        )
-            except (StrictCacheInvalidationError, OSError):
-                logger.warning("chat_membership_cache_invalidation_deferred")
 
         async def evict_room() -> None:
             from app.services.ws_hub_client import invalidate_ws_hub_cache
@@ -1617,23 +1603,17 @@ class ChatMaintenanceService:
                     raise
                 logger.warning("chat_membership_hub_eviction_deferred")
 
-        effects = [invalidate_caches()]
         if affected:
-            effects.append(evict_room())
-        outcomes = await asyncio.gather(*effects, return_exceptions=True)
-        for outcome in outcomes:
-            if isinstance(outcome, BaseException):
-                raise outcome
+            await evict_room()
 
     async def rename_chat(
         self, chat_id: uuid.UUID, user: User, name: str, locale: str
     ) -> None:
         """Rename a group's display title (any participant may rename).
 
-        No cache invalidation — the rename changes only the display name, not the
-        roster (the participant cache holds ids). FE refetches the chat list. The
-        RenameChat schema enforces min_length=1, but a whitespace-only name passes
-        that and is blank after strip, so re-validate here.
+        FE refetches the chat list. The RenameChat schema enforces min_length=1,
+        but a whitespace-only name passes that and is blank after strip, so
+        re-validate here.
         """
         chat = await self.repository.get_by_id(chat_id)
         ensure_exists(chat, "chat", locale)
@@ -1777,12 +1757,6 @@ class ChatMaintenanceService:
                 logger.warning("chat_delete_rollback_failed")
             raise
 
-        # Cache invalidation moved to after commit so that a failure
-        # in the invalidation calls does not trigger an erroneous rollback of
-        # an already-committed transaction.
-        await invalidate_chat_participants_cache(chat_id)
-        await invalidate_presence_audience_cache(*p_ids)
-
         # R-02 (audit 2026-03-08) / RED-04 (audit 2026-03-14):
         # Best-effort immediate invalidation — fast-path that works when ws-hub
         # is healthy.  If this call fails, the ChatDeleted outbox events recorded
@@ -1790,7 +1764,10 @@ class ChatMaintenanceService:
         from app.services.ws_hub_client import invalidate_ws_hub_cache
 
         await asyncio.gather(
-            *(invalidate_ws_hub_cache(str(_pid), str(chat_id)) for _pid in p_ids),
+            *(
+                invalidate_ws_hub_cache(str(_pid), str(chat_id), evict_room=True)
+                for _pid in p_ids
+            ),
             return_exceptions=True,  # one failure must not abort the rest
         )
 

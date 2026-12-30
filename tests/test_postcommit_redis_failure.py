@@ -62,7 +62,6 @@ async def test_postcommit_completion_failure_keeps_database_result(
     dispatcher = command_service.ChatMessageDispatcher(
         uow_from_session(db_session),
         MagicMock(),
-        MagicMock(),
     )
     client_key = uuid.uuid4().hex
     response = None
@@ -146,7 +145,6 @@ async def test_message_without_idempotency_key_skips_cache_completion(
 
     dispatcher = command_service.ChatMessageDispatcher(
         uow_from_session(db_session),
-        MagicMock(),
         MagicMock(),
     )
     response = await dispatcher.send_message(chat.id, user, "message", [], "en")

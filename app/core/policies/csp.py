@@ -24,34 +24,32 @@ class ContentSecurityPolicy:
         # and does not require eval(). A malicious npm dep could abuse eval()
         # to exfiltrate env vars or inject backdoors during local development.
         "script-src 'self' 'unsafe-inline' "
-        "http://localhost:5173 ws://localhost:5173 "
-        "https://accounts.google.com 'report-sample'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "http://localhost:5173 ws://localhost:5173 'report-sample'; "
+        "style-src 'self' 'unsafe-inline'; "
         f"{_IMG_SRC}"
         "connect-src {connect_src}; "
-        "font-src 'self' data: https://fonts.gstatic.com; "
+        "font-src 'self' data:; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "{require_trusted_types}"
     )
 
     _PROD_POLICY_TEMPLATE: ClassVar[str] = (
         "default-src 'self'; "
-        "script-src 'self' 'nonce-{nonce}' 'strict-dynamic' "
-        "https://accounts.google.com 'report-sample'; "
-        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+        "script-src 'self' 'nonce-{nonce}' 'strict-dynamic' 'report-sample'; "
+        "style-src 'self' 'unsafe-inline'; "
         f"{_IMG_SRC}"
         "connect-src {connect_src}; "
-        "font-src 'self' data: https://fonts.gstatic.com; "
+        "font-src 'self' data:; "
         "object-src 'none'; "
         "base-uri 'self'; "
         "form-action 'self'; "
         "upgrade-insecure-requests; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "{require_trusted_types}"
     )
 

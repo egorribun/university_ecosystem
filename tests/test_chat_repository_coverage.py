@@ -40,7 +40,7 @@ from app.models.chat import (
 )
 from app.models.domain_events import StoredEvent
 from app.models.users import User
-from app.repositories.chat_repository import ChatRepository, _receipt_utc
+from app.repositories.chat_repository import ChatRepository
 from app.schemas.dtos.chat import ChatDTO
 
 _NOW = datetime.now(UTC)
@@ -720,14 +720,6 @@ async def test_delete_chat_commits_attachment_cleanup_for_persisted_attachments(
     await db_session.commit()
 
     monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_chat_participants_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
-        "app.services.chat.command_service.invalidate_presence_audience_cache",
-        AsyncMock(),
-    )
-    monkeypatch.setattr(
         "app.services.ws_hub_client.invalidate_ws_hub_cache", AsyncMock()
     )
     service = ChatMaintenanceService(
@@ -795,13 +787,16 @@ class _PostgresSession:
 
 
 @pytest.mark.asyncio
-async def test_message_reads_on_postgres_need_the_caller(db_session):
-    repo = ChatRepository(_PostgresSession(db_session))
+@pytest.mark.parametrize("method", ["get_unread_count", "get_last_message"])
+async def test_message_reads_on_postgres_need_the_caller(db_session, method):
+    session = _PostgresSession(db_session)
+    repo = ChatRepository(session)
 
     with pytest.raises(ValueError) as raised:
-        await repo.get_unread_count(uuid4(), None)
+        await getattr(repo, method)(uuid4(), user_id=None)
 
     assert str(raised.value) == ("user_id is required for PostgreSQL message access")
+    assert session.identities == []
 
 
 @pytest.mark.asyncio
@@ -982,11 +977,14 @@ async def test_update_timestamp_touches_only_the_named_chat(db_session, user_fac
 
 
 def test_a_receipt_time_keeps_its_instant():
+    repo = ChatRepository(SimpleNamespace())
     naive = datetime(2026, 5, 4, 12, 0)
     aware = datetime(2026, 5, 4, 12, 0, tzinfo=timezone(timedelta(hours=3)))
 
-    assert _receipt_utc(naive) == datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
-    assert _receipt_utc(aware) == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
+    assert repo._ensure_utc(naive) == datetime(2026, 5, 4, 12, 0, tzinfo=UTC)
+    converted = repo._ensure_utc(aware)
+    assert converted == datetime(2026, 5, 4, 9, 0, tzinfo=UTC)
+    assert converted.tzinfo is UTC
 
 
 def test_a_session_without_a_bind_accessor_has_no_dialect():

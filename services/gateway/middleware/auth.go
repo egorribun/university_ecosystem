@@ -145,8 +145,6 @@ type JWTMiddleware struct {
 	jwksTLSConfig *tls.Config
 	// jwksSnapshot is the authoritative, coherent keys-plus-freshness publication.
 	jwksSnapshot atomic.Pointer[rsaKeySnapshot]
-	// rsaKeys is a compatibility mirror for existing observability/test callers.
-	rsaKeys atomic.Pointer[rsaKeySet]
 	// rsaPublicKey is a compatibility fallback for callers/tests that configure
 	// a single PEM key directly. JWKS authentication reads only jwksSnapshot.
 	rsaPublicKey atomic.Pointer[rsa.PublicKey] // atomic for JWKS hot-reload safety
@@ -266,12 +264,11 @@ var verifySessionFunc = func(
 // Email removed from claims. Including email in the
 // JWT body means it is base64-decoded by every proxy, CDN edge, and log aggregator
 // that handles the token — a GDPR Article 25 (Privacy by Design) violation.
-// The gateway only needs UserID, Role and IsActive for routing; if email is
+// The gateway only needs UserID and IsActive for routing; if email is
 // required in a handler, fetch it from the user-service cache via UserID.
 type Claims struct {
 	jwt.RegisteredClaims
 	UserID   string `json:"sub"`
-	Role     string `json:"role,omitempty"`
 	IsActive bool   `json:"is_active,omitempty"`
 	TenantID string `json:"tenant_id,omitempty"`
 }
@@ -293,7 +290,6 @@ func (m *JWTMiddleware) storeRSAKeysAt(keys rsaKeySet, fetchedAt time.Time) {
 	}
 	snapshot := &rsaKeySnapshot{keys: immutableKeys, fetchedAt: fetchedAt.UTC()}
 	m.jwksSnapshot.Store(snapshot)
-	m.rsaKeys.Store(&snapshot.keys)
 	if key, ok := snapshot.keys[""]; ok {
 		m.rsaPublicKey.Store(key)
 		return
@@ -305,7 +301,7 @@ func (m *JWTMiddleware) storeRSAKeysAt(keys rsaKeySet, fetchedAt time.Time) {
 }
 
 func (m *JWTMiddleware) rsaConfigured() bool {
-	return m.jwksConfigured.Load() || m.rsaKeys.Load() != nil || m.rsaPublicKey.Load() != nil
+	return m.jwksConfigured.Load() || m.jwksSnapshot.Load() != nil || m.rsaPublicKey.Load() != nil
 }
 
 func rsaKeySetsEqual(left, right rsaKeySet) bool {
@@ -319,25 +315,6 @@ func rsaKeySetsEqual(left, right rsaKeySet) bool {
 		}
 	}
 	return true
-}
-
-// NewJWTMiddlewareWithConfig creates a new JWT middleware with custom L1 cache settings.
-// The default issuer matches the backend's local JWT_ISSUER setting.
-// rsaPublicKeyPEM is optional; when non-empty, RS256 tokens are accepted using
-// the given PEM-encoded RSA public key alongside HS256 tokens.
-func NewJWTMiddlewareWithConfig(secret, rsaPublicKeyPEM string, redisClient *redis.Client, config L1CacheConfig, audiences ...string) *JWTMiddleware {
-	audience := DefaultJWTAudience
-	if len(audiences) > 1 {
-		panic("gateway: at most one JWT audience may be configured")
-	}
-	if len(audiences) == 1 {
-		audience = strings.TrimSpace(audiences[0])
-		if audience == "" {
-			panic("gateway: JWT audience must not be blank")
-		}
-	}
-
-	return NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM, redisClient, config, audience, DefaultJWTIssuer)
 }
 
 // isJWTIssuerStripWhitespace matches the fixed whitespace set used by Python str.strip.
@@ -374,12 +351,7 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 		prometheus.MustRegister(l1Hits, l1Misses, l1Evictions, redisErrors, revocationListenerDisconnects)
 	})
 
-	// Create LRU cache with eviction callback for observability
-	onEvict := func(key string, _ cacheEntry) {
-		l1Evictions.Inc()
-	}
-
-	cache, err := lru.NewWithEvict[string, cacheEntry](config.MaxSize, onEvict)
+	cache, err := lru.New[string, cacheEntry](config.MaxSize)
 	if err != nil {
 		panic(fmt.Sprintf("gateway: invalid L1 cache configuration: %v", err))
 	}
@@ -416,7 +388,6 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 // ---------------------------------------------------------------------------
 
 var (
-	jwksRefreshWG sync.WaitGroup
 	jwksRefreshes = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "gateway_jwks_refreshes_total",
 		Help: "Total JWKS fetch attempts",
@@ -498,10 +469,8 @@ func (m *JWTMiddleware) StartJWKSRefresher(ctx context.Context, endpoint string,
 		maxRetryInterval = interval
 	}
 
-	jwksRefreshWG.Add(1)
 	m.jwksWG.Add(1)
 	go func() {
-		defer jwksRefreshWG.Done()
 		defer m.jwksWG.Done()
 		var nextInterval time.Duration
 		var retryCount int
@@ -789,7 +758,7 @@ func (m *JWTMiddleware) WarmL1Cache(ctx context.Context) {
 			return
 		}
 		for _, key := range keys {
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+			m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 			count++
 			if count >= maxWarmupKeys {
 				break
@@ -906,7 +875,7 @@ func (m *JWTMiddleware) listenOnce(ctx context.Context) {
 			// positive revocation decision immediately; never cache a negative
 			// "not revoked" result that could outlive Redis connectivity.
 			key := fmt.Sprintf("revoked:jti:%s", msg.Payload)
-			m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
+			m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: defaultXFetchDelta})
 		case <-healthTicker.C:
 			healthCtx, cancel := context.WithTimeout(ctx, revocationHealthCheckTimeout)
 			err := client.Ping(healthCtx).Err()
@@ -936,6 +905,14 @@ func shouldRefreshProbabilistic(storedAt time.Time, ttl, delta time.Duration, be
 	}
 	threshold := -beta * delta.Seconds() * math.Log(randFactor)
 	return remaining.Seconds() < threshold
+}
+
+// addL1CacheEntry stores an entry and counts only true LRU capacity evictions;
+// intentional Remove and Purge calls must not inflate l1Evictions.
+func (m *JWTMiddleware) addL1CacheEntry(key string, entry cacheEntry) {
+	if m.l1cache.Add(key, entry) {
+		l1Evictions.Inc()
+	}
 }
 
 // checkL1Cache checks if a session exists in the L1 cache.
@@ -972,7 +949,8 @@ func (m *JWTMiddleware) checkL1Cache(key string) (exists bool, found bool) {
 //   - Validate() (failSecure=true)  → 503 Service Unavailable
 //   - Optional() (failSecure=false) → continue as unauthenticated (not as authenticated)
 func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bool, error) {
-	reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	// A client that gives up its request must not count as a Redis failure.
+	reqCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 50*time.Millisecond)
 	defer cancel()
 
 	start := time.Now()
@@ -991,7 +969,7 @@ func (m *JWTMiddleware) checkSessionInRedis(ctx context.Context, key string) (bo
 	// Cache only positive revocation tombstones. Negative caching is unsafe:
 	// it can authenticate revoked tokens while Redis/PubSub is partitioned.
 	if exists > 0 {
-		m.l1cache.Add(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
+		m.addL1CacheEntry(key, cacheEntry{exists: true, storedAt: time.Now(), delta: delta})
 	} else {
 		m.l1cache.Remove(key)
 	}
@@ -1056,6 +1034,16 @@ func validateIAT(claims *Claims) error {
 	}
 	if iat.Before(now.Add(-jwtMaxTokenAge)) {
 		return fmt.Errorf("token is too old: iat=%v", iat)
+	}
+	return nil
+}
+
+// validateStrictExpiry keeps token expiration exact (0s leeway) when the
+// parser allows jwtMaxClockSkew for iat and nbf, so revoked or expired tokens
+// cannot be accepted past their expiration boundary.
+func validateStrictExpiry(claims *Claims) error {
+	if claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now()) {
+		return fmt.Errorf("token expired")
 	}
 	return nil
 }
@@ -1137,6 +1125,13 @@ func (m *JWTMiddleware) rsaVerificationKeyAt(token *jwt.Token, now time.Time) (i
 	return nil, fmt.Errorf("RS256 token received but JWKS_PUBLIC_KEY_PEM is not configured")
 }
 
+// JWKSReady reports whether RS256 tokens can be checked: with a JWKS endpoint
+// configured it needs a key snapshot that is present and still fresh.
+func (m *JWTMiddleware) JWKSReady() bool {
+	_, err := m.jwksKeysAt(time.Now().UTC())
+	return err == nil
+}
+
 func (m *JWTMiddleware) jwksKeysAt(now time.Time) (rsaKeySet, error) {
 	if m.jwksConfigured.Load() {
 		snapshot := m.jwksSnapshot.Load()
@@ -1196,7 +1191,7 @@ func (m *JWTMiddleware) hmacVerificationKey() (interface{}, error) {
 }
 
 // Validate returns a Gin middleware that validates JWT tokens.
-func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint:gocognit,cyclop // JWT validation is inherently complex
+func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop // JWT validation is inherently complex
 	return func(c *gin.Context) {
 		// 1. Try to get token from cookie (BFF pattern)
 		tokenString, err := c.Cookie(AccessTokenCookieName)
@@ -1227,7 +1222,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			}
 			if alg != "RS256" {
 				// Structured logging for SOC/SIEM algorithm downgrade detection.
-				slog.WarnContext(ctx, "algorithm downgrade attempt rejected",
+				slog.WarnContext(c.Request.Context(), "algorithm downgrade attempt rejected",
 					"event", "jwt_alg_downgrade")
 				AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token algorithm", "https://api.university.edu/probs/invalid-token")
 				return
@@ -1245,6 +1240,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			jwt.WithValidMethods(validMethods),
 			jwt.WithIssuedAt(),
 			jwt.WithExpirationRequired(),
+			jwt.WithLeeway(jwtMaxClockSkew),
 			jwt.WithAudience(m.audience),
 			jwt.WithIssuer(m.issuer),
 		)
@@ -1274,15 +1270,14 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 			AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", err.Error(), "https://api.university.edu/probs/invalid-token")
 			return
 		}
+		if err := validateStrictExpiry(claims); err != nil {
+			AbortWithProblem(c, http.StatusUnauthorized, "Unauthorized", "invalid token", "https://api.university.edu/probs/invalid-token")
+			return
+		}
 
 		// Edge-level Session Revocation Check with L1 Cache (fail-secure)
-		isValid, shouldDeny, err := m.verifySession(ctx, claims.ID, true)
+		isValid, _, err := m.verifySession(c.Request.Context(), claims.ID, true)
 		if err != nil {
-			// Log error rather than swallowing.
-			// Handled by shouldDeny logic below if failSecure=true.
-			_ = err
-		}
-		if shouldDeny {
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"error": "session verification temporarily unavailable",
 			})
@@ -1308,7 +1303,6 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 		// its operator-configured organization; the backend enforces that binding.
 		tenantID := claims.TenantID
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)
@@ -1318,7 +1312,7 @@ func (m *JWTMiddleware) Validate(ctx context.Context) gin.HandlerFunc { //nolint
 }
 
 // Optional returns a middleware that extracts JWT claims but doesn't require auth.
-func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint:gocognit,cyclop // mirrors Validate complexity
+func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop // mirrors Validate complexity
 	return func(c *gin.Context) {
 		tenantID := ""
 
@@ -1346,7 +1340,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			if algErr != nil || alg != "RS256" {
 				// Malformed header or downgrade attempt — treat as unauthenticated.
 				if algErr == nil {
-					slog.WarnContext(ctx, "algorithm downgrade attempt rejected (optional)",
+					slog.WarnContext(c.Request.Context(), "algorithm downgrade attempt rejected (optional)",
 						"event", "jwt_alg_downgrade")
 				}
 				c.Next()
@@ -1363,6 +1357,7 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			jwt.WithValidMethods(optValidMethods),
 			jwt.WithIssuedAt(),
 			jwt.WithExpirationRequired(),
+			jwt.WithLeeway(jwtMaxClockSkew),
 			jwt.WithAudience(m.audience),
 			jwt.WithIssuer(m.issuer),
 		)
@@ -1391,12 +1386,16 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			c.Next()
 			return
 		}
+		if err := validateStrictExpiry(claims); err != nil {
+			c.Next()
+			return
+		}
 
 		// Edge-level session revocation check. Optional authentication never
 		// refuses a request: unless the session is confirmed, because it is
 		// revoked or the store cannot be asked, the request continues anonymous.
 		// The backend checks revocation again and fails closed there.
-		isValid, _, err := verifySessionFunc(m, ctx, claims.ID, false)
+		isValid, _, err := verifySessionFunc(m, c.Request.Context(), claims.ID, false)
 		if err != nil || !isValid {
 			c.Next()
 			return
@@ -1407,7 +1406,6 @@ func (m *JWTMiddleware) Optional(ctx context.Context) gin.HandlerFunc { //nolint
 			tenantID = claims.TenantID
 		}
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)

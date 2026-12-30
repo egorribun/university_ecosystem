@@ -10,25 +10,57 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import sqlite3
 import uuid
 from typing import TYPE_CHECKING, Any
+
+from sqlalchemy.exc import IntegrityError
 
 if TYPE_CHECKING:
     from app.models import User
     from app.repositories.unit_of_work import UnitOfWork
-    from app.schemas.dtos.chat import ChatParticipantDTO
+    from app.schemas.dtos.chat import ChatDTO, ChatParticipantDTO
 
-from app.api.validation import ensure_exists, raise_validation_error
-from app.api.ws.presence import (
-    build_presence_map,
-    invalidate_chat_participants_cache,
-    invalidate_presence_audience_cache,
-)
+from app.api.validation import ensure_exists, raise_not_found, raise_validation_error
+from app.api.ws.presence import build_presence_map
 from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
+from app.models.chat import dm_key_for
+from app.repositories.chat_repository import ErasedParticipantError
 from app.schemas.chat import ChatParticipant, ChatResponse, PresenceStatus
+
+
+def _is_dm_key_conflict(exc: IntegrityError) -> bool:
+    """Recognize only the chats.dm_key uniqueness constraint from our schemas."""
+    current: BaseException | None = exc.orig
+    seen: set[int] = set()
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        diagnostic = getattr(current, "diag", current)
+        sqlstate = getattr(current, "sqlstate", None) or getattr(
+            current, "pgcode", None
+        )
+        if (
+            sqlstate == "23505"
+            and getattr(diagnostic, "constraint_name", None) == "uq_chats_dm_key"
+            and getattr(diagnostic, "table_name", None) in (None, "chats")
+        ):
+            return True
+        if (
+            isinstance(current, sqlite3.IntegrityError)
+            and getattr(current, "sqlite_errorcode", None)
+            == sqlite3.SQLITE_CONSTRAINT_UNIQUE
+            and str(current)
+            in {
+                "UNIQUE constraint failed: chats.dm_key",
+                "UNIQUE constraint failed: index 'uq_chats_dm_key'",
+            }
+        ):
+            return True
+        current = current.__cause__
+    return False
 
 
 class ChatCreationService:
@@ -64,9 +96,14 @@ class ChatCreationService:
         if participant_id == user.id:
             raise_validation_error("errors.chat.self_chat", locale)
 
-        participant = await self.repository.get_user(participant_id)
-        ensure_exists(participant, "users", locale)
-        assert participant is not None  # noqa: S101
+        participant = await self.repository.get_user_not_erased(participant_id)
+        if participant is None:
+            # An erased account never signs in again: a conversation with it
+            # still opens, but no new one starts.
+            kept = await self.repository.find_existing_dm(user.id, participant_id)
+            return await self._existing_chat_response(
+                ensure_exists(kept, "users", locale)
+            )
 
         # Use the injected cache to obtain the underlying Redis client
         # so that locks can be acquired without a hidden module-level import.
@@ -88,8 +125,8 @@ class ChatCreationService:
         if not user.id or not participant_id:
             raise BusinessRuleViolation("errors.chat.invalid_participants")
 
-        min_id, max_id = sorted([user.id, participant_id])
-        lock_name = f"chat_init:{min_id}:{max_id}"
+        user_id = user.id
+        lock_name = f"chat_init:{dm_key_for(user_id, participant_id)}"
 
         # Use explicit acquire/release with try/finally so the
         # distributed lock is guaranteed to be released even when
@@ -106,24 +143,39 @@ class ChatCreationService:
                     raise_validation_error("errors.chat.lock_timeout", locale)
 
                 existing_chat = await self.repository.find_existing_dm(
-                    user.id, participant_id
+                    user_id, participant_id
                 )
                 if existing_chat:
-                    return ChatResponse(
-                        id=existing_chat.id,
-                        chat_type=existing_chat.chat_type,
-                        name=existing_chat.name,
-                        created_by=existing_chat.created_by,
-                        participants=await self._project_participants(
-                            existing_chat.participants
-                        ),
-                        created_at=existing_chat.created_at,
-                        updated_at=existing_chat.updated_at,
-                    )
+                    if await self.repository.get_user_not_erased(user_id) is None:
+                        raise_not_found("users", locale)
+                    return await self._existing_chat_response(existing_chat)
 
-                new_chat = await self.repository.create_chat([user, participant])
-                async with self.uow:
-                    await self.uow.commit()
+                try:
+                    async with self.uow:
+                        new_chat = await self.repository.create_chat(
+                            [user, participant],
+                            reject_erased=True,
+                        )
+                        await self.uow.commit()
+                except ErasedParticipantError as exc:
+                    if user_id in exc.erased_ids:
+                        raise_not_found("users", locale)
+                    kept = await self.repository.find_existing_dm(
+                        user_id, participant_id
+                    )
+                    return await self._existing_chat_response(
+                        ensure_exists(kept, "users", locale)
+                    )
+                except IntegrityError as exc:
+                    if not _is_dm_key_conflict(exc):
+                        raise
+                    # UnitOfWork.__aexit__ already rolled back the failed transaction.
+                    existing_chat = await self.repository.find_existing_dm(
+                        user_id, participant_id
+                    )
+                    if existing_chat is None:
+                        raise
+                    return await self._existing_chat_response(existing_chat)
         except TimeoutError:
             raise_validation_error("errors.chat.lock_timeout", locale)
         finally:
@@ -134,10 +186,6 @@ class ChatCreationService:
                     Exception
                 ):  # RZ-22-01-JUSTIFIED: best-effort cleanup — lock release after chat creation
                     await lock.release()
-
-        participant_ids: list[uuid.UUID] = [p.id for p in new_chat.participants]
-        await invalidate_chat_participants_cache(new_chat.id)
-        await invalidate_presence_audience_cache(*participant_ids)
 
         presence_map = await build_presence_map(
             [p.id for p in new_chat.participants], db=self.session
@@ -173,7 +221,7 @@ class ChatCreationService:
         *other* members, de-duplicated with the creator dropped. Enforces the
         settings.chat_group_min_members..max_members total-size bound (creator +
         distinct members), then mirrors create_chat's post-commit
-        cache-invalidation + presence-hydration.
+        presence hydration.
         """
         clean_name = name.strip()
         if not clean_name:
@@ -201,7 +249,9 @@ class ChatCreationService:
                 max_members=settings.chat_group_max_members,
             )
 
-        found = {m.id: m for m in await self.repository.get_users_by_ids(member_ids)}
+        found = {
+            m.id: m for m in await self.repository.get_users_not_erased(member_ids)
+        }
         members: list[User] = []
         for pid in member_ids:
             member = found.get(pid)
@@ -214,8 +264,6 @@ class ChatCreationService:
             await self.uow.commit()
 
         participant_ids_all: list[uuid.UUID] = [p.id for p in new_chat.participants]
-        await invalidate_chat_participants_cache(new_chat.id)
-        await invalidate_presence_audience_cache(*participant_ids_all)
 
         presence_map = await build_presence_map(participant_ids_all, db=self.session)
 
@@ -231,6 +279,17 @@ class ChatCreationService:
                 p.id: presence_map.get(p.id, PresenceStatus())
                 for p in new_chat.participants
             },
+        )
+
+    async def _existing_chat_response(self, existing_chat: ChatDTO) -> ChatResponse:
+        return ChatResponse(
+            id=existing_chat.id,
+            chat_type=existing_chat.chat_type,
+            name=existing_chat.name,
+            created_by=existing_chat.created_by,
+            participants=await self._project_participants(existing_chat.participants),
+            created_at=existing_chat.created_at,
+            updated_at=existing_chat.updated_at,
         )
 
     async def _project_participants(

@@ -70,6 +70,8 @@ helper `tests/minio_chaos_client.py`.
 - **Feature-flag scaffold** (flagd, admin page, OpenFeature) stays empty until
   the first flag is registered together with its evaluation call site
   (`tests/test_feature_flag_architecture_contract.py`).
+  Status note (2026-12-27): the owner had the scaffold removed completely
+  ([ADR-009](ADR-009-openfeature-feature-flags.md) is superseded).
 - **`app/cli/migrate_passwords.py`** stays as the read-only bcrypt deployment
   gate.
 - **Legacy non-Dishka auth adapters** stay until the tests that override them
@@ -127,7 +129,9 @@ documented CHECK-backed NOT NULL columns), RBAC and cross-module contracts.
   removal requires a separate reviewed maintenance plan with backup, restore and
   deployed-catalog evidence; no destructive cleanup is scheduled by this revision.
   Later change (owner decision, 2026-12-26): revision `202612260001` drops
-  `vector_chunks` (ADR-064); `user_stats` stays retained.
+  `vector_chunks` (ADR-064); `user_stats` stays retained until revision
+  `202612290004` drops it and removes its definition from
+  `app/core/db/retained_table_metadata.py`.
   A database that ran the earlier destructive draft must restore its data from
   backup; a downgrade cannot recover deleted rows by recreating empty tables.
 - **Frontend**: the activity comparison cards derive "previous" from the

@@ -150,13 +150,13 @@ func TestStalledBroadcastRecipientDoesNotBlockShardOrDuplicateEviction(t *testin
 
 	deliverStarted = true
 	go func() {
-		h.deliverBroadcastRecipient(t.Context(), msg1, data1, recipient{client: stalled})
+		h.deliverBroadcastRecipient(msg1, data1, stalled)
 		close(deliverDone)
 	}()
 	waitForSignal(t, deliverDone, "deliverBroadcastRecipient for stalled recipient")
 
 	// Healthy peer must receive the message immediately while the stalled write is still blocked.
-	h.deliverBroadcastRecipient(t.Context(), msg1, data1, recipient{client: healthy})
+	h.deliverBroadcastRecipient(msg1, data1, healthy)
 	select {
 	case raw := <-healthy.Send:
 		var frame map[string]any
@@ -182,7 +182,7 @@ func TestStalledBroadcastRecipientDoesNotBlockShardOrDuplicateEviction(t *testin
 	}
 	data2, err := json.Marshal(msg2)
 	require.NoError(t, err)
-	h.deliverBroadcastRecipient(t.Context(), msg2, data2, recipient{client: stalled})
+	h.deliverBroadcastRecipient(msg2, data2, stalled)
 	assert.Equal(t, goroutinesAfterFirst, testutil.ToFloat64(ActiveGoroutines),
 		"duplicate eviction must not spawn a second teardown goroutine")
 

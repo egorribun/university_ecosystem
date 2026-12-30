@@ -26,7 +26,7 @@ from app.models import (
 )
 from app.models.user_loaders import (
     USER_AUTH_LOAD_OPTIONS,
-    USER_MFA_LOAD_OPTIONS,
+    USER_AUTH_WITH_MFA_OPTIONS,
     USER_TOTP_RELATIONSHIP_NAMES,
 )
 
@@ -244,7 +244,7 @@ async def test_mfa_loader_revalidates_a_stale_factor_list(
 ):
     owner = await user_factory()
     enrollment, _ = await mfa_totp_enrollment_factory(owner)
-    user = await _reload(db_session, owner.id, *USER_MFA_LOAD_OPTIONS)
+    user = await _reload(db_session, owner.id, *USER_AUTH_WITH_MFA_OPTIONS)
     assert user.totp_enrollments[0].revoked_at is None
     await db_session.execute(
         update(MfaTotpEnrollment)
@@ -283,7 +283,7 @@ async def test_mfa_loader_refreshes_rows_the_session_already_holds(
 ):
     owner = await user_factory(full_name="Old Name")
     enrollment, _ = await mfa_totp_enrollment_factory(owner)
-    user = await _reload(db_session, owner.id, *USER_MFA_LOAD_OPTIONS)
+    user = await _reload(db_session, owner.id, *USER_AUTH_WITH_MFA_OPTIONS)
     profile, factor = user.profile, user.totp_enrollments[0]
     await db_session.execute(
         update(UserProfile)

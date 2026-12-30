@@ -8,15 +8,7 @@
  * Reduced-motion, sky dedup, extrusion fix, timeout cleanup, POI perf.
  */
 
-import {
-  useState,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useCallback,
-  type ReactNode,
-} from "react"
+import { useState, useEffect, useMemo, useRef, useCallback, type ReactNode } from "react"
 import { createPortal } from "react-dom"
 import { Map, Layer, useMap } from "react-map-gl/maplibre"
 import type { MapRef, LayerProps } from "react-map-gl/maplibre"
@@ -38,6 +30,7 @@ import { WeatherParticles } from "./WeatherParticles"
 import { EventMarker } from "./EventMarker"
 import type { WeatherCondition } from "@/utils/weatherCodes"
 import type { MapEvent } from "@/hooks/useMapEvents"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { isLowPowerDevice } from "@/utils/deviceCapabilities"
 import { motion } from "@/theme/tokens"
 import {
@@ -127,6 +120,9 @@ const STYLE_DARK = "https://tiles.openfreemap.org/styles/dark"
  * custom properties. Hex values here are intentional, with token equivalents
  * documented in comments for design system traceability.
  */
+const isPopupOrBodyFocused = (activeEl: Element | null) =>
+  activeEl === null || activeEl === document.body || Boolean(activeEl.closest(".maplibregl-popup"))
+
 const GENERIC_BUILDINGS_LAYER: LayerProps = {
   id: "3d-buildings-generic",
   type: "fill-extrusion" as const,
@@ -204,7 +200,7 @@ function MapImageryOverlay({ children }: { children: ReactNode }) {
     return element
   })
 
-  useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const canvas = map?.getCanvas()
     if (!canvas) return
     canvas.after(host)
@@ -240,6 +236,8 @@ interface MapLibreMapProps {
     pitch: number
     bearing: number
   }) => void
+  /** Prevents building popups from opening when another view displays building details. */
+  suppressBuildingPopup?: boolean
 }
 
 export function MapLibreMapComponent({
@@ -256,6 +254,7 @@ export function MapLibreMapComponent({
   mapEvents,
   urlInitialViewport,
   onMapMoveEnd,
+  suppressBuildingPopup = false,
 }: MapLibreMapProps) {
   const { t, i18n } = useTranslation("map")
   const [playIntro] = useState(() =>
@@ -273,12 +272,40 @@ export function MapLibreMapComponent({
   const resizedMapInstancesRef = useRef(new WeakSet<ReturnType<MapRef["getMap"]>>())
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
+  const popupTriggerRef = useRef<{ id: string; element: HTMLElement } | null>(null)
+  const pendingEscapeFocusRef = useRef<{ id: string; element: HTMLElement } | null>(null)
+  const openPopup = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
+    popupTriggerRef.current =
+      document.activeElement instanceof HTMLElement ? { id, element: document.activeElement } : null
+    setActivePopupId(id)
+  }, [])
+  const closePopup = useCallback(() => {
+    pendingEscapeFocusRef.current = null
+    popupTriggerRef.current = null
+    setActivePopupId(null)
+  }, [])
+  const closePopupFromControl = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
+    const trigger = popupTriggerRef.current
+    popupTriggerRef.current = null
+    setActivePopupId(null)
+    if (
+      isPopupOrBodyFocused(document.activeElement) &&
+      trigger?.id === id &&
+      trigger.element.isConnected
+    ) {
+      trigger.element.focus()
+    }
+  }, [])
   const [prevSelectedBuilding, setPrevSelectedBuilding] = useState(selectedBuilding)
   if (selectedBuilding !== prevSelectedBuilding) {
     setPrevSelectedBuilding(selectedBuilding)
+    const selectedPopupId = selectedBuilding ? `bldg-${selectedBuilding}` : null
     if (
-      activePopupId?.startsWith("bldg-") &&
-      activePopupId !== (selectedBuilding ? `bldg-${selectedBuilding}` : null)
+      activePopupId !== null &&
+      activePopupId !== selectedPopupId &&
+      (selectedPopupId !== null || activePopupId.startsWith("bldg-"))
     ) {
       setActivePopupId(null)
     }
@@ -312,7 +339,7 @@ export function MapLibreMapComponent({
 
   if (
     activePopupId?.startsWith("bldg-") &&
-    !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId)
+    (suppressBuildingPopup || !filteredBuildings.some((b) => `bldg-${b.letter}` === activePopupId))
   ) {
     setActivePopupId(null)
   }
@@ -338,12 +365,75 @@ export function MapLibreMapComponent({
   )
 
   useEffect(() => {
+    popupTriggerRef.current = null
+    pendingEscapeFocusRef.current = null
+  }, [requestedPlace])
+
+  useEffect(() => {
+    if (activePopupId !== null) return
+    popupTriggerRef.current = null
+    const pending = pendingEscapeFocusRef.current
+    pendingEscapeFocusRef.current = null
+    if (
+      selectedBuilding === null &&
+      pending &&
+      pending.element.isConnected &&
+      isPopupOrBodyFocused(document.activeElement)
+    ) {
+      pending.element.focus()
+    }
+  }, [activePopupId, selectedBuilding])
+
+  useEffect(() => {
     panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
   }, [selectedBuilding, buildings, panTo])
 
   useEffect(() => {
     panTo(requestedPlace?.coords)
   }, [requestedPlace, panTo])
+
+  /* ── Close open popup on Escape ── */
+  useEffect(() => {
+    if (activePopupId === null) return
+    const isBuildingPopup = activePopupId.startsWith("bldg-")
+    const handle = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return
+      const target = e.target
+      if (
+        target instanceof Element &&
+        target.closest('dialog, [role="dialog"], [role="alertdialog"]')
+      ) {
+        return
+      }
+      const activeEl = document.activeElement
+      const fromPopup =
+        (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup"))) ||
+        (target instanceof Element && Boolean(target.closest(".maplibregl-popup")))
+      const trigger = popupTriggerRef.current
+      if (!isBuildingPopup) {
+        e.preventDefault()
+        popupTriggerRef.current = null
+        setActivePopupId(null)
+      }
+      if (fromPopup && trigger?.id === activePopupId) {
+        if (isBuildingPopup) {
+          pendingEscapeFocusRef.current = trigger
+        } else if (trigger.element.isConnected) {
+          popupTriggerRef.current = null
+          trigger.element.focus()
+        }
+      }
+    }
+    const handleWindow = (e: KeyboardEvent) => {
+      if (e.target === e.currentTarget) handle(e)
+    }
+    document.addEventListener("keydown", handle)
+    window.addEventListener("keydown", handleWindow)
+    return () => {
+      document.removeEventListener("keydown", handle)
+      window.removeEventListener("keydown", handleWindow)
+    }
+  }, [activePopupId])
 
   /* ── POI data — hardcoded campus POIs (Overpass integration removed) ── */
 
@@ -536,6 +626,23 @@ export function MapLibreMapComponent({
     map.setSky(getSkyConfig(isDark, timePeriod))
   }, [isDark, timePeriod, mapRef])
 
+  /* ── Re-apply sky after MapLibre finishes loading a new style (e.g. theme toggle) ── */
+  useEffect(() => {
+    const map = mapRef?.current?.getMap()
+    if (!map || typeof map.on !== "function") return
+
+    const applySky = () => {
+      map.setSky(getSkyConfig(isDark, timePeriod))
+    }
+    map.on("style.load", applySky)
+
+    return () => {
+      if (typeof map.off === "function") {
+        map.off("style.load", applySky)
+      }
+    }
+  }, [isDark, timePeriod, mapRef, mapReady])
+
   return (
     <div
       className="maplibre-map-wrapper relative h-full min-h-[inherit]"
@@ -572,7 +679,7 @@ export function MapLibreMapComponent({
         pixelRatio={mapPixelRatio}
         onClick={() => {
           onDeselectBuilding()
-          setActivePopupId(null)
+          closePopup()
         }}
         onMoveStart={handleMoveStart}
         onMoveEnd={handleMoveEnd}
@@ -593,9 +700,12 @@ export function MapLibreMapComponent({
             isSelected={selectedBuilding === building.letter}
             isHighlighted={highlightedBuilding === building.letter}
             onClick={onSelectBuilding}
-            isPopupOpen={activePopupId === `bldg-${building.letter}`}
-            onPopupOpen={() => setActivePopupId(`bldg-${building.letter}`)}
-            onPopupClose={() => setActivePopupId(null)}
+            isPopupOpen={!suppressBuildingPopup && activePopupId === `bldg-${building.letter}`}
+            onPopupOpen={() => {
+              if (suppressBuildingPopup) closePopup()
+              else openPopup(`bldg-${building.letter}`)
+            }}
+            onPopupClose={() => closePopupFromControl(`bldg-${building.letter}`)}
             eventCount={eventCountByBuilding[building.letter] ?? 0}
             offset={markerOffsets.get(`building-${building.letter}`)}
           />
@@ -608,10 +718,10 @@ export function MapLibreMapComponent({
             poi={poi}
             isPopupOpen={activePopupId === `poi-${poi.id}`}
             onPopupOpen={() => {
-              setActivePopupId(`poi-${poi.id}`)
+              openPopup(`poi-${poi.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={() => setActivePopupId(null)}
+            onPopupClose={() => closePopupFromControl(`poi-${poi.id}`)}
             offset={markerOffsets.get(`poi-${poi.id}`)}
           />
         ))}
@@ -623,10 +733,10 @@ export function MapLibreMapComponent({
             event={event}
             isPopupOpen={activePopupId === `evt-${event.id}`}
             onPopupOpen={() => {
-              setActivePopupId(`evt-${event.id}`)
+              openPopup(`evt-${event.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={() => setActivePopupId(null)}
+            onPopupClose={() => closePopupFromControl(`evt-${event.id}`)}
             offset={markerOffsets.get(`event-${event.id}`)}
           />
         ))}

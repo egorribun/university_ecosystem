@@ -17,11 +17,6 @@ on:
         required: false
         type: string
         default: "frontend"
-      run-e2e:
-        description: "Run Playwright E2E tests"
-        required: false
-        type: boolean
-        default: false
       run-lighthouse:
         description: "Run Lighthouse audits"
         required: false

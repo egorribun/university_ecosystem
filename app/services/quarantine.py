@@ -7,6 +7,7 @@ import os
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
+from botocore.exceptions import BotoCoreError, ClientError
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert as postgresql_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.core import database
 from app.core.config import settings
+from app.core.logging import get_logger
 from app.models.quarantine import QuarantineReservation, QuarantineStorageScope
 from app.services.storage import (
     QuarantineStorageBackend,
@@ -30,6 +32,8 @@ _MAX_SWEEP_BATCH = 1000
 # timeouts so late writes cannot slip past immediate deletion, while preventing
 # crashed or failed uploads from permanently leaking quarantine quota.
 _PENDING_RESERVATION_TTL = timedelta(minutes=15)
+
+logger = get_logger(__name__)
 
 
 class QuarantineError(RuntimeError):
@@ -129,7 +133,9 @@ class QuarantineService:
         if isinstance(self.backend, S3Storage):
             await self.backend.assert_quarantine_versioning_disabled()
 
-    async def ensure_inventory_complete(self) -> bool:
+    async def ensure_inventory_complete(
+        self, *, tolerate_scan_errors: bool = False
+    ) -> bool:
         """Import existing objects in bounded locked pages before any writes."""
         for _ in range(_MAX_BOOTSTRAP_PAGES_PER_CALL):
             async with self.session_factory() as session:
@@ -151,19 +157,35 @@ class QuarantineService:
                         page = await self.backend.list_quarantine_page(
                             cursor, limit=self.inventory_page_size
                         )
+                        if (
+                            page.next_cursor is not None
+                            and len(page.next_cursor) > _MAX_CURSOR_LENGTH
+                        ):
+                            raise RuntimeError(
+                                "Quarantine cursor exceeds the ledger bound"
+                            )
+                        if cursor is not None and page.next_cursor == cursor:
+                            raise RuntimeError(
+                                "Quarantine inventory cursor did not advance"
+                            )
                     except UnsafeQuarantineInventoryKey:
                         # Keep admission closed until the unmanaged key is
                         # repaired, but preserve the cursor and prior charges.
                         return False
-                    if (
-                        page.next_cursor is not None
-                        and len(page.next_cursor) > _MAX_CURSOR_LENGTH
-                    ):
-                        raise RuntimeError("Quarantine cursor exceeds the ledger bound")
-                    if cursor is not None and page.next_cursor == cursor:
-                        raise RuntimeError(
-                            "Quarantine inventory cursor did not advance"
+                    except (
+                        BotoCoreError,
+                        ClientError,
+                        OSError,
+                        RuntimeError,
+                        ValueError,
+                    ) as exc:
+                        if not tolerate_scan_errors:
+                            raise
+                        logger.warning(
+                            "quarantine_inventory_reconciliation_failed: error_type=%s",
+                            type(exc).__name__,
                         )
+                        return False
 
                     now = datetime.now(UTC)
                     dialect = session.get_bind().dialect.name
@@ -308,7 +330,7 @@ class QuarantineService:
             raise ValueError("Quarantine cleanup limit is outside its bound")
         # Inventory incompleteness blocks new reservations, but should not
         # starve cleanup of records already represented in the ledger.
-        await self.ensure_inventory_complete()
+        await self.ensure_inventory_complete(tolerate_scan_errors=True)
         async with self.session_factory() as session:
             async with session.begin():
                 rows = (

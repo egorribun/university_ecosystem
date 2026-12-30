@@ -67,7 +67,7 @@ async def _handle_stats_query(
     handler: GetStatsHandler,
 ) -> Response | dict[str, object]:
     period_key, days = _resolve_period(period)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     if kind not in _VALID_STAT_KINDS:
         kind = "attendance"
@@ -189,7 +189,7 @@ async def stats_summary(
     They reuse the same Redis cache entries as the individual endpoints.
     """
     period_key, days = _resolve_period(period)
-    locale = resolve_locale(request=request, user=user)
+    locale = resolve_locale(request=request)
 
     def _make_query(
         kind: Literal["attendance", "grades", "participation"],

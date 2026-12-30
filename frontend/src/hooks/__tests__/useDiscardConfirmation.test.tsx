@@ -201,4 +201,26 @@ describe("useDiscardConfirmation", () => {
     act(() => staleConfirm())
     expect(onClose).not.toHaveBeenCalled()
   })
+
+  it("cancels a pending discard if saving starts before the discard effect runs", () => {
+    const onClose = vi.fn()
+    const { result, rerender } = renderHook(
+      ({ open, saving }: { open: boolean; saving: boolean }) =>
+        useDiscardConfirmation({ open, dirty: true, saving, onClose }),
+      { initialProps: { open: true, saving: false } }
+    )
+
+    act(() => result.current.requestClose())
+    expect(result.current.confirmation.props.open).toBe(true)
+    const confirmDiscard = result.current.confirmation.props.onConfirm
+
+    act(() => {
+      confirmDiscard()
+      rerender({ open: true, saving: true })
+    })
+    expect(onClose).not.toHaveBeenCalled()
+
+    rerender({ open: true, saving: false })
+    expect(onClose).not.toHaveBeenCalled()
+  })
 })

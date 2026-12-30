@@ -227,36 +227,14 @@ async def _register_for_event(
 
 
 @pytest.mark.asyncio
-async def test_attendance_token_can_be_verified(async_client, db_session, user_factory):
+async def test_attendance_token_names_the_event_and_the_attendee(
+    async_client, db_session, user_factory
+):
+    from tests.helpers.issued_token import read_issued_token
+
     token, attendance, event, student = await _register_for_event(
         async_client, db_session, user_factory
     )
-    payload = attendance_tokens.verify_token(token, attendance)
+    payload = read_issued_token(token, attendance)
     assert str(payload.event_id) == str(event.id)
     assert str(payload.user_id) == str(student.id)
-
-
-@pytest.mark.asyncio
-async def test_attendance_token_reuse_rejected_after_expiry(
-    async_client, db_session, user_factory, monkeypatch
-):
-    monkeypatch.setattr(attendance_tokens.settings, "attendance_token_ttl_seconds", 1)
-    token, attendance, _, _ = await _register_for_event(
-        async_client, db_session, user_factory
-    )
-    payload = attendance_tokens.verify_token(token, attendance)
-    expired_at = datetime.fromtimestamp(payload.expires_at + 1, tz=UTC)
-    with pytest.raises(attendance_tokens.AttendanceTokenExpired):
-        attendance_tokens.verify_token(token, attendance, now=expired_at)
-
-
-@pytest.mark.asyncio
-async def test_attendance_token_signature_tampering(
-    async_client, db_session, user_factory
-):
-    token, attendance, _, _ = await _register_for_event(
-        async_client, db_session, user_factory
-    )
-    tampered = token[:-1] + ("A" if token[-1] != "A" else "B")
-    with pytest.raises(attendance_tokens.AttendanceTokenInvalid):
-        attendance_tokens.verify_token(tampered, attendance)

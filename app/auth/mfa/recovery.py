@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import delete, func, select
 
 from app.auth.security import get_password_hash, verify_password
+from app.core.config import settings
 from app.models import RecoveryCode, User
 from app.services.audit_service import AuditService, SecurityEvent
 
@@ -53,7 +54,7 @@ async def generate_recovery_codes(
         raise PermissionError("fresh MFA verification required")
     if verified_at.tzinfo is None:
         verified_at = verified_at.replace(tzinfo=UTC)
-    if verified_at < now - timedelta(minutes=5):
+    if verified_at < now - timedelta(seconds=settings.mfa_step_up_ttl_seconds):
         raise PermissionError("fresh MFA verification required")
 
     await db.execute(select(User.id).where(User.id == user.id).with_for_update())

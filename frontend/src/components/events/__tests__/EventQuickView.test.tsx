@@ -84,6 +84,14 @@ describe("formatEventSchedule", () => {
     )
   })
 
+  it("formats midnight using 00 rather than 24 in en-US", () => {
+    expect(
+      plain(
+        formatEventSchedule("2026-01-15T21:15:00.000Z", "2026-01-15T22:30:00.000Z", "en-US", ZONE)
+      )
+    ).toBe("Friday, January 16, 2026, 00:15 – 01:30")
+  })
+
   it("formats nothing without a campus zone or a valid start", () => {
     expect(formatEventSchedule(STARTS, ENDS, "en-US", null)).toBe("")
     expect(formatEventSchedule("", ENDS, "en-US", ZONE)).toBe("")

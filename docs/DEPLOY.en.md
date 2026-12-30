@@ -35,19 +35,20 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
   - Keep the three database credentials separate: `DATABASE_URL_SOURCE_FILE` supplies the backend/outbox `ue_app` login, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE` supplies the notifications `ue_worker` login, and `MIGRATION_DATABASE_URL_SOURCE_FILE` supplies the `ue_migrator` login only to migrations. The corresponding `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, and `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` must match their URL credentials: URL-encode passwords in connection URLs, but keep the original passwords in the role-password files. Bootstrap also requires the separate `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE` and `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE`.
   - Set the non-secret `MFA_TOTP_ACTIVE_ENCRYPTION_KEY_ID` directly. The TOTP ring and active ID are delivered to backend and migrations; non-auth workers stay keyless.
   - Also set directly the non-secret `MFA_EMAIL_OTP_ACTIVE_HMAC_KEY_ID`, `MFA_EMAIL_DELIVERY_ACTIVE_KEK_ID`, and `MFA_TRUSTED_DEVICE_ACTIVE_HMAC_KEY_ID` (each names an entry of its file-backed ring) and the outbound mail settings `SMTP_HOST`, `SMTP_USER`, and `MAIL_FROM` (`SMTP_PORT` defaults to 587, `SMTP_SECURITY` to `starttls`). The backend receives the CSRF key, all three MFA rings, and SMTP; the outbox worker receives only the email delivery ring and SMTP, because it sends MFA email.
-  - Provide the RS256 signing key as `./.secrets/jwt_rs256.pem` (mounted at `/app/.secrets/jwt_rs256.pem`; the gateway, ws-hub, and the file-processor (Temporal only) fetch the public keys from `http://backend:8000/.well-known/jwks.json`; the file-processor also reads the matching `./.secrets/jwt_rs256.pub.pem` as a fallback). The backend runs as UID 10001, so the private key must be readable by that user (for example owner `10001` with mode `0400`). Outside development the backend stops at startup with `Failed to load JWT_PRIVATE_KEY_PATH` when the file is missing or unreadable, and `/health/ready` reports 503 while the signing key is unavailable.
+  - Provide the RS256 signing key as `./.secrets/jwt_rs256.pem` (mounted at `/app/.secrets/jwt_rs256.pem`; the gateway and the file-processor (Temporal only) fetch the public keys from `http://backend:8000/.well-known/jwks.json`; the file-processor also reads the matching `./.secrets/jwt_rs256.pub.pem` as a fallback). The backend runs as UID 10001, so the private key must be readable by that user (for example owner `10001` with mode `0400`). Outside development the backend stops at startup with `Failed to load JWT_PRIVATE_KEY_PATH` when the file is missing or unreadable, and `/health/ready` reports 503 while the signing key is unavailable.
   - Provide the bootstrap PostgreSQL password file through `POSTGRES_PASSWORD_SOURCE_FILE`. Runtime URL secrets use `pgbouncer:5432`; the migration URL uses `postgres:5432` directly, never the transaction pooler. Never give runtime services the migrator or bootstrap credentials.
   - Set `PUBLIC_HOSTNAME` to the public host name (no scheme or port). Caddy serves it, and the backend host check (`ALLOWED_HOSTS`) accepts it together with the internal names `backend`, `caddy`, `localhost`, and `127.0.0.1`; Caddy and the gateway forward the public `Host` header, so any other public name gets 400.
   - Set `GATEWAY_TRUSTED_PROXIES` and `WS_HUB_TRUSTED_PROXIES` to Caddy's address on the `public` network (for example the `public` subnet `UE_PUBLIC_NET_SUBNET`, default `10.210.12.0/24`, or Caddy's own `/32` if you pin it). Without them the gateway and ws-hub would take Caddy for every client, so all users would share one rate-limit bucket (100 requests/s at the gateway, 120 WebSocket upgrades/minute at ws-hub). Rendering fails while either is unset. `TRUSTED_PROXIES` is the separate list for the backend.
   - Generate the internal TLS material and set `INTERNAL_TLS_SOURCE_DIR` (see [Internal TLS for production Compose](#internal-tls-for-production-compose)).
   - Then run `docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d` with `FRONTEND_ORIGIN` and `FRONTEND_ORIGINS` set explicitly; the Go overlay is required because Caddy routes API and WebSocket traffic through gateway/ws-hub, and the TLS overlay is required because those services run in production mode (see [ADR-058](adr/ADR-058-production-internal-tls.md)).
-  - The Compose file order matters: Docker Compose 5.6 ignores `!reset` in the third and later `-f` file, so `docker-compose.prod-tls.yml` restates the Go services' environment with `!override` instead of removing variables.
+  - The Compose file order matters: `docker-compose.prod-tls.yml` is the fourth file, right after `docker-compose.prod.yml`. Docker Compose 5.6 ignores `!reset` in the third and later `-f` file, so `docker-compose.prod-tls.yml` restates the Go services' environment with `!override` instead of removing variables. Optional overlays (`docker-compose.observability.yml`, `docker-compose.backup-alerts.yml`, `docker-compose.backup-offhost.yml`) must always be placed after `docker-compose.prod-tls.yml`; placing `docker-compose.observability.yml` before it drops `WS_HUB_METRICS_ADDR`.
 - The Helm chart reads connections from the pre-created `university-connections` Secret (all required keys are documented in `charts/university-ecosystem/values.yaml`). The TOTP ring is an application Secret key used by backend and migration; its active key ID is a direct non-secret chart value. The two non-auth workers receive neither TOTP setting. In staging and production, set `applicationSecrets.existingSecret`; it must contain the listed JWT/RSA keys, independent HMAC/integration secrets, S3 credentials (the `minio-access-key`/`minio-secret-key` keys), and Temporal API key. Staging and production rendering reject plaintext S3, Temporal, gRPC, and OTLP so unsafe configuration never reaches the cluster or Helm release state.
 - Outgoing mail on Kubernetes: the backend and the outbox worker take the server from `smtp.host`, `smtp.port` (587), `smtp.security` (`starttls` or `ssl`), `smtp.user` and `smtp.from`; staging and production refuse to render without a host and a sender. The password of `smtp.user` is the `smtp-password` key of the application Secret, never a chart value. Name the mail server for the NetworkPolicy: its addresses in `smtp.egressCIDRs`, or, for a relay inside the cluster, `smtp.namespaceSelector` and `smtp.podSelector`. Web Push is off until `webPush.publicKey` is set (the chart refuses anything but a whole public key, `B` and 86 more characters, with an optional trailing `=`); then also set `webPush.subject` (a `mailto:` address or an `https` URL) and put the private key in the `vapid-private-key` key of the same Secret. The deploy workflow reads them from variables (not secrets) of the GitHub Environment: `SMTP_HOST` and `MAIL_FROM` are required for staging and production; `SMTP_PORT`, `SMTP_SECURITY`, `SMTP_USER`, `VAPID_PUBLIC_KEY` and `VAPID_SUBJECT` are optional. `SMTP_EGRESS_CIDRS` (comma-separated) is required unless the `smtp` block of the `HELM_VALUES_FILE` values file names the mail server itself.
 - Object storage on Kubernetes: the outbox worker gets the same `STORAGE_*` settings and S3 key files as the backend. An in-cluster MinIO (`backend.config.storageS3EndpointURL` names a single-label or release-namespace service) must carry the label `app.kubernetes.io/name=minio` and an explicit port in the URL; an external endpoint must use TCP 443.
 
 In Kubernetes, the chart delivers Secret values to the backend, both workers,
-migration Job, gateway, ws-hub, and file-processor as projected files. Each
+migration Job, partition-maintenance CronJob, gateway, ws-hub, file-processor,
+and (when enabled) the in-chart Temporal workloads as projected files. Each
 workload's `items` list exposes only the keys it consumes under
 `/run/secrets/<secret-name>/<key>`; mounts are read-only and files use mode
 `0440`. The workloads' `*_FILE` settings point to those paths. The backend's
@@ -64,7 +65,7 @@ key configured by `connections.kedaPostgresqlURLKey`.
 ## Production Compose deployment (single host)
 
 The supported single-host production stack is rendered and started by one
-command (the TLS overlay of [ADR-058](adr/ADR-058-production-internal-tls.md) comes last):
+command (the TLS overlay of [ADR-058](adr/ADR-058-production-internal-tls.md) comes fourth, after `docker-compose.prod.yml`; optional overlays follow it):
 
 ```bash
 docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f docker-compose.prod.yml -f docker-compose.prod-tls.yml up -d
@@ -79,6 +80,13 @@ placed after it is added back to that environment, so keep secrets out of such
 overlays. `tests/test_production_compose_deployment.py` renders this exact command
 and fails if any service shows a plain secret beside its `*_FILE` twin or the
 backend loses a non-secret setting of the base file.
+
+Place optional overlays (`-f docker-compose.observability.yml`,
+`-f docker-compose.backup-alerts.yml`, `-f docker-compose.backup-offhost.yml`)
+after `-f docker-compose.prod-tls.yml`: `docker-compose.prod-tls.yml` replaces
+`ws-hub`'s environment with `environment: !override`, so placing
+`docker-compose.observability.yml` before `docker-compose.prod-tls.yml` drops
+`WS_HUB_METRICS_ADDR`.
 
 Compose refuses to render until the inputs below exist, so the first start needs all
 of them except the files marked "Temporal only": those are needed with
@@ -105,17 +113,18 @@ of them except the files marked "Temporal only": those are needed with
 
 The secret files and the `.env` values that duplicate them must agree, because
 the Python services read the files while Compose hands the same values to
-PostgreSQL, Valkey, NATS, SpiceDB, SeaweedFS and the Go services as plain
-variables:
+Valkey, NATS, SpiceDB, Temporal, SeaweedFS, and some Go services as plain
+variables (PostgreSQL, HMAC, and ws-hub secrets read Compose file secrets while
+`.env` satisfies Compose interpolation):
 
 | File variable | Must equal |
 | --- | --- |
 | `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
-| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
+| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` (in the production stack, backend, notifications-worker, outbox-worker, migrations, gateway (also as `FILE_PROCESSING_CAPABILITY_SECRET_FILE`), and file-processor (as `FP_PROCESSING_CAPABILITY_SECRET_FILE`) read the `internal_hmac_secret` file; the `.env` entry is only for Compose interpolation and no container receives it) |
 | `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: one value in three places (both files and `.env`). The backend and ws-hub both read the two files as file secrets, so they cannot disagree with each other; the `.env` entry is only needed for Compose to render the stack and no container receives it. The generator writes one value to all three places; if you replace the files by hand, keep them equal to `.env` |
 | `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
 | `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
-| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
+| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` (`POSTGRES_PASSWORD` in `.env` is only for Compose interpolation of the base file — PostgreSQL containers read the `postgres_password` file — while `UE_SPICEDB_DB_PASSWORD` and `UE_TEMPORAL_DB_PASSWORD` are passed to SpiceDB and Temporal from `.env`) |
 | `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` | the passwords inside `DATABASE_URL_SOURCE_FILE`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE`, `MIGRATION_DATABASE_URL_SOURCE_FILE` |
 | `CACHE_REDIS_URL_SOURCE_FILE`, `RATE_LIMIT_STORAGE_URI_SOURCE_FILE` | `redis://:<REDIS_PASSWORD>@valkey:6379/0` and `/1` |
 | `REVOCATION_REDIS_URL_SOURCE_FILE` | `redis://:<REVOCATION_REDIS_PASSWORD>@revocation-valkey:6379/0` |
@@ -125,7 +134,7 @@ The remaining secret files need no counterpart: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
-`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
 `SMTP_PASSWORD_SOURCE_FILE`, and `VAPID_PRIVATE_KEY_SOURCE_FILE`, which may be
 empty while Web Push is off.
 
@@ -261,12 +270,21 @@ migration containers run as UID 10001, PostgreSQL's initializers as 999,
 PgBouncer as 70 (see the header of `docker-compose.prod.yml`), and the gateway,
 ws-hub and file-processor as 65532, which read `internal_hmac_secret`,
 `ws_hub_internal_secret` and `internal_auth_token`; with POSIX ACLs:
-`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`,
+`setfacl -m u:10001:x .secrets`, `setfacl -m u:65532:r
 "$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
 `setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password`, plus execute (`x`) for those
-UIDs on `"$S"` and every parent directory. Check the key as UID 10001 before the
+UIDs on `"$S"` and every parent directory. With `--profile temporal`,
+`file-processor` (UID 65532) also reads `.secrets/jwt_rs256.pub.pem` and
+`.secrets/temporal_api_key`, and `temporal-namespace-init` (UID 1000) reads
+`.secrets/temporal_api_key` and `.temporal-bootstrap/profile.toml`; grant
+`setfacl -m u:65532:r .secrets/jwt_rs256.pub.pem .secrets/temporal_api_key`,
+`setfacl -m u:1000:r .secrets/temporal_api_key .temporal-bootstrap/profile.toml`,
+`setfacl -m u:65532:x .secrets`, and
+`setfacl -m u:1000:x .secrets .temporal-bootstrap` (plus execute (`x`) on parent
+directories). Check the key as UID 10001 before the
 first start (`test -r`): outside development, an unreadable
 `.secrets/jwt_rs256.pem` fails closed at startup with `RuntimeError`
 (`Failed to load JWT_PRIVATE_KEY_PATH`); in development, the backend logs a
@@ -408,7 +426,7 @@ restore-drill check:
 
 ## Local Docker resource modes
 
-The ordinary `./start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
+The ordinary `.\start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
 production-like stand and starts every service from `docker-compose.full.yml`
 except Temporal and the file processor, which `-Temporal` adds.
 For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
@@ -420,9 +438,10 @@ For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
 
 Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
-object storage, SpiceDB, flagd, backend, frontend, gateway, ws-hub, workers, and
+object storage, SpiceDB, backend, frontend, gateway, ws-hub, workers, and
 Caddy. Temporal and the file processor are not part of it (`-Core` and `-Temporal`
-exclude each other). It stops already-running Temporal and observability containers
+exclude each other). It stops already-running Temporal, `partition-maintenance`,
+`docker-log-proxy`, and observability containers
 (`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,
 and their probe sidecars) without deleting images or named volumes,
 so switching back to the full mode is lossless. Health checks and Prometheus
@@ -495,6 +514,7 @@ reconciliation proof, and an explicit rollout applies the new values.
 - Healthchecks stay inside the containers (`127.0.0.1`), and the only `extra_hosts` entry is `host.docker.internal`; remove it for production clusters that do not need host access.
 - Prometheus metrics are disabled by default in `docker-compose.yml`. To expose them, set `ENABLE_METRICS_ENDPOINT=true` **and** configure durable values for `METRICS_BASIC_AUTH_USERNAME` and `METRICS_BASIC_AUTH_PASSWORD` (Compose no longer injects placeholders). The backend now fails startup — or returns `503` at runtime — when metrics are enabled without credentials unless the allowlist is strictly loopback-only (`127.0.0.1`, `::1`, `localhost`).
 - With `docker-compose.full.yml` or the `docker-compose.observability.yml` overlay, backend metrics are already enabled. These Compose definitions and the [bundled Prometheus configuration](../infrastructure/observability/prometheus.yml) use the fixed username `metrics_scraper`. Supply `METRICS_BASIC_AUTH_PASSWORD` to Compose; the backend and Prometheus both use it. The base-only settings above do not override this username.
+- In Kubernetes, configure `networkPolicy.prometheus` selectors matching your Prometheus pods so they can scrape `backend.metrics.port` (`9104`) and `outboxWorker.metrics.port` (`9105`), or set those ports to `null` to disable the listeners.
 - The `Cross-Origin-Resource-Policy` header is enabled by default (`ENABLE_CORP=true`); set `ENABLE_CORP=false` to disable it. Customize the value via `CORP_VALUE` (defaults to `same-site`; `same-origin` and `cross-origin` are also accepted).
 
 ## Database migrations
@@ -667,11 +687,83 @@ reconciliation proof, and an explicit rollout applies the new values.
   has no stored language until its next sign-in or a switch in the settings
   ([ADR-004](adr/ADR-004-notification-system.md)). Downgrade drops the column and
   the stored choices; stop the upgraded application first.
+- Revision `202612290001` adds the nullable column `events.is_published`
+  without rewriting the table; lock waits fail after 10 seconds. For a database
+  already at `202612280001`, apply it before starting the upgraded application;
+  earlier instances keep working. Events that exist already count as published,
+  so the clean-up of abandoned drafts never takes them
+  ([retention runbook](runbooks/event-image-retention.md#abandoned-event-drafts)).
+  Downgrade drops the column; stop the upgraded application first.
+- Revision `202612290002` adds the nullable column `chats.dm_key`
+  (`varchar(73)`) without rewriting the table and enforces
+  `CHECK (dm_key IS NULL OR chat_type = 'dm')`, added `NOT VALID` and validated
+  in its own step. The partial unique index `uq_chats_dm_key` is built
+  concurrently, so writes continue, and then a batched backfill under
+  `ue_rls_bypass` assigns the key only to the oldest direct chat per pair by
+  `(created_at, id)`; existing duplicate direct chats stay unmerged with
+  `dm_key = NULL`, and direct chats involving an erased account stay
+  `dm_key = NULL` (never backfilled). Lock waits fail after 10 seconds, and `statement_timeout = '15min'` spans the entire
+  `DO $$` backfill block (not per 1,000-row commit) as well as the index
+  statements (re-run safely after an interruption). For a database already at
+  `202612290001`, apply it before starting the upgraded application; earlier
+  instances keep working. Because `alembic upgrade head` will not re-run
+  `202612290002` once it is stamped, after the rolling deploy finishes run the
+  backfill SQL (`_BACKFILL_DM_KEYS` from
+  `202612290002_enforce_unique_dm_chat_per_pair.py`) once more directly as a
+  `ue_rls_bypass` role outside an explicit transaction block (autocommit mode,
+  required by `COMMIT;` inside `DO $$`), with session `lock_timeout = '10s'` and
+  `statement_timeout = '15min'` reset to `DEFAULT` afterwards;
+  `_BACKFILL_DM_KEYS` checks the `ue_rls_bypass` row-level security guard itself
+  when run directly. Because `uq_chats_dm_key` is already active under
+  `READ COMMITTED`, handle or retry `unique_violation` (`23505`) if upgraded
+  instances are creating direct chats concurrently. Downgrade drops the index
+  concurrently, then the check constraint and column; stop the upgraded
+  application first.
+- Revision `202612290003` narrows `ck_schedule_weekday_valid` on `schedule` to
+  Monday through Saturday. A preflight stops the migration without deleting rows
+  if any Sunday lessons exist; remove or update them first. The check is added
+  `NOT VALID` and validated separately, with a 10-second lock timeout. The role
+  must see every lesson: one that row-level security filters and that is not a
+  member of `ue_rls_bypass` stops before any change. Downgrade restores the
+  seven-day check.
+- Revision `202612290004` drops twelve redundant indexes concurrently (so reads
+  and writes continue; lock waits fail after 10 seconds, statement timeout
+  15 minutes, reset to `DEFAULT` afterwards), then inside a transaction (10
+  second lock wait, 60 second statement timeout) drops the retired
+  `user_stats` table, the unused columns `stored_events.trace_context`,
+  `messages.forwarded_from_chat_id`, `messages.forwarded_from_message_id`,
+  `invite_codes.used_by_user_id`, and `notification_deliveries.delivered_at`,
+  and three redundant indexes on the partitioned notification tables without
+  `CONCURRENTLY`: `ix_notification_deliveries_notification_id`,
+  `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`
+  (covered by prefix indexes `ix_notification_deliveries_dedup`,
+  `ix_notifications_user_id_read`, and `ix_notifications_user_created`). For a
+  database already at `202612290003`, apply it before starting the upgraded
+  application; stop earlier instances first because they still map or write
+  those columns, and back up `user_stats` first if you need historical rows.
+  Downgrade recreates the empty table, columns, foreign keys, and the parent
+  entries (`ON ONLY`) of the four indexes on the partitioned notification tables
+  in a transaction, then builds fourteen ordinary indexes and the index of each
+  partition concurrently outside it and attaches the latter to their parents.
+- Revision `202612290005` adds an index on
+  `notification_deliveries.notification_created_at`. Each partition gets its own
+  index concurrently (reads and writes continue; lock waits fail after 10
+  seconds, statement timeout 15 minutes) and then joins the parent index. After
+  an interruption run the upgrade again: it drops the unfinished index and
+  builds it anew. Downgrade drops the index.
 - Update the backend before ws-hub. The new ws-hub reports presence to the
   backend ([ADR-067](adr/ADR-067-presence-under-ws-hub.md)); the previous backend
   refuses those reports and still counts them against ws-hub's chat rate limit,
   so room joins can be refused until the backend is updated. When you go back,
   put the old ws-hub back before the old backend.
+- Before stopping the old `outbox-worker` to switch versions, stop the old API
+  first and wait until the outbox is empty: `outbox_pending_events_total` reads
+  `0`, or `SELECT count(*) FROM stored_events WHERE processed_at IS NULL;`
+  returns `0`. If an older `chat.participant_cache_invalidation` event is still
+  unprocessed when the new `outbox-worker` starts, it fails closed into
+  `failed_outbox_events` (`GET /api/v1/admin/dlq/outbox`); that removed event
+  type is no longer needed and its dead-letter entry may be deleted directly
+  from `failed_outbox_events`.
 - Run Alembic in the designated migrator environment, not with the application's
   runtime login:
 
@@ -1009,6 +1101,8 @@ deleted or hidden there.
   - `*_deleted_total` — total number of deleted records across all time.
   - `*_duration_seconds{_bucket,_sum,_count}` — execution time histogram.
 
+### Frontend build
+
 ```bash
 # example
 cd frontend
@@ -1135,8 +1229,9 @@ or Caddy in front of it. The backend alone sets the lifetime of a WebSocket tick
 
 ### Upgrading: the SpiceDB schema lost unused definitions
 
-`schema.zed` no longer defines `folder`, `document` and `resource`,
-`tenant#auditor` or `campus#faculty`. Write the new schema with your usual tool.
+`schema.zed` no longer defines `folder`, `document`, `resource`, `tenant`, `campus`
+and `course`, nor `semester#campus`, `group#course`, `group#campus`, `group#manage`,
+`event#tenant` and `event#campus`. Write the new schema with your usual tool.
 SpiceDB refuses the write (`INVALID_ARGUMENT`) while a relationship of one of them
 exists; only a relationship added by hand can. Delete those first, and export them
 before that if you may want them back. The commands and the rollback are in
@@ -1288,7 +1383,7 @@ Operator steps:
 
 The containers of the Go services trust only the internal CA (`SSL_CERT_FILE` points at it). A service that must reach a public HTTPS endpoint, for example a Sentry DSN on the gateway, needs a bundle that also carries the public roots.
 
-Plaintext remains in two places and is not part of this decision: gateway and ws-hub to the backend (`http://backend:8000`, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) and the NATS, Redis and PostgreSQL connections. The development, test and live stacks (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) stay explicitly non-production and plaintext.
+Plaintext remains in two places and is not part of this decision: internal HTTP to the backend (`http://backend:8000` from gateway, ws-hub, frontend, and file-processor, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) and the NATS, Redis and PostgreSQL connections. The development, test and live stacks (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) stay explicitly non-production and plaintext.
 
 ### One source for the internal HMAC secret
 
@@ -1333,8 +1428,8 @@ server {
 
 ## Campus timezone
 
-`CAMPUS_TIMEZONE` sets the IANA timezone used for recurring lessons,
-reminders, and calendar exports; the default is `UTC`. Production uses
+`CAMPUS_TIMEZONE` sets the IANA timezone used for recurring lessons and
+reminders; the default is `UTC`. Production uses
 `Europe/Moscow`: `docker-compose.prod.yml` sets it for the backend and both
 workers, and `.github/scripts/deploy-helm.sh` sets
 `backend.config.campusTimezone` for production Helm releases, which renders it
@@ -1353,8 +1448,10 @@ Rate-limit code trusts forwarding headers only when the immediate peer and
 chain are configured. In Compose, GATEWAY_TRUSTED_PROXIES names the exact proxy
 addresses seen by Gateway, WS_HUB_TRUSTED_PROXIES names those seen by ws-hub,
 and backend TRUSTED_PROXIES comes from .env.docker. The full Compose stack has
-dynamically addressed shared networks, and scripts/live_stand.py does not
-discover proxy addresses. Do not trust the whole public bridge or another
+dynamically addressed shared networks (`scripts/live_stand.py` discovers and
+refreshes proxy peer addresses for an owned live stand; ordinary
+`start-docker.ps1` runs do not discover proxy addresses). Do not trust the whole
+public bridge or another
 broad private range. Supply values from the actual network layout and refresh
 them when addresses change. If an external load balancer sits before Caddy,
 configure Caddy to trust only that real upstream and verify the sanitized
@@ -1430,7 +1527,7 @@ The API runs one hourly scheduler (`app/core/lifespan.py::_periodic_scheduler_lo
 
 | Cadence            | Jobs                                                                                                                                        |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| every hour         | expired stories, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                                              |
+| every hour         | stories expired for at least 90 days, stale password-reset tokens, stale e-mail-change tokens, stale MFA challenges                         |
 | every 6 hours      | expired and revoked sessions                                                                                                                |
 | daily at 02:00 UTC | stale notifications, privacy artifacts, unreferenced event image uploads                                                                    |
 

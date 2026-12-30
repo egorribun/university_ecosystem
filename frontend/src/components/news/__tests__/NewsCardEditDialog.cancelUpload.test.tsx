@@ -237,9 +237,11 @@ async function editDraftAndStartUpload(
   await user.type(titleInput(i18n), " updated")
   await user.type(textInput(i18n), " More details.")
   await user.upload(getFileInput(), new File([PNG_BYTES], "cover.png", { type: "image/png" }))
-  expect(screen.getByRole("img", { name: i18n.t("news:alt.preview") })).toHaveAttribute(
-    "src",
-    "blob:card-cover"
+  await waitFor(() =>
+    expect(screen.getByRole("img", { name: i18n.t("news:alt.preview") })).toHaveAttribute(
+      "src",
+      "blob:card-cover"
+    )
   )
   await waitFor(() => expect(saveButton(i18n)).toBeEnabled())
   await user.click(saveButton(i18n))
@@ -415,12 +417,14 @@ describe("NewsCardEditDialog upload cancel", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it("hides Cancel upload, disables Cancel, and stays on Escape and Back while api.patch is running", async () => {
+  it("hides Cancel upload, disables Cancel, stays on Escape and Back during patch, and leaves the finished upload signal unaborted on close", async () => {
     const user = userEvent.setup()
+    const capture = createSignalCapture()
     const deferredPatch = createDeferred<AxiosResponse<Record<string, never>>>()
-    const postSpy = vi
-      .spyOn(api, "post")
-      .mockResolvedValueOnce(makeAxiosResponse({ url: "https://example.test/cover.png" }))
+    const postSpy = vi.spyOn(api, "post").mockImplementationOnce((_url, _data, config) => {
+      capture.record(config?.signal)
+      return Promise.resolve(makeAxiosResponse({ url: "https://example.test/cover.png" }))
+    })
     const patchSpy = vi.spyOn(api, "patch").mockImplementationOnce(() => deferredPatch.promise)
     const { i18n, router, onClose, onSuccess } = await mountOnForm("en")
 
@@ -456,6 +460,9 @@ describe("NewsCardEditDialog upload cancel", () => {
       })
       await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
       await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+      await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
+      expect(capture.signal).toBeInstanceOf(AbortSignal)
+      expect(capture.signal?.aborted).toBe(false)
     } finally {
       await act(async () => {
         deferredPatch.resolve(makeAxiosResponse({}))

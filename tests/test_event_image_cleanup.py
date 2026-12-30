@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 import tracemalloc
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -28,6 +28,9 @@ from app.services.storage import StoredObject
 from tests.fixtures.database.database import create_sqlite_schema
 from tests.helpers.log_events import captured_log_events
 
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncScalarResult
+
 NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(hours=30)
 
@@ -42,9 +45,16 @@ class _Backend:
         self.deleted: list[str] = []
         self.listed: list[tuple[str, int]] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         self.listed.append((prefix, limit))
-        return self.objects
+        if limit <= 0:
+            return []
+        items = self.objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)
@@ -67,6 +77,9 @@ class _NoValues:
 
     async def __anext__(self) -> str:
         raise StopAsyncIteration
+
+    async def close(self) -> None:
+        pass
 
 
 def _visible_session(search: AsyncMock) -> MagicMock:
@@ -329,12 +342,15 @@ async def test_scheduled_task_honours_the_enable_switch(
 ) -> None:
     from app.tasks import cleanups
 
+    draft_cleanup = AsyncMock(return_value=0)
     cleanup = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
     monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", cleanup)
     monkeypatch.setattr(settings, "event_image_cleanup_enabled", enabled)
 
     await cleanups.cleanup_event_images_task()
 
+    assert draft_cleanup.await_count == int(enabled)
     assert cleanup.await_count == int(enabled)
 
 
@@ -457,7 +473,7 @@ SEARCHED = frozenset(
     schedule.teacher schedule.weekday
     stored_events.aggregate_id stored_events.event_type
     stored_events.last_error stored_events.metadata stored_events.payload
-    stored_events.subject stored_events.trace_context
+    stored_events.subject
     stories.cover_url stories.cta_url stories.short_text stories.short_text_en
     stories.title stories.title_en
     tenants.domain tenants.name
@@ -717,6 +733,26 @@ def _unnest(array: str) -> str:
     return array[::-1]
 
 
+class _RecordedScalars:
+    """Async scalar result wrapper that records yielded values and forwards close."""
+
+    def __init__(self, found: AsyncScalarResult[str], loaded: list[str]) -> None:
+        self._found = found
+        self._iterator = found.__aiter__()
+        self._loaded = loaded
+
+    def __aiter__(self) -> _RecordedScalars:
+        return self
+
+    async def __anext__(self) -> str:
+        value = await self._iterator.__anext__()
+        self._loaded.append(value)
+        return value
+
+    async def close(self) -> None:
+        await self._found.close()
+
+
 class _SqliteAsPostgresql:
     """Runs the PostgreSQL form of the search and records what it loads."""
 
@@ -727,15 +763,9 @@ class _SqliteAsPostgresql:
     def get_bind(self) -> SimpleNamespace:
         return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
 
-    async def stream_scalars(self, statement: sa.Executable) -> AsyncIterator[str]:
+    async def stream_scalars(self, statement: sa.Executable) -> _RecordedScalars:
         found = await self._db.stream_scalars(statement)
-
-        async def recorded() -> AsyncIterator[str]:
-            async for value in found:
-                self.loaded.append(value)
-                yield value
-
-        return recorded()
+        return _RecordedScalars(found, self.loaded)
 
 
 @pytest.mark.asyncio
@@ -872,3 +902,214 @@ async def test_the_search_reads_each_table_once() -> None:
     statement = str(session.stream_scalars.await_args.args[0])
     tables = event_image_cleanup._reference_tables("sqlite")
     assert statement.count("UNION ALL") == len(tables) - 1
+
+
+@pytest.mark.asyncio
+async def test_cleanup_event_images_task_runs_orphan_cleanup_when_draft_cleanup_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core.metrics import _BACKGROUND_TASK_ERRORS
+    from app.core.observability import get_periodic_task_metrics
+    from app.tasks import cleanups
+
+    draft_cleanup = AsyncMock(side_effect=RuntimeError("draft cleanup boom"))
+    orphan_cleanup = AsyncMock(return_value=0)
+    monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
+    monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", orphan_cleanup)
+    monkeypatch.setattr(settings, "event_image_cleanup_enabled", True)
+    periodic_counter = get_periodic_task_metrics("event_image_cleanup").errors_total
+    bg_counter = _BACKGROUND_TASK_ERRORS.labels(task_name="cleanup_event_images_task")
+    before_periodic = periodic_counter._value.get()
+    before_bg = bg_counter._value.get()
+
+    with captured_log_events(cleanups) as events:
+        await cleanups.cleanup_event_images_task()
+
+    draft_cleanup.assert_awaited_once()
+    orphan_cleanup.assert_awaited_once()
+    assert periodic_counter._value.get() == before_periodic + 1.0
+    assert bg_counter._value.get() == before_bg + 1.0
+    assert any(
+        entry.get("event") == "abandoned_event_draft_cleanup_failed" for entry in events
+    )
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_event_images_uses_max_page_size_and_respects_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 10)
+    backend = _Backend([StoredObject(_key(), OLD) for _ in range(4)])
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
+
+    await find_unreferenced_event_images(session, backend, cutoff=NOW, limit=2)
+
+    assert backend.listed == [(EVENT_IMAGE_PREFIX, 10)]
+
+    many = [StoredObject(_key(), OLD) for _ in range(25)]
+    paged_backend = _Backend(many)
+    clock = iter([0.0, 1.0, 20.0, 20.0])
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(
+        event_image_cleanup,
+        "why_references_cannot_be_trusted",
+        AsyncMock(return_value=None),
+    )
+
+    await cleanup_orphan_event_images(
+        db=_visible_session(AsyncMock(return_value=_NoValues())),
+        backend=paged_backend,
+        now=NOW,
+    )
+
+    assert len(paged_backend.listed) == 1
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_reaches_old_images_behind_five_thousand_live_ones(
+    db_session,
+) -> None:
+    def _numbered_key(index: int) -> str:
+        return (
+            f"{EVENT_IMAGE_PREFIX}event_00000000-0000-7000-8000-{index:012x}"
+            f"_{index:032x}.jpg"
+        )
+
+    live_keys = [_numbered_key(i) for i in range(1, 5006)]
+    orphan_1 = _numbered_key(5006)
+    orphan_2 = _numbered_key(5007)
+    db_session.add(_event(None))
+    db_session.add_all(
+        News(title="Live refs", content=" ".join(live_keys[start : start + 500]))
+        for start in range(0, len(live_keys), 500)
+    )
+    await db_session.commit()
+
+    backend = _Backend(
+        [StoredObject(key, OLD) for key in (*live_keys, orphan_1, orphan_2)]
+    )
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 2
+    assert backend.deleted == [orphan_1, orphan_2]
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_zero_limit_returns_empty_without_listing() -> None:
+    db = MagicMock()
+    backend = _Backend([StoredObject(_key(), OLD)])
+
+    result_zero = await find_unreferenced_event_images(db, backend, cutoff=NOW, limit=0)
+    result_negative = await find_unreferenced_event_images(
+        db, backend, cutoff=NOW, limit=-1
+    )
+
+    assert result_zero == []
+    assert result_negative == []
+    assert backend.listed == []
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_ends_loop_after_one_full_page_and_empty_next_page(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    keys = sorted((_key(), _key()))
+    calls: list[tuple[str, int, str | None]] = []
+
+    class _RecordingListBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            calls.append((prefix, limit, start_after))
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    backend = _RecordingListBackend([StoredObject(key, OLD) for key in keys])
+
+    unused = await find_unreferenced_event_images(
+        db_session, backend, cutoff=NOW, limit=2
+    )
+
+    assert [item.key for item in unused] == keys
+    assert calls == [(EVENT_IMAGE_PREFIX, 2, None), (EVENT_IMAGE_PREFIX, 2, keys[1])]
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_respects_per_run_cap(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 3)
+    db_session.add(_event(None))
+    await db_session.commit()
+    keys = sorted(_key() for _ in range(5))
+    backend = _Backend([StoredObject(key, OLD) for key in keys])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 3
+    assert len(backend.deleted) == 3
+    assert len(backend.listed) == 2
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_stops_at_empty_page_after_exact_page_multiple(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    keys = sorted((_key(), _key()))
+    db_session.add_all([_event(f"/api/v1/img/{key}") for key in keys])
+    await db_session.commit()
+    backend = _Backend([StoredObject(key, OLD) for key in keys])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 0
+    assert len(backend.listed) == 2
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_scans_references_once_after_all_pages(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    keys = sorted(_key() for _ in range(3))
+    db_session.add(_event(f"/api/v1/img/{keys[0]}"))
+    db_session.add(News(title="Live ref", content=f"/static/{keys[1]}"))
+    await db_session.commit()
+
+    search_calls: list[int] = []
+    real_search = event_image_cleanup._without_references
+
+    async def counting(db: AsyncSession, candidates: list[StoredObject]):
+        search_calls.append(len(candidates))
+        return await real_search(db, candidates)
+
+    monkeypatch.setattr(event_image_cleanup, "_without_references", counting)
+    list_in_tx: list[bool] = []
+
+    class _TxRecordingBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            list_in_tx.append(db_session.in_transaction())
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    backend = _TxRecordingBackend([StoredObject(key, OLD) for key in keys])
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [keys[2]]
+    assert search_calls == [3, 1]
+    assert list_in_tx == [False, False]

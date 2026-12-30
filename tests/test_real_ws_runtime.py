@@ -389,8 +389,8 @@ def test_scrape_checks_real_gauge_without_returning_body(
 def test_authenticated_stream_setup_only_creates_empty_streams(
     monkeypatch, capsys, tmp_path
 ):
-    stream_names = ["CHAT_EVENTS", "NOTIFICATIONS_EVENTS", "CACHE_INVALIDATIONS"]
-    subjects = [["chat.*"], ["notifications.*"], ["cache.invalidate", "cache.revoke"]]
+    stream_names = ["CHAT_EVENTS", "CACHE_INVALIDATIONS"]
+    subjects = [["chat.*"], ["cache.invalidate", "cache.revoke"]]
     responses = []
     for item in subjects:
         payload = json.dumps({"config": {"subjects": item}}).encode()
@@ -418,24 +418,6 @@ def test_authenticated_stream_setup_only_creates_empty_streams(
         ("$JS.API.STREAM.CREATE." + name).encode() in sent for name in stream_names
     )
     assert b"PUB chat." not in sent and b"PUB cache." not in sent
-
-
-@pytest.mark.parametrize(
-    "keys,expected",
-    [
-        ([{"kty": "RSA", "kid": "key", "n": "modulus", "e": "AQAB"}], "valid"),
-        ([], "invalid"),
-        ([{"kty": "EC", "kid": "key"}], "invalid"),
-    ],
-)
-def test_existing_jwks_check_only_returns_classification(
-    monkeypatch, capsys, tmp_path, keys, expected
-):
-    program = tmp_path / "jwks-check.py"
-    program.write_text(ws.VERIFY_JWKS, encoding="utf-8")
-    monkeypatch.setattr(Path, "read_text", lambda self: json.dumps({"keys": keys}))
-    runpy.run_path(str(program), run_name="__main__")
-    assert json.loads(capsys.readouterr().out) == {"result": expected}
 
 
 def install_phase_fakes(monkeypatch, rendered, declaration):
@@ -498,7 +480,6 @@ def install_phase_fakes(monkeypatch, rendered, declaration):
         ),
         "run_in_pod": Mock(
             side_effect=[
-                {"result": "valid"},
                 {"result": "valid-exposition"},
                 {"result": "valid-exposition"},
             ]
@@ -579,31 +560,12 @@ def test_phase_scrapes_each_unchanged_replica_and_does_not_emit_private_details(
     assert "image_id" not in source and "container_id" not in source
     mocks["prove_actual_prometheus"].assert_called_once_with(ROOT, rendered[0], copies)
     assert mocks["replicas"].call_count == 4
-    assert mocks["run_in_pod"].call_args_list[0].args[:2] == (
-        pods["a-backend"],
-        ws.VERIFY_JWKS,
-    )
-    assert all(
-        call.args[1] == ws.SCRAPE for call in mocks["run_in_pod"].call_args_list[1:]
-    )
+    assert all(call.args[1] == ws.SCRAPE for call in mocks["run_in_pod"].call_args_list)
     credentials = mocks["ws_secrets"].call_args.args[1]
     assert credentials["REDIS_URL_FILE"] != credentials["REVOCATION_REDIS_URL_FILE"]
     assert credentials["NATS_AUTH_TOKEN_FILE"]
     assert "revocation-password" not in json.dumps(result)
     assert "10.1.2." not in json.dumps(result)
-
-
-def test_phase_rejects_jwks_target_drift_before_creating_fixtures(
-    rendered, declaration, monkeypatch
-):
-    tree, pods, _, mocks = install_phase_fakes(monkeypatch, rendered, declaration)
-    env = declaration["spec"]["template"]["spec"]["containers"][0]["env"]
-    next(item for item in env if item["name"] == "JWKS_URL")["value"] = (
-        "http://other:8000/.well-known/jwks.json"
-    )
-    result = run_phase(tree, pods)
-    assert result["verdict"] == "inconclusive" and result["stage"] == "render"
-    mocks["apply_objects"].assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -714,7 +676,6 @@ def test_prometheus_failure_stage_is_only_recorded_from_the_fixed_enum(
         ("cache_fixture", "cache-redis"),
         ("nats_fixture", "nats"),
         ("nats_result", "nats"),
-        ("jwks", "jwks"),
         ("ws_secrets", "deployment"),
         ("replicas", "replicas"),
         ("authorized_source", "authorized-scrape"),
@@ -741,11 +702,8 @@ def test_phase_failures_cannot_pass_or_expose_exception_payload(
         mocks[fault].side_effect = ValueError("private exception data")
     elif fault == "nats_result":
         mocks["run_command"].return_value.stdout = '{"result":"failed"}'
-    elif fault == "jwks":
-        mocks["run_in_pod"].side_effect = [{"result": "invalid"}]
     elif fault == "scrape":
         mocks["run_in_pod"].side_effect = [
-            {"result": "valid"},
             {"result": "exec-error"},
             {"result": "valid-exposition"},
         ]
@@ -817,7 +775,6 @@ def test_service_failure_receipt_reports_only_fixed_substage(
         snapshots[0 if substage == "endpoints-before" else 1] = failure
     monkeypatch.setattr(ws, "ws_service_snapshot", Mock(side_effect=snapshots))
     mocks["run_in_pod"].side_effect = [
-        {"result": "valid"},
         {"result": "valid-exposition"},
         {"result": "valid-exposition"},
         failure if substage == "health-request" else {"result": "healthy"},
@@ -2070,7 +2027,6 @@ def test_vip_transport_exhaustion_records_only_bound_direct_diagnostic(
     snapshot = {"service_uid": "service", "slice_uids": ["slice"]}
     monkeypatch.setattr(ws, "ws_service_snapshot", Mock(return_value=snapshot))
     mocks["run_in_pod"].side_effect = [
-        {"result": "valid"},
         {"result": "valid-exposition"},
         {"result": "valid-exposition"},
         {"result": "transport-unavailable"},
@@ -2122,7 +2078,6 @@ def test_unexpected_health_or_exec_results_fail_without_direct_diagnostic(
         ws, "ws_service_snapshot", Mock(return_value={"slice_uids": ["slice"]})
     )
     mocks["run_in_pod"].side_effect = [
-        {"result": "valid"},
         {"result": "valid-exposition"},
         {"result": "valid-exposition"},
         observation,
@@ -2130,7 +2085,7 @@ def test_unexpected_health_or_exec_results_fail_without_direct_diagnostic(
     result = run_phase(tree, pods)
     assert result["verdict"] == "inconclusive"
     assert result["substage"] == expected
-    assert mocks["run_in_pod"].call_count == 4
+    assert mocks["run_in_pod"].call_count == 3
     assert "direct_health" not in result
     assert "private" not in json.dumps(result)
 
@@ -2182,7 +2137,6 @@ def test_direct_diagnostic_is_discarded_if_identity_changes(
         ),
     )
     mocks["run_in_pod"].side_effect = [
-        {"result": "valid"},
         {"result": "valid-exposition"},
         {"result": "valid-exposition"},
         {"result": "transport-unavailable"},

@@ -2092,7 +2092,6 @@ cat "$WORK_DIR/revocation-store-values.yaml"
     helper = values["redis"]["metrics"]["passwordFileInitImage"]
     assert helper == {
         "repository": repository,
-        "tag": "proof",
         "digest": digest,
         "pullPolicy": "Always",
     }

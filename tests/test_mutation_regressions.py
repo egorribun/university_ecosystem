@@ -158,6 +158,7 @@ async def test_outbox_main_passes_runtime_heartbeat_path_to_worker(
         outbox_poll_interval_seconds=0.25,
         outbox_batch_size=4,
         outbox_max_retries=2,
+        outbox_worker_metrics_port=0,
     )
 
     with (

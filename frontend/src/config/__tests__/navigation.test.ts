@@ -36,7 +36,6 @@ describe("getNavigationConfig", () => {
       { to: "/admin/notifications", label: "Notifications" },
       { to: "/admin/stories", label: "Stories" },
       { to: "/admin/users", label: "Users" },
-      { to: "/admin/feature-flags", label: "Feature flags" },
       { to: "/admin/audit", label: "Audit" },
     ])
   })

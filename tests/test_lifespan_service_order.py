@@ -24,7 +24,6 @@ START = [
     "readiness reset",
     "database opened",
     "task bus bound",
-    "feature flags started",
     "cache resolved",
     "outbox resolved",
     "database awaited",
@@ -45,7 +44,6 @@ STOP = [
     "web push cleaned",
     "cache closed",
     "partition scheduler stopped",
-    "feature flags stopped",
     "rate limit cleanup stopped",
     "spicedb channel closed",
     "observability stopped",
@@ -215,12 +213,6 @@ async def operator(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Operator]:
             "task bus unbound" if app is None else "task bus bound"
         ),
         "app.core.nats_broker.broker": _Broker(seen),
-        "app.core.feature_flags.initialize_feature_flags": seen.wait(
-            "feature flags started"
-        ),
-        "app.core.feature_flags.shutdown_feature_flags": seen.wait(
-            "feature flags stopped"
-        ),
         "app.services.event_handlers.configure_event_handlers": seen.call(
             "event handlers configured"
         ),
@@ -346,7 +338,6 @@ async def test_the_testing_environment_starts_no_worker_and_keeps_the_database(
     [
         "database opened",
         "task bus bound",
-        "feature flags started",
         "event listeners registered",
         "task bus resolved",
         "rate limit cleanup started",

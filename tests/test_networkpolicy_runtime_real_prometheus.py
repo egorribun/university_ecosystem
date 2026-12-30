@@ -22,10 +22,6 @@ SUFFIX = "a" * 12
 sys.path.insert(0, str(ROOT / "scripts/k8s"))
 
 
-def test_real_prometheus_helper_is_available():
-    assert importlib.util.find_spec("networkpolicy_runtime_real_prometheus") is not None
-
-
 @pytest.fixture(scope="module")
 def proof():
     name = "networkpolicy_runtime_real_prometheus"

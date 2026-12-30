@@ -266,6 +266,8 @@ describe("useProfileSync runtime defensive paths", () => {
     localStorage.setItem(PROFILE_CACHE_STORAGE_KEY, JSON.stringify({ cached: true }))
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, "localStorage")
     const storage = window.localStorage
+    // The new account also clears the stored entity tags, which only warns here.
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined)
     let accesses = 0
 
     Object.defineProperty(globalThis, "localStorage", {
@@ -284,6 +286,10 @@ describe("useProfileSync runtime defensive paths", () => {
       )
       await waitFor(() => expect(view.result.current.loading).toBe(false))
       expect(accesses).toBeGreaterThanOrEqual(3)
+      expect(view.result.current.user?.id).toBe(testUser.id)
+      expect(new Set(warn.mock.calls.map(([message]) => message))).toEqual(
+        new Set(["profile_cache.storage_unavailable", "Failed to remove etag cache"])
+      )
       view.unmount()
     } finally {
       if (descriptor) Object.defineProperty(globalThis, "localStorage", descriptor)

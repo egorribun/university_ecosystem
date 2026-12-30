@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Coroutine
+import re
 from typing import TYPE_CHECKING, Any
 
-from fastapi import Request
 from starlette.datastructures import MutableHeaders
 from starlette.responses import Response
 
@@ -31,6 +30,26 @@ def _ensure_vary_header(response: Response, header_name: str) -> None:
     _ensure_vary_on_headers(response.headers, header_name)
 
 
+_PRIVATE_FILE_PATH_RE = re.compile(
+    r"^/api/v1/(?:chats/[^/]+/attachments|events/[^/]+/files)/"
+)
+
+
+def _is_private_no_store_path(path: str) -> bool:
+    return (
+        path
+        in {
+            "/api/v1/users",
+            "/api/v1/admin",
+            "/api/v1/push/admin",
+            "/api/v1/search",
+            "/api/v1/search/",
+        }
+        or path.startswith(("/api/v1/users/", "/api/v1/admin/", "/api/v1/push/admin/"))
+        or bool(_PRIVATE_FILE_PATH_RE.match(path))
+    )
+
+
 def _apply_response_hardening_headers(
     headers: MutableHeaders,
     *,
@@ -42,6 +61,8 @@ def _apply_response_hardening_headers(
     if path.startswith("/static/") and status_code == 200:
         # Encourage browsers to keep avatars locally without marking them immutable.
         headers.setdefault("Cache-Control", "public, max-age=86400")
+    elif _is_private_no_store_path(path):
+        headers.setdefault("Cache-Control", "private, no-store")
 
     acao = headers.get("access-control-allow-origin")
     if acao and acao != "*":
@@ -89,17 +110,3 @@ class ResponseHardeningMiddleware:
             await send(message)
 
         await self._app(scope, receive, _send_hardened)
-
-
-async def http_response_hardening(
-    request: Request, call_next: Callable[[Request], Coroutine[Any, Any, Response]]
-) -> Response:
-    response = await call_next(request)
-    _apply_response_hardening_headers(
-        response.headers,
-        path=request.url.path,
-        method=request.method.upper(),
-        status_code=response.status_code,
-        has_acrh=bool(request.headers.get("access-control-request-headers")),
-    )
-    return response

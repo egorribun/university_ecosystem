@@ -161,10 +161,13 @@ export function NewsDetailHero({ imageUrl, displayTitle }: NewsDetailHeroProps) 
             >
               <CloseIcon size={20} />
             </button>
-            <img
-              src={imageUrl}
+            <SmartImage
+              srcRaw={imageUrl}
               alt={displayTitle || t("news:alt.heroFallback")}
               className="relative z-base max-h-[90vh] max-w-[90vw] object-contain rounded-lg select-none"
+              style={{ objectFit: "contain" }}
+              responsiveWidths={[]}
+              loading="eager"
               draggable={false}
             />
           </div>,

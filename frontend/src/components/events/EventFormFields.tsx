@@ -50,6 +50,8 @@ type EventFormFieldsProps = {
   errors: EventFormErrors
   disabled: boolean
   image: EventFormImage
+  /** Changing this cancels pending image checks and clears refusal state. */
+  imageResetKey?: number
   /** Dialog description, read by assistive technology when the dialog opens. */
   descriptionId: string
   description: string
@@ -76,6 +78,7 @@ export function EventFormFields({
   errors,
   disabled,
   image,
+  imageResetKey,
   descriptionId,
   description,
   notice,
@@ -91,6 +94,19 @@ export function EventFormFields({
     onPendingCheckRef.current = onPendingCheck
   }, [onPendingCheck])
 
+  // Why the last chosen photo was not taken; the next choice or Clear ends it.
+  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
+
+  const previousImageResetKeyRef = useRef(imageResetKey)
+  useEffect(() => {
+    if (previousImageResetKeyRef.current === imageResetKey) return
+    previousImageResetKeyRef.current = imageResetKey
+    pickIdRef.current += 1
+    activePendingRef.current = null
+    setImageRefusal(null)
+    onPendingCheckRef.current?.(null)
+  }, [imageResetKey])
+
   useEffect(
     () => () => {
       pickIdRef.current += 1
@@ -100,8 +116,6 @@ export function EventFormFields({
     []
   )
 
-  // Why the last chosen photo was not taken; the next choice or Clear ends it.
-  const [imageRefusal, setImageRefusal] = useState<ImageUploadRefusal>(null)
   const [visited, setVisited] = useState<ReadonlySet<EventFormRequiredField>>(() => new Set())
   const english = language === "en"
 
@@ -277,7 +291,7 @@ export function EventFormFields({
                   void pending.finally(() => {
                     if (activePendingRef.current === pending) {
                       activePendingRef.current = null
-                      image.onPendingCheck?.(null)
+                      onPendingCheckRef.current?.(null)
                     }
                   })
                 }}

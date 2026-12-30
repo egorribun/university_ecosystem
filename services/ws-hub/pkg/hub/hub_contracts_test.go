@@ -32,11 +32,11 @@ func contractChatJSMsg(seq uint64) *nats.Msg {
 	}
 }
 
-func contractNotifJSMsg(seq uint64) *nats.Msg {
+func contractCacheInvalidationJSMsg(seq uint64) *nats.Msg {
 	return &nats.Msg{
-		Subject: "notifications.user-contract",
-		Reply:   fmt.Sprintf("$JS.ACK.NOTIFICATIONS_EVENTS.ws-hub-notif.1.%d.%d.1700000000000000000.0", seq, seq),
-		Data:    []byte(`{"type":"notification","to":"user-contract","payload":{"id":"n-1"}}`),
+		Subject: "cache.invalidate",
+		Reply:   fmt.Sprintf("$JS.ACK.CACHE_EVENTS.ws-hub-cache.1.%d.%d.1700000000000000000.0", seq, seq),
+		Data:    []byte(`{"data":{},"signature":""}`),
 		Sub:     &nats.Subscription{},
 	}
 }
@@ -55,10 +55,9 @@ func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 		h := setupTestHub()
 		h.recordChatStreamSeq(20)
 
-		h.handleNATSCallbackPanic(t.Context(), contractChatJSMsg(15), "chat")
+		h.handleNATSCallbackPanicFor(t.Context(), contractChatJSMsg(15), "chat", nil)
 		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
-
-		h.handleNATSCallbackPanic(t.Context(), contractNotifJSMsg(10), "notifications")
+		h.handleNATSCallbackPanicFor(t.Context(), contractCacheInvalidationJSMsg(10), "cache.invalidate", nil)
 		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
 	})
 
@@ -66,10 +65,9 @@ func TestHandleNATSCallbackPanic_TracksChatSeqOnly(t *testing.T) {
 		jetStreamTermFunc = func(*nats.Msg) error { return nil }
 
 		h := setupTestHub()
-		h.handleNATSCallbackPanic(t.Context(), contractNotifJSMsg(30), "notifications")
+		h.handleNATSCallbackPanicFor(t.Context(), contractCacheInvalidationJSMsg(30), "cache.invalidate", nil)
 		assert.Equal(t, uint64(0), h.effectiveLastChatSeq())
-
-		h.handleNATSCallbackPanic(t.Context(), contractChatJSMsg(30), "chat")
+		h.handleNATSCallbackPanicFor(t.Context(), contractChatJSMsg(30), "chat", nil)
 		assert.Equal(t, uint64(30), h.effectiveLastChatSeq())
 	})
 }
@@ -350,7 +348,7 @@ func TestSubscribeToNATS_ResetsReplayDisabledIncarnationAndChatSeq(t *testing.T)
 	require.NoError(t, err)
 	h.chatReplayPermanentlyDisabled.Store(true)
 	h.recordChatStreamSeq(25)
-	h.recordChatStreamSeqNak(10)
+	h.recordChatStreamSeqNakFor(10, nil)
 
 	require.Error(t, h.SubscribeToNATS(t.Context()))
 	assert.False(t, h.chatReplayPermanentlyDisabled.Load())
@@ -362,7 +360,7 @@ func TestSubscribeToNATS_ResetsReplayDisabledIncarnationAndChatSeq(t *testing.T)
 	assert.Equal(t, uint64(12), h.effectiveLastChatSeq())
 }
 
-func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions(t *testing.T) {
+func TestSubscribeJetStreamChat_RecordsLastSeqAndConsumerOptions(t *testing.T) {
 	server := newMockNatsServer(t)
 	var mu sync.Mutex
 	createdConfigs := make(map[string]map[string]any)
@@ -378,9 +376,6 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 				return []byte(`{"type":"io.nats.jetstream.api.v1.stream_names_response","error":{"code":400,"description":"bad request"}}`)
 			}
 			stream := "CHAT_EVENTS"
-			if req.Subject == "notifications.*" {
-				stream = "NOTIFICATIONS_EVENTS"
-			}
 			return []byte(`{"type":"io.nats.jetstream.api.v1.stream_names_response","total":1,"offset":0,"limit":1024,"streams":["` + stream + `"]}`)
 		case strings.HasPrefix(subject, "$JS.API.CONSUMER.CREATE."):
 			var req struct {
@@ -428,11 +423,10 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 	h.internalSecret = strings.Repeat("s", 32)
 	t.Cleanup(h.Stop)
 
-	chatSub, notifSub, err := h.subscribeJetStreamChatAndNotifications(t.Context())
+	chatSub, err := h.subscribeJetStreamChat(t.Context())
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		assert.NoError(t, chatSub.Unsubscribe())
-		assert.NoError(t, notifSub.Unsubscribe())
 	})
 
 	assert.Equal(t, uint64(42), h.effectiveLastChatSeq())
@@ -441,12 +435,10 @@ func TestSubscribeJetStreamChatAndNotifications_RecordsLastSeqAndConsumerOptions
 
 	mu.Lock()
 	defer mu.Unlock()
-	for _, stream := range []string{"CHAT_EVENTS", "NOTIFICATIONS_EVENTS"} {
-		cfg, ok := createdConfigs[stream]
-		require.True(t, ok, "missing consumer create request for %s", stream)
-		assert.Equal(t, "new", cfg["deliver_policy"], stream)
-		assert.Equal(t, "explicit", cfg["ack_policy"], stream)
-	}
+	cfg, ok := createdConfigs["CHAT_EVENTS"]
+	require.True(t, ok, "missing consumer create request for CHAT_EVENTS")
+	assert.Equal(t, "new", cfg["deliver_policy"], "CHAT_EVENTS")
+	assert.Equal(t, "explicit", cfg["ack_policy"], "CHAT_EVENTS")
 }
 
 func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) {
@@ -469,30 +461,11 @@ func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) 
 		msg.Header = nats.Header{"Nats-Msg-Id": []string{"dup-chat"}}
 		beforeDedup := testutil.ToFloat64(JetStreamDedupHitsTotal)
 
-		h.handleChat(t.Context())(msg)
+		h.handleChatDeliveryFor(t.Context(), h.enableJetStream, nil)(msg)
 
 		assert.Zero(t, acks)
 		assert.Equal(t, beforeDedup, testutil.ToFloat64(JetStreamDedupHitsTotal))
 		assert.Zero(t, h.effectiveLastChatSeq())
-	})
-
-	t.Run("stopped hub ignores duplicate notification", func(t *testing.T) {
-		var acks int
-		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
-
-		h := setupTestHub()
-		h.enableJetStream = true
-		h.dedupCache.Add("dup-notif", time.Now())
-		h.Stop()
-
-		msg := contractNotifJSMsg(58)
-		msg.Header = nats.Header{"Nats-Msg-Id": []string{"dup-notif"}}
-		beforeDedup := testutil.ToFloat64(JetStreamDedupHitsTotal)
-
-		h.handleNotifications(t.Context())(msg)
-
-		assert.Zero(t, acks)
-		assert.Equal(t, beforeDedup, testutil.ToFloat64(JetStreamDedupHitsTotal))
 	})
 
 	t.Run("chat malformed unmarshal racing stop does not ack or advance seq", func(t *testing.T) {
@@ -504,25 +477,10 @@ func TestStoppedHubCallbacks_IgnoreDuplicatesAndMalformedInFlight(t *testing.T) 
 			return errors.New("malformed")
 		}
 
-		h.processChatDelivery(t.Context(), contractChatJSMsg(57), true)
+		h.processChatDeliveryFor(t.Context(), contractChatJSMsg(57), true, nil)
 
 		assert.Zero(t, acks)
 		assert.Zero(t, h.effectiveLastChatSeq())
-	})
-
-	t.Run("notification malformed unmarshal racing stop does not ack", func(t *testing.T) {
-		var acks int
-		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
-		h := setupTestHub()
-		hubJSONUnmarshalFunc = func([]byte, any) error {
-			h.stopped.Store(true)
-			return errors.New("malformed")
-		}
-
-		got, valid := h.decodeNotification(t.Context(), contractNotifJSMsg(59))
-		assert.Nil(t, got)
-		assert.False(t, valid)
-		assert.Zero(t, acks)
 	})
 }
 
@@ -536,22 +494,22 @@ func TestProcessChatDelivery_TracksSeqForDuplicateAndMalformedMessages(t *testin
 
 	dupJS := contractChatJSMsg(18)
 	dupJS.Header = nats.Header{"Nats-Msg-Id": []string{"dup-seq"}}
-	h.processChatDelivery(t.Context(), dupJS, true)
+	h.processChatDeliveryFor(t.Context(), dupJS, true, nil)
 	assert.Equal(t, uint64(18), h.effectiveLastChatSeq())
 
 	dupCore := contractChatJSMsg(25)
 	dupCore.Header = nats.Header{"Nats-Msg-Id": []string{"dup-seq"}}
-	h.processChatDelivery(t.Context(), dupCore, false)
+	h.processChatDeliveryFor(t.Context(), dupCore, false, nil)
 	assert.Equal(t, uint64(18), h.effectiveLastChatSeq())
 
 	badJS := contractChatJSMsg(22)
 	badJS.Data = []byte("{broken")
-	h.processChatDelivery(t.Context(), badJS, true)
+	h.processChatDeliveryFor(t.Context(), badJS, true, nil)
 	assert.Equal(t, uint64(22), h.effectiveLastChatSeq())
 
 	badCore := contractChatJSMsg(30)
 	badCore.Data = []byte("{broken")
-	h.processChatDelivery(t.Context(), badCore, false)
+	h.processChatDeliveryFor(t.Context(), badCore, false, nil)
 	assert.Equal(t, uint64(22), h.effectiveLastChatSeq())
 }
 
@@ -569,7 +527,7 @@ func TestTerminateChatMessage_RecordsSeqOrNak(t *testing.T) {
 		h := setupTestHub()
 		h.recordChatStreamSeq(20)
 
-		h.terminateChatMessage(t.Context(), contractChatJSMsg(15), "binding mismatch")
+		h.terminateChatMessageFor(t.Context(), contractChatJSMsg(15), "binding mismatch", nil)
 		assert.Equal(t, uint64(14), h.effectiveLastChatSeq())
 	})
 
@@ -577,7 +535,7 @@ func TestTerminateChatMessage_RecordsSeqOrNak(t *testing.T) {
 		jetStreamTermFunc = func(*nats.Msg) error { return nil }
 
 		h := setupTestHub()
-		h.terminateChatMessage(t.Context(), contractChatJSMsg(25), "binding mismatch")
+		h.terminateChatMessageFor(t.Context(), contractChatJSMsg(25), "binding mismatch", nil)
 		assert.Equal(t, uint64(25), h.effectiveLastChatSeq())
 	})
 }
@@ -585,19 +543,19 @@ func TestTerminateChatMessage_RecordsSeqOrNak(t *testing.T) {
 func TestChatStreamSeqTracking_MonotonicAndPendingNakSemantics(t *testing.T) {
 	h := setupTestHub()
 	h.recordChatStreamSeq(20)
-	h.recordChatStreamSeqNak(10)
+	h.recordChatStreamSeqNakFor(10, nil)
 	assert.Equal(t, uint64(9), h.effectiveLastChatSeq())
 
 	h.recordChatStreamSeq(10)
 	assert.Equal(t, uint64(20), h.effectiveLastChatSeq())
 
-	h.recordChatStreamSeqNak(0)
+	h.recordChatStreamSeqNakFor(0, nil)
 	assert.Equal(t, uint64(20), h.effectiveLastChatSeq())
 	_, hasZero := h.pendingChatSeqs[0]
 	assert.False(t, hasZero)
 
-	h.recordChatStreamSeqNak(15)
-	h.recordChatStreamSeqNak(8)
+	h.recordChatStreamSeqNakFor(15, nil)
+	h.recordChatStreamSeqNakFor(8, nil)
 	assert.Equal(t, uint64(7), h.effectiveLastChatSeq())
 
 	h.resetChatStreamSeq(5)
@@ -606,15 +564,15 @@ func TestChatStreamSeqTracking_MonotonicAndPendingNakSemantics(t *testing.T) {
 	assert.Equal(t, uint64(6), h.effectiveLastChatSeq())
 
 	h.recordChatStreamSeq(20)
-	h.recordChatStreamSeqNak(10)
-	h.advanceChatStreamSeqPastGap(15)
+	h.recordChatStreamSeqNakFor(10, nil)
+	h.finishChatRecovery(nil, 15, false)
 	assert.Equal(t, uint64(20), h.effectiveLastChatSeq())
-	h.advanceChatStreamSeqPastGap(30)
+	h.finishChatRecovery(nil, 30, false)
 	assert.Equal(t, uint64(30), h.effectiveLastChatSeq())
 
 	fresh := setupTestHub()
 	fresh.recordChatStreamSeq(5)
-	fresh.recordChatStreamSeqNak(12)
+	fresh.recordChatStreamSeqNakFor(12, nil)
 	assert.Equal(t, uint64(5), fresh.effectiveLastChatSeq())
 }
 
@@ -624,19 +582,19 @@ func TestChatStreamSeqFromMsg_HandlesNilInvalidAndZeroSeq(t *testing.T) {
 
 	hNak := setupTestHub()
 	hNak.recordChatStreamSeq(20)
-	hNak.recordChatStreamSeqNakFromMsg(nil)
-	hNak.recordChatStreamSeqNakFromMsg(coreMsg)
-	hNak.recordChatStreamSeqNakFromMsg(zeroSeqMsg)
+	hNak.recordChatStreamSeqNakFromMsgFor(nil, nil)
+	hNak.recordChatStreamSeqNakFromMsgFor(coreMsg, nil)
+	hNak.recordChatStreamSeqNakFromMsgFor(zeroSeqMsg, nil)
 	assert.Equal(t, uint64(20), hNak.effectiveLastChatSeq())
-	hNak.recordChatStreamSeqNakFromMsg(contractChatJSMsg(12))
+	hNak.recordChatStreamSeqNakFromMsgFor(contractChatJSMsg(12), nil)
 	assert.Equal(t, uint64(11), hNak.effectiveLastChatSeq())
 
 	hSeq := setupTestHub()
-	hSeq.recordChatStreamSeqFromMsg(nil)
-	hSeq.recordChatStreamSeqFromMsg(coreMsg)
-	hSeq.recordChatStreamSeqFromMsg(zeroSeqMsg)
+	hSeq.recordChatStreamSeqFromMsgFor(nil, nil)
+	hSeq.recordChatStreamSeqFromMsgFor(coreMsg, nil)
+	hSeq.recordChatStreamSeqFromMsgFor(zeroSeqMsg, nil)
 	assert.Zero(t, hSeq.effectiveLastChatSeq())
-	hSeq.recordChatStreamSeqFromMsg(contractChatJSMsg(7))
+	hSeq.recordChatStreamSeqFromMsgFor(contractChatJSMsg(7), nil)
 	assert.Equal(t, uint64(7), hSeq.effectiveLastChatSeq())
 }
 
@@ -699,7 +657,7 @@ func TestEnqueueChatDelivery_RecordsSeqAndNakOnlyWhenRequired(t *testing.T) {
 			Payload:               []byte(`{"type":"new_message","chat_id":"room-contract"}`),
 			MessageReplayMetadata: &MessageReplayMetadata{Seq: 42, Stream: "CHAT_EVENTS"},
 		}
-		h.enqueueChatDelivery(t.Context(), contractChatJSMsg(42), msg42, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(42), msg42, "", true, nil)
 		assert.Equal(t, 1, acks)
 		assert.Equal(t, uint64(42), h.effectiveLastChatSeq())
 		<-h.Broadcast
@@ -710,7 +668,7 @@ func TestEnqueueChatDelivery_RecordsSeqAndNakOnlyWhenRequired(t *testing.T) {
 			Payload:               []byte(`{"type":"new_message","chat_id":"room-contract"}`),
 			MessageReplayMetadata: &MessageReplayMetadata{Seq: 50, Stream: "CHAT_EVENTS"},
 		}
-		h.enqueueChatDelivery(t.Context(), contractChatJSMsg(50), msg50, "", false)
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(50), msg50, "", false, nil)
 		assert.Equal(t, 2, acks)
 		assert.Equal(t, uint64(42), h.effectiveLastChatSeq())
 		<-h.Broadcast
@@ -732,11 +690,106 @@ func TestEnqueueChatDelivery_RecordsSeqAndNakOnlyWhenRequired(t *testing.T) {
 			Payload:               []byte(`{"type":"new_message","chat_id":"room-contract"}`),
 			MessageReplayMetadata: &MessageReplayMetadata{Seq: 40, Stream: "CHAT_EVENTS"},
 		}
-		h.enqueueChatDelivery(t.Context(), contractChatJSMsg(40), msg40, "", true)
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(40), msg40, "", true, nil)
 
 		assert.Zero(t, acks)
 		assert.Equal(t, 1, naks)
 		assert.Equal(t, uint64(39), h.effectiveLastChatSeq())
+	})
+}
+
+func TestEnqueueChatDelivery_UnsequencedOversizedChat(t *testing.T) {
+	oldAck, oldTerm, oldMarshal := jetStreamAckFunc, jetStreamTermFunc, hubJSONMarshalFunc
+	t.Cleanup(func() {
+		jetStreamAckFunc = oldAck
+		jetStreamTermFunc = oldTerm
+		hubJSONMarshalFunc = oldMarshal
+	})
+
+	oversizedPayload := json.RawMessage(
+		fmt.Sprintf(`{"type":"new_message","chat_id":"room-contract","content":"%s"}`, strings.Repeat("a", maxBroadcastBytes)),
+	)
+
+	t.Run("replaces oversized payload with replay checkpoint", func(t *testing.T) {
+		var acks, terms int
+		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
+		jetStreamTermFunc = func(*nats.Msg) error { terms++; return nil }
+		hubJSONMarshalFunc = json.Marshal
+
+		h := setupTestHub()
+		h.Broadcast = make(chan *Message, 1)
+
+		wsMsg := &Message{
+			Type:    "new_message",
+			Room:    "room-contract",
+			Payload: oversizedPayload,
+		}
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(60), wsMsg, "", false, nil)
+
+		assert.Equal(t, 1, acks)
+		assert.Zero(t, terms)
+		assert.Zero(t, h.effectiveLastChatSeq())
+		require.Len(t, h.Broadcast, 1)
+		got := <-h.Broadcast
+		assert.Equal(t, "new_message", got.Type)
+		assert.Equal(t, "room-contract", got.Room)
+		assert.Nil(t, got.MessageReplayMetadata)
+		assert.NotEmpty(t, got.marshaledData)
+		assert.LessOrEqual(t, len(got.marshaledData), maxBroadcastBytes)
+
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(got.Payload, &payload))
+		assert.Equal(t, map[string]any{
+			"type":             "replay_checkpoint",
+			"chat_id":          "room-contract",
+			"refresh_required": true,
+		}, payload)
+	})
+
+	t.Run("checkpoint marshal failure drops and resynchronizes room without terminating", func(t *testing.T) {
+		baseline := testutil.ToFloat64(ActiveConnections)
+		t.Cleanup(func() { ActiveConnections.Set(baseline) })
+		beforeDrops := testutil.ToFloat64(BroadcastDropsTotal)
+
+		var acks, terms int
+		jetStreamAckFunc = func(*nats.Msg) error { acks++; return nil }
+		jetStreamTermFunc = func(*nats.Msg) error { terms++; return nil }
+
+		h := setupTestHub()
+		t.Cleanup(h.Stop)
+		h.Broadcast = make(chan *Message, 1)
+
+		sess := newBlockingCloseSession()
+		sess.release()
+		client := newStalledTestClient(t, h, "unseq-oversized-fail", "user-unseq-fail", 1, sess)
+		h.handleRegister(t.Context(), client)
+		client.JoinRoom("room-contract")
+
+		calls := 0
+		hubJSONMarshalFunc = func(value any) ([]byte, error) {
+			calls++
+			if calls == 2 {
+				return nil, errors.New("checkpoint error")
+			}
+			return json.Marshal(value)
+		}
+
+		wsMsg := &Message{
+			Type:    "new_message",
+			Room:    "room-contract",
+			Payload: oversizedPayload,
+		}
+		h.enqueueChatDeliveryFor(t.Context(), contractChatJSMsg(61), wsMsg, "", false, nil)
+		h.clientEvictionWG.Wait()
+
+		assert.Equal(t, 2, calls)
+		assert.Equal(t, beforeDrops+1, testutil.ToFloat64(BroadcastDropsTotal))
+		assert.Equal(t, websocket.CloseTryAgainLater, sess.closeCode())
+		assert.Equal(t, "room resynchronization required", sess.closeReason())
+		assert.Zero(t, terms)
+		assert.Zero(t, acks)
+		assert.Empty(t, h.Broadcast)
+		assert.Zero(t, h.effectiveLastChatSeq())
 	})
 }
 

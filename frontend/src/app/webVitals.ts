@@ -6,12 +6,10 @@ type MetricRating = Metric["rating"]
 
 export interface CustomMetric extends Omit<Metric, "name"> {
   name: string
-  /** Bounded, non-personal context for the observation, for example a queue name and reason. */
-  label?: string
 }
 
 export type WebVitalMetric = Metric | CustomMetric
-export type WebVitalReporter = (metric: WebVitalMetric) => void
+type WebVitalReporter = (metric: WebVitalMetric) => void
 
 type ExtendedEnv = ImportMetaEnv & {
   VITE_ENABLE_WEB_VITALS?: string
@@ -32,10 +30,6 @@ function isEnabled(value: string | undefined): boolean {
   return TRUE_VALUES.has(normalized)
 }
 
-function hasLabel(metric: WebVitalMetric): metric is WebVitalMetric & { label: string } {
-  return typeof (metric as { label?: unknown }).label === "string"
-}
-
 function sendMetric(endpoint: string, metric: WebVitalMetric): void {
   const payloadObject: Record<string, unknown> = {
     name: metric.name,
@@ -44,10 +38,6 @@ function sendMetric(endpoint: string, metric: WebVitalMetric): void {
     id: metric.id,
     rating: metric.rating,
     navigationType: metric.navigationType,
-  }
-
-  if (hasLabel(metric)) {
-    payloadObject.label = metric.label
   }
 
   const payload = JSON.stringify(payloadObject)
@@ -179,8 +169,7 @@ export function resolveNavigationType(): WebVitalMetric["navigationType"] {
 export function createCustomMetric(
   name: string,
   value: number,
-  thresholds: [number, number],
-  label?: string
+  thresholds: [number, number]
 ): CustomMetric {
   return {
     name,
@@ -191,7 +180,6 @@ export function createCustomMetric(
     entries: [],
     navigationType: resolveNavigationType(),
     navigationId: 0,
-    ...(label === undefined ? {} : { label }),
   }
 }
 
@@ -203,28 +191,6 @@ export function reportBootstrapTTI(duration: number): boolean {
   }
 
   const metric = createCustomMetric("APP_TTI", duration, BOOTSTRAP_TTI_THRESHOLDS)
-  reporterRef(metric)
-  return true
-}
-
-/** Any dead-lettered record is a failed delivery, so a single observation already rates poor. */
-const OFFLINE_DEAD_LETTER_THRESHOLDS: [number, number] = [0, 0]
-
-/**
- * Records one dead-lettered offline record through the active reporter. Returns false when no
- * reporter is active. The label carries only the queue name and the failure reason.
- */
-export function reportOfflineDeadLetter(deadLetter: { store: string; reason: string }): boolean {
-  if (!reporterRef) {
-    return false
-  }
-
-  const metric = createCustomMetric(
-    "OFFLINE_DEAD_LETTER",
-    1,
-    OFFLINE_DEAD_LETTER_THRESHOLDS,
-    `${deadLetter.store}:${deadLetter.reason}`
-  )
   reporterRef(metric)
   return true
 }

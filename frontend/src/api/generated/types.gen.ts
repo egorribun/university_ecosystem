@@ -593,6 +593,10 @@ export type EventCreate = {
    */
   image_url?: string | null
   /**
+   * Is Active
+   */
+  is_active?: boolean
+  /**
    * Location
    */
   location?: string | null
@@ -844,44 +848,6 @@ export type EventUpdate = {
    * Title En
    */
   title_en?: string | null
-}
-
-/**
- * FeatureFlagOut
- */
-export type FeatureFlagOut = {
-  /**
-   * Config Path
-   */
-  config_path: string
-  /**
-   * Default
-   */
-  default: boolean
-  /**
-   * Description
-   */
-  description: string
-  /**
-   * Enabled
-   */
-  enabled: boolean
-  /**
-   * Evaluation Reason
-   */
-  evaluation_reason: string
-  /**
-   * Management
-   */
-  management: "gitops"
-  /**
-   * Name
-   */
-  name: string
-  /**
-   * Provider
-   */
-  provider: string
 }
 
 /**
@@ -1834,7 +1800,7 @@ export type PushSubscriptionTopicsUpdate = {
   /**
    * Endpoint
    */
-  endpoint: string
+  endpoint?: string
   /**
    * Topics
    */
@@ -3314,36 +3280,6 @@ export type ListAuditLogsApiV1AdminAuditGetResponses = {
 
 export type ListAuditLogsApiV1AdminAuditGetResponse =
   ListAuditLogsApiV1AdminAuditGetResponses[keyof ListAuditLogsApiV1AdminAuditGetResponses]
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetData = {
-  body?: never
-  path?: never
-  query?: never
-  url: "/api/v1/admin/feature-flags"
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetErrors = {
-  /**
-   * Not authenticated, or the session is invalid or expired
-   */
-  401: unknown
-  /**
-   * The authenticated user lacks the global admin permission
-   */
-  403: unknown
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses = {
-  /**
-   * Response List Feature Flags Api V1 Admin Feature Flags Get
-   *
-   * Successful Response
-   */
-  200: Array<FeatureFlagOut>
-}
-
-export type ListFeatureFlagsApiV1AdminFeatureFlagsGetResponse =
-  ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses[keyof ListFeatureFlagsApiV1AdminFeatureFlagsGetResponses]
 
 export type GetCsrfCookieApiV1AuthCsrfCookieGetData = {
   body?: never
@@ -5149,7 +5085,7 @@ export type GetEventApiV1EventsEventIdGetData = {
     /**
      * Lang
      *
-     * Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.
+     * Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.
      */
     lang?: string | null
   }
@@ -6257,6 +6193,10 @@ export type UpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatchResponses = {
    * Successful Response
    */
   200: PushSubscriptionOut
+  /**
+   * Notification topics saved without a push subscription
+   */
+  204: void
 }
 
 export type UpdateSubscriptionTopicsApiV1PushSubscribeTopicsPatchResponse =

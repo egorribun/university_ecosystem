@@ -311,7 +311,7 @@ def test_production_shadow_preserves_report_uri_from_custom_policy():
         "script-src 'self' 'nonce-{nonce}'; "
         "style-src 'self'; object-src 'none'; base-uri 'self'; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "require-trusted-types-for 'script'; "
         "report-uri /policy/csp-report; upgrade-insecure-requests"
     )
@@ -351,7 +351,7 @@ def test_production_shadow_prefers_custom_uri_when_both_are_set():
         "default-src 'self'; script-src 'self' 'nonce-{nonce}'; "
         "style-src 'self'; object-src 'none'; base-uri 'self'; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "require-trusted-types-for 'script'; "
         "report-uri /custom/csp-report; upgrade-insecure-requests"
     )
@@ -373,7 +373,7 @@ def test_production_shadow_detects_mixed_case_custom_report_uri():
         "default-src 'self'; script-src 'self' 'nonce-{nonce}'; "
         "style-src 'self'; object-src 'none'; base-uri 'self'; "
         "frame-ancestors 'self'; "
-        "trusted-types app dompurify-news goog#html 'allow-duplicates'; "
+        "trusted-types app goog#html 'allow-duplicates'; "
         "require-trusted-types-for 'script'; "
         "RePoRt-UrI /mixed-case/csp-report; upgrade-insecure-requests"
     )

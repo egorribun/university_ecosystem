@@ -14,11 +14,12 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DATABASE_URL` | PostgreSQL connection string | - |
-| `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | - |
-| `AUDIT_LOG_SECRET` | Audit log signing secret (min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
-| `INTERNAL_HMAC_SECRET` | Internal gateway signature key (Required in production). The production Compose stack gives the backend, gateway and file-processor the same `internal_hmac_secret` file secret, so one value serves all three | - |
-| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change tokens (min 32 bytes; required in staging/production) | - |
+| `ENVIRONMENT` | `dev`, `development`, `local`, `test`, `testing`, `staging`, or `production` | Required (no default) |
+| `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Required (no field default; dev-only SQLite fallback when `_allow_missing=True`) |
+| `SECRET_KEY` | Primary JWT signing secret (min 32 chars; `CHANGE_ME` template values and repeated material are rejected outside development) | Required (no field default; ephemeral dev fallback when `_allow_missing=True`) |
+| `AUDIT_LOG_SECRET` | Audit log signing secret (HMAC key, min 32 chars; use a random value outside development) | Development placeholder; must be overridden outside development |
+| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes; required outside development). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack gives the backend, gateway and file-processor the same `internal_hmac_secret` file secret, so one value serves all three | Empty locally; required outside development |
+| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests (min 32 bytes; required in staging/production) | Unset locally; required in staging/production |
 
 ---
 
@@ -26,7 +27,6 @@ corresponding plaintext variable.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `DATABASE_URL` | `postgresql+asyncpg://ue_app:pass@host/db`: runtime login for the backend and outbox worker. Use a `NOSUPERUSER NOBYPASSRLS` role with DML grants only and no `ue_rls_bypass` membership, so the tenant policies apply to every request. Never use the bootstrap superuser or `ue_migrator`. | Validated at startup |
 | `NOTIFICATIONS_DATABASE_URL` | Compose stacks only: `ue_worker` login for the notifications worker. Membership in `ue_rls_bypass` lets its schedule-reminder scan read every tenant. The application does not read this name. The Helm chart takes the same login from the `notifications-database-url` key of the connection Secret. | Required by `docker-compose.yml` |
 | `MIGRATION_DATABASE_URL` | Compose stacks only: `ue_migrator` login for the `migrations` service (`alembic upgrade head`). It owns the schema and is the only superuser login outside bootstrap. The application does not read this name. | Required by `docker-compose.yml` |
 | `UE_APP_DB_PASSWORD`, `UE_WORKER_DB_PASSWORD`, `UE_MIGRATOR_DB_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` | Compose and bootstrap inputs: passwords for the `ue_app`, `ue_worker`, `ue_migrator`, `ue_spicedb`, and `ue_temporal` logins. `start-docker.ps1` generates them as alphanumeric values; `postgres-roles-init` applies them on every start. | Generated |
@@ -58,15 +58,11 @@ corresponding plaintext variable.
 | `MVP_TENANT_ID` | Optional operator-configured UUID of the existing active organization for single-organization MVP routing. It does not authenticate users, create a tenant, or grant an RLS bypass; missing or inactive configured tenants fail closed. When unset or blank (the env examples ship `MVP_TENANT_ID=` empty and Compose passes it through), no default tenant is selected and existing fail-closed RLS behavior remains. Any other value must be a UUID, or startup fails. `docker-compose.prod.yml` requires it for the backend, both workers and the migrations service. The Helm chart renders it for the backend and both workers from `backend.config.mvpTenantId` (empty means unset; any other value must be a canonical UUID); the deploy workflow supplies it from the `MVP_TENANT_ID` GitHub Environment variable through `.github/scripts/deploy-helm.sh`, which requires a canonical UUID for production releases and only warns elsewhere. | Unset (`None`) |
 | `MVP_TENANT_NAME` | Display name used only by `python -m app.services.tenant_bootstrap`, which the Compose `migrations` service runs after Alembic to create the `MVP_TENANT_ID` row when it is missing. Request handling never reads it. The step is skipped while name and slug are both empty; setting only one fails. Max 256 characters. | Empty |
 | `MVP_TENANT_SLUG` | Slug for the same bootstrap row: 1-64 lowercase letters, digits or hyphens, starting and ending with a letter or digit. It must not belong to another tenant. | Empty |
-| `SECRET_KEY` | Primary JWT signing secret | Validated at startup |
 | `ALGORITHM` | JWT algorithm; `HS256` is permitted only for local development/testing, and only `RS256` is accepted elsewhere | `RS256` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token TTL in minutes; ws-hub's `WS_REVOCATION_REPLAY_WINDOW_SECONDS` must be at least this value × 60 seconds | `60` |
 | `MAX_SESSIONS_PER_USER` | Concurrent sessions (0=unlimited) | `5` |
 | `AUTH_LOCKOUT_THRESHOLDS` | Lockout rules `attempts:seconds` for one email from one client address (an IPv6 `/64` counts as one address); see ADR-063. Empty disables them. | `5:30,8:300,10:3600` |
 | `CSRF_HMAC_SECRET` | Independent HMAC key for signed CSRF cookies; unsigned fallback is development/testing only; `CHANGE_ME` template values and repeated material are rejected outside development | Empty locally; required outside development |
-| `INTERNAL_HMAC_SECRET` | Verifies the gateway `X-Internal-Signature` identity assertion (minimum 32 bytes). `INTERNAL_HMAC_SECRET_FILE` is read by the gateway and backend; the production Compose stack uses the file form everywhere | Required outside development |
-| `AUDIT_LOG_SECRET` | HMAC key for audit log signatures (min 32 chars) | Development placeholder; must be overridden outside development |
-| `TOKEN_HMAC_SECRET` | Dedicated HMAC key for password-reset and email-change token digests | Required in staging/prod |
 | `PASSWORD_HIBP_CHECK_ENABLED` | Screens new passwords against the Have I Been Pwned range API (k-anonymity prefix only). Staging and production turn it on when unset and reject an explicit `false` | `false` in development; forced `true` in staging/production |
 | `JWT_PRIVATE_KEY_PATH` | RS256 private key path used to mint access tokens. Outside development the API refuses to start when the file is missing, unreadable by the container user (UID 10001 in the published image) or not a valid RSA private key, and `/health/ready` answers 503 while the active signing key cannot be resolved. Development logs a warning and falls back to `SECRET_KEY`. | `.secrets/jwt_rs256.pem` |
 | `JWT_AUDIENCE` | Expected JWT audience for zero-trust consumers | `university-ecosystem-api` |
@@ -106,7 +102,7 @@ corresponding plaintext variable.
 | `SHARED_REDIS_CONNECT_TIMEOUT_SECONDS` | Connect timeout of the same shared Redis client; same failure behaviour and limits. | `2.0` |
 | `NATS_URL` | NATS message bus endpoint | `nats://127.0.0.1:4222` |
 | `NATS_AUTH_TOKEN` | NATS authentication token | Empty locally; required in production |
-| `NATS_TASK_MAX_DELIVERIES` | Delivery attempts of a background task before it is parked in the dead-letter queue (`/admin/dlq`). Read directly from the process environment in `app/core/nats_broker.py`, not through `Settings`. | `5` |
+| `NATS_TASK_MAX_DELIVERIES` | Delivery attempts of a background task before it is parked in the dead-letter queue (`/api/v1/admin/dlq`). Read directly from the process environment in `app/core/nats_broker.py`, not through `Settings`. | `5` |
 | `NATS_TASK_RETRY_BASE_DELAY_SECONDS` | First redelivery delay of a failed task; doubles per attempt up to 300 s. Read with `os.environ` in `app/core/nats_broker.py`, not through `Settings` | `5` |
 | `RATE_LIMIT_ENABLED` | Enable rate limiting | `true` |
 | `RATE_LIMIT_DEFAULT` | Default rate | `200/minute` |
@@ -137,8 +133,7 @@ identity prefix does not migrate existing stored URLs. An explicitly absolute
 HTTP(S) `STORAGE_STATIC_BASE_URL` takes precedence; only its scheme casing is
 canonicalized for private identities, leaving public URLs unchanged. Private
 identity generation rejects ambiguous URL keys/bases before final attachment
-directory preparation/save; existing quarantine behavior, generic literal
-local-key operations and S3 behavior are unchanged.
+directory preparation/save.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
@@ -189,6 +184,8 @@ local-key operations and S3 behavior are unchanged.
 | `OUTBOX_POLL_INTERVAL_SECONDS` | Polling interval (seconds) for the active embedded worker | `5.0` |
 | `OUTBOX_MAX_RETRIES` | Dispatch attempts before DLQ | `5` |
 | `EMBEDDED_OUTBOX_WORKER_ENABLED` | Enable the embedded polling outbox worker | `true` |
+| `OUTBOX_WORKER_METRICS_HOST` | Bind host (`str`) for the outbox worker dedicated metrics listener; set to `0.0.0.0` in Kubernetes by the chart | `127.0.0.1` |
+| `OUTBOX_WORKER_METRICS_PORT` | Port (`int`, `0..65535`; `0` disables) for the outbox worker dedicated metrics listener | `0` |
 
 ---
 
@@ -215,7 +212,6 @@ In the Helm chart, `smtp.host`, `smtp.port`, `smtp.security`, `smtp.user` and `s
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `ENVIRONMENT` | `dev`, `development`, `local`, `test`, `testing`, `staging`, or `production` | `development` |
 | `FRONTEND_ORIGIN` | Primary frontend URL for CORS | `http://localhost:5173` |
 | `ENABLE_OTEL` | Enable OpenTelemetry tracing | `true` |
 | `OTEL_EXPORTER_OTLP_ENDPOINT` | OpenTelemetry collector endpoint. The Go gateway defaults to `tempo:4317`. | `http://localhost:4317` (backend) |
@@ -256,10 +252,12 @@ and are not part of this inventory.
 | `APP_PROCESS_ROLE` | The deployment manifests set these explicitly for background workers. API/migration processes retain the secure defaults and therefore cannot start with the revocation capability silently disabled. Defined in `app/core/config/app_gen.py`. | `api` |
 | `ATTENDANCE_TOKEN_SECRET` | Attendance token secret. Defined in `app/core/config/app_gen.py`. | Empty |
 | `ATTENDANCE_TOKEN_TTL_SECONDS` | Attendance token TTL (seconds). Defined in `app/core/config/app_gen.py`. | `300` |
+| `BACKEND_METRICS_HOST` | Bind host (`str`) for the backend dedicated scrape-only metrics listener; set to `0.0.0.0` in Kubernetes by the chart. Defined in `app/core/config/app_gen.py`. | `127.0.0.1` |
+| `BACKEND_METRICS_PORT` | Port (`int`, `0..65535`; `0` disables) for the backend dedicated scrape-only metrics listener, separate from the public API port and never routed through Ingress/Gateway. Defined in `app/core/config/app_gen.py`. | `0` |
 | `CAMPUS_TIMEZONE` | Campus timezone. Defined in `app/core/config/app_gen.py`. Production deployments set `Europe/Moscow` (`docker-compose.prod.yml`, and `backend.config.campusTimezone` from `.github/scripts/deploy-helm.sh`); development, CI and staging keep the default. | `UTC` |
 | `EMAIL_CHANGE_CLEANUP_RETENTION_MINUTES` | Email change cleanup retention (minutes). Defined in `app/core/config/app_gen.py`. | `45` |
 | `ENABLE_METRICS_ENDPOINT` | Enable metrics endpoint. Defined in `app/core/config/app_gen.py`. | `false` |
-| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects whose name no text or JSON column of the database mentions and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, and only when its database session is not filtered by row-level security and sees at least one event; otherwise it deletes nothing and, while an old upload looks unused, logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total` ([retention runbook](docs/runbooks/event-image-retention.md)). The normal runtime roles are subject to row-level security, so with them it only reports; an operator reclaims with `python -m app.management.reclaim_event_images`. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
+| `EVENT_IMAGE_CLEANUP_ENABLED` | Daily cleanup of abandoned event image uploads under `tmp/event_images/`. It deletes only objects whose name no text or JSON column of the database mentions and that are older than `EVENT_IMAGE_ORPHAN_RETENTION_HOURS`, and only when its database session is not filtered by row-level security and sees at least one event; otherwise it deletes nothing and, while an old upload looks unused, logs `event_image_cleanup_refused` and counts `periodic_task_event_image_cleanup_errors_total` ([retention runbook](docs/runbooks/event-image-retention.md)). The normal runtime roles are subject to row-level security, so with them the search for unused uploads only reports; an operator reclaims with `python -m app.management.reclaim_event_images`. It also deletes an event draft that was never published, with its attachments and its own pictures, 24 hours after the draft was made; this runs under row-level security too, within the job's tenant. The bucket needs no lifecycle rule, and a rule on that prefix would delete the images of live events. Defined in `app/core/config/app_gen.py`. | `true` |
 | `EVENT_IMAGE_ORPHAN_RETENTION_HOURS` | Minimum age (hours) before an unreferenced event image upload is deleted. Defined in `app/core/config/app_gen.py`. | `24` |
 | `FAILED_LOGIN_RETENTION_DAYS` | Failed login retention (days) for registered accounts. Rows that belong to no account are deleted once older than `AUTH_LOCKOUT_HISTORY_MINUTES` (ADR-063). Defined in `app/core/config/app_gen.py`. | `30` |
 | `HEALTH_STORAGE_PROBE_MIN_INTERVAL_SECONDS` | Health storage probe min interval (seconds). Defined in `app/core/config/app_gen.py`. | `3600` |
@@ -276,7 +274,6 @@ and are not part of this inventory.
 | `PARTITION_WARMUP_MONTHS` | Partition warmup months. Defined in `app/core/config/app_gen.py`. | `1` |
 | `PASSWORD_RESET_CLEANUP_RETENTION_MINUTES` | Password reset cleanup retention (minutes). Defined in `app/core/config/app_gen.py`. | `45` |
 | `PASSWORD_RESET_MAX_ACTIVE_TOKENS` | Password reset max active tokens. Defined in `app/core/config/app_gen.py`. | `1` |
-| `PRIVACY_CLEANUP_INTERVAL_SECONDS` | Privacy cleanup interval (seconds). Defined in `app/core/config/app_gen.py`. | `86400` |
 | `REVOCATION_REDIS_ACCESS_ENABLED` | Revocation redis access enabled. Defined in `app/core/config/app_gen.py`. | `true` |
 | `SESSION_RETENTION_DAYS` | Session retention (days). Defined in `app/core/config/app_gen.py`. | `90` |
 | `STORIES_CLEANUP_ENABLED` | Stories cleanup enabled. Defined in `app/core/config/app_gen.py`. | `true` |
@@ -301,13 +298,6 @@ and are not part of this inventory.
 |----------|-------------|---------|
 | `DATABASE_READ_REPLICA_URL` | Database read replica URL. Defined in `app/core/config/database.py`. | Unset |
 
-### `app/core/config/integrations.py`
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `FLAGD_HOST` | Flagd host. Defined in `app/core/config/integrations.py`. | `localhost` |
-| `FLAGD_PORT` | Flagd port. Defined in `app/core/config/integrations.py`. | `8013` |
-
 ### `app/core/config/mixins/cors_settings.py`
 
 | Variable | Description | Default |
@@ -315,9 +305,9 @@ and are not part of this inventory.
 | `ALLOWED_HOSTS` | Allowed hosts. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `APP_BASE_URL` | Base of password-reset and email-change links, push click URLs and the CORS allow-list. Empty follows `FRONTEND_ORIGIN`. In staging/production an explicit value must be a public `https://` origin, so a copied development value stops the API at startup. `docker-compose.prod.yml` defaults it to `https://${PUBLIC_HOSTNAME}`. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `CORS_ALLOW_CREDENTIALS` | CORS allow credentials. Defined in `app/core/config/mixins/cors_settings.py`. | `true` |
-| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Content-Language,Content-Type,If-Match,Origin,X-Requested-With,x-profile-cache-envelope` |
+| `CORS_ALLOW_HEADERS` | CORS allow headers. Defined in `app/core/config/mixins/cors_settings.py`. | `Accept,Accept-Language,Authorization,Cache-Control,Content-Language,Content-Type,Idempotency-Key,If-Match,If-None-Match,Origin,X-CSRF-Token,X-Requested-With,x-profile-cache-envelope` |
 | `CORS_ALLOW_METHODS` | CORS allow methods. Defined in `app/core/config/mixins/cors_settings.py`. | `GET,POST,PUT,PATCH,DELETE,OPTIONS` |
-| `CORS_EXPOSE_HEADERS` | CORS expose headers. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
+| `CORS_EXPOSE_HEADERS` | CORS expose headers. Defined in `app/core/config/mixins/cors_settings.py`. | `ETag,Retry-After,X-RateLimit-Limit,X-RateLimit-Remaining,X-RateLimit-Reset` |
 | `FRONTEND_ORIGINS` | Frontend origins. Defined in `app/core/config/mixins/cors_settings.py`. | Empty |
 | `INTERNAL_ALLOWED_IPS` | Internal allowed ips. Defined in `app/core/config/mixins/cors_settings.py`. | `127.0.0.1,::1` |
 | `INTERNAL_AUTH_HEADER` | Internal auth header. Defined in `app/core/config/mixins/cors_settings.py`. | `X-Internal-Token` |
@@ -334,7 +324,7 @@ and are not part of this inventory.
 | `ENABLE_COOP` | Enable coop. Defined in `app/core/config/mixins/csp_settings.py`. | `true` |
 | `ENABLE_CORP` | Enable corp. Defined in `app/core/config/mixins/csp_settings.py`. | `true` |
 | `ENABLE_STRICT_SECURITY_HEADERS` | Enable strict security headers. Defined in `app/core/config/mixins/csp_settings.py`. | Unset |
-| `SECURITY_CONNECT_SRC_EXTRA` | Security connect src extra. Defined in `app/core/config/mixins/csp_settings.py`. | `https://api.open-meteo.com,https://fcm.googleapis.com,https://fcmregistrations.googleapis.com,https://tiles.openfreemap.org,https://*.push.services.mozilla.com,https://updates.push.services.mozilla.com,https://*.push.apple.com` |
+| `SECURITY_CONNECT_SRC_EXTRA` | Security connect src extra. Defined in `app/core/config/mixins/csp_settings.py`. | `https://api.open-meteo.com,https://tiles.openfreemap.org` |
 | `SECURITY_COOKIE_SAMESITE_OVERRIDE` | Security cookie samesite override. Defined in `app/core/config/mixins/csp_settings.py`. | Empty |
 | `SECURITY_CSP_REPORT_ONLY` | Security CSP report only. Defined in `app/core/config/mixins/csp_settings.py`. | Unset |
 | `SECURITY_CSP_REPORT_URI` | Security CSP report URI. Defined in `app/core/config/mixins/csp_settings.py`. | Empty |
@@ -350,7 +340,6 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MFA_DEFAULT_METHOD` | MFA default method. Defined in `app/core/config/mixins/mfa_settings.py`. | Unset |
 | `MFA_TOTP_ATTEMPT_HOURLY_LIMIT` | MFA TOTP attempt hourly limit. Defined in `app/core/config/mixins/mfa_settings.py`. | `15` |
 | `MFA_TOTP_ATTEMPT_LIMIT` | MFA TOTP attempt limit. Defined in `app/core/config/mixins/mfa_settings.py`. | `5` |
 | `MFA_TOTP_INITIAL_SKEW_WINDOWS` | MFA TOTP initial skew windows. Defined in `app/core/config/mixins/mfa_settings.py`. | `1` |
@@ -406,7 +395,7 @@ and are not part of this inventory.
 | `NOTIFICATIONS_RETENTION_BATCH_SIZE` | Notifications retention batch size. Defined in `app/core/config/notifications.py`. | `500` |
 | `NOTIFICATIONS_SCHEDULER_MAX_BACKOFF_SECONDS` | Notifications scheduler max backoff (seconds). Defined in `app/core/config/notifications.py`. | `300` |
 | `NOTIFICATIONS_SCHEDULER_POLL_SECONDS` | Notifications scheduler poll (seconds). Defined in `app/core/config/notifications.py`. | `30` |
-| `NOTIFICATIONS_SCHEDULER_WINDOW_MINUTES` | Notifications scheduler window (minutes). Defined in `app/core/config/notifications.py`. | `6` |
+| `NOTIFICATIONS_SCHEDULER_WINDOW_MINUTES` | Notifications scheduler window (minutes), from 1 to 240. Defined in `app/core/config/notifications.py`. | `6` |
 | `SMTP_MFA_TOTAL_TIMEOUT_SECONDS` | SMTP MFA total timeout (seconds). Defined in `app/core/config/notifications.py`. | `60` |
 | `VAPID_SUBJECT` | VAPID subject. Defined in `app/core/config/notifications.py`. | Empty |
 
@@ -424,13 +413,6 @@ and are not part of this inventory.
 | `SENTRY_PROFILES_SAMPLE_RATE` | Sentry profiles sample rate. Defined in `app/core/config/observability.py`. | `0.0` |
 | `SENTRY_TRACES_SAMPLE_RATE` | Sentry traces sample rate. The Go gateway defaults to `1.0`; the backend field is defined in `app/core/config/observability.py`. | `0.0` (backend) |
 | `SERVICE_VERSION` | Backend telemetry service version; the backend also accepts `APP_VERSION` as an alias. Defined in `app/core/config/observability.py`. | Empty |
-
-### `app/core/config/security.py`
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `CAMPUS_SUBNETS` | Campus subnets. Defined in `app/core/config/security.py`. | `['192.168.0.0/16', '10.0.0.0/8', '127.0.0.1/32']` |
-| `CONTROL_WORK_GRACE_MINUTES` | Control work grace (minutes). Defined in `app/core/config/security.py`. | `15` |
 
 ### `app/core/config/storage.py`
 
@@ -459,8 +441,6 @@ and are not part of this inventory.
 | `IMAGE_PROXY_ALLOWED_WIDTHS` | Image proxy allowed widths. Defined in `app/core/config/storage.py`. | `100,200,400,800,1200,1600` |
 | `IMAGE_PROXY_ENABLED` | Image proxy enabled. Defined in `app/core/config/storage.py`. | `true` |
 | `IMAGE_PROXY_MAX_CONCURRENCY` | Maximum simultaneous image encoders per backend worker process (1–8). Each event loop reserves a slot before fetching an image for encoding. Cache hits and untransformed originals bypass the queue. Defined in `app/core/config/storage.py`. | `1` |
-| `MINIO_BUCKET` | Minio bucket. Defined in `app/core/config/storage.py`. | `uploads` |
-| `MINIO_ENDPOINT` | Minio endpoint. Defined in `app/core/config/storage.py`. | `minio:9000` |
 | `RESPONSE_COMPRESSION_ENABLED` | Response compression enabled. Defined in `app/core/config/storage.py`. | `true` |
 | `ENABLE_RESPONSE_COMPRESSION` | Backward-compatible alias for `RESPONSE_COMPRESSION_ENABLED`. | `true` |
 | `STATIC_DIR` | Static dir. Defined in `app/core/config/storage.py`. | `app/static` |
@@ -517,19 +497,16 @@ the set from literal names passed to `os.Getenv`, `os.LookupEnv`, the `getEnv*`
 helpers, secret readers and the file-processor secret table. It separately checks the
 file-processor's `FP_`-prefixed Viper struct fields. A secret-capable name also accepts
 a `<NAME>_FILE` mount where the Go code reads it through `readSecretEnv` or the `_FILE` lookup.
-Among environment variables for file-processor fields explicitly bound in
-`bindConfigEnvironment`, Viper checks the `FP_` name first and falls back to the
-bound unprefixed name when it is absent. An explicitly empty `FP_` value takes
-precedence over the unprefixed name.
+Every file-processor setting in `bindConfigEnvironment` binds only
+`FP_`-prefixed names (`FP_<KEY>`); unprefixed environment variables are ignored.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `GATEWAY_PORT` | Gateway HTTP listen port. | `8080` |
 | `GATEWAY_TRUSTED_PROXIES` | Comma-separated proxy addresses whose forwarded client IP is trusted. Production Compose requires it (Caddy's address on the `public` network); unset, every user would share one rate-limit bucket. | Unset (no trusted proxies) |
-| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match; non-empty `Origin` headers outside `ALLOWED_ORIGINS` and `WS_ALLOWED_ORIGINS` are rejected). | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
+| `ALLOWED_ORIGINS` | Comma-separated browser origins accepted by the gateway for CORS and by `ws-hub` for WebSocket upgrade `Origin` allow-listing (exact string match). `ws-hub` rejects every other non-empty `Origin`, permits requests without this header and makes no implicit same-origin check. | Gateway: `http://localhost:3000,http://localhost:5173`; ws-hub: `http://localhost,http://localhost:80,http://localhost:3000,http://localhost:5173` |
 | `APP_VERSION` | Version label reported by the gateway; the backend also accepts it as an alias for `SERVICE_VERSION`. | `unknown` (Go gateway); Empty (backend, same as `SERVICE_VERSION`) |
 | `VITE_ENVIRONMENT` | Environment name the gateway and ws-hub read for their runtime mode (`development`, `staging` or `production`). Production Compose sets `production` on both; the gateway then requires TLS for gRPC and OTLP, and ws-hub requires `INTERNAL_AUTH_TOKEN`. | `development` |
-| `GIN_MODE` | Gin mode; the gateway switches to test mode when it is `test`. Read, not set by operators in production. | Unset |
 | `BACKEND_URL` | Gateway upstream URL for the backend service. | `http://backend:8000` |
 | `BACKEND_INTERNAL_URL` | ws-hub upstream URL for internal calls to the backend. | `http://backend:8000` |
 | `BACKEND_SPIFFE_ID` | SPIFFE ID expected for the backend peer. | `spiffe://university.ecosystem/ns/default/sa/app` |
@@ -549,7 +526,6 @@ precedence over the unprefixed name.
 | `JWKS_ENDPOINT` | Gateway JWKS URL for RS256 key discovery. | Unset |
 | `JWKS_PUBLIC_KEY_PEM` | Optional RS256 public key in PEM form. | Unset |
 | `JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds. | `300` |
-| `JWKS_URL` | ws-hub JWKS URL used to verify tokens. | `http://backend:8000/.well-known/jwks.json` |
 | `REDIS_URL` | Redis URL read by the gateway and ws-hub (`_FILE` supported). | Gateway: `redis://redis:6379/3`; ws-hub: `redis:6379` |
 | `REDIS_DB` | Redis logical database index for ws-hub. | `0` |
 | `REDIS_PASSWORD` | Redis password for ws-hub (`_FILE` supported). | Unset |
@@ -562,7 +538,6 @@ precedence over the unprefixed name.
 | `WS_NATS_INACTIVE_THRESHOLD_SECONDS` | ws-hub ephemeral consumer inactive threshold in seconds. Must be an integer from 60 through 86400. Helm mirrors these four keys under `wsHub.config.natsConsumer`. | `300` |
 | `ENABLE_JETSTREAM` | Enables JetStream consumers in ws-hub. | `true` |
 | `WS_HUB_PORT` | ws-hub HTTP and WebSocket listen port. | `8081` |
-| `WS_ALLOWED_ORIGINS` | Comma-separated additional browser origins accepted (exact string match) for WebSocket upgrades in addition to `ALLOWED_ORIGINS` (requests without an `Origin` header are permitted; `ws-hub` does not perform an implicit same-origin check). | Unset (none added) |
 | `WS_HUB_MAX_CLIENTS` | Maximum concurrent WebSocket clients per ws-hub process. | `10000` |
 | `WS_HUB_MAX_CONNECTIONS_PER_USER` | Maximum concurrent WebSocket connections of one account per ws-hub process; a further one is refused. `0` turns the limit off. | `20` |
 | `WS_UPGRADE_RATE_PER_MINUTE` | WebSocket upgrades allowed per client IP (`{http.request.remote.host}`, the socket peer address) per minute at the Caddy edge and in ws-hub, also the ws-hub burst. Clients behind one NAT share it. | `120` |
@@ -578,7 +553,14 @@ precedence over the unprefixed name.
 | `SPIFFE_ENDPOINT_SOCKET` | SPIFFE Workload API socket path. The backend has no default and requires an absolute Unix socket when internal HTTP mTLS is enabled. | `unix:///run/spire/sockets/agent.sock` (Go gateway and ws-hub) |
 | `SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain. | `university.ecosystem` |
 | `SPIFFE_MY_ID` | SPIFFE ID of the workload reading this variable. | Gateway: `spiffe://university.ecosystem/ns/default/sa/gateway`; ws-hub: `spiffe://university.ecosystem/ns/default/sa/ws-hub` |
-| `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
+| `OTEL_EXPORTER_OTLP_INSECURE` | Disables TLS for the ws-hub OpenTelemetry OTLP gRPC exporter (`true` for local development; omit for TLS in production). | Unset (TLS enabled) |
+| `SSR_MTLS_ENABLED` | Enables the frontend `ssr-proxy` SPIFFE mTLS sidecar; must be `true` to start. | Unset (must be `true`) |
+| `SSR_BACKEND_ORIGIN` | Bare `https://` backend origin that `ssr-proxy` forwards to over SPIFFE mTLS. | Required (no default) |
+| `SSR_PROXY_LISTEN_ADDR` | Loopback IP literal `host:port` listen address of `ssr-proxy` (hostnames such as `localhost` are rejected). | `127.0.0.1:18000` |
+| `SSR_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain accepted by `ssr-proxy`. | Required (no default) |
+| `SSR_SPIFFE_ID` | Workload SPIFFE ID presented by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
+| `SSR_BACKEND_SPIFFE_ID` | Backend peer SPIFFE ID authorized by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
+| `FP_JWT_SECRET` | file-processor JWT verification secret; startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
@@ -597,7 +579,6 @@ precedence over the unprefixed name.
 | `FP_JWKS_URL` | Backend JWKS endpoint. HTTPS is required when internal HTTP mTLS is enabled. | Unset |
 | `FP_JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds; nonpositive values fall back to the default. | `300` |
 | `FP_JWT_ACTIVE_KID` | Key identifier for the static PEM fallback. | `primary` |
-| `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |

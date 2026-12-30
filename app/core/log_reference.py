@@ -32,7 +32,7 @@ _LETTERS: Final = dict(zip("0123456789abcdef", "abcdefghijklmnop", strict=True))
 
 
 def _key() -> bytes:
-    # Use symmetric settings.secret_key rather than settings.SECRET_KEY
+    # Use symmetric settings.secret_key rather than settings.jwt_signing_active_secret
     # (which resolves to the asymmetric RS256 private key PEM in production/staging).
     secret = settings.secret_key
     raw = secret.encode() if isinstance(secret, str) else secret

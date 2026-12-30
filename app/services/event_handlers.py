@@ -19,7 +19,6 @@ from app.core.database import async_session
 from app.core.events import (
     AttachmentCleanupRequested,
     ChatDeleted,
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
     DomainEvent,
     DurableEventDeferred,
@@ -127,6 +126,8 @@ async def handle_event_created_notification(event: EventCreated) -> None:
         record = await db.get(models.Event, event_id)
         if record is None:
             _require_scope_for_missing_content(event)
+            return
+        if not record.is_active:
             return
         await notify_about_event(db, record, locale=event.locale)
         await db.commit()
@@ -287,18 +288,22 @@ async def handle_message_sent(event: MessageSent) -> None:
         # group name + sender-prefixed body (DMs keep the sender-name title). chat
         # is a ChatDTO from get_by_id, so chat_type/name are already loaded.
         service = ChatNotificationService(db)
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message=message,
             chat_participants=chat.participants,
             sender=sender,
             replied=replied,
             chat_type=chat.chat_type,
             chat_name=chat.name,
-            propagate_nats_failure=True,
-            event_id=event.event_id,
         )
-        # Handle transaction for delivery.py updates
+        # Commit notifications before broadcasting so bell refetches see them.
         await db.commit()
+
+    from app.api.ws.connection_manager import manager as ws_manager
+
+    await ws_manager.broadcast_to_chat(
+        event.chat_id, frame, propagate_nats_failure=True, event_id=event.event_id
+    )
 
 
 async def handle_message_edited(event: MessageEdited) -> None:
@@ -410,19 +415,6 @@ async def handle_chat_participant_removed(event: ChatParticipantRemoved) -> None
         event.chat_id,
         event.user_id,
     )
-
-
-async def handle_chat_participant_cache_invalidation(
-    event: ChatParticipantCacheInvalidation,
-) -> None:
-    """Keep a cache job pending until its exact shared keys are invalidated."""
-    from app.api.ws.presence import invalidate_participant_caches_strict
-
-    scope = await invalidate_participant_caches_strict(
-        event.chat_id, event.participant_ids, event.cache_key_version
-    )
-    if scope != "shared":
-        logger.info("chat_cache_invalidation_local_scope", scope=scope)
 
 
 async def handle_notifications_requested(event: NotificationsRequested) -> None:
@@ -579,10 +571,6 @@ def configure_event_handlers() -> None:
     event_bus.subscribe(
         "chat.participant_removed",
         handle_chat_participant_removed,  # type: ignore[arg-type]
-    )
-    event_bus.subscribe(
-        "chat.participant_cache_invalidation",
-        handle_chat_participant_cache_invalidation,  # type: ignore[arg-type]
     )
     # OutboxWorker delivers file cleanup with at-least-once guarantees.
     event_bus.subscribe(

@@ -37,6 +37,7 @@ from app.services.notifications import (
 )
 from app.services.webpush import WebPushResult
 from app.workers import notifications as notifications_worker
+from tests.helpers.schedule_lessons import FIXED_MONDAY_UTC
 
 
 def _reset_vapid_cache() -> None:
@@ -99,7 +100,6 @@ def test_is_user_in_quiet_hours_crosses_midnight():
         preferences=UserPreferences(
             dnd_enabled=True, dnd_start=dt.time(22, 0), dnd_end=dt.time(7, 0)
         ),
-        _allow_system_managed_assignment=True,
     )
     assert is_user_in_quiet_hours(user, now_time=dt.time(23, 15)) is True
     assert is_user_in_quiet_hours(user, now_time=dt.time(6, 45)) is True
@@ -116,7 +116,6 @@ def test_is_user_in_quiet_hours_uses_user_timezone(monkeypatch: pytest.MonkeyPat
             dnd_end=dt.time(6, 0),
             timezone="America/New_York",
         ),
-        _allow_system_managed_assignment=True,
     )
 
     base = dt.datetime(2024, 1, 1, 2, 30, tzinfo=dt.UTC)
@@ -141,7 +140,6 @@ def test_is_user_in_quiet_hours_defaults_to_campus_zone(
         preferences=UserPreferences(
             dnd_enabled=True, dnd_start=dt.time(1, 0), dnd_end=dt.time(5, 0)
         ),
-        _allow_system_managed_assignment=True,
     )
 
     base = dt.datetime(2024, 6, 1, 3, 0, tzinfo=dt.UTC)
@@ -168,7 +166,6 @@ def test_prepare_push_payload_applies_silent_mode():
         preferences=UserPreferences(
             dnd_enabled=True, dnd_start=dt.time(21, 0), dnd_end=dt.time(6, 0)
         ),
-        _allow_system_managed_assignment=True,
     )
 
     result = prepare_push_payload_for_user(payload, user, now_time=dt.time(22, 30))
@@ -191,7 +188,6 @@ def test_prepare_push_payload_keeps_original_when_outside_interval():
         preferences=UserPreferences(
             dnd_enabled=True, dnd_start=dt.time(22, 0), dnd_end=dt.time(7, 0)
         ),
-        _allow_system_managed_assignment=True,
     )
 
     result = prepare_push_payload_for_user(payload, user, now_time=dt.time(15, 0))
@@ -228,7 +224,7 @@ async def test_create_notifications_records_webpush_deliveries(
             status_code=201,
         )
 
-    monkeypatch.setattr(notifications_delivery, "send_web_push", _fake_send)
+    monkeypatch.setattr(webpush_module, "send_web_push", _fake_send)
 
     async def _fake_process_results(_results):
         pass
@@ -266,7 +262,6 @@ async def test_create_notifications_records_webpush_deliveries(
     assert delivery.channel == "webpush"
     assert delivery.status == "sent"
     assert delivery.status_code == 201
-    assert delivery.delivered_at is not None
     assert delivery.attempted_at is not None
 
 
@@ -286,7 +281,7 @@ async def test_outbox_only_creation_persists_push_metadata_without_sending(
     )
     await db_session.commit()
     send = unittest.mock.Mock(side_effect=AssertionError("push before commit"))
-    monkeypatch.setattr(notifications_delivery, "send_web_push", send)
+    monkeypatch.setattr(webpush_module, "send_web_push", send)
 
     created = await create_notifications_for_users(
         db_session,
@@ -392,6 +387,115 @@ async def test_queued_reminder_push_keeps_its_button(
         {"action": "open-schedule", "title": "Open schedule"}
     ]
     assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("outbox_only", [True, False])
+async def test_reminder_push_localizes_action_titles_per_recipient(
+    db_session, user_factory, configured_push_settings, monkeypatch, outbox_only
+) -> None:
+    ru_user = await user_factory(notification_language="ru")
+    en_user = await user_factory(notification_language="en")
+    unset_user = await user_factory()
+    ru_endpoint = "https://push.example.test/action-ru"
+    en_endpoint = "https://push.example.test/action-en"
+    unset_endpoint = "https://push.example.test/action-unset"
+    db_session.add_all(
+        [
+            PushSubscription(
+                user_id=ru_user.id,
+                endpoint=ru_endpoint,
+                p256dh="key-ru",
+                auth="auth-ru",
+                topics=["schedule.changed"],
+            ),
+            PushSubscription(
+                user_id=en_user.id,
+                endpoint=en_endpoint,
+                p256dh="key-en",
+                auth="auth-en",
+                topics=["schedule.changed"],
+            ),
+            PushSubscription(
+                user_id=unset_user.id,
+                endpoint=unset_endpoint,
+                p256dh="key-unset",
+                auth="auth-unset",
+                topics=["schedule.changed"],
+            ),
+        ]
+    )
+    await db_session.commit()
+    sent_by_endpoint: dict[str, dict[str, Any]] = {}
+
+    async def _send(sub, payload):
+        sent_by_endpoint[sub.endpoint] = payload
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+    button = {
+        "action": "open-schedule",
+        "title": "Открыть расписание",
+        "title_en": "Open schedule",
+        "url": "/schedule",
+    }
+    # A button without an English title keeps its one title for everybody.
+    plain = {"action": "details", "title": "Details", "url": "/details"}
+
+    await create_notifications_for_users(
+        db_session,
+        title="Lesson soon",
+        type="schedule.reminder",
+        url="/schedule",
+        user_ids=[ru_user.id, en_user.id, unset_user.id],
+        topic="schedule.changed",
+        actions=[button, plain],
+        push_via_outbox_only=outbox_only,
+    )
+    await db_session.commit()
+
+    stored = (
+        await db_session.execute(
+            select(StoredEvent).where(
+                StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+            )
+        )
+    ).scalar_one()
+    assert stored.payload["actions"] == [button, plain]
+
+    if outbox_only:
+        assert sent_by_endpoint == {}
+        outcome = await notifications_delivery.redeliver_notifications(
+            db_session,
+            notification_ids=stored.payload["notification_ids"],
+            actions=stored.payload["actions"],
+        )
+        assert outcome.sent == 3
+
+    assert set(sent_by_endpoint) == {ru_endpoint, en_endpoint, unset_endpoint}
+    for endpoint, expected_title in (
+        (ru_endpoint, "Открыть расписание"),
+        (en_endpoint, "Open schedule"),
+        (unset_endpoint, "Открыть расписание"),
+    ):
+        sent_payload = sent_by_endpoint[endpoint]
+        assert sent_payload["actions"][0]["title"] == expected_title
+        assert "title_en" not in sent_payload["actions"][0]
+        wire, _meta = webpush_module._normalize_payload(sent_payload)
+        assert wire["options"]["actions"] == [
+            {"action": "open-schedule", "title": expected_title},
+            {"action": "details", "title": "Details"},
+        ]
+        assert wire["data"]["actionUrls"] == {
+            "open-schedule": "/schedule",
+            "details": "/details",
+        }
 
 
 @pytest.mark.asyncio
@@ -621,6 +725,101 @@ async def test_generate_schedule_reminders_skips_inactive_users(
 
 
 @pytest.mark.asyncio
+async def test_generate_schedule_reminders_localizes_action_titles_per_recipient(
+    db_session,
+    user_factory,
+    configured_push_settings,
+    schedule_reminder_now,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    group = Group(name="Bilingual Reminders")
+    db_session.add(group)
+    await db_session.commit()
+    await db_session.refresh(group)
+
+    ru_user = await user_factory(group_id=group.id, notification_language="ru")
+    en_user = await user_factory(group_id=group.id, notification_language="en")
+    ru_endpoint = "https://push.example.test/worker-ru"
+    en_endpoint = "https://push.example.test/worker-en"
+    lesson_start = schedule_reminder_now + dt.timedelta(minutes=10)
+    db_session.add_all(
+        [
+            PushSubscription(
+                user_id=ru_user.id,
+                endpoint=ru_endpoint,
+                p256dh="key-ru",
+                auth="auth-ru",
+                topics=["schedule.changed"],
+            ),
+            PushSubscription(
+                user_id=en_user.id,
+                endpoint=en_endpoint,
+                p256dh="key-en",
+                auth="auth-en",
+                topics=["schedule.changed"],
+            ),
+            Schedule(
+                group_id=group.id,
+                subject="Physics",
+                teacher="Teacher",
+                room="101",
+                weekday=lesson_start.strftime("%A").lower(),
+                start_time=lesson_start,
+                end_time=lesson_start + dt.timedelta(minutes=50),
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    sent_by_endpoint: dict[str, dict[str, Any]] = {}
+
+    async def _send(sub, payload):
+        sent_by_endpoint[sub.endpoint] = payload
+        return WebPushResult(
+            subscription_id=sub.id,
+            endpoint=sub.endpoint,
+            user_id=sub.user_id,
+            status="sent",
+            status_code=201,
+        )
+
+    monkeypatch.setattr(webpush_module, "_send_push_async", _send)
+
+    created = await notifications_module.generate_schedule_reminders(
+        db_session, window_minutes=30
+    )
+    assert created == 2
+
+    stored = (
+        await db_session.execute(
+            select(StoredEvent).where(
+                StoredEvent.event_type == NotificationsRequested.EVENT_TYPE
+            )
+        )
+    ).scalar_one()
+    outcome = await notifications_delivery.redeliver_notifications(
+        db_session,
+        notification_ids=stored.payload["notification_ids"],
+        payload_data=stored.payload.get("payload_data"),
+        actions=stored.payload.get("actions"),
+    )
+    assert outcome.sent == 2
+    assert set(sent_by_endpoint) == {ru_endpoint, en_endpoint}
+    for endpoint, expected_title in (
+        (ru_endpoint, "Открыть расписание"),
+        (en_endpoint, "Open schedule"),
+    ):
+        sent_payload = sent_by_endpoint[endpoint]
+        assert sent_payload["actions"][0]["title"] == expected_title
+        assert "title_en" not in sent_payload["actions"][0]
+        wire, _meta = webpush_module._normalize_payload(sent_payload)
+        assert wire["options"]["actions"] == [
+            {"action": "open-schedule", "title": expected_title}
+        ]
+        assert wire["data"]["actionUrls"] == {"open-schedule": "/schedule"}
+
+
+@pytest.mark.asyncio
 async def test_scheduler_loop_logs_failures(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
@@ -790,8 +989,7 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
     group_id = group.id
     user.group_id = group_id
 
-    observed_now = dt.datetime.now(dt.UTC)
-    fixed_now = observed_now.replace(hour=12, minute=0, second=0, microsecond=0)
+    fixed_now = FIXED_MONDAY_UTC.replace(hour=12)
     lesson_start = fixed_now + dt.timedelta(minutes=4)
     schedule = Schedule(
         group_id=group_id,
@@ -949,11 +1147,12 @@ async def test_scheduler_commits_notification_and_outbox_atomically(
 def schedule_reminder_now(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> dt.datetime:
-    """Exercise weekly fixtures before and across the UTC date boundary."""
+    """Exercise weekly fixtures before and across the UTC date boundary.
+
+    The date is a fixed Monday: no lesson can be stored on a Sunday.
+    """
     hour, minute = cast(tuple[int, int], request.param)
-    fixed_now = dt.datetime.now(dt.UTC).replace(
-        hour=hour, minute=minute, second=0, microsecond=0
-    )
+    fixed_now = FIXED_MONDAY_UTC.replace(hour=hour, minute=minute)
 
     class _FixedDatetime(dt.datetime):
         @classmethod

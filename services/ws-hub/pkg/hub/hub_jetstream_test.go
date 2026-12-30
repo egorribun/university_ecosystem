@@ -26,7 +26,7 @@ func TestJetStreamConfigOptions(t *testing.T) {
 
 func TestHandleChat_Deduplication(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	header := make(nats.Header)
 	header.Set("Nats-Msg-Id", "unique-msg-100")
@@ -69,7 +69,7 @@ func TestHandleChat_Deduplication(t *testing.T) {
 func TestHandleChat_ExposesJetStreamSequence(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 	h.enableJetStream = true
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 	msg := &nats.Msg{
 		Subject: "chat.room-sequence",
 		Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
@@ -109,7 +109,7 @@ func TestHandleChat_JetStreamMetadataFailureIsNotBroadcast(t *testing.T) {
 			}
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 			h.enableJetStream = true
-			handler := h.handleChat(context.Background())
+			handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 			handler(&nats.Msg{
 				Subject: "chat.room-sequence",
 				Reply:   testCase.reply,
@@ -156,7 +156,7 @@ func TestHandleChat_RejectsCrossRoomSubjectEnvelopeAndPayload(t *testing.T) {
 			jetStreamTermFunc = func(*nats.Msg) error { termCalls++; return nil }
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 			h.enableJetStream = true
-			h.handleChat(context.Background())(&nats.Msg{
+			h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(&nats.Msg{
 				Subject: testCase.subject,
 				Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
 				Data:    []byte(testCase.data),
@@ -170,44 +170,6 @@ func TestHandleChat_RejectsCrossRoomSubjectEnvelopeAndPayload(t *testing.T) {
 			}
 			assert.Equal(t, 1, termCalls)
 		})
-	}
-}
-
-func TestHandleNotifications_Deduplication(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleNotifications(context.Background())
-
-	header := make(nats.Header)
-	header.Set("Nats-Msg-Id", "notif-msg-200")
-
-	payload := []byte(`{"to":"user-10","payload":{"title":"alert"}}`)
-	msg1 := &nats.Msg{
-		Subject: "notifications.user-10",
-		Header:  header,
-		Data:    payload,
-	}
-
-	beforeHits := testutil.ToFloat64(JetStreamDedupHitsTotal)
-
-	handler(msg1)
-	out1 := recvBroadcast(t, h)
-	assert.Equal(t, "notification", out1.Type)
-
-	// Second delivery of duplicate notification
-	msg2 := &nats.Msg{
-		Subject: "notifications.user-10",
-		Header:  header,
-		Data:    payload,
-	}
-	handler(msg2)
-
-	afterHits := testutil.ToFloat64(JetStreamDedupHitsTotal)
-	assert.Equal(t, beforeHits+1, afterHits)
-
-	select {
-	case msg := <-h.Broadcast:
-		t.Fatalf("expected duplicate notification to be dropped, got: %+v", msg)
-	default:
 	}
 }
 
@@ -239,7 +201,7 @@ func TestHandleJoin_WithLastSeqAndMsgID(t *testing.T) {
 
 func TestHandleChat_BroadcastFull_NotCachedAndNaked(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	header := make(nats.Header)
 	header.Set("Nats-Msg-Id", "full-queue-msg-1")
@@ -292,7 +254,7 @@ func TestHandleChat_SequencedBroadcastFullDisconnectsRoomBeforeNak(t *testing.T)
 	h.Rooms["room-full"] = map[*Client]bool{client: true}
 	h.Broadcast <- &Message{Type: "dummy"}
 
-	h.handleChat(context.Background())(&nats.Msg{
+	h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)(&nats.Msg{
 		Subject: "chat.room-full",
 		Reply:   "$JS.ACK.CHAT_EVENTS.ws-hub-chat.1.42.1.1690000000000000000.0",
 		Data:    []byte(`{"type":"new_message","room":"room-full","payload":{"chat_id":"room-full"}}`),
@@ -350,39 +312,6 @@ func TestSubscribeToNATS_SecureReplayInitializationFailsClosed(t *testing.T) {
 	}
 }
 
-func TestHandleNotifications_BroadcastFull_NotCachedAndNaked(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleNotifications(context.Background())
-
-	header := make(nats.Header)
-	header.Set("Nats-Msg-Id", "notif-full-msg-1")
-
-	payload := []byte(`{"to":"user-full","payload":{"title":"alert"}}`)
-	msg1 := &nats.Msg{
-		Subject: "notifications.user-full",
-		Header:  header,
-		Data:    payload,
-	}
-
-	// Fill broadcast buffer
-	h.Broadcast <- &Message{Type: "dummy"}
-
-	handler(msg1)
-
-	_, found := h.dedupCache.Get("notif-full-msg-1")
-	assert.False(t, found, "notification msgID should NOT be cached when broadcast buffer is full")
-
-	<-h.Broadcast // drain dummy
-
-	handler(msg1) // redelivery
-
-	out := recvBroadcast(t, h)
-	assert.Equal(t, "notification", out.Type)
-
-	_, foundAfter := h.dedupCache.Get("notif-full-msg-1")
-	assert.True(t, foundAfter, "notification msgID SHOULD be cached after successful enqueue")
-}
-
 func TestClient_ReplayOfflineMessages_ContextCancelled(t *testing.T) {
 	h := setupTestHub()
 	ctx, cancel := context.WithCancel(context.Background())
@@ -397,6 +326,6 @@ func TestClient_ReplayOfflineMessages_ContextCancelled(t *testing.T) {
 	}
 
 	assert.NotPanics(t, func() {
-		c.replayOfflineMessagesContext(c.ctx, "room-cancel", 0, "msg-1")
+		c.replayOfflineMessagesContext(c.ctx, "room-cancel", 0)
 	})
 }

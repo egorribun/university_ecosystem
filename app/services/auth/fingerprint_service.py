@@ -16,6 +16,7 @@ from app.auth.fingerprint import (
 )
 from app.auth.mfa.lifecycle import retire_sign_in_push_subscriptions
 from app.core.config import settings
+from app.core.config.base import _DEVELOPMENT_ENVIRONMENTS
 from app.core.logging import get_logger
 from app.core.protocols import AsyncDatabaseSession
 from app.models import ActiveSession, User
@@ -34,14 +35,14 @@ class AuthFingerprintService:
         user: User,
         session: ActiveSession,
         db: AsyncDatabaseSession,
-        redis_service: Any = None,
+        redis_service: Any,
     ) -> None:
         if not session.fingerprint_hash:
             return
 
         current_fp = extract_fingerprint(self.request)
         stored_fp = SessionFingerprint(
-            user_agent=str(session.user_agent or ""),
+            user_agent=str(session.user_agent or "")[:500],
             accept_language=str(session.accept_language or ""),
             ip_address=str(session.ip_address or ""),
             fingerprint_hash=str(session.fingerprint_hash),
@@ -83,15 +84,11 @@ class AuthFingerprintService:
                 # FIX-44-03: Skip revocation in development — Docker proxy layers
                 # can cause subtle header differences (Accept-Language normalization).
                 # Production retains full fingerprint enforcement.
-                if env not in ("testing", "development"):
+                if str(env or "").strip().lower() not in _DEVELOPMENT_ENVIRONMENTS:
                     await retire_sign_in_push_subscriptions(
                         db, user_id=user.id, session_id=session.id
                     )
                     session.revoked_at = datetime.now(UTC)
-                    if redis_service is None:
-                        from app.services.auth.redis_session import RedisSessionService
-
-                        redis_service = RedisSessionService()
                     try:
                         await redis_service.revoke_session(
                             session.jti, expires_at=session.expires_at

@@ -119,4 +119,20 @@ describe("useNotifications renders", () => {
     expect(clients[0]?.getMutationCache().getAll()[0]?.state.status).toBe("success")
     expect(commits).toBe(before)
   })
+
+  it("does not render again after a markRead success that had no failure to remove", async () => {
+    api.markNotificationRead.mockResolvedValue(undefined)
+    const { result } = await renderSettled()
+    notifyManager.setScheduler(() => {})
+    const before = commits
+
+    await act(async () => {
+      void result.current.markRead("n-1")
+      await vi.advanceTimersByTimeAsync(20)
+    })
+
+    expect(api.markNotificationRead).toHaveBeenCalledOnce()
+    expect(clients[0]?.getMutationCache().getAll()[0]?.state.status).toBe("success")
+    expect(commits).toBe(before)
+  })
 })

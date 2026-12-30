@@ -112,3 +112,7 @@ now have a terminal state:
 `get_db` and `get_read_db` themselves remain: they are what the test suite
 overrides for database isolation, and the container follows those overrides
 rather than bypassing them.
+
+Status note (2026-12-30): `quality/route-dependency-inventory.json` currently
+records 124 `canonical_dishka`, 10 `public_no_db`, and 3 `worker_internal`
+routes (0 legacy or mixed).

@@ -101,7 +101,9 @@ def test_retained_metadata_matches_historical_postgresql_schema():
     metadata = build_migration_metadata(runtime, dialect_name="postgresql")
     assert set(runtime.tables) == {"users", "active_content"}
     assert metadata.tables["users"] is not runtime.tables["users"]
-    assert metadata.tables["user_stats"].info["retained_by_revision"] == "202611020000"
+    assert (
+        metadata.tables["login_history"].info["retained_by_revision"] == "202611020000"
+    )
     expected = json.loads(
         (ROOT / "tests/fixtures/schema/retained_tables_202609300002.json").read_text()
     )
@@ -118,9 +120,10 @@ def test_retained_metadata_matches_historical_postgresql_schema():
         }
         for name in RETAINED_TABLES
     }
-    # Revision 202612260001 dropped vector_chunks; the fixture stays as the
-    # schema was before it.
+    # Revisions 202612260001 and 202612290004 dropped vector_chunks and
+    # user_stats; the fixture stays as the schema was before them.
     del expected["vector_chunks"]
+    del expected["user_stats"]
     assert actual == expected
 
 
@@ -246,7 +249,7 @@ def test_retained_tables_have_one_explicit_owner():
     from app.core.db.retained_table_metadata import build_migration_metadata
 
     runtime = _runtime_metadata()
-    sa.Table("user_stats", runtime, sa.Column("user_id", sa.UUID(), primary_key=True))
+    sa.Table("login_history", runtime, sa.Column("id", sa.UUID(), primary_key=True))
     with pytest.raises(ValueError, match="competing runtime ownership"):
         build_migration_metadata(runtime, dialect_name="postgresql")
 
@@ -273,16 +276,13 @@ def test_autogenerate_retains_tables_and_still_detects_actual_drift():
         assert {diff[1].name for diff in removals if diff[0] == "remove_table"} == {
             "login_history",
             "notification_queue_jobs",
-            "user_stats",
         }
-        connection.exec_driver_sql("ALTER TABLE user_stats DROP COLUMN grades_trend")
+        connection.exec_driver_sql("ALTER TABLE login_history DROP COLUMN city")
         connection.exec_driver_sql(
             "CREATE TABLE unexpected_table (id INTEGER PRIMARY KEY)"
         )
         drift = compare_metadata(context, metadata)
-        assert any(
-            diff[0] == "add_column" and diff[3].name == "grades_trend" for diff in drift
-        )
+        assert any(diff[0] == "add_column" and diff[3].name == "city" for diff in drift)
         assert any(
             diff[0] == "remove_table" and diff[1].name == "unexpected_table"
             for diff in drift
@@ -300,7 +300,7 @@ def test_autogenerate_detects_retained_column_nullability_drift(
 
     target = build_migration_metadata(_runtime_metadata(), dialect_name="sqlite")
     catalog = build_migration_metadata(_runtime_metadata(), dialect_name="sqlite")
-    catalog.tables["user_stats"].c.attendance_total.nullable = catalog_nullable
+    catalog.tables["notification_queue_jobs"].c.attempts.nullable = catalog_nullable
     engine = sa.create_engine("sqlite://")
     # Exercise real SQLite reflection/autogeneration, not PostgreSQL execution.
     engine.dialect.ischema_names = {
@@ -320,8 +320,8 @@ def test_autogenerate_detects_retained_column_nullability_drift(
                 (change,) = column_changes
                 assert (change[0], change[2], change[3], change[-2], change[-1]) == (
                     "modify_nullable",
-                    "user_stats",
-                    "attendance_total",
+                    "notification_queue_jobs",
+                    "attempts",
                     True,
                     False,
                 )
@@ -401,12 +401,6 @@ _HOT_INDEX_SPECS = {
         "",
         "202611020000",
     ),
-    "ix_chat_participants_chat_id_user_id": (
-        "chat_participants",
-        "chat_id, user_id",
-        "",
-        "202611020000",
-    ),
     "ix_messages_unread_chat_sender": (
         "messages",
         "chat_id, sender_id",
@@ -417,12 +411,6 @@ _HOT_INDEX_SPECS = {
         "messages",
         "chat_id, created_at DESC, id DESC",
         " INCLUDE (sender_id, read_status)",
-        "202611020000",
-    ),
-    "idx_news_comment_cursor": (
-        "news_comments",
-        "news_id, created_at, id",
-        "",
         "202611020000",
     ),
     "ix_stored_events_pending_created": (
@@ -447,7 +435,6 @@ _HOT_INDEX_SPECS = {
 _HOT_TABLE_COLUMNS = {
     "chat_participants": ("chat_id", "user_id"),
     "messages": ("id", "chat_id", "sender_id", "created_at", "read_status"),
-    "news_comments": ("id", "news_id", "created_at"),
     "stored_events": (
         "id",
         "aggregate_id",
@@ -627,7 +614,6 @@ def test_migration_metadata_does_not_invent_absent_hot_tables(table_name: str) -
     assert set(target.tables) == set(runtime.tables) | {
         "login_history",
         "notification_queue_jobs",
-        "user_stats",
     }
     assert _hot_metadata_snapshot(runtime) == before
 
@@ -661,7 +647,6 @@ def test_migration_metadata_clones_are_independent_of_runtime_and_each_other() -
 
 
 _SQLITE_HOT_INDEX_NAMES = (
-    "idx_news_comment_cursor",
     "ix_stored_events_pending_created",
     "ix_stored_events_pending_aggregate_created",
     "ix_stored_events_aggregate_uuid",
@@ -802,17 +787,18 @@ def test_sqlite_autogenerate_still_detects_hot_index_drift(mutation: str) -> Non
 
             if mutation == "extra":
                 connection.exec_driver_sql(
-                    "CREATE INDEX unexpected_hot_index ON news_comments(id)"
+                    "CREATE INDEX unexpected_hot_index ON stored_events(id)"
                 )
                 expected = {("remove_index", "unexpected_hot_index")}
             else:
-                connection.exec_driver_sql("DROP INDEX idx_news_comment_cursor")
-                expected = {("add_index", "idx_news_comment_cursor")}
+                connection.exec_driver_sql("DROP INDEX ix_stored_events_aggregate_uuid")
+                expected = {("add_index", "ix_stored_events_aggregate_uuid")}
                 if mutation == "wrong_columns":
                     connection.exec_driver_sql(
-                        "CREATE INDEX idx_news_comment_cursor ON news_comments(news_id)"
+                        "CREATE INDEX ix_stored_events_aggregate_uuid "
+                        "ON stored_events(aggregate_id_uuid)"
                     )
-                    expected.add(("remove_index", "idx_news_comment_cursor"))
+                    expected.add(("remove_index", "ix_stored_events_aggregate_uuid"))
 
             drift = compare_metadata(context, target)
             assert all(diff[0] in {"add_index", "remove_index"} for diff in drift)
@@ -1033,7 +1019,7 @@ def test_retained_and_tenant_columns_keep_their_declared_shape() -> None:
         _runtime_metadata_with_tenant_tables(), dialect_name="postgresql"
     )
 
-    assert isinstance(built.tables["user_stats"].c.user_id.type, sa.UUID)
+    assert isinstance(built.tables["login_history"].c.user_id.type, sa.UUID)
     assert built.tables["groups"].c.tenant_id.nullable is True
 
 
@@ -1100,19 +1086,30 @@ def test_migration_owned_tenant_schema_does_not_follow_the_runtime_declarations(
 
 
 _RETAINED_NULLABILITY = {
-    "user_stats": {
+    "login_history": {
+        "ip_address": False,
+        "user_agent": True,
+        "country": True,
+        "city": True,
+        "latitude": True,
+        "longitude": True,
+        "status": False,
+        "created_at": False,
+        "is_suspicious": False,
+        "id": False,
         "user_id": False,
-        "attendance_percent": False,
-        "attendance_present": False,
-        "attendance_total": False,
-        "attendance_trend": False,
-        "grades_average": False,
-        "grades_trend": False,
-        "participation_events": False,
-        "participation_hours": False,
-        "participation_groups": False,
-        "participation_trend": False,
-        "last_computed_at": False,
+    },
+    "notification_queue_jobs": {
+        "kind": False,
+        "record_id": False,
+        "locale": True,
+        "enqueued_at": False,
+        "claimed_at": True,
+        "attempts": False,
+        "last_error": True,
+        "next_retry_at": True,
+        "dead_lettered": False,
+        "id": False,
     },
 }
 

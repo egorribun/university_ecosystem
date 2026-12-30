@@ -265,6 +265,7 @@ services:
       VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
       VAPID_SUBJECT: ${VAPID_SUBJECT:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4317
+      OTEL_SERVICE_NAME: backend
       # Tempo's OTLP receiver takes traces only; logs and metrics sent to it fail
       # with "unknown service ...collector.logs" and fill the log. Traces stay on.
       ENABLE_OTEL_LOGS: "false"
@@ -391,8 +392,6 @@ services:
       VAPID_PRIVATE_KEY_FILE: /run/secrets/vapid_private_key
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
-      EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
-      EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
       REVOCATION_REDIS_URL: !reset null
       INTERNAL_HMAC_SECRET: !reset null
       WS_HUB_INTERNAL_SECRET: !reset null
@@ -425,7 +424,7 @@ services:
     # The worker already exposes a dedicated monitoring application on port 9101;
     # probe its health endpoint instead of a PID file that it never creates.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4)"]
+      test: ["CMD", "python", "-c", "import json, time, urllib.request; seen = json.load(urllib.request.urlopen('http://127.0.0.1:9101/healthz', timeout=4))['last_success']; raise SystemExit(time.time() - (seen or 0) > 900)"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -476,8 +475,6 @@ services:
       NATS_AUTH_TOKEN_FILE: /run/secrets/nats_auth_token
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
-      EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
-      EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
@@ -599,8 +596,6 @@ services:
       DATABASE_URL_FILE: /run/secrets/migration_database_url
       SPICEDB_ENDPOINT: ${SPICEDB_ENDPOINT:?Set TLS SPICEDB_ENDPOINT for production}
       EVENT_FILE_SCANNER_ENABLED: "true"
-      EVENT_FILE_SCANNER_HOST: ${EVENT_FILE_SCANNER_HOST:?Set reachable clamd EVENT_FILE_SCANNER_HOST for production}
-      EVENT_FILE_SCANNER_PORT: ${EVENT_FILE_SCANNER_PORT:-3310}
       REVOCATION_REDIS_URL: !reset null
       VAPID_PRIVATE_KEY: !reset null
       INTERNAL_HMAC_SECRET: !reset null
@@ -933,6 +928,7 @@ services:
     environment:
       VITE_ENVIRONMENT: production
       GATEWAY_TRUSTED_PROXIES: ${GATEWAY_TRUSTED_PROXIES:?Set GATEWAY_TRUSTED_PROXIES to the Caddy address on the public network for production}
+      ALLOWED_ORIGINS: ${FRONTEND_ORIGIN:?Set FRONTEND_ORIGIN for production},${FRONTEND_ORIGINS:?Set FRONTEND_ORIGINS for production}
 
   # The hub matches the WebSocket Origin header exactly against ALLOWED_ORIGINS
   # and otherwise falls back to localhost-only defaults, which reject every

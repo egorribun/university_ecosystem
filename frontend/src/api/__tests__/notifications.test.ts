@@ -343,43 +343,51 @@ describe("saveSubscription", () => {
 })
 
 describe("updatePushTopics", () => {
-  it("sends an explicit topic list for the endpoint via PATCH", async () => {
+  it("sends an explicit topic list without an endpoint", async () => {
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
       data: { topics: ["news"] },
     } as never)
 
-    await expect(updatePushTopics("https://push.example/z", ["news"])).resolves.toBeUndefined()
+    await expect(updatePushTopics(["news"])).resolves.toBeUndefined()
 
-    expect(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).toHaveBeenCalledWith({
-      body: { endpoint: "https://push.example/z", topics: ["news"] },
+    const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
+      .calls[0]?.[0]
+    expect(call).toEqual({
+      body: { topics: ["news"] },
       throwOnError: true,
     })
+    expect(call?.body).toBeDefined()
+    expect("endpoint" in (call?.body ?? {})).toBe(false)
   })
 
-  it("sends an empty list as an explicit opt-out of every topic", async () => {
+  it("sends an empty topic list as an explicit opt-out", async () => {
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockResolvedValue({
       data: { topics: [] },
     } as never)
 
-    await updatePushTopics("https://push.example/z", [])
+    await expect(updatePushTopics([])).resolves.toBeUndefined()
 
-    expect(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).toHaveBeenCalledWith({
-      body: { endpoint: "https://push.example/z", topics: [] },
+    const call = vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mock
+      .calls[0]?.[0]
+    expect(call).toEqual({
+      body: { topics: [] },
       throwOnError: true,
     })
+    expect(call?.body).toBeDefined()
+    expect("endpoint" in (call?.body ?? {})).toBe(false)
   })
 
-  it("keeps only the HTTP status of a failed update", async () => {
-    const privatePushEndpoint = "https://push.example/private-topics-endpoint"
+  it("keeps only the HTTP status of a failed topic update", async () => {
+    const privateDetail = "sensitive-server-detail"
     vi.mocked(gen.updateSubscriptionTopicsApiV1PushSubscribeTopicsPatch).mockRejectedValue(
-      Object.assign(new Error(`Failed for ${privatePushEndpoint}`), {
+      Object.assign(new Error(`Failed with ${privateDetail}`), {
         isAxiosError: true,
-        response: { status: 404, data: { detail: privatePushEndpoint } },
-        config: { data: JSON.stringify({ endpoint: privatePushEndpoint }) },
+        response: { status: 500, data: { detail: privateDetail } },
+        config: { data: JSON.stringify({ topics: ["news"] }) },
       })
     )
 
-    const caught = await updatePushTopics(privatePushEndpoint, ["news"]).then(
+    const caught = await updatePushTopics(["news"]).then(
       () => null,
       (error: unknown) => error
     )
@@ -387,10 +395,10 @@ describe("updatePushTopics", () => {
     expect(caught).toMatchObject({
       name: "PushSubscriptionPersistenceError",
       message: "Push subscription request failed",
-      response: { status: 404 },
+      response: { status: 500 },
     })
     expect(caught).not.toHaveProperty("config")
-    expect(JSON.stringify(caught)).not.toContain(privatePushEndpoint)
+    expect(JSON.stringify(caught)).not.toContain(privateDetail)
   })
 })
 
@@ -489,6 +497,18 @@ describe("fetchPushTopics defaults", () => {
       updated_at: null,
     })
     expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({ throwOnError: true })
+  })
+
+  it("forwards an AbortSignal to the generated request", async () => {
+    const controller = new AbortController()
+    vi.mocked(gen.getPushTopicsApiV1PushTopicsGet).mockResolvedValue({
+      data: { allowed: ["system"], topics: ["system"] },
+    } as never)
+    await fetchPushTopics(controller.signal)
+    expect(gen.getPushTopicsApiV1PushTopicsGet).toHaveBeenCalledWith({
+      signal: controller.signal,
+      throwOnError: true,
+    })
   })
 
   it("passes the registered device digests through", async () => {

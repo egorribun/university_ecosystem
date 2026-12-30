@@ -19,7 +19,7 @@ Security policies apply. Before rendering or installing the application:
 3. Reconcile the existing Secrets below and validate names and key presence
    without printing values.
 4. Make PostgreSQL 17 or newer (a database migration refuses an older server),
-   S3 object storage, OTLP, SpiceDB, and flagd (and Temporal when
+   S3 object storage, OTLP, and SpiceDB (and Temporal when
    `fileProcessor.enabled=true`) reachable over their production TLS contracts and permit the exact egress in
    NetworkPolicy.
 5. Replace the required ingress hosts, verify DNS, and wait for the referenced
@@ -104,9 +104,9 @@ Deployment. The release pins `wsHub.image.digest`, annotates its pod template
 with the exact source SHA, and atomically owns its Deployment, Service, HPA,
 PDB, ServiceAccount, ingress route, and NetworkPolicy. Its internal secret
 (`ws-hub-internal-secret`, used for `WS_HUB_INTERNAL_SECRET_FILE` and
-`INTERNAL_AUTH_TOKEN_FILE`) comes from `university-application` (it fetches JWT
-public keys over JWKS rather than mounting JWT keys); Redis and NATS
-endpoints/tokens come
+`INTERNAL_AUTH_TOKEN_FILE`) comes from `university-application` (it mounts no JWT
+keys and verifies no tokens: a one-time ticket admits each WebSocket); Redis and
+NATS endpoints/tokens come
 from `university-connections`. `/ws/ticket` terminates at the gateway and
 `/ws/chat` terminates at WS Hub on port 8081.
 
@@ -114,9 +114,9 @@ Every pod template the chart renders (all Deployments, the migration Job and the
 partition-maintenance and backup CronJobs) sets `enableServiceLinks: false`, and
 so do the NATS and Redis subchart pods. Kubernetes would otherwise inject
 `<SERVICE>_PORT=tcp://...` and `<SERVICE>_SERVICE_HOST` variables for every Service
-of the namespace, which collide with application settings of the same name (a
-`flagd` Service shadowed `FLAGD_PORT` and broke the migration Job). No component
-reads those variables; address dependencies through explicit settings.
+of the namespace, which can collide with application settings of the same name.
+No component reads those variables; address dependencies through explicit
+settings.
 
 Certificate issuer scope is typed. Staging must set `ingress.issuer.kind` to
 `Issuer`, producing only the namespaced `cert-manager.io/issuer` annotation.
@@ -367,13 +367,19 @@ requests are refused. To drain that node, delete the budget
 drain, and wait until the store is ready again. The revocation-store step of the
 next release creates the budget again.
 
-In development, the gateway's `JWKS_ENDPOINT` uses the in-cluster backend HTTP
-service so the local chart remains self-contained. In staging and production,
-the chart derives it from the required HTTPS `global.jwtIssuer` and appends
-`/.well-known/jwks.json`. The API ingress routes that path directly to the
-backend, and the gateway NetworkPolicy permits only TCP/443 for this release
-JWKS fetch. This keeps the signing-key transport encrypted without pretending
-that the backend's plain ClusterIP port is a TLS endpoint.
+In development (`internalHttpMTLS.enabled=false`), the gateway's `JWKS_ENDPOINT`
+uses the in-cluster backend HTTP service so the local chart remains
+self-contained. When `internalHttpMTLS.enabled=true` (mandatory in `production`,
+optional in `staging`), `JWKS_ENDPOINT` uses
+`https://<backend>:<port>/.well-known/jwks.json` over SPIFFE mTLS,
+`/.well-known` routes through the gateway, and external TCP/443 JWKS egress is
+not used. In `staging` with `internalHttpMTLS.enabled=false`, the chart derives
+`JWKS_ENDPOINT` from the required HTTPS `global.jwtIssuer` plus
+`/.well-known/jwks.json`, the API ingress routes that path directly to the
+backend, and the gateway NetworkPolicy permits only TCP/443 to
+`networkPolicy.gatewayJWKS.egressCIDRs` for this release JWKS fetch. This keeps
+the signing-key transport encrypted without pretending that the backend's plain
+ClusterIP port is a TLS endpoint.
 
 The file processor's `FP_JWKS_URL` defaults to the in-cluster backend
 `/.well-known/jwks.json` endpoint. It accepts only bounded `RS256` JWKS
@@ -397,10 +403,11 @@ existing Secret so the token never enters Helm release state.
 Internal backend HTTP uses SPIFFE/SPIRE mTLS behind
 `internalHttpMTLS.enabled`. The flag is off by default. `global.environment=production`
 refuses to render unless it is `true`; staging stays opt-in. When enabled, the
-values file must supply `internalHttpMTLS.trustDomain` and the four canonical
-workload SPIFFE IDs in that trust domain. The gateway, ws-hub and file-processor
-then call the backend over `https://` with their SVIDs, and the backend admits only
-the exact client IDs. The public `/static` and `/.well-known` routes move from the
+values file must supply `internalHttpMTLS.trustDomain` and the five canonical
+workload SPIFFE IDs (backend, gateway, frontend, ws-hub, and file-processor when
+all are enabled) in that trust domain. The gateway, ws-hub, file-processor, and
+the frontend `ssr-proxy` sidecar then call the backend over `https://` with their
+SVIDs, and the backend admits only the exact client IDs. The public `/static` and `/.well-known` routes move from the
 backend Service to the gateway, which relays them over mTLS. Any other public route
 that still targets the backend makes the render fail. The gateway exempts anonymous
 GET/HEAD reads under `/static/` from its per-IP limiter, as the backend does.
@@ -430,6 +437,38 @@ file-processor before retiring the old CA. Never set `InsecureSkipVerify` or
 Render `deploymentContract.enabled=true` separately to obtain the machine-
 readable Secret names and required key sets; deployment validation checks that
 contract against the existing Secrets. Keep it false in the installed release.
+
+## Backend and outbox worker metrics
+
+- `backend.metrics.port` (default `9104`) opens a dedicated scrape-only container
+  port named `metrics` with `prometheus.io/*` annotations on the backend pods.
+  It has no Service port and is admitted by `backend-policy` only from pods
+  matching `networkPolicy.prometheus`; Prometheus is no longer allowed on the
+  public backend port. The backend Deployment runs `--workers "1"` per pod so
+  scraped metrics represent the whole pod (horizontal scaling uses replicas/HPA).
+  To keep capacity unchanged relative to two workers per pod, the chart doubles
+  backend replicas (`4` default, `4..16` for HPA/KEDA/hibernation, staging
+  `4..12`) and halves per-pod CPU and memory requests (`125m`/`384Mi`, limits
+  `1000m`/`768Mi`): total server processes (`4`, scaling up to `16` or staging
+  `12`), total requests (`500m`/`1536Mi`), and maximum per-process database
+  connections (`maxReplicas * 1 * (pool + overflow)`) stay the same, and the
+  `backend` PodDisruptionBudget (`maxUnavailable: 1`) keeps at least 3 of 4 pods
+  available during voluntary disruptions.
+  Set `backend.metrics.port` to `null` (or omit it) to disable the listener;
+  there is no separate boolean switch.
+- `outboxWorker.metrics.port` (default `9105`) opens a dedicated scrape-only
+  container port named `metrics` with `prometheus.io/*` annotations on the outbox
+  worker pods. It has no Service port and is admitted by `outbox-worker-policy`
+  only from pods matching `networkPolicy.prometheus`. Set
+  `outboxWorker.metrics.port` to `null` (or omit it) to disable the listener;
+  there is no separate boolean switch.
+- `networkPolicy.prometheus` must define non-empty `namespaceSelector` and
+  `podSelector` whenever any component using them is enabled, including
+  `backend.metrics.port`, `outboxWorker.metrics.port`, `wsHub.metrics.port`,
+  `fileProcessor`, `notificationsWorker`, `nats` with `config.monitor.enabled`,
+  or `temporal.server` (fail-closed chart validation). When either selector is
+  empty, `gateway` omits its port-9102 Prometheus ingress rule and
+  `prometheus.io/*` scrape annotations.
 
 ## Migration Secret and ServiceAccount annotations
 

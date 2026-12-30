@@ -72,7 +72,7 @@ describe("AppearanceSection edge cases", () => {
     render(
       <I18nextProvider i18n={instance}>
         <Suspense fallback={null}>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </Suspense>
       </I18nextProvider>
     )
@@ -133,7 +133,7 @@ describe("AppearanceSection edge cases", () => {
       render(
         <I18nextProvider i18n={instance}>
           <Suspense fallback={null}>
-            <AppearanceSection setSnackbar={vi.fn()} />
+            <AppearanceSection />
           </Suspense>
         </I18nextProvider>
       )
@@ -170,7 +170,7 @@ describe("AppearanceSection edge cases", () => {
     const { rerender } = render(
       <I18nextProvider i18n={instance}>
         <Suspense fallback={null}>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </Suspense>
       </I18nextProvider>
     )
@@ -185,7 +185,7 @@ describe("AppearanceSection edge cases", () => {
     rerender(
       <I18nextProvider i18n={instance}>
         <Suspense fallback={null}>
-          <AppearanceSection setSnackbar={vi.fn()} />
+          <AppearanceSection />
         </Suspense>
       </I18nextProvider>
     )

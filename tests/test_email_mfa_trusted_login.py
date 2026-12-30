@@ -8,7 +8,7 @@ from http.cookies import SimpleCookie
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 from sqlalchemy import select
 
 from app.api.auth import login as login_api
@@ -111,7 +111,6 @@ async def test_email_mfa_persisted_trust_choice_controls_next_login(
         ),
         verification_response,
         _request({MfaCoordinator.PREAUTH_COOKIE_NAME: preauth_cookie.value}),
-        BackgroundTasks(),
         login_service,
         db_session,
     )

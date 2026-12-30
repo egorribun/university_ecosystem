@@ -104,12 +104,11 @@ func readinessHandlerFor(t *testing.T, rdb *redis.Client) (http.Handler, *bytes.
 	revocationGate.up.Store(true)
 	revocation := revocationGate.client(t, redis.Options{})
 
-	oldNATS, oldJWKS, oldDraining, oldTTL := healthNATSConnectedFunc, healthJWKSReadyFunc, healthRevocationCatchingUpFunc, readinessRedisCacheTTL
+	oldNATS, oldDraining, oldTTL := healthNATSConnectedFunc, healthRevocationCatchingUpFunc, readinessRedisCacheTTL
 	t.Cleanup(func() {
-		healthNATSConnectedFunc, healthJWKSReadyFunc, healthRevocationCatchingUpFunc, readinessRedisCacheTTL = oldNATS, oldJWKS, oldDraining, oldTTL
+		healthNATSConnectedFunc, healthRevocationCatchingUpFunc, readinessRedisCacheTTL = oldNATS, oldDraining, oldTTL
 	})
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 	healthRevocationCatchingUpFunc = func(*hub.Hub) bool { return false }
 	readinessRedisCacheTTL = -time.Nanosecond
 	logger, logs := recordingLogger()

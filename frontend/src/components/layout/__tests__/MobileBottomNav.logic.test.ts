@@ -59,8 +59,17 @@ describe("MobileBottomNav pure navigation contracts", () => {
       unsubscribeSecond()
       expect(visualViewport.removeEventListener).toHaveBeenCalledTimes(2)
       expect(store.getSnapshot()).toBe(false)
-      expect(() => staleResize?.(new Event("resize"))).not.toThrow()
-      expect(store.getSnapshot()).toBe(false)
+      const input = document.createElement("input")
+      document.body.append(input)
+      input.focus()
+      visualViewport.height = window.innerHeight - 300
+      try {
+        expect(() => staleResize?.(new Event("resize"))).not.toThrow()
+        expect(store.getSnapshot()).toBe(false)
+      } finally {
+        visualViewport.height = window.innerHeight
+        input.remove()
+      }
       expect(() => unsubscribeSecond()).not.toThrow()
 
       const unsubscribeRestarted = store.subscribe(vi.fn())
@@ -97,6 +106,7 @@ describe("MobileBottomNav pure navigation contracts", () => {
 
       expect(store.getSnapshot()).toBe(true)
       unsubscribe()
+      expect(store.getSnapshot()).toBe(false)
     } finally {
       input.remove()
       if (originalViewport) {

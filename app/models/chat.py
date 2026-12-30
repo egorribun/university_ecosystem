@@ -34,6 +34,12 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+def dm_key_for(user1_id: uuid.UUID, user2_id: uuid.UUID) -> str:
+    """Return the canonical pair key '<lower_uuid>:<higher_uuid>' for a DM."""
+    low, high = sorted((user1_id, user2_id))
+    return f"{low}:{high}"
+
+
 class ChatParticipant(Base):
     """One member of a chat: the association between Chat and User.
 
@@ -112,10 +118,22 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     demo_seed_key: Mapped[str | None] = mapped_column(
         String(96), nullable=True, default=None
     )
+    # Canonical pair key "<lower_uuid>:<higher_uuid>" for 1-on-1 DMs.
+    # NULL for groups, legacy duplicate DMs, and erased accounts.
+    # Internal to persistence; never exposed in DTOs, responses, logs, or events.
+    dm_key: Mapped[str | None] = mapped_column(String(73), nullable=True)
 
     __table_args__ = (
         CheckConstraint("chat_type IN ('dm', 'group')", name="ck_chats_chat_type"),
+        CheckConstraint("dm_key IS NULL OR chat_type = 'dm'", name="ck_chats_dm_key"),
         UniqueConstraint("demo_seed_key", name="uq_chats_demo_seed_key"),
+        Index(
+            "uq_chats_dm_key",
+            "dm_key",
+            unique=True,
+            postgresql_where=text("dm_key IS NOT NULL"),
+            sqlite_where=text("dm_key IS NOT NULL"),
+        ),
     )
 
     # Changed lazy="selectin" → lazy="noload".
@@ -132,11 +150,8 @@ class Chat(Base, UUID7PrimaryKeyMixin):
         back_populates="chats",
         lazy="noload",
     )
-    # foreign_keys="Message.chat_id" disambiguates the join: Message
-    # now has TWO chats.id FKs (chat_id + the audit-only forwarded_from_chat_id),
-    # so the Chat↔Message link is no longer inferable. chat_id is the membership
-    # FK; forwarded_from_chat_id is audit-only, never traversed by a mapped link
-    # (privacy). NB: keep the literal "relationship" away from a following "(" in
+    # foreign_keys="Message.chat_id" keeps the membership join explicit.
+    # NB: keep the literal "relationship" away from a following "(" in
     # comments — the MOD-30-01 CI gate regex (relationship\s*\ is comment-blind.
     messages: Mapped[list[Message]] = relationship(
         "Message",
@@ -207,33 +222,12 @@ class Message(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     # fresh, self-contained copy in the DESTINATION chat: content + attachments
     # are copied at forward time and forwarded_from_name is a denormalized
     # "Forwarded from X" label. This is the privacy-safe model — the source may
-    # live in a chat the destination viewer cannot access, so NOTHING here is
-    # ever dereferenced to render source content cross-chat (contrast's
-    # replied_to, safe only because message_exists_in_chat pins a reply to the
-    # SAME chat). forwarded_from_name is the ONLY field the FE renders; the two
-    # *_id columns are AUDIT-ONLY (never serialized, never dereferenced).
-    # ondelete="SET NULL" (like reply_to_message_id, NOT CASCADE) so deleting the
-    # source chat/message never deletes the forward. forwarded_from_message_id is
-    # indexed — a self-FK to messages.id whose SET NULL sweep can fire in bulk
-    # when a chat is hard-deleted (chat_id CASCADE), exactly the
-    # reply_to_message_id / rationale. forwarded_from_chat_id is NOT
-    # indexed (matches the un-indexed Chat.created_by SET NULL FK: a chats.id
-    # sweep fires only on the rare chat deletion and chats are few).
+    # live in a chat the destination viewer cannot access, so nothing is ever
+    # dereferenced to render source content cross-chat (contrast replied_to,
+    # safe only because message_exists_in_chat pins a reply to the SAME chat).
+    # forwarded_from_name is the ONLY forwarding column stored or rendered.
     forwarded_from_name: Mapped[str | None] = mapped_column(
         String(128), nullable=True, default=None
-    )
-    forwarded_from_chat_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("chats.id", ondelete="SET NULL"),
-        nullable=True,
-        default=None,
-    )
-    forwarded_from_message_id: Mapped[uuid.UUID | None] = mapped_column(
-        UUID(as_uuid=True),
-        ForeignKey("messages.id", ondelete="SET NULL"),
-        nullable=True,
-        index=True,
-        default=None,
     )
 
     # Relationships
@@ -242,9 +236,7 @@ class Message(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     # message fetches (50-msg pagination), this adds 2 JOINs where the parent
     # context (chat_id, sender_id) is already known as FK columns.
     # Repository already uses selectinload(Message.sender) at all call sites.
-    # foreign_keys="Message.chat_id" (see Chat.messages): the audit-only
-    # forwarded_from_chat_id is a second chats.id FK, so the membership join must
-    # be stated explicitly.
+    # foreign_keys="Message.chat_id" keeps the membership join explicit.
     chat: Mapped[Chat] = relationship(
         "Chat",
         back_populates="messages",
@@ -270,16 +262,12 @@ class Message(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
     # The message this one replies to (self-referential many-to-one).
     # remote_side="Message.id" marks id as the parent/target side (Context7
-    # adjacency-list parent-pointer). added forwarded_from_message_id, a
-    # SECOND Message→messages FK, so the join condition is no longer inferable —
-    # foreign_keys="Message.reply_to_message_id" disambiguates which self-FK this
-    # relationship traverses (without it SQLAlchemy raises AmbiguousForeignKeysError
-    # at mapper configuration). No back_populates: we never render "messages that
-    # replied to this", only the forward quote. lazy="noload" (MOD-30-01
+    # adjacency-list parent-pointer). foreign_keys="Message.reply_to_message_id"
+    # keeps the self-FK explicit. No back_populates: we never render "messages
+    # that replied to this", only the forward quote. lazy="noload" (MOD-30-01
     # explicit-lazy CI gate); ChatRepository.get_messages adds
     # selectinload(Message.replied_to) so the quote preview is a single extra
-    # SELECT … WHERE id IN (…) per page, no N+1. forwarded_from_message_id is
-    # AUDIT-ONLY and has NO relationship — it is never dereferenced (privacy).
+    # SELECT … WHERE id IN (…) per page, no N+1.
     replied_to: Mapped[Message | None] = relationship(
         "Message",
         remote_side="Message.id",

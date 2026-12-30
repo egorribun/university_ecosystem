@@ -104,6 +104,7 @@ class EventCreate(_EventInput):
     ends_at: datetime
     speaker: CleanStr | None = None
     image_url: str | None = None
+    is_active: bool = True
     about: CleanStr | None = None
     about_en: SanitizedInput = None
 

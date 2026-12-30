@@ -132,4 +132,64 @@ describe("API client rate limit queue", () => {
       removeAbortListener.mockRestore()
     }
   })
+
+  it("does not share a 429 rate-limit window across concurrent SSR requests", async () => {
+    vi.stubGlobal("window", undefined)
+
+    const { default: api } = await import("@/api/client")
+    const { isRateLimited } = await import("@/api/interceptors/rateLimit")
+
+    const attempts = new Map<string, number>()
+    const adapter = vi.fn(async (config): Promise<AxiosResponse<{ ok: string }>> => {
+      const url = config.url ?? ""
+      const attempt = (attempts.get(url) ?? 0) + 1
+      attempts.set(url, attempt)
+      if (attempt === 1) {
+        const retryAfter = url === "/news" ? "30" : "0"
+        throw Object.assign(new Error("Too Many Requests"), {
+          config,
+          response: {
+            status: 429,
+            statusText: "Too Many Requests",
+            headers: { "retry-after": retryAfter },
+            data: {},
+            config,
+          },
+        })
+      }
+      return {
+        config,
+        data: { ok: url === "/news" ? "a" : "b" },
+        status: 200,
+        statusText: "OK",
+        headers: {},
+        request: {},
+      }
+    })
+    api.defaults.adapter = adapter
+
+    let aSettled = false
+    let bSettled = false
+    const reqA = api.get("/news").then((res) => {
+      aSettled = true
+      return res
+    })
+    const reqB = api.get("/events").then((res) => {
+      bSettled = true
+      return res
+    })
+
+    await vi.advanceTimersByTimeAsync(50)
+
+    expect(isRateLimited()).toBe(false)
+    expect(bSettled).toBe(true)
+    expect(aSettled).toBe(false)
+    await expect(reqB).resolves.toMatchObject({ status: 200, data: { ok: "b" } })
+
+    await vi.advanceTimersByTimeAsync(30_000)
+
+    expect(aSettled).toBe(true)
+    await expect(reqA).resolves.toMatchObject({ status: 200, data: { ok: "a" } })
+    expect(isRateLimited()).toBe(false)
+  })
 })

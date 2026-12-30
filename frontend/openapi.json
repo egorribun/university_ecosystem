@@ -1015,6 +1015,11 @@
             ],
             "title": "Image Url"
           },
+          "is_active": {
+            "default": true,
+            "title": "Is Active",
+            "type": "boolean"
+          },
           "location": {
             "anyOf": [
               {
@@ -1561,56 +1566,6 @@
           }
         },
         "title": "EventUpdate",
-        "type": "object"
-      },
-      "FeatureFlagOut": {
-        "additionalProperties": false,
-        "properties": {
-          "config_path": {
-            "title": "Config Path",
-            "type": "string"
-          },
-          "default": {
-            "title": "Default",
-            "type": "boolean"
-          },
-          "description": {
-            "title": "Description",
-            "type": "string"
-          },
-          "enabled": {
-            "title": "Enabled",
-            "type": "boolean"
-          },
-          "evaluation_reason": {
-            "title": "Evaluation Reason",
-            "type": "string"
-          },
-          "management": {
-            "const": "gitops",
-            "title": "Management",
-            "type": "string"
-          },
-          "name": {
-            "title": "Name",
-            "type": "string"
-          },
-          "provider": {
-            "title": "Provider",
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "enabled",
-          "default",
-          "description",
-          "provider",
-          "evaluation_reason",
-          "management",
-          "config_path"
-        ],
-        "title": "FeatureFlagOut",
         "type": "object"
       },
       "ForgotPasswordIn": {
@@ -3246,7 +3201,6 @@
             "type": "array"
           }
         },
-        "required": ["endpoint"],
         "title": "PushSubscriptionTopicsUpdate",
         "type": "object"
       },
@@ -6170,42 +6124,6 @@
         "tags": ["admin", "admin-audit"]
       }
     },
-    "/api/v1/admin/feature-flags": {
-      "get": {
-        "deprecated": true,
-        "description": "List registered flags and their effective read-only evaluations.",
-        "operationId": "list_feature_flags_api_v1_admin_feature_flags_get",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/FeatureFlagOut"
-                  },
-                  "title": "Response List Feature Flags Api V1 Admin Feature Flags Get",
-                  "type": "array"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "401": {
-            "description": "Not authenticated, or the session is invalid or expired"
-          },
-          "403": {
-            "description": "The authenticated user lacks the global admin permission"
-          }
-        },
-        "security": [
-          {
-            "OAuth2PasswordBearer": []
-          }
-        ],
-        "summary": "List Feature Flags",
-        "tags": ["admin", "admin-feature-flags"]
-      }
-    },
     "/api/v1/auth/csrf-cookie": {
       "get": {
         "description": "This endpoint sets a new robust CSRF cookie and is intended for SPAs to call before attempting a login.",
@@ -9074,7 +8992,7 @@
             }
           },
           {
-            "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.",
+            "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.",
             "in": "query",
             "name": "lang",
             "required": false,
@@ -9087,7 +9005,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.",
+              "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.",
               "title": "Lang"
             }
           },
@@ -10868,6 +10786,9 @@
             },
             "description": "Successful Response"
           },
+          "204": {
+            "description": "Notification topics saved without a push subscription"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -12196,6 +12117,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 100000,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -12860,10 +12782,6 @@
     {
       "description": "Admin audit API operations.",
       "name": "admin-audit"
-    },
-    {
-      "description": "Admin feature flags API operations.",
-      "name": "admin-feature-flags"
     },
     {
       "description": "Auth API operations.",

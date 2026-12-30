@@ -71,26 +71,26 @@ def test_resolve_schedule_occurrence_uses_wall_time_and_normalizes_dst_fold() ->
     )
     assert naive_resolved == dt.datetime(2026, 1, 5, 14, 10, tzinfo=istanbul)
 
-    new_york = ZoneInfo("America/New_York")
-    gap_ref = SimpleNamespace(start_time=dt.datetime(1970, 1, 4, 2, 30, tzinfo=dt.UTC))
+    cairo = ZoneInfo("Africa/Cairo")
+    gap_ref = SimpleNamespace(start_time=dt.datetime(1970, 1, 9, 0, 30, tzinfo=dt.UTC))
     assert (
         schedule_reminders._resolve_schedule_occurrence(
-            gap_ref, dt.date(2026, 3, 8), new_york
+            gap_ref, dt.date(2026, 4, 24), cairo
         )
         is None
     )
 
-    # Sunday 2026-11-01 01:30 repeats in New York; keep the first (EDT) instant.
+    # Thursday 2026-10-29 23:30 repeats in Cairo; keep the first (+03:00) instant.
     second_fold_ref = SimpleNamespace(
-        start_time=dt.datetime(1970, 1, 4, 1, 30, tzinfo=new_york, fold=1)
+        start_time=dt.datetime(1970, 1, 8, 23, 30, tzinfo=cairo, fold=1)
     )
     folded = schedule_reminders._resolve_schedule_occurrence(
-        second_fold_ref, dt.date(2026, 11, 1), new_york
+        second_fold_ref, dt.date(2026, 10, 29), cairo
     )
     assert folded is not None
     assert folded.fold == 0
-    assert folded.utcoffset() == dt.timedelta(hours=-4)
-    assert folded.astimezone(dt.UTC) == dt.datetime(2026, 11, 1, 5, 30, tzinfo=dt.UTC)
+    assert folded.utcoffset() == dt.timedelta(hours=3)
+    assert folded.astimezone(dt.UTC) == dt.datetime(2026, 10, 29, 20, 30, tzinfo=dt.UTC)
 
 
 def test_schedule_occurrence_in_window_handles_missing_fields_and_parity() -> None:
@@ -158,30 +158,30 @@ def test_schedule_occurrence_in_window_handles_missing_fields_and_parity() -> No
         campus_timezone=istanbul,
     ) == dt.datetime(2026, 1, 12, 3, 0, tzinfo=istanbul)
 
-    new_york = ZoneInfo("America/New_York")
+    cairo = ZoneInfo("Africa/Cairo")
     folded_lesson = SimpleNamespace(
-        weekday="sunday",
+        weekday="thursday",
         parity="both",
-        start_time=dt.datetime(1970, 1, 4, 1, 30, tzinfo=new_york, fold=1),
+        start_time=dt.datetime(1970, 1, 8, 23, 30, tzinfo=cairo, fold=1),
     )
     first_window_hit = schedule_reminders._schedule_occurrence_in_window(
         folded_lesson,
-        now_utc=dt.datetime(2026, 11, 1, 5, 25, tzinfo=dt.UTC),
-        window_end_utc=dt.datetime(2026, 11, 1, 5, 35, tzinfo=dt.UTC),
-        campus_timezone=new_york,
+        now_utc=dt.datetime(2026, 10, 29, 20, 25, tzinfo=dt.UTC),
+        window_end_utc=dt.datetime(2026, 10, 29, 20, 35, tzinfo=dt.UTC),
+        campus_timezone=cairo,
     )
     assert first_window_hit is not None
     assert first_window_hit.fold == 0
-    assert first_window_hit.utcoffset() == dt.timedelta(hours=-4)
+    assert first_window_hit.utcoffset() == dt.timedelta(hours=3)
     assert first_window_hit.astimezone(dt.UTC) == dt.datetime(
-        2026, 11, 1, 5, 30, tzinfo=dt.UTC
+        2026, 10, 29, 20, 30, tzinfo=dt.UTC
     )
     assert (
         schedule_reminders._schedule_occurrence_in_window(
             folded_lesson,
-            now_utc=dt.datetime(2026, 11, 1, 6, 25, tzinfo=dt.UTC),
-            window_end_utc=dt.datetime(2026, 11, 1, 6, 35, tzinfo=dt.UTC),
-            campus_timezone=new_york,
+            now_utc=dt.datetime(2026, 10, 29, 21, 25, tzinfo=dt.UTC),
+            window_end_utc=dt.datetime(2026, 10, 29, 21, 35, tzinfo=dt.UTC),
+            campus_timezone=cairo,
         )
         is None
     )
@@ -298,18 +298,18 @@ def test_schedule_occurrence_in_window_respects_inclusive_and_date_bounds() -> N
 
 
 def test_schedule_occurrence_in_window_skips_dst_gap_and_picks_earliest() -> None:
-    new_york = ZoneInfo("America/New_York")
+    cairo = ZoneInfo("Africa/Cairo")
     gap_lesson = SimpleNamespace(
-        weekday="sunday",
+        weekday="friday",
         parity="both",
-        start_time=dt.datetime(1970, 1, 4, 2, 30, tzinfo=dt.UTC),
+        start_time=dt.datetime(1970, 1, 9, 0, 30, tzinfo=dt.UTC),
     )
     assert schedule_reminders._schedule_occurrence_in_window(
         gap_lesson,
-        now_utc=dt.datetime(2026, 3, 8, 6, 0, tzinfo=dt.UTC),
-        window_end_utc=dt.datetime(2026, 3, 15, 7, 0, tzinfo=dt.UTC),
-        campus_timezone=new_york,
-    ) == dt.datetime(2026, 3, 15, 2, 30, tzinfo=new_york)
+        now_utc=dt.datetime(2026, 4, 23, 21, 30, tzinfo=dt.UTC),
+        window_end_utc=dt.datetime(2026, 4, 30, 22, 0, tzinfo=dt.UTC),
+        campus_timezone=cairo,
+    ) == dt.datetime(2026, 5, 1, 0, 30, tzinfo=cairo)
 
     istanbul = ZoneInfo("Europe/Istanbul")
     recurring = SimpleNamespace(

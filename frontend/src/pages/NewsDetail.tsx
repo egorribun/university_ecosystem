@@ -95,8 +95,16 @@ function NewsDetailArticle({ id }: { id: string }) {
   })
 
   /* ── State ── */
+  const isAdmin = user?.role === "admin"
+  const adminOwner = isAdmin ? (user?.id ?? null) : null
   const [editOpen, setEditOpen] = useState(false)
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [prevAdminOwner, setPrevAdminOwner] = useState(adminOwner)
+  if (prevAdminOwner !== adminOwner) {
+    setPrevAdminOwner(adminOwner)
+    setEditOpen(false)
+    setConfirmDeleteOpen(false)
+  }
   const [deleting, setDeleting] = useState(false)
   const [snackbar, setSnackbar] = useState<NewsSnackbarNotice | null>(null)
   const showSnackbar = (message: string, severity: NewsSnackbarSeverity) =>
@@ -353,7 +361,7 @@ function NewsDetailArticle({ id }: { id: string }) {
               isLiked={isLiked}
               likesCount={likesCount}
               bookmarked={bookmarked}
-              isAdmin={user?.role === "admin"}
+              isAdmin={isAdmin}
               deleting={deleting}
               sharing={sharing}
               onShare={() => {
@@ -486,28 +494,33 @@ function NewsDetailArticle({ id }: { id: string }) {
       </Dialog>
 
       {/* ═══ EDIT DIALOG ═══ */}
-      <NewsDetailEditDialog
-        open={editOpen}
-        onClose={() => setEditOpen(false)}
-        newsId={id}
-        language={language}
-        initialData={editInitialData}
-        onSuccess={(msg) => showSnackbar(msg, "success")}
-        onError={(msg) => showSnackbar(msg, "error")}
-      />
+      {isAdmin && (
+        <NewsDetailEditDialog
+          key={adminOwner}
+          open={editOpen}
+          onClose={() => setEditOpen(false)}
+          newsId={id}
+          language={language}
+          initialData={editInitialData}
+          onSuccess={(msg) => showSnackbar(msg, "success")}
+          onError={(msg) => showSnackbar(msg, "error")}
+        />
+      )}
 
       {/* ═══ CONFIRM DELETE ═══ */}
-      <ConfirmDialog
-        open={confirmDeleteOpen}
-        title={t("news:dialogs.delete.title")}
-        message={t("news:dialogs.delete.description")}
-        confirmText={t("common:buttons.delete")}
-        cancelText={t("common:buttons.cancel")}
-        variant="danger"
-        onConfirm={() => void handleDelete()}
-        onCancel={() => setConfirmDeleteOpen(false)}
-        isLoading={deleting}
-      />
+      {isAdmin && (
+        <ConfirmDialog
+          open={confirmDeleteOpen}
+          title={t("news:dialogs.delete.title")}
+          message={t("news:dialogs.delete.description")}
+          confirmText={t("common:buttons.delete")}
+          cancelText={t("common:buttons.cancel")}
+          variant="danger"
+          onConfirm={() => void handleDelete()}
+          onCancel={() => setConfirmDeleteOpen(false)}
+          isLoading={deleting}
+        />
+      )}
 
       {/* ═══ SNACKBAR ═══ */}
       {/* Mounted before any message, so its live region is in place when one shows. */}
@@ -518,7 +531,6 @@ function NewsDetailArticle({ id }: { id: string }) {
         autoHideDuration={2400}
         onClose={() => setSnackbar(null)}
         anchorOrigin={{ vertical: "bottom", horizontal: "center" }}
-        className="z-navbar"
       >
         {snackbar && (
           <Alert severity={snackbar.severity} onClose={() => setSnackbar(null)}>

@@ -1,5 +1,5 @@
 import time
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
@@ -8,7 +8,6 @@ from app.deps.cache import (
     NullCache,
     RedisCache,
     TieredCache,
-    cached,
     etag_matches,
     format_etag,
 )
@@ -117,28 +116,6 @@ async def test_tiered_cache():
     # Should backfill L1 from L2
     assert (await tiered.get("k1")).payload == "v1"
     assert (await l1.get("k1")).payload == "v1"
-
-
-# 6. Decorator Tests
-@pytest.mark.asyncio
-async def test_cached_decorator():
-    mock_cache = MagicMock(spec=MemoryCache)
-    mock_cache.enabled = True
-    mock_cache.get = AsyncMock(return_value=None)
-    mock_cache.set = AsyncMock()
-
-    with patch("app.deps.cache.get_cache", return_value=mock_cache):
-
-        @cached(ttl=60)
-        async def my_func(x):
-            return x * 2
-
-        assert await my_func(5) == 10
-        mock_cache.get.assert_called_once()
-        mock_cache.set.assert_called_once()
-
-        # Note: We can't easily assert the background task results
-        # without more complex mocks, but the flow is covered.
 
 
 # 7. Utilities

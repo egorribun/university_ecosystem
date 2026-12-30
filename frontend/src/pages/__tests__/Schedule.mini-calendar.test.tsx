@@ -105,6 +105,7 @@ const { authState, scheduleState, mediaState } = vi.hoisted(() => {
       lessonTypeLabels: new Map([["lecture", "Lecture"]]),
       defaultLessonType: "lecture",
       toBackendLessonType: (value) => value ?? "lecture",
+      toLessonTypeId: (value) => value ?? "",
       hasToday: true,
       todayIdx: 0,
       conflictedIds: new Set<string>(),

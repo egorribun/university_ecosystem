@@ -3,11 +3,10 @@ package hub
 // Coverage tests (testing session 9) for the NATS message handlers, the
 // Run loop + broadcastMessage fan-out and Stop idempotency.
 //
-// The NATS handler closures (handleChat / handleNotifications /
-// handleCacheInvalidation) are invoked DIRECTLY with synthetic *nats.Msg
-// values — no NATS connection is needed. msg.Reply is left empty so the
-// JetStream NakWithDelay branch is never reached (it would require a live
-// connection).
+// The NATS handler closures (handleChatDeliveryFor / handleCacheInvalidation)
+// are invoked DIRECTLY with synthetic *nats.Msg values — no NATS connection is
+// needed. msg.Reply is left empty so the JetStream NakWithDelay branch is never
+// reached (it would require a live connection).
 
 import (
 	"context"
@@ -26,6 +25,7 @@ import (
 	"time"
 
 	"github.com/nats-io/nats.go"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/services/pkg/logging"
@@ -95,12 +95,12 @@ func recvBroadcast(t *testing.T, h *Hub) *Message {
 }
 
 // ---------------------------------------------------------------------------
-// handleChat
+// handleChatDeliveryFor
 // ---------------------------------------------------------------------------
 
 func TestHandleChat_ValidMessageLandsOnBroadcast(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	payload := []byte(`{"type":"new_message","room":"room-1","payload":{"text":"hi"}}`)
 	handler(&nats.Msg{Subject: "chat.room-1", Data: payload})
@@ -112,7 +112,7 @@ func TestHandleChat_ValidMessageLandsOnBroadcast(t *testing.T) {
 
 func TestHandleChat_MalformedJSONDropped(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	handler(&nats.Msg{Subject: "chat.room-1", Data: []byte("{not-json")})
 
@@ -127,7 +127,7 @@ func TestHandleChat_CancelledContextReturnsEarly(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	handler := h.handleChat(ctx)
+	handler := h.handleChatDeliveryFor(ctx, h.enableJetStream, nil)
 
 	handler(&nats.Msg{Subject: "chat.room-1", Data: []byte(`{"type":"x"}`)})
 
@@ -140,7 +140,7 @@ func TestHandleChat_CancelledContextReturnsEarly(t *testing.T) {
 
 func TestHandleChat_FullChannelDropsWithoutNak(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
-	handler := h.handleChat(context.Background())
+	handler := h.handleChatDeliveryFor(context.Background(), h.enableJetStream, nil)
 
 	// Fill the capacity-1 channel, then deliver a second message.
 	handler(&nats.Msg{Subject: "chat.a", Data: []byte(`{"type":"first","room":"a"}`)})
@@ -151,35 +151,6 @@ func TestHandleChat_FullChannelDropsWithoutNak(t *testing.T) {
 	select {
 	case msg := <-h.Broadcast:
 		t.Fatalf("second message should have been dropped, got %+v", msg)
-	default:
-	}
-}
-
-// ---------------------------------------------------------------------------
-// handleNotifications
-// ---------------------------------------------------------------------------
-
-func TestHandleNotifications_OverridesType(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleNotifications(context.Background())
-
-	payload := []byte(`{"type":"whatever","to":"user-1","payload":{"title":"t"}}`)
-	handler(&nats.Msg{Subject: "notifications.user-1", Data: payload})
-
-	msg := recvBroadcast(t, h)
-	assert.Equal(t, "notification", msg.Type)
-	assert.Equal(t, "user-1", msg.To)
-}
-
-func TestHandleNotifications_MalformedDropped(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	handler := h.handleNotifications(context.Background())
-
-	handler(&nats.Msg{Subject: "notifications.u", Data: []byte("not json")})
-
-	select {
-	case <-h.Broadcast:
-		t.Fatal("expected malformed notification to be dropped")
 	default:
 	}
 }
@@ -526,7 +497,7 @@ func TestBroadcastRecipientSnapshotDoesNotDeliverAfterRoomEviction(t *testing.T)
 	require.Len(t, recipients, 1, "the snapshot should contain the member before revocation")
 
 	require.NoError(t, h.evictRoomMembershipAt(context.Background(), user, room, roomRevocationPublication{publishedAt: time.Now()}))
-	h.deliverBroadcastRecipient(context.Background(), msg, []byte(`{"type":"new_message"}`), recipients[0])
+	h.deliverBroadcastRecipient(msg, []byte(`{"type":"new_message"}`), recipients[0])
 
 	select {
 	case frame := <-client.Send:
@@ -861,11 +832,12 @@ func startHubRunLoop(t *testing.T, h *Hub) (context.CancelFunc, chan struct{}) {
 func registerLoopClient(t *testing.T, h *Hub, id string, sendCap int) *Client {
 	t.Helper()
 	client := &Client{
-		ID:    id,
-		Rooms: make(map[string]bool),
-		Send:  make(chan []byte, sendCap),
-		Hub:   h,
-		ctx:   context.Background(),
+		ID:     id,
+		UserID: id,
+		Rooms:  make(map[string]bool),
+		Send:   make(chan []byte, sendCap),
+		Hub:    h,
+		ctx:    context.Background(),
 	}
 	select {
 	case h.Register <- client:
@@ -894,7 +866,7 @@ func recvSend(t *testing.T, c *Client) Message {
 	}
 }
 
-func TestRunLoop_RoomDirectAndGlobalDelivery(t *testing.T) {
+func TestRunLoop_RoomDeliveryOnly(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
 	cancel, done := startHubRunLoop(t, h)
 	defer func() { cancel(); <-done }()
@@ -915,15 +887,14 @@ func TestRunLoop_RoomDirectAndGlobalDelivery(t *testing.T) {
 	got := recvSend(t, alice)
 	assert.Equal(t, "room-msg", got.Type)
 
-	// Direct: only bob receives.
-	h.Broadcast <- &Message{Type: "direct-msg", To: "bob", Payload: []byte(`{}`)}
-	got = recvSend(t, bob)
-	assert.Equal(t, "direct-msg", got.Type)
-
-	// Global: both receive.
-	h.Broadcast <- &Message{Type: "global-msg", Payload: []byte(`{}`)}
-	assert.Equal(t, "global-msg", recvSend(t, alice).Type)
-	assert.Equal(t, "global-msg", recvSend(t, bob).Type)
+	// Missing room: dropped without delivering to any client.
+	dropsBefore := testutil.ToFloat64(BroadcastDropsTotal)
+	h.Broadcast <- &Message{Type: "no-room-msg", Payload: []byte(`{}`)}
+	require.Eventually(t, func() bool {
+		return testutil.ToFloat64(BroadcastDropsTotal) >= dropsBefore+1
+	}, 2*time.Second, 10*time.Millisecond)
+	assert.Empty(t, bob.Send)
+	assert.Empty(t, alice.Send)
 }
 
 func TestRunLoop_OversizedBroadcastDropped(t *testing.T) {
@@ -932,42 +903,64 @@ func TestRunLoop_OversizedBroadcastDropped(t *testing.T) {
 	defer func() { cancel(); <-done }()
 
 	alice := registerLoopClient(t, h, "alice", 8)
+	h.mu.Lock()
+	h.Rooms["room-1"] = map[*Client]bool{alice: true}
+	h.mu.Unlock()
+	alice.mu.Lock()
+	alice.Rooms["room-1"] = true
+	alice.mu.Unlock()
 
 	// Oversized (>60 KB once marshalled) then a small follow-up: only the
 	// follow-up must arrive, proving the oversized one was dropped.
 	big := strings.Repeat("x", 61*1024)
 	payload, err := json.Marshal(map[string]string{"blob": big})
 	require.NoError(t, err)
-	h.Broadcast <- &Message{Type: "oversized", Payload: payload}
-	h.Broadcast <- &Message{Type: "small", Payload: []byte(`{}`)}
+	h.Broadcast <- &Message{Type: "oversized", Room: "room-1", Payload: payload}
+	h.Broadcast <- &Message{Type: "small", Room: "room-1", Payload: []byte(`{}`)}
 
 	got := recvSend(t, alice)
 	assert.Equal(t, "small", got.Type)
 }
 
-func TestRunLoop_GlobalBroadcastEvictsFullClient(t *testing.T) {
+func TestRunLoop_SequencedRoomBroadcastEvictsFullClient(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
+	enableSecureReplayForTest(h)
 	cancel, done := startHubRunLoop(t, h)
 	defer func() { cancel(); <-done }()
 
 	healthy := registerLoopClient(t, h, "healthy", 8)
-	// Unbuffered Send channel with no reader → safeSend fails → evictOnFull.
+	// Unbuffered Send channel with no reader -> backpressure triggers eviction on sequenced room broadcast.
 	stuck := registerLoopClient(t, h, "stuck", 0)
-	_ = stuck
 
-	h.Broadcast <- &Message{Type: "global", Payload: []byte(`{}`)}
-	assert.Equal(t, "global", recvSend(t, healthy).Type)
+	h.mu.Lock()
+	h.Rooms["room-1"] = map[*Client]bool{healthy: true, stuck: true}
+	h.mu.Unlock()
+	healthy.mu.Lock()
+	healthy.Rooms["room-1"] = true
+	healthy.mu.Unlock()
+	stuck.mu.Lock()
+	stuck.Rooms["room-1"] = true
+	stuck.mu.Unlock()
+
+	h.Broadcast <- &Message{
+		Type:                  "new_message",
+		Room:                  "room-1",
+		Payload:               []byte(`{}`),
+		MessageReplayMetadata: &MessageReplayMetadata{Seq: 1, Stream: h.streamChat},
+	}
+	assert.Equal(t, "new_message", recvSend(t, healthy).Type)
 
 	require.Eventually(t, func() bool {
 		h.mu.RLock()
 		defer h.mu.RUnlock()
 		_, ok := h.Clients["stuck"]
-		return !ok
+		_, healthyOK := h.Clients["healthy"]
+		return !ok && healthyOK
 	}, 2*time.Second, 10*time.Millisecond, "stuck client should be evicted")
 }
 
 // ---------------------------------------------------------------------------
-// Stop / HasJWKSCache
+// Stop
 // ---------------------------------------------------------------------------
 
 func TestStop_IsIdempotent(t *testing.T) {
@@ -976,9 +969,4 @@ func TestStop_IsIdempotent(t *testing.T) {
 	assert.True(t, h.stopped.Load(), "first stop closes hub admission")
 	require.NotPanics(t, h.Stop, "second call must be safe under stopOnce")
 	assert.True(t, h.stopped.Load(), "idempotent stop leaves hub stopped")
-}
-
-func TestHasJWKSCache_FalseWithoutSetup(t *testing.T) {
-	h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 10)
-	assert.False(t, h.HasJWKSCache())
 }

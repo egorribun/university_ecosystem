@@ -1,77 +1,11 @@
 package hub
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 )
-
-func TestHub_RecordingNotificationSpanReportsRecipientCount(t *testing.T) {
-	h := setupTestHub()
-	first := &Client{ID: "first", UserID: "target-user", Send: make(chan []byte, 1), Hub: h}
-	second := &Client{ID: "second", UserID: "target-user", Send: make(chan []byte, 1), Hub: h}
-	other := &Client{ID: "other", UserID: "other-user", Send: make(chan []byte, 1), Hub: h}
-	fixtures := map[string]*Client{
-		first.ID:     first,
-		second.ID:    second,
-		other.ID:     other,
-		"nil-client": nil,
-	}
-	h.mu.Lock()
-	for id, client := range fixtures {
-		h.Clients[id] = client
-	}
-	h.mu.Unlock()
-	t.Cleanup(func() {
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		for id, fixture := range fixtures {
-			if h.Clients[id] == fixture {
-				delete(h.Clients, id)
-			}
-		}
-	})
-
-	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(
-		sdktrace.WithSampler(sdktrace.AlwaysSample()),
-		sdktrace.WithSyncer(exporter),
-	)
-	ctx := context.Background()
-	t.Cleanup(func() { require.NoError(t, provider.Shutdown(ctx)) })
-
-	tracer := provider.Tracer("hub-test")
-	if tracer == nil {
-		t.Fatal("tracer provider returned a nil tracer")
-		return
-	}
-	_, span := tracer.Start(ctx, "notification")
-	recipients := h.collectRecipients(&Message{Type: "notification", To: "target-user"}, span)
-	require.Len(t, recipients, 2)
-	gotClients := make([]*Client, 0, len(recipients))
-	for _, recipient := range recipients {
-		gotClients = append(gotClients, recipient.client)
-	}
-	require.ElementsMatch(t, []*Client{first, second}, gotClients)
-	span.End()
-
-	spans := exporter.GetSpans()
-	require.Len(t, spans, 1)
-	var recipientCount int64
-	foundRecipientCount := false
-	for _, recordedAttribute := range spans[0].Attributes {
-		if string(recordedAttribute.Key) == "recipient.count" {
-			recipientCount = recordedAttribute.Value.AsInt64()
-			foundRecipientCount = true
-		}
-	}
-	require.True(t, foundRecipientCount, "recording notification span must include recipient.count")
-	require.Equal(t, int64(2), recipientCount)
-}
 
 func TestWriteQueuedRoomMessageResumesAfterAdmissionOpens(t *testing.T) {
 	const userID = "11111111-1111-4111-8111-111111111111"

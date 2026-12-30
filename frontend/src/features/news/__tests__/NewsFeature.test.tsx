@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
-import { cleanup, fireEvent, render, screen } from "@testing-library/react"
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react"
 import { I18nextProvider } from "react-i18next"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { NewsItem } from "@/api/news"
@@ -16,7 +16,7 @@ type NewsURLParams = {
 
 const { state, mockResetEtagCache } = vi.hoisted(() => ({
   state: {
-    user: { role: "admin" } as { role: string } | null,
+    user: { role: "admin" } as { id?: string; role: string } | null,
     language: "en",
     isOnline: true,
     bookmarks: new Set<string>(),
@@ -347,6 +347,18 @@ describe("NewsFeature", () => {
     expect(screen.queryByRole("heading", { name: "Chemistry Lecture" })).not.toBeInTheDocument()
   })
 
+  it.each(["Digest ", "  Digest  "])(
+    "matches articles when the search query %j has surrounding whitespace",
+    (query) => {
+      state.urlParams = { q: query, cat: "all", sort: "newest" }
+
+      renderNewsFeature()
+
+      expect(screen.getByRole("heading", { name: "Weekly Digest" })).toBeInTheDocument()
+      expect(screen.queryByRole("heading", { name: "Chemistry Lecture" })).not.toBeInTheDocument()
+    }
+  )
+
   it("filters to bookmarked articles when the saved category is active without a search query", () => {
     state.bookmarks = new Set(["article-library"])
     state.urlParams = { q: "", cat: "saved", sort: "newest" }
@@ -392,5 +404,55 @@ describe("NewsFeature", () => {
     expect(
       screen.getAllByRole("heading", { level: 3 }).map((heading) => heading.textContent)
     ).toEqual(["Chemistry Lecture", "Weekly Digest"])
+  })
+
+  it("closes the create dialog and discards its draft when switching from admin to student", () => {
+    state.user = { id: "admin-1", role: "admin" }
+    const { rerender, client, i18n } = renderNewsFeature()
+
+    fireEvent.click(screen.getByRole("button", { name: enNews.actions.add }))
+    const dialog = screen.getByRole("dialog", { name: enNews.dialogs.create.title })
+    const titleInput = within(dialog).getByLabelText(/^Title\s*\*?$/u)
+    fireEvent.change(titleInput, { target: { value: "Admin draft title" } })
+    expect(titleInput).toHaveValue("Admin draft title")
+
+    state.user = { id: "student-1", role: "student" }
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <NewsFeature />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Admin draft title")).not.toBeInTheDocument()
+  })
+
+  it("closes the create dialog and discards its draft when switching from one admin to another", () => {
+    state.user = { id: "admin-1", role: "admin" }
+    const { rerender, client, i18n } = renderNewsFeature()
+
+    fireEvent.click(screen.getByRole("button", { name: enNews.actions.add }))
+    const dialog = screen.getByRole("dialog", { name: enNews.dialogs.create.title })
+    const titleInput = within(dialog).getByLabelText(/^Title\s*\*?$/u)
+    fireEvent.change(titleInput, { target: { value: "Admin draft title" } })
+    expect(titleInput).toHaveValue("Admin draft title")
+
+    state.user = { id: "admin-2", role: "admin" }
+    rerender(
+      <I18nextProvider i18n={i18n}>
+        <QueryClientProvider client={client}>
+          <NewsFeature />
+        </QueryClientProvider>
+      </I18nextProvider>
+    )
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Admin draft title")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enNews.actions.add }))
+    const reopenedDialog = screen.getByRole("dialog", { name: enNews.dialogs.create.title })
+    expect(within(reopenedDialog).getByLabelText(/^Title\s*\*?$/u)).toHaveValue("")
   })
 })

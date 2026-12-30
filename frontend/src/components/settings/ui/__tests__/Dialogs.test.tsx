@@ -93,6 +93,9 @@ describe("Settings Dialogs", () => {
 
     fireEvent.keyDown(document, { key: "Escape" })
     expect(onCloseWhileOpen).toHaveBeenCalledOnce()
+    // By default, Escape releases the trap so a second Escape does not fire onClose again.
+    fireEvent.keyDown(document, { key: "Escape" })
+    expect(onCloseWhileOpen).toHaveBeenCalledOnce()
     unmount()
 
     const onCloseAfterToggle = vi.fn()

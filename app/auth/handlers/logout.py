@@ -60,8 +60,9 @@ async def logout(
 
     raw_token = request.cookies.get("access_token_v2")
     if not raw_token:
-        auth_header = request.headers.get("Authorization")
-        if auth_header and auth_header.startswith("Bearer "):
+        auth_header = request.headers.get("Authorization", "")
+        # RFC 9110: the scheme name is case-insensitive.
+        if auth_header.lower().startswith("bearer "):
             raw_token = auth_header[7:].strip()
 
     payload = decode_token(raw_token) if raw_token else None

@@ -8,7 +8,7 @@ import uuid
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Uuid, and_, func, literal_column, or_, select
+from sqlalchemy import and_, func, literal_column, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import selectinload
 from sqlalchemy.orm.attributes import flag_dirty
@@ -169,7 +169,6 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
         # Row-level security alone leaves the planner no index for this search.
         # Naming the tenant of the request lets it read ix_news_tenant_id. The
         # column belongs to the migrations, so no model maps it.
-        own = literal_column("news.tenant_id", Uuid())
         return await best_hits(
             self.db,
             key=News.id,
@@ -182,7 +181,11 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
                 typed,
                 any_word=True,
             ),
-            where=(own == uuid.UUID(tenant),) if tenant else (),
+            where=(
+                (literal_column("news.tenant_id") == uuid.UUID(tenant),)
+                if tenant
+                else ()
+            ),
             english=english,
             limit=limit,
         )
@@ -378,23 +381,29 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             models.NewsComment.news_id == news_id
         )
 
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+
         # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
-        comments_res = await self.db.execute(comments_stmt)
+        if limit > 0:
+            comments_res = await self.db.execute(comments_stmt)
+            comments = [
+                {
+                    "id": row[0],
+                    "content": row[1],
+                    "user_id": row[2],
+                    "user_name": row[3],
+                    "created_at": row[4],
+                }
+                for row in comments_res.all()
+            ]
+        else:
+            comments = []
         total_res = await self.db.execute(total_comments_stmt)
 
         likes_count = likes_res.scalar() or 0
         total_comments = total_res.scalar() or 0
-        comments = [
-            {
-                "id": row[0],
-                "content": row[1],
-                "user_id": row[2],
-                "user_name": row[3],
-                "created_at": row[4],
-            }
-            for row in comments_res.all()
-        ]
 
         is_liked = False
         if current_user_id:

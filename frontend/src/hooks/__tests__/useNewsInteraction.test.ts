@@ -16,7 +16,7 @@
  * MSW v3 intercepts the raw axios instance (`@/api/client`) on relative `/news/...`
  * paths (NOT `/api/...` → setupTests' contract validator skips them). useAuth is
  * mocked via a hoisted holder so `user` is controllable without a provider.
- * Offline = `navigator.onLine = false`; failed mutations do not enter the unowned queue.
+ * Offline = `navigator.onLine = false`; failed mutations reject and roll back.
  */
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import {
@@ -25,13 +25,11 @@ import {
   notifyManager,
   type InfiniteData,
 } from "@tanstack/react-query"
-import { IDBFactory } from "fake-indexeddb"
 import { http, HttpResponse } from "msw"
 import { createElement, type PropsWithChildren } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { server } from "@/tests/mocks/server"
-import { NOTIFICATION_INTERACTIONS_DB_VERSION } from "@/constants/notificationInteractionsDb"
 import type { User } from "@/types/User"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
@@ -50,9 +48,6 @@ const NEWS_ID = "00000000-0000-0000-0000-000000000001"
 const SIGNED_IN_USER_ID = "11111111-1111-4111-8111-111111111111"
 const EXISTING_COMMENT_AUTHOR_ID = "22222222-2222-4222-8222-222222222222"
 const PUBLIC_COMMENT_AUTHOR_ID = "33333333-3333-4333-8333-333333333333"
-const STORE = "pending-reports"
-const DB_NAME = "notification-interactions"
-const DB_VERSION = NOTIFICATION_INTERACTIONS_DB_VERSION
 
 const commentFixtureId = (sequence: number) =>
   `00000000-0000-4000-8000-${sequence.toString(16).padStart(12, "0")}`
@@ -255,55 +250,6 @@ function setupServer(opts: {
   return state
 }
 
-type QueueEntry = { url: string; payload: unknown; method: string; timestamp: number }
-
-/** Creates the stores exactly as the service worker's upgrade does (src/sw/offline.ts). */
-function createWorkerStores(db: IDBDatabase) {
-  db.createObjectStore("pending-navigations", { keyPath: "id", autoIncrement: true })
-  db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true }).createIndex(
-    "dedupeKey",
-    "dedupeKey",
-    { unique: false }
-  )
-}
-
-function openDatabaseAt(version: number, onUpgrade?: (db: IDBDatabase) => void) {
-  return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, version)
-    req.onupgradeneeded = () => onUpgrade?.(req.result)
-    req.onsuccess = () => resolve(req.result)
-    req.onerror = () => reject(req.error)
-  })
-}
-
-/** Opens the database at the service worker's version, as the worker does on its first run. */
-function openServiceWorkerSchema(): Promise<IDBDatabase> {
-  return openDatabaseAt(DB_VERSION, createWorkerStores)
-}
-
-function readQueue(): Promise<QueueEntry[]> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION)
-    req.onupgradeneeded = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains(STORE))
-        db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true })
-    }
-    req.onsuccess = () => {
-      const db = req.result
-      if (!db.objectStoreNames.contains(STORE)) {
-        resolve([])
-        return
-      }
-      const tx = db.transaction(STORE, "readonly")
-      const all = tx.objectStore(STORE).getAll()
-      all.onsuccess = () => resolve(all.result as QueueEntry[])
-      all.onerror = () => reject(all.error)
-    }
-    req.onerror = () => reject(req.error)
-  })
-}
-
 beforeAll(() => {
   // React Query schedules observer notifications after the mutation's async
   // work. Keep those real hook state transitions inside React's act scope so
@@ -318,11 +264,6 @@ afterAll(() => {
 })
 
 beforeEach(() => {
-  // Fresh fake-indexeddb factory per test. The queue helper closes its own
-  // connection, but readQueue() intentionally leaves a read-only handle open
-  // for assertions; replacing the factory drops all test-only handles + DBs
-  // atomically and prevents a later deleteDatabase/open pair from blocking.
-  globalThis.indexedDB = new IDBFactory() as unknown as typeof globalThis.indexedDB
   setOnline(true)
   setAuthFixture({ id: SIGNED_IN_USER_ID, full_name: "Test User" } as User)
 })
@@ -644,7 +585,6 @@ describe("useNewsInteraction — toggleLike", () => {
       status: "rejected",
       reason: { response: { status: 401 } },
     })
-    expect(await readQueue()).toEqual([])
   })
 
   it.each([
@@ -661,7 +601,6 @@ describe("useNewsInteraction — toggleLike", () => {
       setOnline(true)
       act(() => void result.current.toggleLikeAsync().catch(() => undefined))
       await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
-      expect(await readQueue()).toEqual([])
       expect(cachedInteractions(qc)).toEqual(baseInteractions)
       expect(postSpy).toHaveBeenCalledWith(`/news/${NEWS_ID}/like`)
     } finally {
@@ -669,16 +608,9 @@ describe("useNewsInteraction — toggleLike", () => {
     }
   })
 
-  it("does not alter legacy records or register sync when an offline like fails", async () => {
-    const db = await openServiceWorkerSchema()
-    const legacy = { id: 1, url: "/already-queued", payload: {}, method: "POST", timestamp: 1 }
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite")
-      tx.objectStore(STORE).add(legacy)
-      tx.oncomplete = () => resolve()
-      tx.onabort = () => reject(tx.error)
-    })
-    db.close()
+  it("does not open IndexedDB or register background sync when an offline like fails", async () => {
+    const open = vi.fn()
+    vi.stubGlobal("indexedDB", { open })
     const register = vi.fn().mockResolvedValue(undefined)
     const previousServiceWorker = Object.getOwnPropertyDescriptor(navigator, "serviceWorker")
     const previousSyncManager = Object.getOwnPropertyDescriptor(window, "SyncManager")
@@ -696,14 +628,11 @@ describe("useNewsInteraction — toggleLike", () => {
       const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
       await waitFor(() => expect(result.current.commentsStatus).toBe("ready"))
       setOnline(false)
-      const open = vi.spyOn(indexedDB, "open")
       act(() => void result.current.toggleLikeAsync().catch(() => undefined))
       await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
       expect(open).not.toHaveBeenCalled()
       expect(register).not.toHaveBeenCalled()
       expect(cachedInteractions(qc)).toEqual(baseInteractions)
-      open.mockRestore()
-      expect(await readQueue()).toEqual([legacy])
     } finally {
       if (previousServiceWorker)
         Object.defineProperty(navigator, "serviceWorker", previousServiceWorker)
@@ -939,7 +868,7 @@ describe("useNewsInteraction — addComment", () => {
     }
   })
 
-  it("rejects an offline comment and leaves the queue empty", async () => {
+  it("rejects an offline comment and restores comments", async () => {
     const { qc, wrapper } = makeWrapper()
     setupServer({ initial: withComment(), comment: "offline" })
     const { result } = renderHook(() => useNewsInteraction(NEWS_ID), { wrapper })
@@ -948,7 +877,6 @@ describe("useNewsInteraction — addComment", () => {
     const { settlement } = await startMutation(() => result.current.addComment("offline comment"))
     expect(await settlement).toMatchObject({ status: "rejected" })
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
-    expect(await readQueue()).toEqual([])
     expect(cachedInteractions(qc)?.comments).toEqual(withComment().comments)
   })
 })
@@ -1045,7 +973,6 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
       () => void result.current.updateCommentAsync(commentFixtureId(1), "x").catch(() => undefined)
     )
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
-    expect(await readQueue()).toEqual([])
     expect(cachedInteractions(qc)?.comments).toEqual(oneComment().comments)
   })
 
@@ -1100,7 +1027,6 @@ describe("useNewsInteraction — updateComment + deleteComment", () => {
     setOnline(false)
     act(() => void result.current.deleteCommentAsync(commentFixtureId(2)).catch(() => undefined))
     await waitFor(() => expect(qc.getMutationCache().getAll()[0]?.state.status).toBe("error"))
-    expect(await readQueue()).toEqual([])
     expect(cachedInteractions(qc)?.comments).toEqual(twoComments().comments)
   })
 })

@@ -159,7 +159,7 @@ describe("useScheduleData — groups retry and refresh recovery", () => {
     setQueryCacheIdentity(teacher.id)
 
     const groupsKey = scheduleGroupsQueryOptions().queryKey
-    const scheduleKey = pageScheduleQueryOptions("group-a").queryKey
+    const scheduleKey = pageScheduleQueryOptions("group-a", false, "en").queryKey
     const ownLessonsKey = ["schedule", "own-lessons", "teacher-1", "en"] as const
 
     const client = makeClient()

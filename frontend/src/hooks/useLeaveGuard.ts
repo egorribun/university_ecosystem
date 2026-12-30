@@ -42,10 +42,7 @@ export function useLeaveGuard({ active, onBlock }: UseLeaveGuardOptions): LeaveG
   }, [onBlock])
 
   useEffect(() => {
-    if (!active || !router) {
-      pendingRef.current = null
-      return
-    }
+    if (!active || !router) return
 
     const blockerFn: BlockerFn = (args) => {
       if (useAuthStore.getState().user === null) return false

@@ -19,13 +19,7 @@ class CspSettingsMixin:
 
     security_csp: str = ""
     security_connect_src_extra: str | list[str] = (
-        "https://api.open-meteo.com,"
-        "https://fcm.googleapis.com,"
-        "https://fcmregistrations.googleapis.com,"
-        "https://tiles.openfreemap.org,"
-        "https://*.push.services.mozilla.com,"
-        "https://updates.push.services.mozilla.com,"
-        "https://*.push.apple.com"
+        "https://api.open-meteo.com,https://tiles.openfreemap.org"
     )
     security_csp_report_only: bool | None = None
     security_csp_report_uri: str = ""

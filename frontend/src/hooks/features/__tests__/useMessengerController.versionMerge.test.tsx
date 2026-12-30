@@ -2,7 +2,7 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react"
 import { QueryClient } from "@tanstack/react-query"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { Message as ApiMessage, MessagesListResponse } from "@/api/chat"
+import type { Chat, Message as ApiMessage, MessagesListResponse } from "@/api/chat"
 import type { User } from "@/types/User"
 import { acceptBrowserSessionGeneration } from "@/stores/sessionEpoch"
 import {
@@ -624,5 +624,71 @@ describe("useMessengerController reply preview refresh during hydration", () => 
         queryClient.setQueryData(messageKey, makePage([{ ...live, reply_to: liveReply }]))
       }
     )
+  })
+})
+
+const withMergedGroupChat = async (
+  inList: Chat,
+  detail: Chat,
+  check: (state: ReturnType<typeof useMessengerController>) => void
+) => {
+  mocks.chatApi.getChats.mockResolvedValue({
+    items: [inList],
+    has_more: false,
+    next_cursor: null,
+  })
+  mocks.chatApi.getChat.mockResolvedValue(detail)
+  const queryClient = createQueryClient()
+  activeClients.add(queryClient)
+  const { HookWrapper } = createControllerHarness(queryClient, { withEnglishI18n: true })
+  const { result, unmount } = renderHook(() => useMessengerController(), { wrapper: HookWrapper })
+  try {
+    await waitFor(
+      () => {
+        expect(result.current.activeChat?.unread_count).toBe(inList.unread_count)
+        expect(result.current.activeChat?.read_receipts).toEqual(detail.read_receipts)
+      },
+      { timeout: 1000 }
+    )
+    check(result.current)
+  } finally {
+    try {
+      unmount()
+    } finally {
+      try {
+        await queryClient.cancelQueries()
+      } finally {
+        queryClient.clear()
+        activeClients.delete(queryClient)
+      }
+    }
+  }
+}
+
+describe("useMessengerController group chat metadata merge", () => {
+  const detailReceipts = [{ user_id: "peer-chat-1", last_read_at: "2026-06-01T09:59:00Z" }]
+
+  it("prefers detail metadata when detail updated_at is newer within the same millisecond", async () => {
+    const inList = makeControllerChat("chat-1", {
+      chat_type: "group",
+      name: "List Group",
+      unread_count: 3,
+      updated_at: "2026-06-01T10:00:00.123111Z",
+      read_receipts: [],
+    })
+    const detail = makeControllerChat("chat-1", {
+      chat_type: "group",
+      name: "Detail Group",
+      unread_count: 9,
+      updated_at: "2026-06-01T10:00:00.123456Z",
+      read_receipts: detailReceipts,
+    })
+
+    await withMergedGroupChat(inList, detail, (state) => {
+      expect(state.activeChat?.name).toBe("Detail Group")
+      expect(state.activeChat?.updated_at).toBe("2026-06-01T10:00:00.123456Z")
+      expect(state.activeChat?.unread_count).toBe(3)
+      expect(state.activeChat?.read_receipts).toEqual(detailReceipts)
+    })
   })
 })

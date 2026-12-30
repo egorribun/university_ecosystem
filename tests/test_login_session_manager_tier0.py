@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from uuid import uuid4
 
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 import app.models as models
 from app.schemas.dtos.user import UserAuthDTO
@@ -49,7 +49,6 @@ async def test_finalize_login_updates_plain_user_after_mfa_completion() -> None:
     csrf_rotation = MagicMock()
     request = MagicMock()
     response = MagicMock()
-    bg_tasks = MagicMock()
 
     with (
         patch(
@@ -68,7 +67,6 @@ async def test_finalize_login_updates_plain_user_after_mfa_completion() -> None:
             user=user,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             db_session=MagicMock(),
             mfa_completed=True,
             method="totp",
@@ -121,7 +119,6 @@ async def test_finalize_login_uses_model_copy_and_supports_password_login() -> N
             user=user,
             request=MagicMock(),
             response=MagicMock(),
-            bg_tasks=MagicMock(),
             db_session=MagicMock(),
             mfa_completed=True,
             method="email_otp",
@@ -150,7 +147,6 @@ async def test_finalize_login_uses_model_copy_and_supports_password_login() -> N
             user=user,
             request=MagicMock(),
             response=MagicMock(),
-            bg_tasks=MagicMock(),
             db_session=MagicMock(),
             mfa_completed=False,
             method="password",
@@ -359,7 +355,7 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
     from app.auth.fingerprint import SessionFingerprint, extract_fingerprint
 
     request, response = _browser_request(), Response()
-    background, db = MagicMock(), MagicMock()
+    db = MagicMock()
     manager, user, session = signing_in.manager, signing_in.user, signing_in.session
     seen = extract_fingerprint(request)
 
@@ -367,7 +363,6 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
         user,
         request,
         response,
-        background,
         db,
         mfa_completed=mfa_completed,
         method="totp",
@@ -400,7 +395,6 @@ async def test_a_login_opens_a_session_bound_to_the_request_and_reports_it(
         "SameSite=strict",
         "Secure",
     }
-    background.add_task.assert_not_called()
     manager.redis_session.create_session.assert_awaited_once_with(
         jti=str(session.jti),
         user_id=user.id,
@@ -492,7 +486,7 @@ async def test_a_password_login_is_recorded_without_a_second_factor(
     # A stored session without an id and without a signing key.
     session = SimpleNamespace(jti=uuid4(), mfa_verified_at=None)
     manager, session_service = _login_manager(session)
-    request, response, background = _bare_request(), Response(), BackgroundTasks()
+    request, response = _bare_request(), Response()
 
     with (
         patch(
@@ -501,9 +495,7 @@ async def test_a_password_login_is_recorded_without_a_second_factor(
         # No address can be resolved for this request.
         patch("app.core.ratelimit.resolve_client_ip", return_value=""),
     ):
-        result = await manager.finalize_login(
-            user, request, response, background, db_session
-        )
+        result = await manager.finalize_login(user, request, response, db_session)
 
     metadata = session_service.create_access_token.await_args.kwargs["metadata"]
     assert (metadata["mfa_method"], metadata["mfa_epoch"]) == (None, 0)
@@ -537,7 +529,6 @@ async def test_a_second_factor_login_stamps_the_account_and_the_session(
         user,
         _bare_request(),
         Response(),
-        BackgroundTasks(),
         db_session,
         mfa_completed=True,
     )

@@ -108,9 +108,14 @@ describe("EventCardContent closure", () => {
         month: "short",
         hour: "2-digit",
         minute: "2-digit",
-        hour12: false,
+        hourCycle: "h23",
         timeZone: "Europe/Istanbul",
       }),
+      "en-US"
+    )
+    expect(formatDateMock).not.toHaveBeenCalledWith(
+      baseProps.startsAt,
+      expect.objectContaining({ hour12: expect.any(Boolean) }),
       "en-US"
     )
     expect(translationMock).toHaveBeenCalledWith("events:card.statuses.open")

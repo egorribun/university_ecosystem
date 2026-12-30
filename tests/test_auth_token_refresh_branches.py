@@ -3,9 +3,7 @@
 Covers:
 - decode_token: unknown kid, missing kid, valid HS256 payload, expired token,
   wrong audience, missing required claims.
-- RedisSessionBackend: register_session with already-expired TTL (no-op),
-  revoke_session Lua path
-  vs pipeline fallback path.
+- RedisSessionBackend: revoke_session Lua path vs pipeline fallback path.
 - get_session_backend: redis vs null backend selection, fail-closed
   production guard.
 - _mint_pure_jwt / _hash_token helpers.
@@ -15,7 +13,6 @@ Covers:
 
 from __future__ import annotations
 
-import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -270,29 +267,6 @@ def test_verify_password_sync_argon2_unexpected_error_returns_false(monkeypatch)
 # ---------------------------------------------------------------------------
 
 
-async def test_redis_session_register_expired_ttl_is_noop():
-    """Branch: register_session where the session already expired (TTL ≤ 0).
-
-    WHY: creating a Redis key with a non-positive TTL is meaningless and would
-    cause a Redis error. The guard ``if ttl <= 0: return`` must fire before SET.
-    """
-    import fakeredis.aioredis
-
-    from app.auth.redis_session import RedisSessionBackend
-
-    fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
-    backend = RedisSessionBackend(fake)
-    jti = str(uuid4())
-    past_time = datetime.now(UTC) - timedelta(seconds=10)
-
-    # Should return without writing anything
-    await backend.register_session("user-1", jti, past_time)
-
-    # Key must not exist
-    result = await fake.get(f"session:{jti}")
-    assert result is None, "Expired session MUST NOT be written to Redis"
-
-
 async def test_redis_session_revoke_removes_key():
     """Branch: revoke_session (happy path) removes the session key via Lua script.
 
@@ -306,14 +280,14 @@ async def test_redis_session_revoke_removes_key():
     fake = fakeredis.aioredis.FakeRedis(decode_responses=True)
     backend = RedisSessionBackend(fake)
     jti = str(uuid4())
+    session_key = f"session:v2:{jti}"
 
-    # Register then immediately revoke
-    future = datetime.now(UTC) + timedelta(minutes=30)
-    await backend.register_session("user-1", jti, future)
-    assert await fake.get(f"session:{jti}") is not None
+    await fake.hset(session_key, mapping={"user_id": "user-1", "is_active": "1"})
+    await fake.expire(session_key, 300)
+    assert await fake.exists(session_key) == 1
 
     await backend.revoke_session(jti)
-    assert await fake.get(f"session:{jti}") is None, (
+    assert await fake.exists(session_key) == 0, (
         "After revocation the session key MUST be removed"
     )
 
@@ -351,9 +325,11 @@ async def test_redis_session_revoke_ordered_fallback(monkeypatch):
     monkeypatch.setattr(fake, "eval", fail_eval)
     backend = RedisSessionBackend(fake)
     jti = str(uuid4())
-    session_key = f"session:{jti}"
+    session_key = f"session:v2:{jti}"
     tombstone_key = f"revoked:jti:{jti}"
-    await fake.set(session_key, json.dumps({"user_id": "u1"}), ex=300)
+    await fake.hset(session_key, mapping={"user_id": "user-1", "is_active": "1"})
+    await fake.expire(session_key, 300)
+    assert await fake.exists(session_key) == 1
     monkeypatch.setattr(fake, "set", _record_set)
     monkeypatch.setattr(fake, "delete", _record_delete)
 
@@ -362,7 +338,7 @@ async def test_redis_session_revoke_ordered_fallback(monkeypatch):
     fail_eval.assert_awaited_once()
     assert operations == [("set", tombstone_key), ("delete", session_key)]
     assert await fake.get(tombstone_key) == "1"
-    assert await fake.get(session_key) is None
+    assert await fake.exists(session_key) == 0
 
 
 # ---------------------------------------------------------------------------

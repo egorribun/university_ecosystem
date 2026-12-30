@@ -80,8 +80,8 @@ var (
 	redisReconnectPolicy = middleware.DefaultReconnectPolicy
 	// bodyReadPolicy sets the per-request body deadline; tests shorten it.
 	bodyReadPolicy          = middleware.DefaultBodyReadPolicy
-	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
-		return jwtMiddleware.Optional(ctx)
+	optionalAuthHandlerFunc = func(jwtMiddleware *middleware.JWTMiddleware) gin.HandlerFunc {
+		return jwtMiddleware.Optional()
 	}
 	newOTLPTraceExporterFunc = func(ctx context.Context, opts ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
 		return otlptracegrpc.New(ctx, opts...)
@@ -186,10 +186,6 @@ func callSetTrustedProxies(router *gin.Engine, proxies []string) error {
 	return fn(router, proxies)
 }
 
-func configureTrustedProxies(router *gin.Engine, cfg *config.Config) error {
-	return callSetTrustedProxies(router, cfg.TrustedProxies)
-}
-
 func callRegisterPrometheusCollector(collector prometheus.Collector) error {
 	hooksMu.RLock()
 	fn := registerPrometheusCollectorFunc
@@ -204,11 +200,11 @@ func callNewRevocationRedisClient(ctx context.Context, urlStr string) (*redis.Cl
 	return fn(ctx, urlStr)
 }
 
-func callOptionalAuthHandler(jwtMiddleware *middleware.JWTMiddleware, ctx context.Context) gin.HandlerFunc {
+func callOptionalAuthHandler(jwtMiddleware *middleware.JWTMiddleware) gin.HandlerFunc {
 	hooksMu.RLock()
 	fn := optionalAuthHandlerFunc
 	hooksMu.RUnlock()
-	return fn(jwtMiddleware, ctx)
+	return fn(jwtMiddleware)
 }
 
 func callNewOTLPTraceExporter(ctx context.Context, opts ...otlptracegrpc.Option) (sdktrace.SpanExporter, error) {
@@ -689,7 +685,7 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	// Trust forwarded client IPs only from operator-configured proxy addresses.
 	// An empty list disables X-Forwarded-For/X-Real-IP trust; broad private
 	// ranges would let sibling containers forge client identities directly.
-	if err := configureTrustedProxies(router, cfg); err != nil {
+	if err := callSetTrustedProxies(router, cfg.TrustedProxies); err != nil {
 		logger.ErrorContext(ctx, "Failed to set trusted proxies", "err", err)
 		return nil, fmt.Errorf("configure trusted proxies: %w", err)
 	}
@@ -713,19 +709,27 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders: []string{
 			"Origin",
+			"Accept",
+			"Accept-Language",
+			"Cache-Control",
+			"Content-Language",
 			"Content-Type",
 			"Authorization",
+			"Idempotency-Key",
 			"If-Match",
+			"If-None-Match",
 			"X-Request-ID",
 			"X-CSRF-Token",
 			"X-Requested-With",
-			"X-Tenant-ID",
 			"X-Profile-Cache-Envelope",
-			pb.ProcessingCapabilityHeader,
 		},
 		ExposeHeaders: []string{
+			"ETag",
 			"X-Request-ID",
+			"X-Trace-ID",
+			"X-RateLimit-Limit",
 			"X-RateLimit-Remaining",
+			"X-RateLimit-Reset",
 			"Retry-After",
 			"RateLimit-Limit",
 			"RateLimit-Remaining",
@@ -826,13 +830,16 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	public := router.Group("/")
 	public.GET("/health", handlers.HealthHandler)
 	public.GET("/health/live", handlers.HealthHandler)
-	// A gateway that started while Redis was down keeps serving, but only
+	// A gateway that started while Redis or JWKS was unavailable keeps serving,
 	// throttled (rate limiting) or fail-closed (authentication). Readiness
-	// reports that until the background reconnect succeeds.
+	// reports each check until background refresh or reconnect succeeds.
 	readinessChecks := []handlers.ReadinessCheck{
 		{Name: "rate_limit_redis", Ready: func() bool { return !rateLimiter.Degraded() }},
 		{Name: "revocation_redis", Ready: func() bool {
 			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.RevocationStoreAvailable()
+		}},
+		{Name: "jwks", Ready: func() bool {
+			return lifecycle.jwtMiddleware != nil && lifecycle.jwtMiddleware.JWKSReady()
 		}},
 	}
 	public.Use(handlers.ReadinessGate("/health/ready", readinessChecks...))
@@ -900,8 +907,8 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	}
 	reportCutOffAnswers(wsProxy, logger, "WS Hub Proxy answer cut off")
 	wsProxyFn := handlers.ProxyHandler(wsProxy, internalSecret)
-	validateAuthFn := jwtMiddleware.Validate(ctx)
-	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware, ctx)
+	validateAuthFn := jwtMiddleware.Validate()
+	optionalAuthFn := callOptionalAuthHandler(jwtMiddleware)
 	authenticatedRateLimitFn := rateLimiter.AuthenticatedMiddleware(ctx)
 	wsPathProxyFn := func(c *gin.Context) {
 		// Gin does not permit a static /ws/ticket route beside /ws/*path. Keep
@@ -1106,25 +1113,35 @@ func isBlockedNoRoutePath(rawPath string) bool {
 		strings.HasPrefix(cleaned, "/metrics/")
 }
 
-func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger) *http.Server {
+func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger, serverErr chan<- error) *http.Server {
 	metricsSrv := newMetricsServer(callMetricsListenAddr())
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		if err := callListenAndServeMetricsServer(metricsSrv); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.ErrorContext(context.Background(), "Metrics server error", "err", err)
+			serverErr <- err
 		}
 	}()
 	return metricsSrv
 }
 
 func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, srv, metricsSrv *http.Server) {
-	if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
-		logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", err)
-	}
-	if err := callShutdownMetricsServer(metricsSrv, shutdownCtx); err != nil {
-		logger.ErrorContext(shutdownCtx, "Metrics server forced to shutdown", "err", err)
-	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", errors.Join(err, srv.Close()))
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := callShutdownMetricsServer(metricsSrv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "Metrics server forced to shutdown", "err", errors.Join(err, metricsSrv.Close()))
+		}
+	}()
+	wg.Wait()
 }
 
 // newAPIServer builds the public listener. ReadTimeout stays zero on purpose:
@@ -1155,12 +1172,12 @@ func runServer(cfg *config.Config, router *gin.Engine, logger *slog.Logger, sign
 	srv := newAPIServer(addr, router)
 
 	var serverWG sync.WaitGroup
-	metricsSrv := startMetricsServer(&serverWG, logger)
-
 	// Replace os.Exit(1) with channel-based error propagation so that
 	// all defers in main() execute (OTEL flush, gRPC close, Sentry drain).
 	// os.Exit bypasses defers in ALL goroutines — traces and error reports are lost.
-	serverErr := make(chan error, 1)
+	serverErr := make(chan error, 2)
+	metricsSrv := startMetricsServer(&serverWG, logger, serverErr)
+
 	serverWG.Add(1)
 	go func() {
 		defer serverWG.Done()
@@ -1223,6 +1240,7 @@ func initTracer(ctx context.Context, cfg *config.Config) (*sdktrace.TracerProvid
 			semconv.ServiceNameKey.String("gateway"),
 			attribute.String("environment", cfg.Environment),
 		),
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		return nil, errors.Join(err, exporter.Shutdown(ctx))

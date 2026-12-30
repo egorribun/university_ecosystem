@@ -27,8 +27,6 @@ const translateNotification = (key: "defaultTitle" | "defaultBody") => {
 export type NotificationData = {
   url?: string
   actionUrls?: Record<string, string>
-  reportUrl?: string
-  reportPayload?: unknown
   // Allow arbitrary additional payload data from the server.
   [key: string]: unknown
 }

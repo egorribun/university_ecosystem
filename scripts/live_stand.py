@@ -372,8 +372,6 @@ LIVE_CORE_SERVICE_ROOTS = (
 LIVE_CORE_EXPECTED_SERVICES = (
     "backend",
     "caddy",
-    "flagd",
-    "flagd-healthprobe",
     "frontend",
     "gateway",
     "mailpit",

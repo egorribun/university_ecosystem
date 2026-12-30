@@ -146,16 +146,13 @@ async def test_revocation_key_format(
     )
     jti = str(uuid.uuid4())
     channel = "session:revocations"
-    session_key = f"session:{jti}"
+    session_key = f"session:v2:{jti}"
     revoked_key = f"revoked:jti:{jti}"
     pubsub = None
     try:
         await _assert_owned_redis(redis_client, expected_run_id=cache_id)
-        await session_backend.register_session(
-            user_id=1,
-            jti=jti,
-            expires_at=datetime.now(UTC) + timedelta(hours=1),
-        )
+        await redis_client.hset(session_key, mapping={"user_id": "1"})
+        await redis_client.expire(session_key, 3600)
         pubsub = revocation_redis_client.pubsub()
         await pubsub.subscribe(channel)
         await _expect_pubsub_message(pubsub, channel=channel, message_type="subscribe")
@@ -213,27 +210,32 @@ async def test_revocation_oracle_rejects_unpublished_jti(
 async def test_revocation_key_absent_before_revoke(
     redis_client,
     revocation_redis_client,
-    session_backend,
+    monkeypatch,
 ):
     """Revocation key must NOT exist before revoke_session() is called."""
+    from app.services.auth import redis_session as redis_session_module
+
+    async def get_test_client(_url):
+        return redis_client
+
+    monkeypatch.setattr(redis_session_module, "_get_shared_client", get_test_client)
+    service = redis_session_module.RedisSessionService(
+        redis_url="redis://integration-test"
+    )
     jti = str(uuid.uuid4())
-    future_expiry = datetime.now(UTC) + timedelta(hours=1)
+    session_key = f"session:v2:{jti}"
+    try:
+        await service.create_session(jti, uuid.uuid4(), None, None)
+        assert await redis_client.exists(session_key) == 1
 
-    await session_backend.register_session(
-        user_id=1,
-        jti=jti,
-        expires_at=future_expiry,
-    )
-
-    key = f"revoked:jti:{jti}"
-    exists_before = await revocation_redis_client.exists(key)
-    assert exists_before == 0, (
-        f"Revocation key '{key}' must not exist before logout. "
-        f"If it does, tokens are permanently pre-revoked."
-    )
-
-    # Cleanup
-    await redis_client.delete(f"session:{jti}")
+        key = f"revoked:jti:{jti}"
+        exists_before = await revocation_redis_client.exists(key)
+        assert exists_before == 0, (
+            f"Revocation key '{key}' must not exist before logout. "
+            f"If it does, tokens are permanently pre-revoked."
+        )
+    finally:
+        await redis_client.delete(session_key)
 
 
 @pytest.mark.asyncio
@@ -244,19 +246,20 @@ async def test_revocation_tombstone_survives_missing_or_unbounded_source_key(
     session_backend,
     source_state,
 ):
-    """Real Redis Lua path must cover eviction and TTL loss fail-closed."""
+    """Separate-store revocation must cover eviction and TTL loss fail-closed."""
     jti = str(uuid.uuid4())
-    session_key = f"session:{jti}"
+    session_key = f"session:v2:{jti}"
     revoked_key = f"revoked:jti:{jti}"
     expires_at = datetime.now(UTC) + timedelta(minutes=5)
 
-    if source_state == "persistent":
-        await redis_client.set(session_key, "cached-without-expiry")
-
     try:
+        if source_state == "persistent":
+            await redis_client.hset(
+                session_key, mapping={"user_id": "1", "is_active": "1"}
+            )
         await session_backend.revoke_session(jti, expires_at=expires_at)
 
-        assert await redis_client.get(session_key) is None
+        assert await redis_client.exists(session_key) == 0
         assert await redis_client.get(revoked_key) is None
         assert await revocation_redis_client.get(revoked_key) == b"1"
         assert 295 <= await revocation_redis_client.ttl(revoked_key) <= 300
@@ -896,54 +899,52 @@ async def test_redis_connection_pool_exhaustion_resilience(redis_client):
 
 @pytest.mark.asyncio
 async def test_redis_session_reconnect_after_transient_failure(
-    redis_client, session_backend
+    redis_client, revocation_redis_client, session_backend
 ):
     """RedisSessionBackend must remain functional after a transient Redis error.
 
     WHY: Redis connections can be interrupted by network blips, Redis restarts,
-    or connection-pool timeouts.  The session backend must retry transparently
-    and not cache a broken client reference in a module-level singleton.
+    or connection-pool timeouts.  The session backend must remain usable and
+    not leave its client stuck in an error state.
 
-    This test simulates the failure by executing a valid operation, then a
-    non-existent command (to trigger a RedisError), then verifying that a
-    subsequent valid operation still succeeds.
+    This test seeds a session hash, triggers a WRONGTYPE error on it with
+    LPUSH, then verifies that revoking another seeded session hash still
+    removes the hash and records the revocation tombstone.
     """
     import contextlib
 
     jti = str(uuid.uuid4())
+    jti2 = str(uuid.uuid4())
+    key1 = f"session:v2:{jti}"
+    key2 = f"session:v2:{jti2}"
+    revoked_key2 = f"revoked:jti:{jti2}"
     future_expiry = datetime.now(UTC) + timedelta(hours=1)
 
-    # Step 1: normal register — must succeed.
-    await session_backend.register_session(
-        user_id=1,
-        jti=jti,
-        expires_at=future_expiry,
-    )
+    try:
+        # Step 1: seed a v2 session hash.
+        await redis_client.hset(key1, mapping={"user_id": "1"})
+        await redis_client.expire(key1, 3600)
 
-    # Step 2: force a benign Redis error by executing a type-mismatched command.
-    #   We LPUSH on a STRING key — Redis returns WRONGTYPE error.
-    #   We suppress it so the test continues to the reconnect assertion.
-    with contextlib.suppress(Exception):
-        await redis_client.lpush(f"session:{jti}", "corrupt")
+        # Step 2: force a benign Redis error by executing a type-mismatched command.
+        #   We LPUSH on a HASH key — Redis returns WRONGTYPE error.
+        #   We suppress it so the test continues to the reconnect assertion.
+        with contextlib.suppress(Exception):
+            await redis_client.lpush(key1, "corrupt")
 
-    # Step 3: subsequent operation must still succeed — the client must have
-    #   recovered its connection rather than being stuck in an error state.
-    jti2 = str(uuid.uuid4())
-    await session_backend.register_session(
-        user_id=2,
-        jti=jti2,
-        expires_at=future_expiry,
-    )
+        # Step 3: subsequent revocation must still succeed — the client must have
+        #   recovered its connection rather than being stuck in an error state.
+        await redis_client.hset(key2, mapping={"user_id": "2"})
+        await redis_client.expire(key2, 3600)
+        await session_backend.revoke_session(jti2, expires_at=future_expiry)
 
-    key2 = f"session:{jti2}"
-    exists = await redis_client.exists(key2)
-    assert exists == 1, (
-        "RedisSessionBackend failed to register a second session after a "
-        "transient error — the client connection may be stuck in an error state."
-    )
-
-    # Cleanup
-    await redis_client.delete(f"session:{jti}", f"session:{jti2}")
+        assert await redis_client.exists(key2) == 0, (
+            "RedisSessionBackend failed to remove the second session hash after a "
+            "transient error — the client connection may be stuck in an error state."
+        )
+        assert await revocation_redis_client.get(revoked_key2) == b"1"
+    finally:
+        await redis_client.delete(key1, key2)
+        await revocation_redis_client.delete(revoked_key2)
 
 
 @pytest.mark.asyncio

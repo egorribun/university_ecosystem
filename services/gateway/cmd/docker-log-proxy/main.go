@@ -133,15 +133,11 @@ func run() error {
 		MaxConnsPerHost:       128,
 		DisableCompression:    true,
 	}
-	return serve(ctx, listener, newProxy(transport, requestTimeout, maxResponseBytes))
+	return serveWithShutdownTimeout(ctx, listener, newProxy(transport, requestTimeout, maxResponseBytes), shutdownTimeout)
 }
 
 func dialDockerSocket(ctx context.Context, _, _ string) (net.Conn, error) {
 	return (&net.Dialer{}).DialContext(ctx, "unix", dockerSocketPath)
-}
-
-func serve(ctx context.Context, listener net.Listener, handler http.Handler) error {
-	return serveWithShutdownTimeout(ctx, listener, handler, shutdownTimeout)
 }
 
 func serveWithShutdownTimeout(ctx context.Context, listener net.Listener, handler http.Handler, timeout time.Duration) error {

@@ -12,7 +12,9 @@ load_secret() {
     if [ -n "$source" ]; then
         [ -z "$value" ] || { echo 'Conflicting database credential sources' >&2; exit 1; }
         [ -f "$source" ] && [ -r "$source" ] || { echo 'Unreadable database credential source' >&2; exit 1; }
-        value=$(cat "$source")
+        # Without CR and LF, as the backup sidecar reads the same files: a file
+        # saved with Windows line endings must not give the role another password.
+        value=$(tr -d '\r\n' < "$source")
     fi
     [ -n "$value" ] || { echo 'Missing database credential' >&2; exit 1; }
     export "$name=$value"

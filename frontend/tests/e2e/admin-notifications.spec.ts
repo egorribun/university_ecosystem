@@ -55,9 +55,11 @@ test.describe("Admin notifications", () => {
     await eventsTopic.check()
     await page.getByRole("button", { name: /^(Сохранить|Save topics)$/i }).click()
 
-    await expect(page.getByRole("status")).toContainText(
-      /Темы успешно обновлены|Topics updated successfully/i
-    )
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: /Темы успешно обновлены|Topics updated successfully/i })
+    ).toBeVisible()
     await expect(newsTopic).not.toBeChecked()
     await expect(eventsTopic).toBeChecked()
   })

@@ -22,6 +22,7 @@ import (
 	"go.temporal.io/sdk/client"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/status"
 )
 
@@ -66,7 +67,6 @@ func TestRunMainFailsClosedWhenJWKSInitializationFails(t *testing.T) {
 	t.Setenv("FP_ENVIRONMENT", "development")
 	t.Setenv("FP_JWT_SECRET", "run-main-jwks-test-secret")
 	t.Setenv("FP_JWKS_URL", server.URL)
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 
 	err := runMain(context.Background())
@@ -77,10 +77,10 @@ func TestRunMainUsesSharedRedisReplayAuthority(t *testing.T) {
 	server := newCoverageRedisServer(t, "active")
 	configureRunMainStubs(t)
 	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://"+server.addr()+"/0")
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(), nil
+	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, *health.Server, error) {
+		return grpc.NewServer(), nil, nil
 	}
-	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
+	runServersFunc = func(context.Context, *grpc.Server, *health.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return nil
 	}
 
@@ -110,7 +110,6 @@ func TestRunMainRejectsReleaseJWTWithoutRSAKey(t *testing.T) {
 	t.Setenv("FP_GRPC_TLS_KEY_FILE", "/run/secrets/internal-grpc-mtls/tls.key")
 	t.Setenv("FP_GRPC_CLIENT_CA_FILE", "/run/secrets/internal-grpc-mtls/ca.crt")
 	t.Setenv("FP_GRPC_ALLOWED_CLIENT_URIS", "spiffe://university.ecosystem/ns/university-ecosystem/sa/gateway")
-	t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 	t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 	t.Setenv("FP_JWKS_URL", "")
 	t.Setenv("FP_REVOCATION_REDIS_URL", "redis://"+redisServer.addr()+"/0")
@@ -169,7 +168,7 @@ func TestGRPCAuthorizationOptionBranches(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "audience", resolved.Audience)
 
-	_, err = setupGRPCServer(context.Background(), &config.Config{Environment: "staging"}, nil, nil, discardLogger())
+	_, _, err = setupGRPCServer(context.Background(), &config.Config{Environment: "staging"}, nil, nil, discardLogger())
 	require.ErrorContains(t, err, "JWT_ISSUER")
 }
 

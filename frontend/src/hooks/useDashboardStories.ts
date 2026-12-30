@@ -8,6 +8,7 @@ import {
 } from "@tanstack/react-query"
 
 import api, { type ApiRequestConfig } from "@/api/client"
+import { etagCache } from "@/api/interceptors/etagCache"
 import { resolveLang, type ResolvedLang } from "@/ssrTheme"
 import { resolveLoaderLang } from "@/utils/loaderLang"
 import type { StoryItem } from "@/types/Story"
@@ -119,7 +120,10 @@ const createStoriesQueryFn = (
       const response = await api.get<StoryItem[]>("/api/v1/stories", config)
 
       if (response.status === 304) {
-        return projectDashboardStories(queryClient.getQueryData(queryKey)) ?? []
+        const previous = projectDashboardStories(queryClient.getQueryData(queryKey))
+        if (previous) return previous
+        etagCache.delete(etagKey)
+        throw new Error("Received 304 Not Modified without cached dashboard stories")
       }
 
       return projectDashboardStories(response.data) ?? []
@@ -163,5 +167,7 @@ export const useDashboardStories = () => {
   return useQuery(queryOptions)
 }
 
-export const prefetchDashboardStories = (queryClient: QueryClient) =>
-  queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient))
+export const prefetchDashboardStories = (
+  queryClient: QueryClient,
+  language: ResolvedLang = resolveLoaderLang()
+) => queryClient.prefetchQuery(createDashboardStoriesQueryOptions(queryClient, language))

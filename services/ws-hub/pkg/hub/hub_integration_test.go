@@ -199,7 +199,7 @@ func newIntegrationHubWithRedis(t *testing.T, nc *nats.Conn, rdb *redis.Client, 
 // TestIntegration_NATSChatMessageDelivery verifies the full pipeline:
 //
 //	NATS publisher
-//	    → Hub.SubscribeToNATS handler (handleChat)
+//	    → Hub.SubscribeToNATS handler (handleChatDeliveryFor)
 //	    → Hub.Broadcast channel
 //
 // This is the foundational integration check — it proves testcontainers-go
@@ -220,7 +220,7 @@ func TestIntegration_NATSChatMessageDelivery(t *testing.T) {
 	h.SubscribeToNATS(ctx)
 	t.Cleanup(h.Stop)
 
-	// Publish a chat message on chat.{room_id}; handleChat unmarshals and
+	// Publish a chat message on chat.{room_id}; handleChatDeliveryFor unmarshals and
 	// pushes to h.Broadcast.
 	payload := Message{
 		Type:    "chat.message",
@@ -260,7 +260,7 @@ func TestIntegration_NATSChatMessageDelivery(t *testing.T) {
 }
 
 // TestIntegration_NATSMalformedMessageDropped covers the failure path of
-// handleChat: a non-JSON payload on `chat.*` is logged and dropped, NOT
+// handleChatDeliveryFor: a non-JSON payload on `chat.*` is logged and dropped, NOT
 // forwarded to Broadcast. This is a defensive check to make sure malformed
 // inbound NATS traffic cannot poison the in-memory broadcast pipeline.
 //
@@ -301,7 +301,7 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 	// Sanity: subsequent VALID messages still flow. This guards against a
 	// regression where a malformed message could permanently break the
 	// subscription (the production handler uses recover() to absorb panics
-	// — see hub.go:418-423).
+	// — see handleChatDeliveryFor in hub.go).
 	good := Message{Type: "chat.message", Room: "ok", Payload: json.RawMessage(`{}`)}
 	body, _ := json.Marshal(good) //nolint:errcheck // Marshal of constant struct cannot fail
 	if err := nc.Publish("chat.ok", body); err != nil {
@@ -315,25 +315,27 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 			t.Errorf("recovery: want room=ok got %q", got.Room)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("subscription did not recover after malformed message — handleChat panic guard may be broken")
+		t.Fatal("subscription did not recover after malformed message — handleChatDeliveryFor panic guard may be broken")
 	}
 }
 
 // TestIntegration_BroadcastOversizedMessageDropped verifies that broadcast
-// messages exceeding 60 KB are dropped at hub.go:340 before fan-out, preventing
-// CloseMessageTooBig on recipient connections (which use ReadLimit=64 KB).
+// messages exceeding 60 KB are dropped by isOversized in broadcastMessage
+// before fan-out, preventing CloseMessageTooBig on recipient connections
+// (which use ReadLimit=64 KB).
 //
-// BroadcastDropsTotal is a package-level promauto counter shared with three
-// other increment sites (hub.go:205 worker pool full, hub.go:452 chat queue
-// full, hub.go:505 notif queue full). To bind the assertion to the oversized
-// branch we use broadcastBuf=16 (worker pool can't fill on a single publish)
-// and assert exactly delta == 1 on the oversized publish + delta == 0 on the
-// follow-up small message.
+// BroadcastDropsTotal is a package-level promauto counter shared with five
+// other increment sites (dispatchBroadcast worker pool full,
+// missingBroadcastRoom missing room, rejectUndeliverableSequencedChatFor,
+// and enqueueChatDeliveryFor unsequenced rejection or full broadcast channel).
+// To bind the assertion to the oversized branch we use broadcastBuf=16 (worker
+// pool can't fill on a single publish) and assert exactly delta == 1 on the
+// oversized publish + delta == 0 on the follow-up small message.
 func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
 	nc := startNATSContainer(t)
 
 	// broadcastBuf=16 ensures inner broadcastCh has headroom; without it
-	// hub.go:205 (worker pool full) could fire instead of hub.go:340 (oversized).
+	// dispatchBroadcast (worker pool full) could fire instead of isOversized.
 	h := newIntegrationHub(t, nc, 16, 0)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -360,7 +362,7 @@ func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
 	require.NoError(t, nc.Publish("chat.big-room", body))
 	require.NoError(t, nc.Flush())
 
-	// Path: NATS deliver → handleChat → h.Broadcast → Run select → broadcastCh
+	// Path: NATS deliver → handleChatDeliveryFor → h.Broadcast → Run select → broadcastCh
 	// → worker → broadcastMessage → json.Marshal → size check → drop. Four
 	// channel hops in-process; sub-millisecond on hot containers but tolerant
 	// of cold-start jitter on Windows Docker via Eventually.
@@ -556,7 +558,7 @@ func TestIntegration_HandleWebSocketPrecheckMaxClients(t *testing.T) {
 	setTicket(t, tok2, uid2)
 	setTicket(t, tok3, uid3)
 
-	// Configure allowed origins so upgrader.CheckOrigin (handlers.go:40-53)
+	// Configure allowed origins so isUpgradeOriginAllowed (handlers.go)
 	// accepts httptest.Server's 127.0.0.1 origin. Reset on cleanup so other
 	// tests see the default empty list.
 	prevOrigins := allowedOrigins
@@ -651,8 +653,6 @@ func (r *integrationRecordingAuthClient) Invalidate(userID, room string) {
 func (r *integrationRecordingAuthClient) CanJoinRoom(ctx context.Context, userID, roomID string) bool {
 	return true
 }
-
-func (r *integrationRecordingAuthClient) StartEviction(ctx context.Context) {}
 
 func (r *integrationRecordingAuthClient) calls() [][2]string {
 	r.mu.Lock()

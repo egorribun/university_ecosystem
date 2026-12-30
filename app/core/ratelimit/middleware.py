@@ -56,7 +56,7 @@ class RateLimitMiddleware:
         self._uncounted = uncounted
         backend = (storage_backend or "redis").strip().lower()
         self._storage_backend = backend
-        self._redis_url = (redis_url or "").strip() if backend == "redis" else ""
+        self._redis_url = (redis_url or "").strip()
         self._limit = max(int(limit), 0)
         self._window_seconds = max(int(window_seconds), 0)
         self._enabled = enabled and self._limit > 0 and self._window_seconds > 0
@@ -76,9 +76,9 @@ class RateLimitMiddleware:
             await self._app(scope, receive, send)
             return
 
-        request = Request(scope, receive)
+        request = Request(scope)
         method = request.method.upper()
-        path = request.url.path or ""
+        path = request.url.path
 
         if (
             method == "HEAD"
@@ -94,7 +94,8 @@ class RateLimitMiddleware:
             return
 
         path_limit, path_window, path_pattern = self._get_limits_for_path(path)
-        base_identifier = self._build_identifier(request, path)
+        effective_limit = path_limit
+        base_identifier = self._build_identifier(request)
         identifier = (
             f"{base_identifier}:{path_pattern}" if path_pattern else base_identifier
         )
@@ -111,6 +112,7 @@ class RateLimitMiddleware:
                 )
                 _rate_limit_fallback_total.labels(reason="circuit_open").inc()
                 fallback_limit = max(path_limit // 2, 1)
+                effective_limit = fallback_limit
                 fallback_strategy = MemorySlidingWindowStrategy(
                     f"{self._namespace}:fallback"
                 )
@@ -136,6 +138,7 @@ class RateLimitMiddleware:
                     _rate_limit_fallback_total.labels(reason="redis_unavailable").inc()
                     # Stricter local limit to prevent resource exhaustion during Redis outage
                     fallback_limit = max(path_limit // 2, 1)
+                    effective_limit = fallback_limit
                     fallback_strategy = MemorySlidingWindowStrategy(
                         f"{self._namespace}:fallback"
                     )
@@ -179,12 +182,12 @@ class RateLimitMiddleware:
                 "Rate limit exceeded: identifier=%s, path=%s, limit=%d",
                 identifier,
                 path,
-                path_limit,
+                effective_limit,
             )
             retry_after_seconds = max(0, info.retry_after)
             headers = {"Retry-After": str(retry_after_seconds)}
             if self._headers_enabled:
-                headers["X-RateLimit-Limit"] = str(path_limit)
+                headers["X-RateLimit-Limit"] = str(effective_limit)
                 headers["X-RateLimit-Remaining"] = "0"
                 headers["X-RateLimit-Reset"] = str(
                     int(time.time()) + retry_after_seconds
@@ -197,14 +200,14 @@ class RateLimitMiddleware:
                 title_key="titles.rate_limit_exceeded",
                 detail_key="errors.rate_limit.generic",
                 locale=locale,
-                instance=str(request.url),
+                instance=request.url.path,
                 headers=headers,
             )
             return
 
         if self._headers_enabled:
             remaining = str(max(0, info.remaining))
-            limit_str = str(path_limit)
+            limit_str = str(effective_limit)
 
             async def send_with_headers(message: Message) -> None:
                 if message["type"] == "http.response.start":
@@ -235,7 +238,7 @@ class RateLimitMiddleware:
                 )
         return self._limit, self._window_seconds, "default"
 
-    def _build_identifier(self, request: Request, path: str | None = None) -> str:
+    def _build_identifier(self, request: Request) -> str:
         """Key authenticated traffic by verified user, everything else by client IP.
 
         The token is checked with the same signature and expiry verification as the
@@ -244,8 +247,7 @@ class RateLimitMiddleware:
         IP bucket, and so do login, register and password-recovery routes. Bucketing
         only: revocation and account state are not consulted here.
         """
-        request_path = request.url.path if path is None else path
-        if not uses_ip_bucket(request_path):
+        if not uses_ip_bucket(request.url.path):
             user_id = extract_user_id_for_ratelimit(request)
             if user_id:
                 return f"user:{user_id}"

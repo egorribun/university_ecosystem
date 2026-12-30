@@ -1,5 +1,4 @@
 enabled: true
-architecture: standalone
 image:
   registry: docker.io
   repository: redis

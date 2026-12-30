@@ -144,7 +144,7 @@ test("live WebSocket assertions exercise real group fan-out without transport mo
   )
   assert.match(
     joinHandler,
-    /if !authorized \{\s*if retryConnection && c\.roomJoinContextActive\(ctx\) \{[\s\S]*?c\.closeTransportWithControlFrame\(websocket\.CloseTryAgainLater, "room admission temporarily unavailable"\)\s*c\.cancelConnection\(\)\s*return\s*\}\s*c\.rejectUnauthorizedRoomJoin\(ctx, msg\.Room\)\s*return\s*\}\s*c\.finishAuthorizedRoomJoin\(ctx, msg, decision\)/u
+    /if !authorized \{\s*if retryConnection && c\.roomJoinContextActive\(ctx\) \{[\s\S]*?c\.closeTransportWithControlFrame\(websocket\.CloseTryAgainLater, "room admission temporarily unavailable"\)\s*c\.cancelConnection\(\)\s*return\s*\}\s*c\.rejectUnauthorizedRoomJoin\(ctx\)\s*return\s*\}\s*c\.finishAuthorizedRoomJoin\(ctx, msg, decision\)/u
   )
   assert.match(
     websocketClient,

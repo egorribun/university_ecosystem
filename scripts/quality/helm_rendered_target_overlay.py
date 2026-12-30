@@ -652,7 +652,6 @@ def _staging_args() -> list[str]:
         "redis.metrics.passwordFileInitImage.digest": digest,
         "nats.image.digest": digest,
         "nats.container.image.digest": digest,
-        "backend.config.flagdHost": "flagd.staging.internal",
         "backend.config.storageS3EndpointURL": "https://minio.staging.internal:443",
         "backend.config.mfaTotpActiveEncryptionKeyId": "totp-active-staging-contract",
         "gateway.config.otelEndpoint": "otel-collector.staging.internal:4317",

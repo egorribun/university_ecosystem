@@ -1,18 +1,17 @@
 """Chat notification service — fan-out for new-message events.
 
-Two delivery channels are initiated for every new message:
-
-1. WebSocket broadcast via ``ws_manager.broadcast_to_chat`` — ws-hub
-   delivers the serialised message to every connected participant in real
-   time.
-2. Durable notification via ``create_notifications_for_users`` — every
-   non-sender participant gets an in-app entry, with Web Push queued in the
-   transactional outbox for delivery after commit. UUIDs in
-   ``payload_data`` are stringified because UUID is not natively
-   JSON-serialisable. when the message replies to another
-   user, that quoted author is *superseded* off the generic
-   ``chat.message`` onto a specific ``chat.reply`` entry (see
-   ``notify_new_message``); no double-notify.
+Prepares durable notifications via ``create_notifications_for_users`` —
+every non-sender participant gets an in-app entry, with Web Push queued
+in the transactional outbox for delivery after commit. UUIDs in
+``payload_data`` are stringified because UUID is not natively
+JSON-serialisable. When the message replies to another user, that quoted
+author is *superseded* off the generic ``chat.message`` onto a specific
+``chat.reply`` entry (see ``prepare_new_message_notifications``); no
+double-notify. Returns the serialized ``new_message`` live frame so the
+event handler (``handle_message_sent``) commits the transaction and
+broadcasts the live frame via ``ws_manager.broadcast_to_chat``;
+refetches triggered by the live frame therefore always see committed
+notifications.
 
 The body preview is truncated at 100 chars + "..." to keep push payloads
 under platform-imposed size limits.
@@ -33,7 +32,6 @@ if TYPE_CHECKING:
     from app.models.chat import Message
     from app.schemas.dtos import ChatParticipantDTO
 
-from app.api.ws.connection_manager import manager as ws_manager
 from app.api.ws.presence import build_presence_map
 from app.api.ws.serializers import serialize_message
 from app.core.chat_notification_keys import (
@@ -47,6 +45,7 @@ from app.core.localization import SUPPORTED_LOCALES, translate
 from app.models import Notification
 from app.services.notifications import create_notifications_for_users
 from app.services.notifications.dedupe import lock_notification_dedupe
+from app.services.notifications.delivery import only_active_users
 
 
 async def _already_notified(
@@ -61,12 +60,12 @@ async def _already_notified(
 
 
 class ChatNotificationService:
-    """Handles real-time and push notifications for chat events."""
+    """Prepares durable notifications and live frames for chat events."""
 
     def __init__(self, session: AsyncDatabaseSession) -> None:
         self.session = session
 
-    async def notify_new_message(
+    async def prepare_new_message_notifications(
         self,
         message: Message,
         chat_participants: Sequence[User | ChatParticipantDTO],
@@ -74,14 +73,12 @@ class ChatNotificationService:
         replied: Any = None,
         chat_type: str | None = None,
         chat_name: str | None = None,
-        *,
-        propagate_nats_failure: bool = False,
-        event_id: str | None = None,
-    ) -> None:
-        """Notify participants about a new message.
+    ) -> dict[str, Any]:
+        """Persist message notifications and return the live frame to broadcast.
 
-        Durable outbox callers propagate NATS failures before notification writes.
-        Other callers retain best-effort broadcasting by default.
+        The frame is serialized before locks or commits so loaded ORM relations
+        remain available. Durable outbox callers commit the session before
+        broadcasting the returned frame via ``ws_manager.broadcast_to_chat``.
 
         ``replied`` is the replied-to message (a MessageDTO, loaded by
         handle_message_sent) or None; it is passed to serialize_message so the
@@ -92,33 +89,27 @@ class ChatNotificationService:
         ``chat.message`` push and instead receives a specific ``chat.reply``
         notification — no double-notify. In a 1-on-1 DM the quoted author is the
         only other participant, so the generic list empties and they receive
-        exactly one ``chat.reply`` entry. The live WebSocket frame above is
+        exactly one ``chat.reply`` entry. The live WebSocket frame is
         unchanged — only the persistent bell/push entry upgrades. Self-replies
         (``replied.sender_id == sender.id``) are ignored.
 
-        Group notification re-tiering. The fan-out was already
-        N-participant-capable (the recipient list excludes only the sender); G3
-        makes a GROUP push DISTINGUISHABLE from a DM push by carrying the group's
-        identity: a DM titles by sender name with a bare body (the recipient knows
-        the 1-on-1 counterpart), while a GROUP titles by ``chat_name`` and prefixes
-        the body with the sender ("Alice: hi") so the recipient learns BOTH which
-        group AND who posted. ``chat_type``/``chat_name`` are passed by
-        handle_message_sent (which already holds the chat DTO); they default to a
-        DM so existing callers/tests are unaffected.
+        Group notification re-tiering. The fan-out is N-participant-capable
+        (the recipient list excludes only the sender): a GROUP push is
+        distinguishable from a DM push by carrying the group's identity. A DM
+        titles by sender name with a bare body (the recipient knows the 1-on-1
+        counterpart), while a GROUP titles by ``chat_name`` and prefixes the
+        body with the sender ("Alice: hi") so the recipient learns both which
+        group and who posted. ``chat_type``/``chat_name`` are passed by
+        handle_message_sent (which already holds the chat DTO); they default to
+        a DM so existing callers/tests are unaffected.
         """
-        # WebSocket real-time notification
+        # Serialize the live frame while ORM relations are loaded.
         presence = await build_presence_map([message.sender_id], db=self.session)
-        await ws_manager.broadcast_to_chat(
-            message.chat_id,
-            {
-                "type": "new_message",
-                "chat_id": str(message.chat_id),
-                "message": serialize_message(message, presence, replied=replied),
-            },
-            propagate_nats_failure=propagate_nats_failure,
-            db_session=self.session,
-            event_id=event_id,
-        )
+        frame: dict[str, Any] = {
+            "type": "new_message",
+            "chat_id": str(message.chat_id),
+            "message": serialize_message(message, presence, replied=replied),
+        }
 
         # Push Notification
         other_participants = [p.id for p in chat_participants if p.id != sender.id]
@@ -165,7 +156,7 @@ class ChatNotificationService:
             )
 
             if not other_participants and not send_reply:
-                return
+                return frame
 
             stored_name = sender.profile and sender.profile.full_name
             content = message.content or ""
@@ -210,6 +201,7 @@ class ChatNotificationService:
                     url=chat_notification_url(message.chat_id),
                     dedupe_key=generic_key,
                     user_ids=other_participants,
+                    user_filter=only_active_users,
                     topic="chat.message.created",
                     push_via_outbox_only=True,
                     payload_data={
@@ -236,6 +228,7 @@ class ChatNotificationService:
                     url=chat_notification_url(message.chat_id),
                     dedupe_key=reply_key,
                     user_ids=[replied.sender_id],
+                    user_filter=only_active_users,
                     topic="chat.message.created",
                     push_via_outbox_only=True,
                     payload_data={
@@ -245,3 +238,5 @@ class ChatNotificationService:
                         "senderId": str(sender.id),
                     },
                 )
+
+        return frame

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 from fastapi import HTTPException
 from starlette.requests import Request
@@ -63,17 +61,11 @@ def test_real_request_uses_default_when_header_has_no_acceptable_candidate(heade
     assert core.resolve_locale(request=request, default="ru") == "ru"
 
 
-def test_explicit_query_and_user_preferences_still_precede_header():
+def test_explicit_and_query_precede_header():
     request = _request("ru;q=0,en;q=1", query=b"lang=ru")
     assert core.resolve_locale("en", request=request) == "en"
     assert core.resolve_locale(request=request) == "ru"
-    assert (
-        core.resolve_locale(
-            request=_request("ru;q=0,en;q=1"),
-            user=SimpleNamespace(preferred_locale="ru"),
-        )
-        == "ru"
-    )
+    assert core.resolve_locale(request=_request("ru;q=0,en;q=1")) == "en"
 
 
 @pytest.mark.parametrize(

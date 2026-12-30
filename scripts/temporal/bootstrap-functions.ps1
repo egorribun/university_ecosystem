@@ -1,4 +1,4 @@
-# PRIVATE REVIEW CANDIDATE. Not integrated into the launcher.
+# Temporal bootstrap helpers dot-sourced by start-docker.ps1.
 # A lease owns the profile's open handle from preparation through scrubbing.
 
 function Assert-TemporalBootstrapDirectory {

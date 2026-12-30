@@ -8,12 +8,13 @@
 import { create } from "zustand"
 import { devtools, persist } from "zustand/middleware"
 import { useShallow } from "zustand/react/shallow"
+import { isValidWeekOffset } from "@/utils/scheduleUtils"
 
 interface ScheduleUIState {
   /** Current week offset from today (0 = current week) */
   weekOffset: number
 
-  /** Hidden weekday indices (0 = Monday, 6 = Sunday) */
+  /** Hidden weekday indices (0 = Monday, 5 = Saturday) */
   hiddenWeekdays: number[]
 
   /** Whether to show past lessons */
@@ -57,15 +58,25 @@ const DEFAULT_STATE = {
 export const useScheduleUIStore = create<ScheduleUIState>()(
   devtools(
     persist(
-      (set) => ({
+      (set, get) => ({
         ...DEFAULT_STATE,
 
-        setWeekOffset: (offset) => set({ weekOffset: offset }, false, "setWeekOffset"),
+        setWeekOffset: (offset) => {
+          if (!isValidWeekOffset(offset)) return
+          set({ weekOffset: offset }, false, "setWeekOffset")
+        },
 
-        nextWeek: () => set((state) => ({ weekOffset: state.weekOffset + 1 }), false, "nextWeek"),
+        nextWeek: () => {
+          const next = get().weekOffset + 1
+          if (!isValidWeekOffset(next)) return
+          set({ weekOffset: next }, false, "nextWeek")
+        },
 
-        previousWeek: () =>
-          set((state) => ({ weekOffset: state.weekOffset - 1 }), false, "previousWeek"),
+        previousWeek: () => {
+          const next = get().weekOffset - 1
+          if (!isValidWeekOffset(next)) return
+          set({ weekOffset: next }, false, "previousWeek")
+        },
 
         goToCurrentWeek: () => set({ weekOffset: 0 }, false, "goToCurrentWeek"),
 

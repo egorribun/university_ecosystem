@@ -54,7 +54,6 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
     group_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("groups.id", ondelete="CASCADE"),
-        index=True,
     )
     # creator_id tracks ownership for IDOR protection.
     # Nullable so pre-existing rows without an owner can still be managed by admins.
@@ -92,7 +91,7 @@ class Schedule(Base, UUID7PrimaryKeyMixin):
         # Weekday and parity are closed vocabularies, so these two checks also
         # bound the length of their columns.
         CheckConstraint(
-            "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday','sunday')",
+            "weekday IN ('monday','tuesday','wednesday','thursday','friday','saturday')",
             name="ck_schedule_weekday_valid",
         ),
         CheckConstraint(

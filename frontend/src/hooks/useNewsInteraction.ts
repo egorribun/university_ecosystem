@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { isAxiosError } from "axios"
 import api, { fetchAnonymousNewsInteractions, isValidAnonymousNewsCursor } from "@/api/client"
 import {
@@ -74,6 +74,10 @@ function requireCurrentSession(ownsSession: () => boolean) {
 // Articles whose comments this session changed: a copy the service worker stored
 // earlier would undo the change, so their reads go to the server.
 const ownWrites = new Map<string, () => boolean>()
+
+function recordOwnWrite(newsId: string, ownsSession: () => boolean) {
+  if (ownsSession()) ownWrites.set(newsId, ownsSession)
+}
 
 // Numbers the page requests, to tell which were made after a post was confirmed.
 let readCount = 0
@@ -229,7 +233,11 @@ function withoutComment(data: InteractionPages, commentId: string): InteractionP
 function withoutUnsent(data: InteractionPages, commentId: string): InteractionPages {
   const pages = mapPages(data, (page) =>
     page.pendingComments?.includes(commentId)
-      ? { ...page, comments_count: page.comments_count! - 1 }
+      ? {
+          ...page,
+          comments_count: page.comments_count! - 1,
+          pendingComments: page.pendingComments.filter((id) => id !== commentId),
+        }
       : page
   )
   return mapSent(pages, (sent) => sent.filter((entry) => entry.comment.id !== commentId))
@@ -257,6 +265,12 @@ function withRestoredComment(
   }
 }
 
+function interactionQueryKey(newsId: string, anonymous: boolean) {
+  return anonymous
+    ? (["news", newsId, "anonymous-interactions"] as const)
+    : (["news", newsId, "interactions"] as const)
+}
+
 interface NewsInteractionOptions {
   /**
    * Summary already known from the news payload. It is shown at once, but it
@@ -275,10 +289,67 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
   const { user } = useAuth()
   const { anonymous: inferredAnonymous } = useAnonymousReadMode()
   const anonymous = options.anonymousRead ?? inferredAnonymous
-  const queryKey = anonymous
-    ? (["news", newsId, "anonymous-interactions"] as const)
-    : (["news", newsId, "interactions"] as const)
+  const queryKey = interactionQueryKey(newsId, anonymous)
   const seed = options.initialData
+  const loadComments = options.loadComments
+  const hasSeed = seed !== undefined
+  const seedLikes = seed?.likes_count
+  const seedComments = seed?.comments_count
+  const seedIsLiked = seed?.is_liked
+  const prevSeedRef = useRef<{
+    newsId: string
+    anonymous: boolean
+    likes?: number
+    comments?: number
+    isLiked?: boolean
+  } | null>(null)
+
+  useEffect(() => {
+    if (loadComments !== false || !hasSeed) {
+      prevSeedRef.current = null
+      return
+    }
+    const nextIsLiked = anonymous ? false : seedIsLiked
+    const prev = prevSeedRef.current
+    if (prev === null || prev.newsId !== newsId || prev.anonymous !== anonymous) {
+      prevSeedRef.current = {
+        newsId,
+        anonymous,
+        likes: seedLikes,
+        comments: seedComments,
+        isLiked: nextIsLiked,
+      }
+      return
+    }
+    if (
+      prev.likes === seedLikes &&
+      prev.comments === seedComments &&
+      prev.isLiked === nextIsLiked
+    ) {
+      return
+    }
+    prevSeedRef.current = {
+      newsId,
+      anonymous,
+      likes: seedLikes,
+      comments: seedComments,
+      isLiked: nextIsLiked,
+    }
+    queryClient.setQueryData<InteractionPages>(
+      interactionQueryKey(newsId, anonymous),
+      (current) =>
+        current &&
+        mapPages(current, (page) => {
+          if (page.pendingLikes?.length || page.pendingComments?.length) return page
+          return {
+            ...page,
+            ...(seedLikes !== undefined && { likes_count: seedLikes }),
+            ...(seedComments !== undefined && { comments_count: seedComments }),
+            ...(nextIsLiked !== undefined && { is_liked: nextIsLiked }),
+          }
+        })
+    )
+  }, [anonymous, hasSeed, loadComments, newsId, queryClient, seedComments, seedIsLiked, seedLikes])
 
   const interactionsQuery = useInfiniteQuery({
     queryKey,
@@ -307,8 +378,11 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         }
         interactions = (await response.json()) as NewsInteractions
       } else {
+        const headers: Record<string, string> = {}
+        if (options.language) headers["Accept-Language"] = options.language
+        if (ownWrites.get(newsId)?.()) headers["Cache-Control"] = "no-store"
         const response = await api.get<NewsInteractions>(`/news/${newsId}/interactions`, {
-          ...(ownWrites.get(newsId)?.() && { headers: { "Cache-Control": "no-store" } }),
+          ...(Object.keys(headers).length > 0 && { headers }),
           params: { limit: NEWS_COMMENTS_PAGE_SIZE, ...pagination },
           signal,
         })
@@ -428,6 +502,7 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
     if (write.ownsSession()) void queryClient.invalidateQueries({ queryKey: write.queryKey })
   }
 
+  const newestLikeRef = useRef("")
   const likeMutation = useMutation({
     networkMode: "always",
     meta: { persist: false },
@@ -436,14 +511,13 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       // server-bound session and durable idempotency. Let it reject so the UI
       // rolls back and the user is not told an unowned operation was queued.
       requireCurrentSession(ownsSession)
-      await api.post(`/news/${newsId}/like`)
-    },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
+      const res = await api.post<{ is_liked?: boolean } | undefined>(`/news/${newsId}/like`)
+      return res?.data?.is_liked
     },
     onMutate: async ({ ownsSession }) => {
       const write = await beginWrite(ownsSession)
       const likeId = crypto.randomUUID()
+      newestLikeRef.current = likeId
       if (write.previous) {
         editCache(write.queryKey, (data) =>
           mapPages(data, (page) => ({
@@ -454,11 +528,39 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       }
       return { ...write, likeId }
     },
+    onSuccess: (serverLiked, { ownsSession }, context) => {
+      if (!ownsSession()) return
+      recordOwnWrite(String(context.queryKey[1]), ownsSession)
+      editCache(context.queryKey, (current) =>
+        mapPages(current, (page) => {
+          if (!page.pendingLikes?.includes(context.likeId)) return page
+          // An older answer that arrives last knows nothing of the newer tap.
+          const next =
+            context.likeId === newestLikeRef.current &&
+            page.pendingLikes.length === 1 &&
+            typeof serverLiked === "boolean" &&
+            page.is_liked !== serverLiked
+              ? flipLike(page)
+              : page
+          return {
+            ...next,
+            pendingLikes: page.pendingLikes.filter((id) => id !== context.likeId),
+          }
+        })
+      )
+    },
     onError: (_err, _variables, context) => {
       if (context?.previous && context.ownsSession()) {
         const { likeId } = context
         editCache(context.queryKey, (data) =>
-          mapPages(data, (page) => (page.pendingLikes?.includes(likeId) ? flipLike(page) : page))
+          mapPages(data, (page) =>
+            page.pendingLikes?.includes(likeId)
+              ? {
+                  ...flipLike(page),
+                  pendingLikes: page.pendingLikes.filter((id) => id !== likeId),
+                }
+              : page
+          )
         )
       }
     },
@@ -510,20 +612,23 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       if (ownsSession()) {
         const { optimisticId } = context
         const confirmedAt = readCount
-        ownWrites.set(newsId, ownsSession)
+        recordOwnWrite(String(context.queryKey[1]), ownsSession)
         editCache(context.queryKey, (data) => {
           const counted = data.sent?.find((entry) => entry.comment.id === optimisticId)
           const countBefore = counted?.before!.count ?? Number.NaN
           const listed = data.pages.some((page) => page.comments.some((c) => c.id === comment.id))
           // A read made while sending may have replaced the count that included
           // this comment with one from before the server stored it.
-          const pages = mapPages(data, (page) =>
-            !listed &&
-            !page.pendingComments?.includes(optimisticId) &&
-            page.serverCommentsCount! <= countBefore
-              ? { ...page, comments_count: page.comments_count! + 1 }
-              : page
-          )
+          const pages = mapPages(data, (page) => {
+            const hasPending = page.pendingComments?.includes(optimisticId) ?? false
+            const nextPending = hasPending
+              ? page.pendingComments!.filter((id) => id !== optimisticId)
+              : page.pendingComments
+            if (!listed && !hasPending && page.serverCommentsCount! <= countBefore) {
+              return { ...page, comments_count: page.comments_count! + 1 }
+            }
+            return hasPending ? { ...page, pendingComments: nextPending } : page
+          })
           return mapSent(pages, (sent) => [
             ...sent.filter((entry) => entry.comment.id !== optimisticId),
             { comment, confirmedAt, ownsSession },
@@ -552,15 +657,15 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
       const res = await api.patch(`/news/comments/${commentId}`, { content })
       return res.data
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, content, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => mapComment(data, commentId, (c) => ({ ...c, content })))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      recordOwnWrite(String(context.queryKey[1]), ownsSession)
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {
@@ -585,15 +690,15 @@ export function useNewsInteraction(newsId: string, options: NewsInteractionOptio
         if (!isAxiosError(error) || error.response?.status !== 404) throw error
       }
     },
-    onSuccess: (_data, { ownsSession }) => {
-      ownWrites.set(newsId, ownsSession)
-    },
     onMutate: async ({ commentId, ownsSession }) => {
       const write = await beginWrite(ownsSession)
       if (write.previous) {
         editCache(write.queryKey, (data) => withoutComment(data, commentId))
       }
       return write
+    },
+    onSuccess: (_data, { ownsSession }, context) => {
+      recordOwnWrite(String(context.queryKey[1]), ownsSession)
     },
     onError: (_err, { commentId }, context) => {
       if (context?.previous && context.ownsSession()) {

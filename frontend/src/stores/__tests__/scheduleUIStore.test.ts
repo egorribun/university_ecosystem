@@ -94,6 +94,37 @@ describe("scheduleUIStore", () => {
       compactMode: false,
     })
   })
+
+  it.each([999999999, Number.NaN, 1.5])(
+    "ignores invalid week offset %p without changing the existing offset",
+    async (invalidOffset) => {
+      const store = await loadStore()
+      store.getState().setWeekOffset(2)
+
+      store.getState().setWeekOffset(invalidOffset)
+
+      expect(store.getState().weekOffset).toBe(2)
+    }
+  )
+
+  it("clamps nextWeek and previousWeek at the representable week offset bounds", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] })
+    try {
+      vi.setSystemTime(new Date("2026-06-15T12:00:00Z"))
+      const store = await loadStore()
+
+      store.getState().setWeekOffset(14282767)
+      store.getState().nextWeek()
+      expect(store.getState().weekOffset).toBe(14282767)
+
+      store.getState().setWeekOffset(-14288623)
+      expect(store.getState().weekOffset).toBe(-14288623)
+      store.getState().previousWeek()
+      expect(store.getState().weekOffset).toBe(-14288623)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })
 
 describe("scheduleUIStore in Redux DevTools", () => {

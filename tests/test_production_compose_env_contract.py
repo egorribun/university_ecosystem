@@ -303,3 +303,53 @@ def test_production_ws_hub_accepts_the_public_frontend_origins(
         "https://www.campus.synthetic.invalid",
     }
     assert "localhost" not in origins
+
+
+def _merged_service_environment(service_name: str, *files: str) -> dict[str, Any]:
+    merged: dict[str, Any] = {}
+    for relative_path in files:
+        service = _compose(relative_path)["services"].get(service_name)
+        if not service:
+            continue
+        merged = _merged_environment({"environment": merged}, service)
+    return merged
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ("docker-compose.yml",),
+        ("docker-compose.yml", "docker-compose.go.yml"),
+        ("docker-compose.full.yml",),
+    ],
+)
+def test_gateway_and_ws_hub_share_allowed_origins_across_dev_stacks(
+    files: tuple[str, ...],
+) -> None:
+    gateway_env = _merged_service_environment("gateway", *files)
+    ws_hub_env = _merged_service_environment("ws-hub", *files)
+
+    assert "ALLOWED_ORIGINS" in gateway_env
+    assert "ALLOWED_ORIGINS" in ws_hub_env
+    assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"]
+    origin_list = [
+        origin.strip() for origin in str(gateway_env["ALLOWED_ORIGINS"]).split(",")
+    ]
+    assert "http://localhost" in origin_list
+    assert "http://localhost:5173" in origin_list
+
+
+def test_live_overlay_gateway_and_ws_hub_share_allowed_origins() -> None:
+    gateway_env = _merged_service_environment(
+        "gateway", "docker-compose.full.yml", "docker-compose.live.yml"
+    )
+    ws_hub_env = _merged_service_environment(
+        "ws-hub", "docker-compose.full.yml", "docker-compose.live.yml"
+    )
+
+    assert "ALLOWED_ORIGINS" in gateway_env
+    assert "ALLOWED_ORIGINS" in ws_hub_env
+    assert gateway_env["ALLOWED_ORIGINS"] == ws_hub_env["ALLOWED_ORIGINS"]
+    origins = str(gateway_env["ALLOWED_ORIGINS"])
+    assert "LIVE_BASE_URL" in origins
+    assert "http://localhost" in origins

@@ -25,6 +25,7 @@ from app.auth.rbac import PermissionChecker
 from app.models.enums import UserRole
 from app.schemas import schemas
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 _HAS = v1.CheckPermissionResponse.PERMISSIONSHIP_HAS_PERMISSION
 _NO = v1.CheckPermissionResponse.PERMISSIONSHIP_NO_PERMISSION
@@ -144,7 +145,7 @@ class _Route:
         ):
             return await call_injected(
                 events.upload_event_image,
-                SimpleNamespace(size=4),
+                png_upload(valid_png_bytes()),
                 request=SimpleNamespace(
                     is_disconnected=AsyncMock(return_value=False),
                     headers={},
@@ -164,7 +165,11 @@ class _Route:
             SimpleNamespace(event_id=self.event.id, file_url="/file.txt"),
             self.event,
         ]
-        with patch.object(events, "delete_static_file", self.mutation):
+        backend = SimpleNamespace(
+            delete_file=self.mutation,
+            exists=AsyncMock(return_value=False),
+        )
+        with patch.object(events, "_get_storage_backend", return_value=backend):
             return await call_injected(
                 events.delete_event_file,
                 file_id=uuid4(),

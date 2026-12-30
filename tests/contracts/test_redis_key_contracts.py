@@ -108,10 +108,13 @@ async def test_a_published_revocation_reaches_what_the_hub_reads(ws_ticket_bound
         await pubsub.subscribe(channel)
         subscribed = await pubsub.get_message(timeout=1)
         assert subscribed is not None and subscribed["type"] == "subscribe"
-        await backend.register_session(
-            str(boundary.user.id), boundary.session.jti, boundary.session.expires_at
+        session_key = f"session:v2:{boundary.session.jti}"
+        await boundary.cache.hset(
+            session_key,
+            mapping={"user_id": str(boundary.session.user_id), "is_active": "1"},
         )
-        assert await boundary.cache.get(f"session:{boundary.session.jti}")
+        await boundary.cache.expire(session_key, 3600)
+        assert await boundary.cache.exists(session_key) == 1
 
         await backend.revoke_session(
             boundary.session.jti, expires_at=boundary.session.expires_at
@@ -123,6 +126,7 @@ async def test_a_published_revocation_reaches_what_the_hub_reads(ws_ticket_bound
         assert message["data"] == boundary.session.jti
         assert await boundary.revocations.get(tombstone) == "1"
         assert await boundary.cache.get(tombstone) is None
-        assert await boundary.cache.get(f"session:{boundary.session.jti}") is None
+        assert await boundary.cache.exists(session_key) == 0
+        assert await boundary.cache.exists(f"session:{boundary.session.jti}") == 0
     finally:
         await pubsub.aclose()

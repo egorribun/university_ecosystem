@@ -1,5 +1,5 @@
 import { useState, type ReactElement } from "react"
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import {
   createBrowserHistory,
@@ -587,5 +587,28 @@ describe("useDiscardConfirmation route leave guard", () => {
 
     expect(await screen.findByText("Form closed")).toBeInTheDocument()
     expect(router.state.location.pathname).toBe("/form")
+  })
+
+  it("forgets a leave started in the same update as a save that then failed", async () => {
+    const { router, user } = await mountForm()
+    await typeNote(user, "draft")
+    const goNext = screen.getByRole("link", { name: "Go next" })
+    const startSave = screen.getByRole("button", { name: "Start save" })
+
+    act(() => {
+      fireEvent.click(goNext)
+      fireEvent.click(startSave)
+    })
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole("button", { name: "Fail save" }))
+    expect(noteInput()).toHaveValue("draft")
+
+    await user.click(screen.getByRole("button", { name: "Cancel" }))
+    await user.click(screen.getByRole("button", { name: COPY.en.discardChanges }))
+
+    expect(await screen.findByText("Form closed")).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe("/form")
+    expect(window.location.pathname).toBe("/form")
   })
 })

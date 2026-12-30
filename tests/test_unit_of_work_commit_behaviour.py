@@ -13,7 +13,6 @@ from app.repositories.auth_repository import AuthRepository
 from app.repositories.chat_repository import ChatRepository
 from app.repositories.event_repository import EventRepository
 from app.repositories.news_repository import NewsRepository
-from app.repositories.notification_repository import NotificationRepository
 from app.repositories.schedule_repository import GroupRepository, ScheduleRepository
 from app.repositories.story_repository import StoryRepository
 from app.repositories.unit_of_work import (
@@ -30,7 +29,6 @@ def _assert_repositories_bound(uow: UnitOfWork, session: object) -> None:
         ("auth", AuthRepository),
         ("chats", ChatRepository),
         ("events", EventRepository),
-        ("notifications", NotificationRepository),
         ("news", NewsRepository),
         ("stories", StoryRepository),
         ("sessions", ActiveSessionRepository),

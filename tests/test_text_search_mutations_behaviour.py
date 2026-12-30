@@ -16,8 +16,10 @@ from sqlalchemy.sql.elements import (
     BinaryExpression,
     BindParameter,
     BooleanClauseList,
+    Case,
     ColumnClause,
     Grouping,
+    Null,
 )
 from sqlalchemy.sql.functions import FunctionElement
 
@@ -52,6 +54,14 @@ def _expr_tree(node: Any) -> Any:
             return ("lit", str(node.compile(dialect=postgresql.dialect())))
         table_name = node.table.name if node.table is not None else None
         return ("col", f"{table_name}.{node.name}" if table_name else node.name)
+    if isinstance(node, Case):
+        return (
+            "case",
+            tuple((_expr_tree(when), _expr_tree(then)) for when, then in node.whens),
+            _expr_tree(node.else_) if node.else_ is not None else None,
+        )
+    if isinstance(node, Null):
+        return ("null",)
     raise AssertionError(f"Unexpected SQL node: {type(node).__name__}: {node!r}")
 
 
@@ -408,28 +418,49 @@ async def test_best_hits_sql_configures_headline_where_limit_and_order() -> None
 
     statement = db.statements[0]
     cols = list(statement.selected_columns)
-    expected_title = (
-        "func",
-        "coalesce",
-        (
-            ("func", "nullif", (("col", "events.title_en"), ("bind", "str", ""))),
-            ("col", "events.title"),
-            ("bind", "str", ""),
-        ),
-    )
-    expected_body = (
-        "func",
-        "coalesce",
-        (
+
+    def expected_shown(stored_col: str, translated_col: str) -> Any:
+        return (
+            "func",
+            "coalesce",
             (
-                "func",
-                "nullif",
-                (("col", "events.description_en"), ("bind", "str", "")),
+                (
+                    "case",
+                    (
+                        (
+                            (
+                                "op",
+                                "is_not",
+                                (
+                                    "func",
+                                    "nullif",
+                                    (
+                                        (
+                                            "func",
+                                            "translate",
+                                            (
+                                                ("col", translated_col),
+                                                ("bind", "str", " \t\n\r\f\v\u00a0"),
+                                                ("bind", "str", ""),
+                                            ),
+                                        ),
+                                        ("bind", "str", ""),
+                                    ),
+                                ),
+                                ("null",),
+                            ),
+                            ("col", translated_col),
+                        ),
+                    ),
+                    None,
+                ),
+                ("col", stored_col),
+                ("bind", "str", ""),
             ),
-            ("col", "events.description"),
-            ("bind", "str", ""),
-        ),
-    )
+        )
+
+    expected_title = expected_shown("events.title", "events.title_en")
+    expected_body = expected_shown("events.description", "events.description_en")
     assert _expr_tree(cols[1]) == expected_title
     assert _expr_tree(cols[2]) == expected_body
     assert _expr_tree(cols[3]) == (
@@ -543,3 +574,97 @@ async def test_summary_boundaries_and_stand_in_restoration(
     )
 
     assert hit.summary == expected
+
+
+async def test_english_fallback_replaces_whitespace_only_and_nbsp_in_sqlite(
+    db_session: AsyncSession,
+) -> None:
+    ascii_row = _event(
+        10,
+        title="Пробел",
+        title_en="   ",
+        description="Тело пробел",
+        description_en="   ",
+        search_vector="wsmarker",
+    )
+    tab_row = _event(
+        11,
+        title="Таб",
+        title_en="\t\n\r",
+        description="Тело таб",
+        description_en="\n\t",
+        search_vector="wsmarker",
+    )
+    nbsp_row = _event(
+        12,
+        title="Неразрывный",
+        title_en="\u00a0",
+        description="Тело неразрывный",
+        description_en=" \u00a0\t\n",
+        search_vector="wsmarker",
+    )
+    none_body_row = _event(
+        13,
+        title="Пустое тело",
+        title_en=" \u00a0 ",
+        description=None,
+        description_en="\u00a0",
+        search_vector="wsmarker",
+    )
+    english_row = _event(
+        14,
+        title="Есть перевод",
+        title_en="English Title",
+        description="Есть тело",
+        description_en="English Body",
+        search_vector="wsmarker",
+    )
+    db_session.add_all([ascii_row, tab_row, nbsp_row, none_body_row, english_row])
+    await db_session.flush()
+
+    async with fulltext_stand_ins(db_session):
+        hits = await best_hits(
+            db_session,
+            key=Event.id,
+            title=(Event.title, Event.title_en),
+            body=(Event.description, Event.description_en),
+            newest=Event.starts_at,
+            found=match_text(
+                Event.search_vector,
+                (Event.title, Event.title_en),
+                "wsmarker",
+                any_word=True,
+            ),
+            where=(Event.is_active.is_(True),),
+            english=True,
+            limit=10,
+        )
+
+    by_id = {hit.id: hit for hit in hits}
+    assert set(by_id) == {
+        ascii_row.id,
+        tab_row.id,
+        nbsp_row.id,
+        none_body_row.id,
+        english_row.id,
+    }
+    assert (by_id[ascii_row.id].title, by_id[ascii_row.id].summary) == (
+        "Пробел",
+        "Тело пробел",
+    )
+    assert (by_id[tab_row.id].title, by_id[tab_row.id].summary) == (
+        "Таб",
+        "Тело таб",
+    )
+    assert (by_id[nbsp_row.id].title, by_id[nbsp_row.id].summary) == (
+        "Неразрывный",
+        "Тело неразрывный",
+    )
+    assert (by_id[none_body_row.id].title, by_id[none_body_row.id].summary) == (
+        "Пустое тело",
+        "",
+    )
+    assert (by_id[english_row.id].title, by_id[english_row.id].summary) == (
+        "English Title",
+        "English Body",
+    )

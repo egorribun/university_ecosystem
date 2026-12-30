@@ -216,20 +216,6 @@ func TestStop_DrainErrorLogging(t *testing.T) {
 	})
 }
 
-func TestTryForceRefreshJWKS_Error(t *testing.T) {
-	h := setupTestHub()
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	newTestJWKSCache(t, h, ctx, "http://127.0.0.1:1/invalid")
-	h.jwksURL = "http://127.0.0.1:1/invalid" // definitely fails
-
-	_lastJWKSForceRefreshUnix.Store(0) // reset cooldown
-	assert.NotPanics(t, func() {
-		h.tryForceRefreshJWKS(ctx)
-	})
-}
-
 func TestClient_ReadPumpRejectsClientMessageRelay(t *testing.T) {
 	server := newMockNatsServer(t)
 	nc, err := nats.Connect(server.Addr())

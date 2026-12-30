@@ -64,7 +64,7 @@ class SecurityHeadersMiddleware:
         # Generating a nonce unconditionally (including for /api/*, /metrics,
         # WebSocket upgrades, etc.) wastes entropy and CPU on every request
         # even though non-HTML responses never embed or use the nonce value.
-        path: str = scope.get("path", "")
+        path: str = scope["path"]
         _is_potentially_html = (
             not path.startswith("/api/")
             and not path.startswith("/static/")

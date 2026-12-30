@@ -79,6 +79,37 @@ describe("sanitize utilities", () => {
       const result = await sanitizeNewsText("List<String> and x <y <div>ok</div>")
       expect(result).toBe("List<String> and x <y ok")
     })
+
+    it("escapes word-adjacent bare tags before calling strip_html while keeping real tags", async () => {
+      mocks.strip_html.mockReturnValue("List&lt;A> and List&lt;B> bold")
+      const result = await sanitizeNewsText("List<A> and List<B> <b>bold</b>")
+      expect(mocks.strip_html).toHaveBeenCalledWith("List&lt;A> and List&lt;B> <b>bold</b>")
+      expect(result).toBe("List&lt;A> and List&lt;B> bold")
+
+      mocks.strip_html.mockClear()
+      mocks.strip_html.mockReturnValue("List&lt;A> ")
+      await sanitizeNewsText("List<A> <script>alert(1)</script>")
+      expect(mocks.strip_html).toHaveBeenCalledWith("List&lt;A> <script>alert(1)</script>")
+    })
+
+    it("preserves word-adjacent bare tags in the fallback while stripping bold and script tags", async () => {
+      mocks.strip_html.mockImplementation(() => {
+        throw new Error("WASM unavailable")
+      })
+
+      expect(await sanitizeNewsText("List<A> and List<B> <b>bold</b>")).toBe(
+        "List<A> and List<B> bold"
+      )
+      const withScript = await sanitizeNewsText(
+        "List<A> and List<B> <b>bold</b> <script>alert(1)</script>"
+      )
+      expect(withScript).toContain("List<A> and List<B>")
+      expect(withScript).toContain("bold")
+      expect(withScript).not.toContain("<b>")
+      expect(withScript).not.toContain("</b>")
+      expect(withScript).not.toContain("<script>")
+      expect(withScript).not.toContain("</script>")
+    })
   })
 
   describe("sanitizeHttpUrl", () => {

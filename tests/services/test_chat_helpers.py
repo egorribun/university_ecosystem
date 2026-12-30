@@ -8,10 +8,10 @@ the deterministic helpers + the notification fan-out:
 * ``ChatAttachmentService.cleanup_files`` — best-effort batch delete via
   ``asyncio.gather(..., return_exceptions=True)`` (one failure does not
   block the rest);
-* ``ChatNotificationService.notify_new_message`` — broadcasts via the
-  WS manager (excluding the sender), creates push notifications for
-  the *other* participants, truncates body preview at 100 chars,
-  composes the right URL/tag/payload_data with stringified UUIDs.
+* ``ChatNotificationService.prepare_new_message_notifications`` — builds
+  the live WS frame, creates push notifications for the *other*
+  participants, truncates body preview at 100 chars, composes the right
+  URL/tag/payload_data with stringified UUIDs.
 """
 
 from __future__ import annotations
@@ -237,7 +237,7 @@ async def test_durable_cleanup_preserves_cancellation() -> None:
     backend.exists.assert_not_awaited()
 
 
-# ── 3. ChatNotificationService.notify_new_message ────────────────────────────
+# ── 3. ChatNotificationService.prepare_new_message_notifications ───────────────
 
 
 def _user(user_id: uuid.UUID, *, full_name: str | None = None) -> SimpleNamespace:
@@ -284,42 +284,95 @@ async def test_notify_new_message_broadcasts_via_ws_excluding_sender() -> None:
             return_value={"id": str(message.id), "content": "hi"},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ) as ws_broadcast,
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ),
     ):
-        await svc.notify_new_message(message, [sender, other], sender)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, other], sender
+        )
 
-    ws_broadcast.assert_awaited_once()
-    call_args = ws_broadcast.await_args
-    assert call_args.args[0] == chat_id
-    payload = call_args.args[1]
-    assert payload["type"] == "new_message"
-    assert payload["chat_id"] == str(chat_id)
-    # The frame goes to the whole chat: ws-hub delivers it.
-    assert call_args.kwargs == {
-        "propagate_nats_failure": False,
-        "db_session": session,
-        "event_id": None,
+    assert frame == {
+        "type": "new_message",
+        "chat_id": str(chat_id),
+        "message": {"id": str(message.id), "content": "hi"},
     }
     get_presence.assert_awaited_once_with([message.sender_id], db=session)
 
 
 @pytest.mark.asyncio
-async def test_strict_message_broadcast_failure_prevents_notification_writes() -> None:
+async def test_strict_message_broadcast_failure_propagates_after_notification_writes() -> (
+    None
+):
+    import app.services.event_handlers as eh
+    from app import models as app_models
+    from app.core.events import MessageSent
+
     sender = _user(uuid.uuid4(), full_name="Alice")
     other = _user(uuid.uuid4())
-    message = _msg(chat_id=uuid.uuid4(), sender_id=sender.id, content="hi")
-    session = _notification_session()
-    session.commit = AsyncMock()
-    service = ChatNotificationService(session)
+    message = SimpleNamespace(
+        id=uuid.uuid4(),
+        chat_id=uuid.uuid4(),
+        sender_id=sender.id,
+        content="hi",
+        attachments=[],
+        sender=None,
+        reply_to_message_id=None,
+        deleted_at=None,
+    )
     frame = {"id": str(message.id), "content": "hi"}
+    events: list[str] = []
+
+    async def _execute(statement: object, *_args: object, **_kwargs: object) -> object:
+        if "chat_participants" in str(statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: sender.id)
+        result = MagicMock()
+        result.all.return_value = []
+        return result
+
+    async def fake_get(
+        model: object, _ident: object, **_kwargs: object
+    ) -> object | None:
+        if model is app_models.Message:
+            return message
+        if model is app_models.User:
+            return sender
+        return None
+
+    async def _record_create(*_args: object, **_kwargs: object) -> None:
+        events.append("create")
+
+    async def _commit() -> None:
+        events.append("commit")
+
+    async def _fail_broadcast(*_args: object, **_kwargs: object) -> None:
+        events.append("broadcast")
+        raise ConnectionError("broker unavailable")
+
+    db = _notification_session()
+    db.execute = AsyncMock(side_effect=_execute)
+    db.get = AsyncMock(side_effect=fake_get)
+    db.commit = AsyncMock(side_effect=_commit)
+
+    session_cm = MagicMock()
+    session_cm.__aenter__ = AsyncMock(return_value=db)
+    session_cm.__aexit__ = AsyncMock(return_value=False)
+
+    repo = MagicMock()
+    repo.get_by_id = AsyncMock(
+        return_value=SimpleNamespace(
+            participants=[sender, other], chat_type="dm", name=None
+        )
+    )
+    event = MessageSent(
+        message_id=message.id,
+        chat_id=message.chat_id,
+        sender_id=sender.id,
+    )
 
     with (
+        patch("app.services.event_handlers.async_session", return_value=session_cm),
+        patch("app.repositories.chat_repository.ChatRepository", return_value=repo),
         patch(
             "app.services.chat.notification_service.build_presence_map",
             new=AsyncMock(return_value={}),
@@ -329,22 +382,20 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
             return_value=frame,
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(side_effect=ConnectionError("broker unavailable")),
-        ) as broadcast,
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
-            new=AsyncMock(),
+            new=AsyncMock(side_effect=_record_create),
         ) as create_notifications,
+        patch(
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
+            new=AsyncMock(side_effect=_fail_broadcast),
+        ) as broadcast,
     ):
         with pytest.raises(ConnectionError, match="broker unavailable"):
-            await service.notify_new_message(
-                message,
-                [sender, other],
-                sender,
-                propagate_nats_failure=True,
-            )
+            await eh.handle_message_sent(event)
 
+    assert events == ["create", "commit", "broadcast"]
+    create_notifications.assert_awaited_once()
+    db.commit.assert_awaited_once()
     broadcast.assert_awaited_once_with(
         message.chat_id,
         {
@@ -353,12 +404,8 @@ async def test_strict_message_broadcast_failure_prevents_notification_writes() -
             "message": frame,
         },
         propagate_nats_failure=True,
-        db_session=session,
-        event_id=None,
+        event_id=event.event_id,
     )
-    create_notifications.assert_not_awaited()
-    session.execute.assert_not_awaited()
-    session.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -383,16 +430,15 @@ async def test_notify_new_message_creates_push_for_other_participants() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender, other_a, other_b], sender)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, other_a, other_b], sender
+        )
 
+    assert frame == {"type": "new_message", "chat_id": str(chat_id), "message": {}}
     create.assert_awaited_once()
     kwargs = create.await_args.kwargs
     assert kwargs["title"] == "Alice"
@@ -431,15 +477,20 @@ async def test_replayed_message_creates_one_persistent_notification_per_recipien
             "app.services.chat.notification_service.serialize_message",
             return_value={},
         ),
-        patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
     ):
-        await service.notify_new_message(message, [sender, recipient], sender)
+        first_frame = await service.prepare_new_message_notifications(
+            message, [sender, recipient], sender
+        )
         await db_session.commit()
-        await service.notify_new_message(message, [sender, recipient], sender)
+        replay_frame = await service.prepare_new_message_notifications(
+            message, [sender, recipient], sender
+        )
         await db_session.commit()
+
+    assert first_frame["type"] == "new_message"
+    assert first_frame["chat_id"] == str(message.chat_id)
+    assert replay_frame["type"] == "new_message"
+    assert replay_frame["chat_id"] == str(message.chat_id)
 
     rows = (
         (
@@ -473,15 +524,20 @@ async def test_replayed_message_only_notifies_a_new_recipient(
             "app.services.chat.notification_service.serialize_message",
             return_value={},
         ),
-        patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
     ):
-        await service.notify_new_message(message, [sender, first], sender)
+        first_frame = await service.prepare_new_message_notifications(
+            message, [sender, first], sender
+        )
         await db_session.commit()
-        await service.notify_new_message(message, [sender, first, later, first], sender)
+        replay_frame = await service.prepare_new_message_notifications(
+            message, [sender, first, later, first], sender
+        )
         await db_session.commit()
+
+    assert first_frame["type"] == "new_message"
+    assert first_frame["chat_id"] == str(message.chat_id)
+    assert replay_frame["type"] == "new_message"
+    assert replay_frame["chat_id"] == str(message.chat_id)
 
     rows = (await db_session.execute(select(Notification))).scalars().all()
     assert {(row.user_id, row.dedupe_key) for row in rows} == {
@@ -511,15 +567,13 @@ async def test_replayed_reply_preserves_one_notification_of_each_kind(
             "app.services.chat.notification_service.serialize_message",
             return_value={},
         ),
-        patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
     ):
         for _ in range(2):
-            await service.notify_new_message(
+            frame = await service.prepare_new_message_notifications(
                 message, [sender, quoted, third], sender, replied=replied
             )
+            assert frame["type"] == "new_message"
+            assert frame["chat_id"] == str(message.chat_id)
             await db_session.commit()
 
     rows = (await db_session.execute(select(Notification))).scalars().all()
@@ -549,15 +603,14 @@ async def test_reply_to_departed_member_never_leaks_current_chat_to_them(
             "app.services.chat.notification_service.serialize_message",
             return_value={},
         ),
-        patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
     ):
-        await service.notify_new_message(
+        frame = await service.prepare_new_message_notifications(
             message, [sender, current_member], sender, replied=replied
         )
         await db_session.commit()
+
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
 
     rows = (await db_session.execute(select(Notification))).scalars().all()
     assert [(row.user_id, row.type) for row in rows] == [
@@ -585,17 +638,20 @@ async def test_replay_fills_only_missing_reply_notification(
             "app.services.chat.notification_service.serialize_message",
             return_value={},
         ),
-        patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
     ):
-        await service.notify_new_message(message, [sender, third], sender)
+        first_frame = await service.prepare_new_message_notifications(
+            message, [sender, third], sender
+        )
         await db_session.commit()
-        await service.notify_new_message(
+        replay_frame = await service.prepare_new_message_notifications(
             message, [sender, quoted, third], sender, replied=replied
         )
         await db_session.commit()
+
+    assert first_frame["type"] == "new_message"
+    assert first_frame["chat_id"] == str(message.chat_id)
+    assert replay_frame["type"] == "new_message"
+    assert replay_frame["chat_id"] == str(message.chat_id)
 
     rows = (await db_session.execute(select(Notification))).scalars().all()
     assert {(row.user_id, row.type, row.dedupe_key) for row in rows} == {
@@ -624,16 +680,16 @@ async def test_notify_new_message_truncates_long_body() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender, _user(uuid.uuid4())], sender)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, _user(uuid.uuid4())], sender
+        )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     body = create.await_args.kwargs["body"]
     # First 100 chars + '...'
     assert body == "x" * 100 + "..."
@@ -659,16 +715,14 @@ async def test_notify_new_message_skips_push_when_only_sender() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender], sender)
+        frame = await svc.prepare_new_message_notifications(message, [sender], sender)
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     create.assert_not_called()
 
 
@@ -692,16 +746,16 @@ async def test_notify_new_message_falls_back_to_user_when_no_profile() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender, other], sender)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, other], sender
+        )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     assert create.await_args.kwargs["title"] == "User"
 
 
@@ -825,9 +879,9 @@ async def test_handle_message_sent_refreshes_preloaded_sender_profile(
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
             new=AsyncMock(),
-        ),
+        ) as broadcast,
         patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
@@ -835,6 +889,12 @@ async def test_handle_message_sent_refreshes_preloaded_sender_profile(
     ):
         await eh.handle_message_sent(event)
 
+    broadcast.assert_awaited_once_with(
+        chat_id,
+        {"type": "new_message", "chat_id": str(chat_id), "message": {}},
+        propagate_nats_failure=True,
+        event_id=event.event_id,
+    )
     create.assert_awaited_once()
     assert create.await_args.kwargs["title"] == "Regression group"
     assert create.await_args.kwargs["body"] == "Alice Sender: A group reply"
@@ -850,7 +910,7 @@ async def test_handle_message_sent_refreshes_preloaded_sender_profile(
 def _replied(*, message_id: uuid.UUID, sender_id: uuid.UUID) -> SimpleNamespace:
     """A replied-to MessageDTO stand-in.
 
-    notify_new_message reads ONLY ``.id`` + ``.sender_id`` off ``replied`` for the
+    prepare_new_message_notifications reads ONLY ``.id`` + ``.sender_id`` off ``replied`` for the
     supersede push path (serialize_message is patched in these tests, so its other
     fields are irrelevant). The real object is a ``MessageDTO`` which carries both
     (app/schemas/dtos/chat.py).
@@ -882,18 +942,16 @@ async def test_notify_reply_supersedes_quoted_author_off_generic() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(
+        frame = await svc.prepare_new_message_notifications(
             message, [sender, quoted, third], sender, replied=replied
         )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     assert create.await_count == 2
     by_type = {call.kwargs["type"]: call.kwargs for call in create.await_args_list}
     assert set(by_type) == {"chat.message", "chat.reply"}
@@ -944,16 +1002,16 @@ async def test_notify_reply_in_dm_sends_only_chat_reply() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender, quoted], sender, replied=replied)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, quoted], sender, replied=replied
+        )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     create.assert_awaited_once()
     kwargs = create.await_args.kwargs
     assert kwargs["type"] == "chat.reply"
@@ -983,16 +1041,16 @@ async def test_notify_self_reply_keeps_generic_no_chat_reply() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(message, [sender, other], sender, replied=replied)
+        frame = await svc.prepare_new_message_notifications(
+            message, [sender, other], sender, replied=replied
+        )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     create.assert_awaited_once()
     kwargs = create.await_args.kwargs
     assert kwargs["type"] == "chat.message"
@@ -1003,7 +1061,7 @@ async def test_notify_self_reply_keeps_generic_no_chat_reply() -> None:
 async def test_handle_message_sent_loads_replied_for_reply() -> None:
     """When the stored message is a reply, the outbox handler loads the
     replied-to message via repo.get_message_by_id and threads it into
-    notify_new_message as ``replied`` (which then drives the supersede)."""
+    prepare_new_message_notifications as ``replied`` (which then drives the supersede)."""
     import app.services.event_handlers as eh
     from app import models as app_models
     from app.core.events import MessageSent
@@ -1035,10 +1093,23 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
             return fetched_sender
         return None
 
+    events: list[str] = []
+    frame = {"type": "new_message", "chat_id": str(chat_id), "message": {}}
+
+    async def _prepare(**_kwargs: object) -> dict[str, object]:
+        events.append("prepare")
+        return frame
+
+    async def _commit() -> None:
+        events.append("commit")
+
+    async def _broadcast(*_args: object, **_kwargs: object) -> None:
+        events.append("broadcast")
+
     db = MagicMock()
     db.get = AsyncMock(side_effect=fake_get)
     _configure_message_handler_membership(db, sender_id)
-    db.commit = AsyncMock()
+    db.commit = AsyncMock(side_effect=_commit)
 
     session_cm = MagicMock()
     session_cm.__aenter__ = AsyncMock(return_value=db)
@@ -1058,7 +1129,7 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
     repo.get_message_by_id = AsyncMock(return_value=replied_dto)
 
     service = MagicMock()
-    service.notify_new_message = AsyncMock()
+    service.prepare_new_message_notifications = AsyncMock(side_effect=_prepare)
 
     event = MessageSent(message_id=message_id, chat_id=chat_id, sender_id=sender_id)
 
@@ -1069,6 +1140,10 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
             "app.services.chat.notification_service.ChatNotificationService",
             return_value=service,
         ),
+        patch(
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
+            new=AsyncMock(side_effect=_broadcast),
+        ) as broadcast,
     ):
         await eh.handle_message_sent(event)
 
@@ -1076,8 +1151,19 @@ async def test_handle_message_sent_loads_replied_for_reply() -> None:
     repo.get_message_by_id.assert_awaited_once_with(
         reply_target_id, user_id=sender_id, chat_id=chat_id
     )
-    service.notify_new_message.assert_awaited_once()
-    assert service.notify_new_message.await_args.kwargs["replied"] is replied_dto
+    service.prepare_new_message_notifications.assert_awaited_once()
+    assert (
+        service.prepare_new_message_notifications.await_args.kwargs["replied"]
+        is replied_dto
+    )
+    db.commit.assert_awaited_once_with()
+    broadcast.assert_awaited_once_with(
+        chat_id,
+        frame,
+        propagate_nats_failure=True,
+        event_id=event.event_id,
+    )
+    assert events == ["prepare", "commit", "broadcast"]
 
 
 # ── 7. Group notification re-tiering ───────────────────────────
@@ -1106,15 +1192,11 @@ async def test_notify_group_message_titles_by_group_name_and_fans_out() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(
+        frame = await svc.prepare_new_message_notifications(
             message,
             [sender, b, c, d],
             sender,
@@ -1122,6 +1204,8 @@ async def test_notify_group_message_titles_by_group_name_and_fans_out() -> None:
             chat_name="Team",
         )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     create.assert_awaited_once()
     kwargs = create.await_args.kwargs
     assert kwargs["type"] == "chat.message"
@@ -1155,15 +1239,11 @@ async def test_notify_group_reply_supersede_carries_group_name() -> None:
             return_value={},
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ),
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await svc.notify_new_message(
+        frame = await svc.prepare_new_message_notifications(
             message,
             [sender, quoted, third],
             sender,
@@ -1172,6 +1252,8 @@ async def test_notify_group_reply_supersede_carries_group_name() -> None:
             chat_name="Team",
         )
 
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     assert create.await_count == 2
     by_type = {call.kwargs["type"]: call.kwargs for call in create.await_args_list}
     assert set(by_type) == {"chat.message", "chat.reply"}
@@ -1189,7 +1271,7 @@ async def test_notify_group_reply_supersede_carries_group_name() -> None:
 @pytest.mark.asyncio
 async def test_handle_message_sent_threads_group_identity() -> None:
     """The outbox handler threads chat_type/chat_name from the chat
-    DTO into notify_new_message so a group push is re-tiered."""
+    DTO into prepare_new_message_notifications so a group push is re-tiered."""
     import app.services.event_handlers as eh
     from app import models as app_models
     from app.core.events import MessageSent
@@ -1218,10 +1300,23 @@ async def test_handle_message_sent_threads_group_identity() -> None:
             return fetched_sender
         return None
 
+    events: list[str] = []
+    frame = {"type": "new_message", "chat_id": str(chat_id), "message": {}}
+
+    async def _prepare(**_kwargs: object) -> dict[str, object]:
+        events.append("prepare")
+        return frame
+
+    async def _commit() -> None:
+        events.append("commit")
+
+    async def _broadcast(*_args: object, **_kwargs: object) -> None:
+        events.append("broadcast")
+
     db = MagicMock()
     db.get = AsyncMock(side_effect=fake_get)
     _configure_message_handler_membership(db, sender_id)
-    db.commit = AsyncMock()
+    db.commit = AsyncMock(side_effect=_commit)
 
     session_cm = MagicMock()
     session_cm.__aenter__ = AsyncMock(return_value=db)
@@ -1235,7 +1330,7 @@ async def test_handle_message_sent_threads_group_identity() -> None:
     )
 
     service = MagicMock()
-    service.notify_new_message = AsyncMock()
+    service.prepare_new_message_notifications = AsyncMock(side_effect=_prepare)
 
     event = MessageSent(message_id=message_id, chat_id=chat_id, sender_id=sender_id)
 
@@ -1246,13 +1341,25 @@ async def test_handle_message_sent_threads_group_identity() -> None:
             "app.services.chat.notification_service.ChatNotificationService",
             return_value=service,
         ),
+        patch(
+            "app.api.ws.connection_manager.manager.broadcast_to_chat",
+            new=AsyncMock(side_effect=_broadcast),
+        ) as broadcast,
     ):
         await eh.handle_message_sent(event)
 
-    service.notify_new_message.assert_awaited_once()
-    kwargs = service.notify_new_message.await_args.kwargs
+    service.prepare_new_message_notifications.assert_awaited_once()
+    kwargs = service.prepare_new_message_notifications.await_args.kwargs
     assert kwargs["chat_type"] == "group"
     assert kwargs["chat_name"] == "Team"
+    db.commit.assert_awaited_once_with()
+    broadcast.assert_awaited_once_with(
+        chat_id,
+        frame,
+        propagate_nats_failure=True,
+        event_id=event.event_id,
+    )
+    assert events == ["prepare", "commit", "broadcast"]
 
 
 async def _deliver(
@@ -1281,20 +1388,20 @@ async def _deliver(
             new=AsyncMock(return_value={sender.id: PresenceStatus(active=True)}),
         ),
         patch(
-            "app.services.chat.notification_service.ws_manager.broadcast_to_chat",
-            new=AsyncMock(),
-        ) as broadcast,
-        patch(
             "app.services.chat.notification_service.create_notifications_for_users",
             new=AsyncMock(),
         ) as create,
     ):
-        await ChatNotificationService(_notification_session()).notify_new_message(
+        frame = await ChatNotificationService(
+            _notification_session()
+        ).prepare_new_message_notifications(
             message, [sender, other], sender, replied=replied, **chat
         )
+    assert frame["type"] == "new_message"
+    assert frame["chat_id"] == str(message.chat_id)
     create.assert_awaited_once()
     return (
-        broadcast.await_args.args[1]["message"],
+        frame["message"],
         create.await_args.kwargs,
         sender,
         other,

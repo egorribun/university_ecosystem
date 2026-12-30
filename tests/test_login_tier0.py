@@ -54,7 +54,6 @@ async def test_login_form_delegates_to_login_service() -> None:
     result = await login(
         response=MagicMock(),
         request=request,
-        bg_tasks=MagicMock(),
         trust_device=True,
         form_data=form_data,
     )
@@ -89,7 +88,6 @@ async def test_login_form_commits_opaque_pending_mfa_challenge() -> None:
     result = await login(
         response=MagicMock(),
         request=request,
-        bg_tasks=MagicMock(),
         trust_device=False,
         form_data=form_data,
     )
@@ -116,7 +114,6 @@ async def test_login_json_returns_completed_login_without_pending_commit() -> No
             payload=payload,
             response=MagicMock(),
             request=request,
-            bg_tasks=MagicMock(),
         )
         is result
     )
@@ -148,7 +145,6 @@ async def test_verify_mfa_challenge_genericizes_binding_mismatch() -> None:
                 payload=payload,
                 response=MagicMock(),
                 request=request,
-                bg_tasks=MagicMock(),
             )
 
     assert exc.value.status_code == 400

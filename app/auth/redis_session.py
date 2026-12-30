@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-import json
 from abc import ABC, abstractmethod
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 from redis.exceptions import RedisError
@@ -20,19 +19,6 @@ logger = get_logger(__name__)
 
 
 class SessionBackend(ABC):
-    @abstractmethod
-    async def register_session(
-        self,
-        # user_id is typed int | str because the rest of the codebase
-        # uses UUID strings (str) as primary keys; int is kept for backwards
-        # compatibility with any legacy integer-keyed callers.
-        user_id: int | str,
-        jti: str,
-        expires_at: datetime,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        pass
-
     @abstractmethod
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
@@ -53,27 +39,7 @@ class RedisSessionBackend(SessionBackend):
             if revocation_redis_client is not None
             else redis_client
         )
-        self._prefix = "session:"
-
-    async def register_session(
-        self,
-        user_id: int | str,
-        jti: str,
-        expires_at: datetime,
-        metadata: dict[str, Any] | None = None,
-    ) -> None:
-        key = f"{self._prefix}{jti}"
-        now = datetime.now(UTC)
-        ttl = int((expires_at - now).total_seconds())
-        if ttl <= 0:
-            return
-
-        data = {
-            "user_id": user_id,
-            "expires_at": expires_at.isoformat(),
-            **(metadata or {}),
-        }
-        await self._redis.set(key, json.dumps(data), ex=ttl)
+        self._prefix = "session:v2:"
 
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
@@ -97,9 +63,6 @@ class RedisSessionBackend(SessionBackend):
 
 
 class NullSessionBackend(SessionBackend):
-    async def register_session(self, *args: Any, **kwargs: Any) -> None:
-        pass
-
     async def revoke_session(
         self, jti: str, expires_at: datetime | None = None
     ) -> None:

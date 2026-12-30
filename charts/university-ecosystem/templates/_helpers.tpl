@@ -336,6 +336,13 @@ development default remains in effect.
 {{- end -}}
 {{- end }}
 
+{{/* Address of stored files. Chat files need a full one, so a path gets the origin of the website. */}}
+{{- define "university-ecosystem.storageBaseURL" -}}
+{{- $base := .Values.backend.config.storageS3BaseURL -}}
+{{- if hasPrefix "/" $base -}}{{- include "university-ecosystem.frontendOrigin" . -}}{{- end -}}
+{{- $base -}}
+{{- end }}
+
 {{/* Name of the Secret containing application credentials and JWT keys. */}}
 {{- define "university-ecosystem.applicationSecretName" -}}
 {{- default (printf "%s-secrets" .Release.Name) .Values.applicationSecrets.existingSecret -}}

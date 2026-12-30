@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import uuid
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import TYPE_CHECKING
 
 from app.core.logging import get_logger
@@ -14,21 +14,13 @@ from app.services.notifications.delivery import create_notifications_for_users
 logger = get_logger(__name__)
 
 
-def _coerce_user_id(value: uuid.UUID | int) -> uuid.UUID:
-    """Normalize UUID and legacy integer identifiers for the UUID schema."""
-
-    if isinstance(value, uuid.UUID):
-        return value
-    return uuid.UUID(int=value)
-
-
 class NotificationService:
     def __init__(self, db: AsyncDatabaseSession) -> None:
         self.db = db
 
     async def send_security_notification(
         self,
-        user_ids: list[uuid.UUID | int],
+        user_ids: Sequence[uuid.UUID],
         title: str,
         body: str,
         *,
@@ -43,6 +35,6 @@ class NotificationService:
             title_translations=title_translations,
             body_translations=body_translations,
             type="security",
-            user_ids=[_coerce_user_id(uid) for uid in user_ids],
+            user_ids=list(user_ids),
             push_via_outbox_only=True,
         )

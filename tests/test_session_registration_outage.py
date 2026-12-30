@@ -1,78 +1,23 @@
 """Cache registration must not strand a durably committed login session."""
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from unittest.mock import AsyncMock
-from uuid import uuid4
 
 import httpx
 import pytest
 from fakeredis.aioredis import FakeRedis
-from redis.exceptions import AuthenticationError, AuthorizationError, ResponseError
 from redis.exceptions import ConnectionError as RedisConnectionError
 from redis.exceptions import TimeoutError as RedisTimeoutError
 from sqlalchemy import func, select
 
 from app.api.deps import auth as auth_deps
-from app.auth.redis_session import RedisSessionBackend
 from app.auth.security import get_password_hash
 from app.core.config import settings
 from app.core.database import async_session
 from app.models import ActiveSession
-from app.services import session_service
 from app.services.auth import redis_session as session_cache
 from tests.fixtures.infrastructure.infrastructure import _configure_csrf_client
 from tests.helpers.synthetic_credentials import make_test_password
-
-
-@pytest.mark.parametrize(
-    "error_type",
-    [
-        RedisConnectionError,
-        RedisTimeoutError,
-        AuthenticationError,
-        AuthorizationError,
-        ConnectionError,
-        TimeoutError,
-        OSError,
-    ],
-)
-async def test_registration_tolerates_cache_connection_and_timeout_failures(
-    monkeypatch, error_type
-):
-    cache = AsyncMock()
-    cache.set.side_effect = error_type("synthetic cache transport outage")
-    backend = RedisSessionBackend(cache)
-    monkeypatch.setattr(
-        session_service, "get_session_backend", AsyncMock(return_value=backend)
-    )
-
-    await session_service.register_session_bg(
-        uuid4(), "cache-outage", datetime.now(UTC) + timedelta(minutes=5), None, None
-    )
-
-    cache.set.assert_awaited_once()
-
-
-@pytest.mark.parametrize("failure_stage", ["factory", "registration"])
-@pytest.mark.parametrize("error_type", [RuntimeError, ValueError, ResponseError])
-async def test_registration_preserves_configuration_and_unexpected_errors(
-    monkeypatch, failure_stage, error_type
-):
-    failure = error_type("synthetic non-transport failure")
-    backend = AsyncMock()
-    factory = AsyncMock(return_value=backend)
-    if failure_stage == "factory":
-        factory.side_effect = failure
-    else:
-        backend.register_session.side_effect = failure
-    monkeypatch.setattr(session_service, "get_session_backend", factory)
-
-    with pytest.raises(error_type) as caught:
-        await session_service.register_session_bg(
-            uuid4(), "invalid-backend", datetime.now(UTC), None, None
-        )
-
-    assert caught.value is failure
 
 
 async def _persisted_active_count(user_id):
@@ -114,12 +59,11 @@ async def test_http_login_survives_cache_outage_without_bypassing_revocation(
             await _configure_csrf_client(client, "/auth/csrf-cookie")
             with monkeypatch.context() as outage:
                 failed_set = AsyncMock(side_effect=error_type("synthetic cache outage"))
-                outage.setattr(cache, "set", failed_set)
-                outage.setattr(
-                    cache,
-                    "hset",
-                    AsyncMock(side_effect=error_type("synthetic cache outage")),
+                failed_hset = AsyncMock(
+                    side_effect=error_type("synthetic cache outage")
                 )
+                outage.setattr(cache, "set", failed_set)
+                outage.setattr(cache, "hset", failed_hset)
                 outage.setattr(
                     cache,
                     "hgetall",
@@ -130,7 +74,8 @@ async def test_http_login_survives_cache_outage_without_bypassing_revocation(
                 )
                 assert response.status_code == 200
                 assert client.cookies.get("access_token_v2")
-                failed_set.assert_awaited_once()
+                failed_hset.assert_awaited_once()
+                failed_set.assert_not_awaited()
                 assert await _persisted_active_count(user_id) == 1
                 # Real auth falls back to the committed database session.
                 profile = await client.get("/users/me")

@@ -23,8 +23,8 @@ const STACK_SOURCE_LOCATION =
   /((?:https?:\/\/|file:\/\/|\/|<anonymous>)[^\s(),]*?):([1-9][0-9]{0,5}):([1-9][0-9]{0,5})(?=$|[\s),])/gu
 
 const AUTH_ROLE_DENIAL_TITLES = new Set([
-  "student is denied access to admin pages, user listing, and feature flags",
-  "teacher is denied access to admin pages, user listing, and feature flags",
+  "student is denied access to admin pages and user listing",
+  "teacher is denied access to admin pages and user listing",
 ])
 
 const MAP_GESTURE_TITLES = new Set([
@@ -245,8 +245,6 @@ function currentPage(pathname: unknown, check: DiagnosticCheck): string {
         return "dashboard"
       case "/admin/users":
         return "admin-users"
-      case "/admin/feature-flags":
-        return "admin-feature-flags"
       default:
         return "other"
     }

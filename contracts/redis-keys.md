@@ -44,8 +44,7 @@ service that shares the Redis instance.
 
 | Key Pattern | TTL | Owner (write) | Readers | Purpose |
 |-------------|-----|---------------|---------|---------|
-| `session:{jti}` | Remaining supplied session expiry (`expires_at - now`) | Python `app/auth/redis_session.py` | Python API | Active session data keyed by the JWT ID |
-| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); not extended by use | Python `app/services/auth/redis_session.py` | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
+| `session:v2:{jti}` | Configured `access_token_expire_minutes * 60` (currently 60 minutes by default); not extended by use | Python `app/services/auth/redis_session.py` (deleted on revocation by `app/auth/redis_session.py`) | Python API | Active session metadata cache (v2 schema), keyed by the JWT ID |
 | `revoked:jti:{jti}` | remaining JWT lifetime; safe 24h fallback when the session key is missing or unbounded | Python `app/auth/redis_session.py`, `app/services/auth/redis_session.py` via `app/auth/revocation.py` | Python API (`app/api/deps/auth.py`), Go gateway (`middleware/auth.go`), Go ws-hub (`pkg/hub/handlers.go`), Go file processor (`cmd/file-processor/auth.go`) | Revocation list for logged-out JWTs and already-upgraded real-time sessions |
 
 **Pub/Sub channels:**
@@ -147,7 +146,7 @@ It is never derived from a sliding session-cache TTL.
 
 | Key Pattern | TTL / Wait | Owner (write) | Readers | Purpose |
 |-------------|------------|---------------|---------|---------|
-| `chat_init:{min_id}:{max_id}` | 5s lease; acquisition waits up to 4s | Python `app/services/chat/creation_service.py` | Python direct-message creation (`create_chat`) | Distributed lock for creating one direct-message chat for the sorted participant ID pair |
+| `chat_init:{min_id}:{max_id}` | 10s lease; acquisition waits up to 4s (5.5s outer timeout) | Python `app/services/chat/creation_service.py` | Python direct-message creation (`create_chat`) | Distributed lock for creating one direct-message chat for the sorted participant ID pair |
 
 ---
 
@@ -300,18 +299,6 @@ entry is not a Redis key.
 architecture review for persistent keys. No ADR-007 review or approved exception
 was found in the reviewed records. Treat these counters as open policy gaps;
 this registry entry does not grant an exception.
-
-### Versioned Cache Caller Keys
-
-| Key Pattern | TTL | Owner (write) | Readers / invalidators | Purpose |
-|-------------|-----|---------------|------------------------|---------|
-| `v{N}:{caller_key}` | Caller-specific; see registered shapes below | Python `app/deps/cache.py` (`versioned_key`) | Python cache callers | Shared versioned-key namespace; current helper version is `N = 1` |
-| `v{N}:user:{user_id}:presence_audience` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former presence audience cache |
-| `v{N}:chat:{chat_id}:participants` | — | No current writer | Deleted by `app/api/ws/presence.py` on membership changes | Former chat participant cache |
-
-`versioned_key` emits `v{N}:{caller_key}` and the exact current caller shapes
-above are registered separately. Register each new caller pattern and its TTL
-here before adding it; the generic namespace does not waive that rule.
 
 ---
 

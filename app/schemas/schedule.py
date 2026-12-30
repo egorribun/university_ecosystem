@@ -18,7 +18,6 @@ _VALID_WEEKDAYS: frozenset[str] = frozenset(
         "thursday",
         "friday",
         "saturday",
-        "sunday",
     }
 )
 _VALID_PARITIES: frozenset[str] = frozenset({"odd", "even", "both"})

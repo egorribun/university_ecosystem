@@ -3133,8 +3133,9 @@ and framer-motion write inline styles, and removing them is not MVP scope.
 At start, the scan hook (`scripts/quality/zap_origin_evidence.py`) installs one
 global ZAP alert filter. The filter lowers alert reference 10055-6 from medium to
 low, and only when the evidence header keeps the exact directive
-`style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`. A hook that
-cannot install the filter stops the scan, so no report is produced.
+`style-src 'self' 'unsafe-inline'`. A hook that cannot install the filter stops
+the scan, so no report is produced. Until 2026-12-30 the directive also named
+`https://fonts.googleapis.com`; the site loads no font from there.
 
 - **Scope.** Only sub-alert 10055-6 with that directive. A wider `style-src`
   and every other 10055 sub-alert, including the `img-src` wildcard (10055-4),
@@ -4557,6 +4558,19 @@ gets weaker: no threshold, tier 0 rule, required context or disposition changes.
 The newest layer of `tests/test_verify_secrets_baseline.py` restores the exact
 predecessor bytes of this record.
 
+### Two unused sign-up texts left the baseline
+
+Two texts of `frontend/src/i18n/locales/en/auth.json` that no page shows any more
+were removed, so the detect-secrets hook dropped their entries: 232 to 230
+identities. No identity was added and no policy record belonged to them. The
+digests of the reviewed Semgrep companions and the sixteen policy records that
+hold them are rebound one to one under the 2026-12-22 approval for v1.1; reason,
+category, approval date and expiry are unchanged. The newest layer of
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory is 230 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is
+not scanner, hosted-check or release evidence.
+
 ### Own-account export and deletion removed: three companion rebinds
 
 The owner removed the self-service data export and account deletion. Deleting
@@ -4571,5 +4585,24 @@ three policy records are rebound one to one under the 2026-12-22 approval for
 v1.1; reason, category, approval date and expiry are unchanged. The newest layer
 in `tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes
 of the bound files and of both ledgers. The inventory remains 238 baseline
+identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
+record adds no identity and is not scanner, hosted-check or release evidence.
+
+### Feature flags removed
+
+The owner had the feature flags removed completely: the OpenFeature wrapper, the
+flagd provider and workload, `GET` and `PATCH /admin/feature-flags`, the
+diagnostics page with its live spec, and the flagd settings, dependencies,
+manifests and registry allow-list entry. No flag had been registered, so no
+behaviour depended on one. The two former flagd pods stay as rejected Kyverno
+fixtures: `.trivyignore.yaml` lists them and its digest is pinned, so the files
+and those lines go together at the next rebind of that policy.
+`scripts/live_stand.py` and `.github/workflows/deploy.yml` are
+companions of reviewed Semgrep rows, so their digests and the identities of
+their policy records (495 and 476) are rebound one to one under the 2026-12-22
+approval for v1.1; reason, category, approval date and expiry are unchanged. The
+newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 from app.auth import schemas as auth_schemas
 from app.auth.fingerprint import extract_fingerprint
@@ -39,16 +39,12 @@ class LoginService:
         self.session_manager = session_manager
         self.db = db_session
 
-        # Expose the repository for narrow compatibility with direct callers.
-        self.repo = self.mfa_coord.repo
-
     async def perform_login(
         self,
         email: str,
         password: str,
         request: Request,
         response: Response,
-        bg_tasks: BackgroundTasks,
         trust_device: bool = False,
     ) -> schemas.TokenWithProfile | auth_schemas.PendingMfaResponse:
         locale = resolve_locale(request=request)
@@ -61,7 +57,7 @@ class LoginService:
             locale=locale,
         )
 
-        user_locale = resolve_locale(request=request, user=user)
+        user_locale = resolve_locale(request=request)
 
         # 2. Check MFA requirements
         mfa_response = await self.mfa_coord.check_and_issue_challenges(
@@ -75,14 +71,13 @@ class LoginService:
             return mfa_response
 
         # 3. Create Session
-        return await self.finalize_login(user, request, response, bg_tasks)
+        return await self.finalize_login(user, request, response)
 
     async def finalize_login(
         self,
         user: User | UserAuthDTO | UserDTO,
         request: Request,
         response: Response,
-        bg_tasks: BackgroundTasks,
         mfa_completed: bool = False,
         method: str = "password",
     ) -> schemas.TokenWithProfile:
@@ -92,7 +87,6 @@ class LoginService:
             user=user,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             db_session=self.db,
             mfa_completed=mfa_completed,
             method=method,

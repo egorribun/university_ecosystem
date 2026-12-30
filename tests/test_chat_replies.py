@@ -183,9 +183,9 @@ def _mock_chat() -> MagicMock:
 
 
 def _dispatcher(uow: MagicMock) -> ChatMessageDispatcher:
-    # (uow, attachment_service, notification_service) — neither extra dep is
-    # exercised for a text-only, non-idempotent send.
-    return ChatMessageDispatcher(uow, MagicMock(), AsyncMock())
+    # (uow, attachment_service) — attachment_service is not exercised for a
+    # text-only, non-idempotent send.
+    return ChatMessageDispatcher(uow, MagicMock())
 
 
 async def _populate_id_on_create(msg: Any) -> None:

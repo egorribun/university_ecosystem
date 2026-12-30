@@ -925,7 +925,6 @@ async def test_mfa_reset_real_producer_uses_target_owner_under_bypass(
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     session = session_factory()
     monkeypatch.setattr(reset_mfa, "async_session", lambda: session)
-    monkeypatch.setattr(reset_mfa, "resolve_locale", lambda **_: "en")
     monkeypatch.setattr(reset_mfa, "_audit_cli", lambda *_, **__: None)
     monkeypatch.setattr(delivery, "_is_push_configured", lambda: True)
 
@@ -2302,8 +2301,18 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
     reaped: list[str] = []
 
     class _Stored:
-        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-            return [StoredObject(key, dt.datetime.now(dt.UTC) - dt.timedelta(days=2))]
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            if limit <= 0:
+                return []
+            item = StoredObject(key, dt.datetime.now(dt.UTC) - dt.timedelta(days=2))
+            return [
+                obj
+                for obj in [item]
+                if obj.key.startswith(prefix)
+                and (start_after is None or obj.key > start_after)
+            ][:limit]
 
         async def delete_file(self, file_url: str) -> None:
             reaped.append(file_url)
@@ -2442,10 +2451,16 @@ async def test_event_image_cleanup_retains_rls_hidden_legacy_reference(
 
         class _Uploads:
             async def list_objects(
-                self, prefix: str, *, limit: int
+                self, prefix: str, *, limit: int, start_after: str | None = None
             ) -> list[StoredObject]:
+                if limit <= 0:
+                    return []
                 old = dt.datetime.now(dt.UTC) - dt.timedelta(days=2)
-                return [StoredObject(name, old, 1) for name in sorted(stored)]
+                return [
+                    StoredObject(name, old, 1)
+                    for name in sorted(stored)
+                    if start_after is None or name > start_after
+                ][:limit]
 
             async def delete_file(self, file_url: str) -> None:
                 stored.remove(file_url)

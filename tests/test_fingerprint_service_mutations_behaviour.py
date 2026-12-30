@@ -37,7 +37,7 @@ async def _seed_sessions_and_push_rows(
 ) -> tuple[ActiveSession, UUID, dict[str, UUID]]:
     now = datetime.now(UTC)
     stored_agent = "stored-agent"
-    stored_hash = _compute_fingerprint_hash(stored_agent, "en", "127.0.0.1")
+    stored_hash = _compute_fingerprint_hash(stored_agent, "en")
     current_session = ActiveSession(
         user_id=user.id,
         jti=f"cur-{uuid4().hex[:16]}",
@@ -213,7 +213,14 @@ async def test_non_enforcing_environments_keep_push_rows_on_mismatch(
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("configured", "revoked"),
-    [("development", False), ("testing", False), ("production", True)],
+    [
+        ("development", False),
+        ("testing", False),
+        ("dev", False),
+        ("local", False),
+        ("test", False),
+        ("production", True),
+    ],
 )
 async def test_empty_environment_variable_falls_back_to_settings_environment(
     db_session,

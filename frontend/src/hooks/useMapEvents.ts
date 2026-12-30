@@ -4,9 +4,11 @@
  *
  */
 
-import { useCallback, useMemo } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useEventsListQuery } from "@/api/hooks/events"
+import { logError } from "@/app/logger"
+import { useMinuteClock } from "@/hooks/useMinuteClock"
 import { parseBuildingRoom } from "@/utils/buildingIcons"
 import { getCampusBuildings, type BuildingId, type CampusBuilding } from "@/data/campusBuildings"
 
@@ -35,19 +37,38 @@ export function useMapEvents(): {
   events: MapEvent[]
   hasMoreEvents: boolean
   isLoadingMoreEvents: boolean
+  isError: boolean
+  isFetchNextPageError: boolean
   loadMoreEvents: () => void
+  refetch: () => void
 } {
   const { i18n } = useTranslation()
+  const nowMs = useMinuteClock()
   const {
     events: rawEvents,
+    error,
     hasNextPage,
     isFetchingNextPage,
+    isError,
+    isFetchNextPageError,
     fetchNextPage,
+    refetch,
   } = useEventsListQuery({
     language: i18n.language,
     is_active: true,
     limit: 50,
   })
+
+  const lastLoggedErrorRef = useRef<Error | null>(null)
+  useEffect(() => {
+    if (!error) {
+      lastLoggedErrorRef.current = null
+      return
+    }
+    if (lastLoggedErrorRef.current === error) return
+    lastLoggedErrorRef.current = error
+    logError("[map:events]", error)
+  }, [error])
 
   const events = useMemo(() => {
     const buildings = getCampusBuildings(i18n.language)
@@ -55,6 +76,9 @@ export function useMapEvents(): {
     const result: MapEvent[] = []
 
     for (const event of rawEvents) {
+      const endsAtMs = Date.parse(event.ends_at)
+      if (!Number.isNaN(endsAtMs) && endsAtMs <= nowMs) continue
+
       const parseSource =
         nonBlank(event.location_original) ?? nonBlank(event.location) ?? nonBlank(event.location_en)
       if (!parseSource) continue
@@ -81,16 +105,23 @@ export function useMapEvents(): {
     }
 
     return result
-  }, [rawEvents, i18n.language])
+  }, [rawEvents, i18n.language, nowMs])
 
   const loadMoreEvents = useCallback(() => {
     if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false })
   }, [fetchNextPage, hasNextPage, isFetchingNextPage])
 
+  const refetchEvents = useCallback(() => {
+    void refetch()
+  }, [refetch])
+
   return {
     events,
     hasMoreEvents: Boolean(hasNextPage),
     isLoadingMoreEvents: isFetchingNextPage,
+    isError: Boolean(isError),
+    isFetchNextPageError: Boolean(isFetchNextPageError),
     loadMoreEvents,
+    refetch: refetchEvents,
   }
 }

@@ -41,20 +41,6 @@ USER_OUT_RELATIONSHIP_NAMES: tuple[str, ...] = (
     "email_change_tokens",
 )
 
-USER_MFA_COLLECTION_OPTIONS: tuple[Any, ...] = (
-    selectinload(User.totp_enrollments),
-    selectinload(User.mfa_challenges),
-    selectinload(User.email_change_tokens),
-    selectinload(User.recovery_codes),
-)
-
-USER_MFA_LOAD_OPTIONS: tuple[Any, ...] = (
-    *USER_MFA_COLLECTION_OPTIONS,
-    joinedload(User.preferences),
-    joinedload(User.profile),
-    joinedload(User.education_path),
-)
-
 # [NEW] Lightweight options for EVERY request (Auth only)
 # We use joinedload for 1-to-1 relationships to avoid N+1 'selectin' queries
 # caused by model-level defaults.

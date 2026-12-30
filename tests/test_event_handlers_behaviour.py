@@ -14,12 +14,11 @@ from sqlalchemy.event import listens_for
 from sqlalchemy.sql import ClauseElement
 
 from app import models
-from app.api.ws import connection_manager, presence
+from app.api.ws import connection_manager
 from app.core import events
 from app.core.events import (
     AttachmentCleanupRequested,
     ChatDeleted,
-    ChatParticipantCacheInvalidation,
     ChatParticipantRemoved,
     EventCreated,
     MessageDeleted,
@@ -100,26 +99,6 @@ async def test_comment_notification_loads_news_and_author_by_foreign_keys(
     assert session.commit_calls == 1
 
 
-async def test_shared_cache_invalidation_is_not_reported(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        presence,
-        "invalidate_participant_caches_strict",
-        AsyncMock(return_value="shared"),
-    )
-    log = MagicMock()
-    monkeypatch.setattr(event_handlers, "logger", log)
-
-    await event_handlers.handle_chat_participant_cache_invalidation(
-        events.ChatParticipantCacheInvalidation(
-            chat_id=uuid4(), participant_ids=[uuid4()], cache_key_version=1
-        )
-    )
-
-    log.info.assert_not_called()
-
-
 def test_every_event_type_is_subscribed_to_its_handlers(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -157,9 +136,6 @@ def test_every_event_type_is_subscribed_to_its_handlers(
         "NOTIFICATION_DEAD_LETTER_PURGE": audit_only,
         "chat.deleted": [handlers.handle_chat_deleted],
         "chat.participant_removed": [handlers.handle_chat_participant_removed],
-        "chat.participant_cache_invalidation": [
-            handlers.handle_chat_participant_cache_invalidation
-        ],
         "chat.attachment_cleanup_requested": [
             handlers.handle_attachment_cleanup_requested
         ],
@@ -219,6 +195,27 @@ async def test_news_created_notification_missing_record_uses_event_tenant_scope(
         assert result is None
 
     db.get.assert_awaited_once_with(News, news_id)
+    notify.assert_not_awaited()
+    db.commit.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_event_created_notification_ignores_hidden_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    event_id = uuid4()
+    event = EventCreated(event_id_entity=event_id, locale="en")
+    hidden_record = SimpleNamespace(id=event_id, is_active=False)
+    db = AsyncMock()
+    db.get = AsyncMock(return_value=hidden_record)
+    notify = AsyncMock()
+    monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
+    monkeypatch.setattr(event_handlers, "notify_about_event", notify)
+
+    result = await event_handlers.handle_event_created_notification(event)
+
+    assert result is None
+    db.get.assert_awaited_once_with(models.Event, event_id)
     notify.assert_not_awaited()
     db.commit.assert_not_awaited()
 
@@ -337,9 +334,13 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     monkeypatch.setattr(event_handlers, "async_session", lambda: _session_factory(db))
     monkeypatch.setattr(chat_repository, "ChatRepository", lambda _db: repo)
     notify_cls = MagicMock()
-    notify_cls.return_value.notify_new_message = AsyncMock()
+    notify_cls.return_value.prepare_new_message_notifications = AsyncMock()
+    broadcast = AsyncMock()
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", notify_cls
+    )
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat", broadcast
     )
 
     with captured_log_events(event_handlers) as events:
@@ -354,7 +355,8 @@ async def test_handle_message_sent_logs_exact_failure_event_and_reason(
     assert payload.get("log_level") == "error"
     assert payload.get("reason") == expected_reason
     assert payload.get("message_ref") == log_reference("chat-message", message_id)
-    notify_cls.return_value.notify_new_message.assert_not_awaited()
+    notify_cls.return_value.prepare_new_message_notifications.assert_not_awaited()
+    broadcast.assert_not_awaited()
     db.commit.assert_not_awaited()
 
 
@@ -615,44 +617,6 @@ async def test_handle_chat_participant_removed_rejects_missing_ids_and_invalidat
     )
 
 
-@pytest.mark.asyncio
-@pytest.mark.parametrize(
-    ("scope", "expect_log"),
-    [
-        ("shared", False),
-        ("SHARED", True),
-        ("local", True),
-    ],
-)
-async def test_handle_chat_participant_cache_invalidation_logs_only_non_shared_scope(
-    monkeypatch: pytest.MonkeyPatch,
-    scope: str,
-    expect_log: bool,
-) -> None:
-    monkeypatch.setattr(
-        presence,
-        "invalidate_participant_caches_strict",
-        AsyncMock(return_value=scope),
-    )
-    event = ChatParticipantCacheInvalidation(
-        chat_id=uuid4(),
-        participant_ids=[uuid4()],
-        cache_key_version=1,
-    )
-
-    with captured_log_events(event_handlers) as events:
-        await event_handlers.handle_chat_participant_cache_invalidation(event)
-
-    if expect_log:
-        assert len(events) == 1
-        payload = events[0]
-        assert payload.get("event") == "chat_cache_invalidation_local_scope"
-        assert payload.get("log_level") == "info"
-        assert payload.get("scope") == scope
-    else:
-        assert events == []
-
-
 async def test_handlers_log_which_records_they_saw(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -771,17 +735,25 @@ async def test_group_notification_gets_the_sender_with_their_profile(
 
     names: list[str] = []
 
-    async def notify(**kwargs: object) -> None:
+    async def notify(**kwargs: object) -> dict[str, object]:
         names.append(kwargs["sender"].profile.full_name)
+        return {}
 
-    service = SimpleNamespace(notify_new_message=notify)
+    service = SimpleNamespace(
+        prepare_new_message_notifications=notify,
+    )
+    broadcast = AsyncMock()
     monkeypatch.setattr(event_handlers, "async_session", factory)
     monkeypatch.setattr(
         chat_notification_service, "ChatNotificationService", lambda _db: service
+    )
+    monkeypatch.setattr(
+        "app.api.ws.connection_manager.manager.broadcast_to_chat", broadcast
     )
 
     await event_handlers.handle_message_sent(
         MessageSent(message_id=ids[0], chat_id=ids[1])
     )
 
+    broadcast.assert_awaited_once()
     assert names == ["Alice Sender"]

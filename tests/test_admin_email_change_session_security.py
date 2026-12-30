@@ -147,7 +147,7 @@ async def test_admin_email_change_revokes_sessions_and_pending_links(
     assert stale_confirmation.value.status_code == status.HTTP_400_BAD_REQUEST
     assert stale_confirmation.value.detail == translate(
         "errors.users.email_confirmation_invalid",
-        locale=resolve_locale(request=confirm_request, user=test_user),
+        locale=resolve_locale(request=confirm_request),
     )
     assert (
         await db_session.scalar(select(User.email).where(User.id == user_id))

@@ -150,11 +150,13 @@ beforeEach(async () => {
     clients: {
       get: async () => ({
         type: "window",
-        postMessage: (_data: unknown, ports: MessagePort[]) =>
+        postMessage: (_data: unknown, ports: MessagePort[]) => {
+          const scope = api.captureSessionFence().scope
           ports[0]!.postMessage({
-            sessionHash: api.getSessionHash(),
-            sessionScope: api.getSessionCacheScope(),
-          }),
+            sessionHash: scope?.split(":", 1)[0] ?? null,
+            sessionScope: scope,
+          })
+        },
       }),
     },
   })
@@ -214,7 +216,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("leaves no cache bucket or expiration metadata for a retired session write finishing after logout", async () => {
     api.setSessionHash("hash-b")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const retiredCacheName = `api-cache:${scope}`
 
@@ -250,7 +252,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("delivers a 401 response and clears session caches when IndexedDB rejects", async () => {
     api.setSessionHash("hash-idb-401")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     await seedCache(`api-cache:${scope}`)
     await seedCache(`media-private:${scope}`)
@@ -275,7 +277,7 @@ describe("service-worker expiration metadata cleanup", () => {
       await Promise.all(waits)
 
       expect(response.status).toBe(401)
-      expect(api.getSessionCacheScope()).toBeNull()
+      expect(api.captureSessionFence().scope).toBeNull()
 
       const cacheNames = await storage.keys()
       expect(cacheNames).not.toContain(`api-cache:${scope}`)
@@ -302,7 +304,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
       vi.stubGlobal("indexedDB", new IDBFactory())
       api.setSessionHash("hash-idb-suspend")
-      const scope = api.getSessionCacheScope()
+      const scope = api.captureSessionFence().scope
       expect(scope).toBeTruthy()
       await seedCache(`api-cache:${scope}`)
       await seedCache(`media-private:${scope}`)
@@ -334,7 +336,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("leaves no cache bucket or expiration metadata when a cache-hit timestamp update finishes after logout", async () => {
     api.setSessionHash("hash-hit-ts")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const retiredCacheName = `api-cache:${scope}`
     const url = "https://app.test/api/v1/events/private"
@@ -366,7 +368,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("skips cache-hit timestamp updates when logout lands right before updating metadata", async () => {
     api.setSessionHash("hash-hit-ended")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const retiredCacheName = `api-cache:${scope}`
     const url = "https://app.test/api/v1/events/private"
@@ -403,7 +405,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("leaves no cache bucket or expiration metadata when a cache-hit expiration sweep finishes after logout", async () => {
     api.setSessionHash("hash-hit-expire")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const retiredCacheName = `api-cache:${scope}`
     const url = "https://app.test/api/v1/events/private"
@@ -480,7 +482,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("serves an offline cached response with a fresh Date header", async () => {
     api.setSessionHash("hash-fresh-date")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const url = "https://app.test/api/v1/events/private"
     await seedCache(
@@ -500,7 +502,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("serves an offline cached response with an invalid Date header", async () => {
     api.setSessionHash("hash-invalid-date")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const url = "https://app.test/api/v1/events/private"
     await seedCache(
@@ -520,7 +522,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("rejects an offline cached response with an expired Date header", async () => {
     api.setSessionHash("hash-expired-date")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const url = "https://app.test/api/v1/events/private"
     await seedCache(
@@ -539,7 +541,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("returns the cached response without failing when cache-hit timestamp update rejects", async () => {
     api.setSessionHash("hash-hit-update-error")
-    const scope = api.getSessionCacheScope()
+    const scope = api.captureSessionFence().scope
     expect(scope).toBeTruthy()
     const url = "https://app.test/api/v1/events/private"
     await seedCache(`api-cache:${scope}`, url)
@@ -558,7 +560,7 @@ describe("service-worker expiration metadata cleanup", () => {
 
   it("rejects when offline and no cached response exists", async () => {
     api.setSessionHash("hash-cache-miss")
-    expect(api.getSessionCacheScope()).toBeTruthy()
+    expect(api.captureSessionFence().scope).toBeTruthy()
     const url = "https://app.test/api/v1/events/private"
     fetchMock.mockRejectedValueOnce(new Error("offline"))
 

@@ -14,24 +14,6 @@
       "ownership": "canonical_dishka"
     },
     {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [],
-      "id": "app.api.admin.feature_flags:list_feature_flags:GET:",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
-      "dishka_dependencies": [
-        "app.api.deps.auth.get_current_admin_user_from_dishka"
-      ],
-      "dishka_signals": [],
-      "id": "app.api.admin.feature_flags:reject_feature_flag_update:PATCH:/{name}",
-      "legacy_dependencies": [],
-      "ownership": "canonical_dishka"
-    },
-    {
       "dishka_dependencies": [],
       "dishka_signals": [],
       "id": "app.api.auth.login:get_csrf_cookie:GET:/csrf-cookie",
@@ -678,6 +660,7 @@
         "app.api.deps.auth.get_current_user_from_dishka"
       ],
       "dishka_signals": [
+        "FromDishka[AsyncDatabaseSession]",
         "FromDishka[EventService]",
         "inject"
       ],
@@ -1650,7 +1633,7 @@
   ],
   "schema_version": 1,
   "summary": {
-    "canonical_dishka": 126,
+    "canonical_dishka": 124,
     "public_no_db": 10,
     "worker_internal": 3
   }

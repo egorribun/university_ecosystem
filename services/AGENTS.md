@@ -92,7 +92,7 @@ if exists {
 - When processing NATS JetStream events, transient delivery failures must trigger `NakWithDelay(5 * time.Second)` to prevent cascading message redelivery storms.
 
 ### 3.4.1. JetStream Consumer Recovery
-- The chat, notification, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live and, for the invalidation consumer, the authorization cache has been reset.
+- The chat, `cache.invalidate` and `cache.revoke` push consumers are ephemeral, so the server deletes one the replica stops listening to for longer than its inactivity threshold. After every NATS reconnect the recovery loop in `cache_admission.go` recreates all of them, and between reconnects `consumer_recovery.go` probes them every `consumerProbeInterval`. A lost consumer sets `staleConsumers`, which keeps `AdmissionClosed()` (and therefore `/health/ready` and WebSocket admission) closed until its replacement is live and, for the invalidation consumer, the authorization cache has been reset.
 - A recreated `cache.revoke` consumer replays the revocation window again, so admission also waits for that replay. For the chat consumer, recovery tracks the lowest unhandled (NAKed) chat stream sequence so a NAKed message followed by a later ACK is not skipped, and resumes with `StartSequence(lastChatSeq + 1)` when the stream incarnation is unchanged and the gap has not been purged. When the chat stream is recreated, ws-hub stores the new incarnation under `chatStreamIncarnationMu`, resets `lastChatSeq` to the new stream's `LastSeq`, and sets a separate `chatReplayPermanentlyDisabled` flag until hub restart so both pre- and post-recreation resume tokens return `invalid_resume_token` and allow room rejoin (preventing repeated disconnects on later recoveries). When recovery falls back to `DeliverNew`, forced disconnects with close code `1013` spread across a 5 s jitter window and run across bounded parallel workers (`maxParallelClientCloses`) so one stalled socket cannot delay healthy peers.
 
 ### 3.5. WebSocket Routing & One-Time Tokens (OTT)
@@ -137,10 +137,10 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
   - `JWKS_ENDPOINT`: URL of backend RSA JWKS.
   - `JWKS_REFRESH_INTERVAL`: Default `300s` (5 minutes).
   - The gateway is intentionally an HTTP-polling consumer and does not subscribe
-    to `keys.rotated` or `cache.invalidate`. The ws-hub owns those NATS
-    subscriptions; keeping a single consumer per subject avoids duplicate
-    invalidation and makes the trust boundary explicit. A key rotation is
-    therefore observed by the gateway on the next bounded JWKS poll.
+    to `cache.invalidate`. The ws-hub owns that NATS subscription; keeping a
+    single consumer per subject avoids duplicate invalidation and makes the
+    trust boundary explicit. Nothing announces a key rotation: the gateway
+    observes it on the next bounded JWKS poll.
 
 ### 4.5. Health Probe Auth Exemption
 - Selective auth interceptors (`selectiveUnaryAuth` and `selectiveStreamAuth`) must explicitly exempt `/grpc.health.v1.Health/` so that Kubernetes `grpc_health_probe` succeeds without receiving HTTP/gRPC 401 Unauthenticated.
@@ -163,7 +163,7 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
 
 ### 5.3. Credentials and Metrics Listener
 - Staging and production reject the development MinIO credential `minioadmin` for both the access key and the secret key.
-- Job intake is gRPC `ProcessFile` and NATS. The HTTP listener (`FP_METRICS_PORT`, default `8080`) serves only `/metrics`.
+- Job intake is gRPC `ProcessFile`, which starts a Temporal workflow that the worker in the same process runs. The HTTP listener (`FP_METRICS_PORT`, default `8080`) serves only `/metrics`.
 
 ---
 

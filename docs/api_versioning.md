@@ -41,7 +41,8 @@ change earlier: the compatibility check lets an operation disappear only after
 the base branch marks it, so that change reaches `main` first:
 
 - `GET /admin/audit` and `GET /admin/feature-flags`, the copies without the
-  `/api/v1` prefix. The `/api/v1/admin/*` routes stay.
+  `/api/v1` prefix. `/api/v1/admin/audit` stays; the
+  `/api/v1/admin/feature-flags` API was removed separately.
 - `GET /api/v1/events/{event_id}/files`. An event's files still come with the
   event itself.
 - `GET /api/v1/notifications/admin/dead-letter`,
@@ -263,5 +264,15 @@ leave the product
 served, no replacement is offered, and the site never called them. Both were
 marked `deprecated` in the change before the removal. Their old addresses are
 answered like any other request without an operation of its own: HTTP 404.
-Administrators keep `DELETE /api/v1/users/{id}`. This exception is limited to
+Administrators keep `DELETE /api/v1/users/{user_id}`. This exception is limited to
 these two operations and does not authorize other breaking v1 changes.
+
+## One-time v1 removal exception: feature flags (2026-12-27)
+
+The owner decided to remove feature flags completely
+([ADR-009](adr/ADR-009-openfeature-feature-flags.md)). No flag had ever been
+registered and no behaviour depended on one. `GET /api/v1/admin/feature-flags`
+and `PATCH /api/v1/admin/feature-flags/{name}` are no longer served and no
+replacement is offered. Their old addresses are answered like any other request
+without an operation of its own: HTTP 404. This exception is limited to these
+two operations and does not authorize other breaking v1 changes.

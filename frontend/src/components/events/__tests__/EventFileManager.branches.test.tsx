@@ -1,3 +1,4 @@
+import { AxiosError, AxiosHeaders } from "axios"
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react"
 import { describe, it, expect, vi, beforeEach } from "vitest"
 
@@ -97,6 +98,17 @@ const getFileInput = (): HTMLInputElement => {
 
 const makeFile = (name = "notes.pdf"): File =>
   new File(["binary-content"], name, { type: "application/pdf" })
+
+const makeAxiosDetailError = (status: number, statusText: string, detail: unknown): AxiosError => {
+  const config = { headers: new AxiosHeaders() }
+  return new AxiosError("Request failed", "ERR_BAD_REQUEST", config, undefined, {
+    data: { detail },
+    status,
+    statusText,
+    headers: new AxiosHeaders(),
+    config,
+  })
+}
 
 // jsdom's file input is read-only and fireEvent.change cannot attach a real
 // File for FormData to pick up on submit. Define a FileList-shaped value on the
@@ -673,5 +685,61 @@ describe("EventFileManager branches", () => {
     })
 
     expect(props.onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
+  })
+
+  it("falls back to the generic message when Axios 422 detail is a validation array", async () => {
+    const onError = vi.fn<(msg: string) => void>()
+    const props = makeProps({ onError })
+    const file = makeFile("invalid-upload.pdf")
+    mocks.post.mockRejectedValue(
+      makeAxiosDetailError(422, "Unprocessable Entity", [
+        { loc: ["body", "file"], msg: "Invalid file", type: "value_error" },
+      ])
+    )
+    render(<EventFileManager {...props} />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    expect(typeof onError.mock.calls[0]?.[0]).toBe("string")
+    expect(onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
+  })
+
+  it("falls back to the generic message when Axios 400 detail is blank", async () => {
+    const onError = vi.fn<(msg: string) => void>()
+    const props = makeProps({ onError })
+    const file = makeFile("blank-detail.pdf")
+    mocks.post.mockRejectedValue(makeAxiosDetailError(400, "Bad Request", "   "))
+    render(<EventFileManager {...props} />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    expect(onError).toHaveBeenCalledWith("events:detail.messages.fileAddFailed")
+  })
+
+  it("trims a non-empty string detail on an Axios 400 upload error", async () => {
+    const onError = vi.fn<(msg: string) => void>()
+    const props = makeProps({ onError })
+    const file = makeFile("oversized.pdf")
+    mocks.post.mockRejectedValue(makeAxiosDetailError(400, "Bad Request", "  File too large  "))
+    render(<EventFileManager {...props} />)
+
+    await withFormFile(file, async () => {
+      selectFileViaInput(file)
+      submitForm()
+      await flushAction()
+      expect(onError).toHaveBeenCalledTimes(1)
+    })
+
+    expect(onError).toHaveBeenCalledWith("File too large")
   })
 })

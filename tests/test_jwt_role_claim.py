@@ -32,7 +32,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import jwt as jose_jwt
 import pytest
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 from app.core.config import settings
 
@@ -171,13 +171,11 @@ async def test_finalize_login_embeds_role_for_admin_user(db_session, user_factor
 
     request = _build_test_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     await manager.finalize_login(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         db_session=db_session,
     )
 
@@ -211,13 +209,11 @@ async def test_finalize_login_embeds_role_for_student_user(db_session, user_fact
 
     request = _build_test_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     await manager.finalize_login(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         db_session=db_session,
     )
 
@@ -260,13 +256,11 @@ async def test_finalize_login_role_uses_strenum_canonical_value(
 
     request = _build_test_request()
     response = Response()
-    bg_tasks = BackgroundTasks()
 
     await manager.finalize_login(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         db_session=db_session,
     )
 

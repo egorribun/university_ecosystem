@@ -48,6 +48,9 @@ const readCookieLanguage = (): SupportedLanguage | null => {
   return match ? (match[1] as SupportedLanguage) : null
 }
 
+const isStaticSpaDocumentMount = (): boolean =>
+  Reflect.get(window, "__UE_STATIC_SPA_DOCUMENT_MOUNT__") === true
+
 /** Resolve SSR-matching initial language before post-hydration storage reconciliation. */
 export const resolveInitialLanguage = (instance: I18nInstance): SupportedLanguage => {
   if (typeof window === "undefined") {
@@ -58,7 +61,7 @@ export const resolveInitialLanguage = (instance: I18nInstance): SupportedLanguag
   if (themeInitRan) {
     const cookieLang = readCookieLanguage()
     if (cookieLang) return cookieLang
-    const isStaticSpa = document.documentElement.getAttribute("data-render-mode") === "static-spa"
+    const isStaticSpa = isStaticSpaDocumentMount()
     if (isStaticSpa && isSupportedLanguage(window.__UE_SELECTED_LANG__)) {
       return window.__UE_SELECTED_LANG__
     }
@@ -104,7 +107,7 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     if (!didReconcileStoredRef.current) {
       didReconcileStoredRef.current = true
       const themeInitRan = Reflect.get(window, "__UE_THEME_INIT_SCRIPT_RAN__") === true
-      const isStaticSpa = document.documentElement.getAttribute("data-render-mode") === "static-spa"
+      const isStaticSpa = isStaticSpaDocumentMount()
       const deferringToStorage = themeInitRan
         ? !readCookieLanguage() && !isStaticSpa
         : !isSupportedLanguage(window.__UE_SELECTED_LANG__)

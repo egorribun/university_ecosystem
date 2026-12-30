@@ -40,6 +40,7 @@ import (
 	"go.temporal.io/sdk/worker"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health"
 )
 
 type recordingTraceExporter struct {
@@ -159,16 +160,6 @@ func TestInitializeTracerShutdown_InitFailureReturnsNoop(t *testing.T) {
 
 func TestCloseTemporalClient_NilIsNoOp(t *testing.T) {
 	assert.NotPanics(t, func() { closeTemporalClient(nil) })
-}
-
-func TestLoadRSAPublicKey_Valid(t *testing.T) {
-	key := generateRSAKey(t)
-	loaded, err := loadRSAPublicKey(context.Background(), &config.Config{
-		RSAPublicKeyPEM: rsaPublicPEM(t, &key.PublicKey),
-	}, discardLogger())
-	require.NoError(t, err)
-	require.NotNil(t, loaded)
-	assert.Equal(t, key.N, loaded.N)
 }
 
 func TestLoadRSAPublicKey_FromFile(t *testing.T) {
@@ -298,7 +289,7 @@ func TestRunServers_CleanShutdown(t *testing.T) {
 		MinioBucket: "test-bucket",
 		JWTSecret:   "test-secret",
 	}
-	grpcSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, discardLogger())
+	grpcSrv, healthSrv, err := setupGRPCServer(context.Background(), cfg, nil, nil, discardLogger())
 	require.NoError(t, err)
 	metricsSrv := newMetricsServer(cfg)
 
@@ -309,7 +300,7 @@ func TestRunServers_CleanShutdown(t *testing.T) {
 	}()
 
 	assert.NotPanics(t, func() {
-		require.NoError(t, runServers(ctx, grpcSrv, metricsSrv, cfg, discardLogger()))
+		require.NoError(t, runServers(ctx, grpcSrv, healthSrv, metricsSrv, cfg, discardLogger()))
 	})
 }
 
@@ -324,7 +315,7 @@ func TestRunServers_MetricsListenFailure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	err := runServers(ctx, grpcSrv, metricsSrv, cfg, discardLogger())
+	err := runServers(ctx, grpcSrv, nil, metricsSrv, cfg, discardLogger())
 	assert.Error(t, err)
 	grpcSrv.Stop()
 }
@@ -352,6 +343,7 @@ func TestRunServers_GRPCServeAndShutdownErrors(t *testing.T) {
 	err := runServers(
 		context.Background(),
 		grpc.NewServer(grpc.Creds(insecure.NewCredentials())),
+		nil,
 		&http.Server{ReadHeaderTimeout: time.Second},
 		&config.Config{GRPCPort: "0", MetricsPort: "0"},
 		discardLogger(),
@@ -529,7 +521,7 @@ func TestRunServers_GRPCListenFailure(t *testing.T) {
 		cfg := &config.Config{
 			GRPCPort: "-1",
 		}
-		if err := runServers(context.Background(), nil, nil, cfg, discardLogger()); err != nil {
+		if err := runServers(context.Background(), nil, nil, newMetricsServer(cfg), cfg, discardLogger()); err != nil {
 			os.Exit(1)
 		}
 		return
@@ -756,7 +748,7 @@ func TestMain_SuccessLifecycle(t *testing.T) {
 func TestParseRSAPublicKey_InvalidPEM(t *testing.T) {
 	_, err := parseRSAPublicKey("not-pem-at-all")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "no PEM block found in RSA_PUBLIC_KEY_PEM")
+	assert.Contains(t, err.Error(), "no PEM block found in the RSA public key")
 
 	_, err = parseRSAPublicKey("-----BEGIN PRIVATE KEY-----\nMIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDh\n-----END PRIVATE KEY-----")
 	require.Error(t, err)
@@ -770,9 +762,12 @@ func TestRunMain_InvalidRSAPEM(t *testing.T) {
 		}
 		return
 	}
+	keyPath := filepath.Join(t.TempDir(), "invalid.pub.pem")
+	require.NoError(t, os.WriteFile(keyPath, []byte("invalid-pem-key"), 0o600))
 	// #nosec
 	cmd := exec.CommandContext(context.Background(), os.Args[0], "-test.run=TestRunMain_InvalidRSAPEM")
-	cmd.Env = append(os.Environ(), "BE_CRASHER=1", "FP_RSA_PUBLIC_KEY_PEM=invalid-pem-key", "FP_JWT_SECRET=secret")
+	cmd.Env = append(os.Environ(), "BE_CRASHER=1", "FP_JWT_SECRET=secret")
+	cmd.Env = append(cmd.Env, "FP_RSA_PUBLIC_KEY_FILE="+keyPath)
 	err := cmd.Run()
 	var e *exec.ExitError
 	if errors.As(err, &e) {
@@ -866,8 +861,8 @@ func configureRunMainStubs(t *testing.T) {
 
 func TestRunMain_PropagatesGRPCSetupFailure(t *testing.T) {
 	configureRunMainStubs(t)
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return nil, errors.New("grpc setup failed")
+	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, *health.Server, error) {
+		return nil, nil, errors.New("grpc setup failed")
 	}
 
 	err := runMain(context.Background())
@@ -876,10 +871,10 @@ func TestRunMain_PropagatesGRPCSetupFailure(t *testing.T) {
 
 func TestRunMain_PropagatesServerLifecycleFailure(t *testing.T) {
 	configureRunMainStubs(t)
-	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, error) {
-		return grpc.NewServer(), nil
+	setupGRPCServerFunc = func(context.Context, *config.Config, *rsa.PublicKey, client.Client, ...any) (*grpc.Server, *health.Server, error) {
+		return grpc.NewServer(), nil, nil
 	}
-	runServersFunc = func(context.Context, *grpc.Server, *http.Server, *config.Config, *slog.Logger) error {
+	runServersFunc = func(context.Context, *grpc.Server, *health.Server, *http.Server, *config.Config, *slog.Logger) error {
 		return errors.New("server lifecycle failed")
 	}
 

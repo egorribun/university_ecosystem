@@ -28,7 +28,7 @@ interface AddLessonDialogProps {
   captureScheduleReceipt?: () => Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined
 }
 
-/** Recurring lessons use the reference week 1970-01-05..11 in campus wall time.
+/** Recurring lessons use the reference week 1970-01-05..10 in campus wall time.
  * Example accepted by ScheduleCreate: monday -> 1970-01-05T09:00:00.
  * No UTC conversion: weekday/time, not a dated occurrence, define the lesson.
  */
@@ -39,7 +39,6 @@ const SCHEDULE_WEEKDAYS: readonly ScheduleCreate["weekday"][] = [
   "thursday",
   "friday",
   "saturday",
-  "sunday",
 ]
 
 function resolveScheduleWeekday(weekday: string): ScheduleCreate["weekday"] {
@@ -167,10 +166,8 @@ export function AddLessonDialog({
   const [lastAddDay, setLastAddDay] = useState<string | null>(addDay)
   if (addDay !== null && addDay !== lastAddDay) {
     setLastAddDay(addDay)
-    if (lastAddDay !== null) {
-      setAddFields(createEmptyAddFields(defaultLessonType))
-      setOpenedFields(null)
-    }
+    setAddFields(createEmptyAddFields(defaultLessonType))
+    setOpenedFields(null)
   }
 
   const [addingSessionId, setAddingSessionId] = useState<number | null>(null)

@@ -63,16 +63,6 @@ def _default_totp_valid_window() -> int:
     return int(settings.mfa_totp_initial_skew_windows)
 
 
-TOTP_ENROLLMENT_PENDING_ERROR = (
-    "A TOTP enrollment is already pending. "
-    "Confirm or reuse it before starting a new one."
-)
-TOTP_ENROLLMENT_LIMIT_ERROR = (
-    "Only one authenticator app can be connected at a time. "
-    "Remove the existing app before starting a new setup."
-)
-
-
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -91,20 +81,14 @@ def build_totp_uri(secret: str, *, account_name: str, issuer: str | None = None)
     )
 
 
-def _ct_verify_totp(secret: str, code: str, *, valid_window: int | None = None) -> bool:
-    """P0-W5-02: Constant-time TOTP verification.
-
-    Checks the current window plus ±``valid_window`` windows without
-    short-circuiting on a match, eliminating the timing oracle that lets
-    attackers distinguish which enrollment slot or window matched.
-    """
-    return _ct_match_totp_timecode(secret, code, valid_window=valid_window) is not None
-
-
 def _ct_match_totp_timecode(
     secret: str, code: str, *, valid_window: int | None = None
 ) -> int | None:
-    """Return the matching RFC 6238 counter after evaluating every skew window."""
+    """Return the matching RFC 6238 counter after evaluating every skew window.
+
+    Every window of ±``valid_window`` is compared, without stopping at a match,
+    so timing does not tell which enrollment slot or window matched.
+    """
     window = _default_totp_valid_window() if valid_window is None else valid_window
     normalized = "".join(ch for ch in code if "0" <= ch <= "9")
     if len(normalized) != _TOTP_DIGITS:
@@ -241,6 +225,13 @@ async def complete_totp_enrollment(
             span.set_attribute("mfa.result", "invalid_code")
             raise_validation_error("errors.mfa.invalid_code", locale)
 
+        # A retry of a confirmation that already went through answers as before
+        # and changes nothing: no second epoch step, no forgotten devices.
+        if locked_enrollment.confirmed_at is not None:
+            span.set_attribute("mfa.result", "success")
+            span.set_status(Status(StatusCode.OK))
+            return locked_enrollment
+
         # The User row is locked above before counting. This serializes two
         # distinct pending enrollment confirmations, so only one can consume the
         # last active-factor slot even when both requests start concurrently.
@@ -262,6 +253,8 @@ async def complete_totp_enrollment(
         now = _utcnow()
         locked_enrollment.confirmed_at = now
         locked_enrollment.is_active = True
+        # The code that confirmed the app is used up (RFC 6238, section 5.2).
+        locked_enrollment.last_used_timecode = matched_timecode
         locked_user.mfa_epoch = int(locked_user.mfa_epoch or 0) + 1
         await db.execute(
             delete(TrustedDevice).where(TrustedDevice.user_id == locked_user.id)
@@ -435,7 +428,6 @@ async def verify_totp_for_user(
         await _ensure_challenge_not_locked(
             db,
             loaded_challenge,
-            method=MFA_METHOD_TOTP,
             limit=limit,
             locale=locale,
         )

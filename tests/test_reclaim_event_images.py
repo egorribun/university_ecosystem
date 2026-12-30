@@ -55,8 +55,15 @@ class _Storage:
         # Set to the number of deletions after which the store stops answering.
         self.answers_for: int | None = None
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-        return list(self.objects.values())[:limit]
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        if limit <= 0:
+            return []
+        items = list(self.objects.values())
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)

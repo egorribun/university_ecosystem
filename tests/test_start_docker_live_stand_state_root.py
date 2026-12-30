@@ -83,7 +83,6 @@ def _fixture_project(tmp_path: Path) -> tuple[Path, Path]:
         "infrastructure/observability/grafana/provisioning/dashboards/dashboards.yaml",
         "docs/observability/grafana-dashboard.json",
         "docs/observability/ws-hub-dashboard.json",
-        "k8s/flagd/flags.json",
         "infrastructure/Caddyfile",
     )
     for relative in runtime_files:

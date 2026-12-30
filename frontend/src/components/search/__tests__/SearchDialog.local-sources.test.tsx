@@ -1,5 +1,6 @@
 import {
   act,
+  cleanup,
   createEvent,
   fireEvent,
   render,
@@ -17,6 +18,11 @@ import { SearchDialog } from "@/components/search/SearchDialog"
 import i18n from "@/i18n/config"
 import { checkA11y } from "@/tests/axeTest"
 import { searchSettled } from "@/tests/helpers/searchSettled"
+import {
+  acceptBrowserSessionGeneration,
+  establishBrowserSession,
+  rotateBrowserSession,
+} from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { saveRecentSearch } from "@/utils/recentSearches"
 import type { UserState } from "@/types/Auth"
@@ -214,17 +220,17 @@ describe("search dialog: pages and settings", () => {
 
   it("offers the admin pages to an admin only", async () => {
     const student = renderDialog()
-    await search(student.input, "feature flags")
+    await search(student.input, "stories")
     await screen.findByText("No matching results")
     expect(screen.queryByRole("group")).not.toBeInTheDocument()
     student.unmount()
 
     signIn({ role: "admin", group_id: undefined })
     const admin = renderDialog()
-    await search(admin.input, "feature flags")
+    await search(admin.input, "stories")
 
     fireEvent.click(within(await group("Pages and settings")).getByRole("button"))
-    expect(openedUrl()).toBe("/admin/feature-flags")
+    expect(openedUrl()).toBe("/admin/stories")
   })
 
   it("lets the arrow keys move the caret when a failed search lists nothing", async () => {
@@ -246,16 +252,26 @@ describe("search dialog: pages and settings", () => {
   })
 
   it.each([
-    ["admin pages", "feature flags"],
+    ["admin pages", "stories"],
     ["a schedule", "algebra"],
   ])("offers no %s before the account is confirmed", async (_what, query) => {
-    signIn({ id: "ssr-stub", role: query === "algebra" ? "student" : "admin" })
-    const { input } = renderDialog()
-    await search(input, query)
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      signIn({ id: "ssr-stub", role: query === "algebra" ? "student" : "admin" })
+      const { input, client } = renderDialog()
+      type(input, query)
+      await act(() => vi.advanceTimersByTimeAsync(300))
 
-    await screen.findByText("No matching results")
-    expect(screen.queryByRole("group")).not.toBeInTheDocument()
-    expect(requestedUrls()).toEqual(["/search"])
+      expect(screen.queryByText(i18n.t("common:search.hint"))).not.toBeInTheDocument()
+      expect(screen.queryByRole("group")).not.toBeInTheDocument()
+      expect(requestedUrls()).toEqual([])
+      expect(client.getQueryData(["search", query, null])).toBeUndefined()
+      expect(client.getQueryState(["search", query, null])?.dataUpdatedAt ?? 0).toBe(0)
+      expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
+      expect(screen.getByRole("status")).toHaveTextContent("Searching…")
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("does not list anything, or load the schedule, for a single character", async () => {
@@ -328,7 +344,7 @@ describe("search dialog: own schedule", () => {
   it("works offline from the cached schedule and says what was not searched", async () => {
     onlineManager.setOnline(false)
     const { input, client } = renderDialog()
-    client.setQueryData(["schedule", "group", "group-1"], LESSONS)
+    client.setQueryData(["schedule", "group", "group-1", "en"], LESSONS)
     await search(input, "linear")
 
     expect(rows(await group("My schedule"))).toEqual(["Linear algebra"])
@@ -812,6 +828,9 @@ describe("search dialog: the typed text belongs to its account", () => {
     useAuthStore.setState({ user: null, loading: true })
     const { input } = renderDialog()
     type(input, "zzzz")
+    await pause()
+
+    expect(requestedUrls()).toEqual([])
 
     act(() => signIn())
     await screen.findByText("No matching results")
@@ -1389,5 +1408,110 @@ describe("search dialog: keyboard navigation and error edge cases", () => {
     })
     await waitFor(() => expect(rows(screen.getByRole("group"))[0]).toBe("Zzzz zero"))
     expect(announced()).toBe("Selected result: Zzzz two")
+  })
+})
+
+describe("search dialog: unconfirmed auth states", () => {
+  const GENERATION_KEY = "ecosystem.session.generation.v1"
+
+  const resetBrowserSession = async () => {
+    await act(async () => {
+      localStorage.clear()
+      rotateBrowserSession()
+      localStorage.clear()
+      acceptBrowserSessionGeneration()
+      await Promise.resolve()
+    })
+  }
+
+  beforeEach(async () => {
+    await resetBrowserSession()
+  })
+
+  afterEach(async () => {
+    vi.useRealTimers()
+    cleanup()
+    await resetBrowserSession()
+  })
+
+  it("sends no search request and caches nothing for the encrypted-cache placeholder user", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    signIn({ id: "-1", role: "student" })
+    const { input, client } = renderDialog()
+    type(input, "algebra")
+    await act(() => vi.advanceTimersByTimeAsync(300))
+
+    expect(screen.queryByText(i18n.t("common:search.hint"))).not.toBeInTheDocument()
+    expect(screen.queryByRole("group")).not.toBeInTheDocument()
+    expect(requestedUrls()).toEqual([])
+    expect(client.getQueryData(["search", "algebra", null])).toBeUndefined()
+    expect(client.getQueryState(["search", "algebra", null])?.dataUpdatedAt ?? 0).toBe(0)
+    expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
+    expect(announced()).toBe("Searching…")
+  })
+
+  it("sends no search request and caches nothing while loading on mount with a non-null user", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    useAuthStore.setState({
+      user: { id: "user-1", role: "student", group_id: "group-1" } as UserState,
+      loading: true,
+    })
+    const { input, client } = renderDialog()
+    type(input, "secret")
+    await act(() => vi.advanceTimersByTimeAsync(300))
+
+    expect(screen.queryByText(i18n.t("common:search.hint"))).not.toBeInTheDocument()
+    expect(screen.queryByRole("group")).not.toBeInTheDocument()
+    expect(requestedUrls()).toEqual([])
+    expect(client.getQueryData(["search", "secret", null])).toBeUndefined()
+    expect(client.getQueryState(["search", "secret", null])?.dataUpdatedAt ?? 0).toBe(0)
+    expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
+    expect(announced()).toBe("Searching…")
+  })
+
+  it("disables search and caches nothing when another tab replaces the browser session while mounted", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const initial: { nonce: string | null } = { nonce: null }
+    await act(async () => {
+      initial.nonce = establishBrowserSession("hash-a", null)
+      await Promise.resolve()
+    })
+    expect(initial.nonce).not.toBeNull()
+
+    serverResults = { chats: [chat("c1", "Secret club")] }
+    const { input, client } = renderDialog()
+    type(input, "secret")
+    await act(() => vi.advanceTimersByTimeAsync(300))
+    await group("Chats")
+    expect(screen.getByText("Secret club")).toBeInTheDocument()
+    apiGet.mockClear()
+
+    const nextGeneration = JSON.stringify({ nonce: "other-tab-nonce", hash: "hash-b" })
+    localStorage.setItem(GENERATION_KEY, nextGeneration)
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent("storage", { key: GENERATION_KEY, newValue: nextGeneration })
+      )
+      await Promise.resolve()
+    })
+
+    expect(screen.queryByText("Secret club")).not.toBeInTheDocument()
+    expect(screen.queryByText("No matching results")).not.toBeInTheDocument()
+    expect(announced()).toBe("Searching…")
+
+    await act(() => client.invalidateQueries({ queryKey: ["search"] }))
+    await act(() => vi.advanceTimersByTimeAsync(300))
+
+    expect(requestedUrls()).toEqual([])
+    expect(client.getQueryData(["search", "secret", null])).toBeUndefined()
+    expect(client.getQueryState(["search", "secret", null])?.dataUpdatedAt ?? 0).toBe(0)
+
+    type(input, "private")
+    await act(() => vi.advanceTimersByTimeAsync(300))
+
+    expect(screen.queryByText(i18n.t("common:search.hint"))).not.toBeInTheDocument()
+    expect(requestedUrls()).toEqual([])
+    expect(client.getQueryData(["search", "private", null])).toBeUndefined()
+    expect(client.getQueryState(["search", "private", null])?.dataUpdatedAt ?? 0).toBe(0)
   })
 })

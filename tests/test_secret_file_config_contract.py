@@ -12,12 +12,9 @@ from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 from app.core.config import Settings
-from app.core.config.base import (
-    _MAX_SECRET_FILE_SIZE_BYTES,
-    BaseAppSettings,
-    _load_file_secret,
-)
+from app.core.config.base import BaseAppSettings, _load_file_secret
 from app.core.config.database import DatabaseSettings
+from app.core.settings_sources import _MAX_SECRET_FILE_SIZE_BYTES
 from tests.symlink_support import DIRECTORY_SYMLINKS_SUPPORTED, FILE_SYMLINKS_SUPPORTED
 
 

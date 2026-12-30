@@ -16,11 +16,13 @@ from sqlalchemy import select, text, update
 import app.core.database as database
 from app.models import ActiveSession, PushSubscription, User, UserPushTopic
 from app.routers import notifications
-from app.schemas.notifications import PushSubscriptionIn
+from app.schemas.notifications import PushSubscriptionDelete, PushSubscriptionIn
+from app.services import webpush
 from app.services.push_topics import (
     resolve_subscription_topics_for_user,
     synchronize_user_topics,
 )
+from app.services.webpush import WebPushResult
 from tests.conftest import call_injected
 from tests.fixtures.auth.auth_fixtures import create_access_token
 
@@ -302,3 +304,110 @@ async def test_a_registration_survives_a_deadlock_with_a_delivery_result(
     assert len(stored) == notifications.MAX_PUSH_DEVICES
     assert registering_id in stored
     assert surplus_id not in stored
+
+
+async def test_unsubscribe_waits_for_owner_lock_and_does_not_break_topic_sync(
+    user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _require_postgres()
+    user = await user_factory()
+    endpoint = f"https://push.example.test/{uuid.uuid4().hex}"
+    async with database.async_session() as session:
+        session.add(
+            PushSubscription(
+                user_id=user.id,
+                endpoint=endpoint,
+                p256dh="p256dh",
+                auth="auth",
+                topics=[],
+            )
+        )
+        await session.commit()
+    monkeypatch.setattr(notifications, "enforce_rate_limit", AsyncMock())
+
+    async def _unsubscribe() -> dict[str, bool]:
+        request = MagicMock()
+        request.client = None
+        request.headers.get.return_value = None
+        async with database.async_session() as session:
+            return await call_injected(
+                notifications.unsubscribe,
+                payload=PushSubscriptionDelete(endpoint=endpoint),
+                request=request,
+                user=SimpleNamespace(id=user.id, role=None, locale=None),
+                provides={"AsyncDatabaseSession": session},
+            )
+
+    async with database.async_session() as sync_tx:
+        await sync_tx.execute(
+            select(User.id).where(User.id == user.id).with_for_update()
+        )
+        await synchronize_user_topics(sync_tx, user_id=user.id, topics=[EVENTS])
+        removal = asyncio.create_task(_unsubscribe())
+        async with asyncio.timeout(30):
+            blocked = 0
+            while not blocked and not removal.done():
+                async with database.async_session() as watcher:
+                    blocked = await watcher.scalar(_BLOCKED_SESSIONS_SQL)
+        assert not removal.done()
+        await sync_tx.commit()
+
+    assert await removal == {"ok": True, "removed": True}
+    async with database.async_session() as reader:
+        stored = await reader.scalar(
+            select(PushSubscription.id).where(PushSubscription.endpoint == endpoint)
+        )
+    assert stored is None
+    assert await _preference(user.id) == [EVENTS]
+
+
+async def test_dead_endpoint_delete_waits_while_topic_sync_holds_subscription_lock(
+    user_factory,
+) -> None:
+    _require_postgres()
+    user = await user_factory()
+    endpoint = f"https://push.example.test/{uuid.uuid4().hex}"
+    async with database.async_session() as session:
+        sub = PushSubscription(
+            user_id=user.id,
+            endpoint=endpoint,
+            p256dh="p256dh",
+            auth="auth",
+            topics=[],
+            binding_version=0,
+        )
+        session.add(sub)
+        await session.commit()
+        sub_id = sub.id
+
+    async with database.async_session() as sync_tx:
+        await synchronize_user_topics(sync_tx, user_id=user.id, topics=[SYSTEM])
+        cleanup = asyncio.create_task(
+            webpush.process_push_results(
+                [
+                    WebPushResult(
+                        subscription_id=sub_id,
+                        endpoint=endpoint,
+                        user_id=user.id,
+                        status="gone",
+                        status_code=410,
+                        _binding_version=0,
+                    )
+                ]
+            )
+        )
+        async with asyncio.timeout(30):
+            blocked = 0
+            while not blocked and not cleanup.done():
+                async with database.async_session() as watcher:
+                    blocked = await watcher.scalar(_BLOCKED_SESSIONS_SQL)
+        assert not cleanup.done()
+        await sync_tx.commit()
+
+    await cleanup
+    async with database.async_session() as reader:
+        stored = await reader.scalar(
+            select(PushSubscription.id).where(PushSubscription.id == sub_id)
+        )
+    assert stored is None
+    assert await _preference(user.id) == [SYSTEM]

@@ -5,8 +5,6 @@ import {
 } from "@/app/pwaEvents"
 import { createTrustedScriptURL } from "@/utils/trustedTypes"
 import { logError } from "@/app/logger"
-import { installReplayCredentialResponder } from "@/sw/replayCredentialResponder"
-import { installOfflineDeadLetterListener } from "@/sw/offlineDeadLetterListener"
 import {
   SERVICE_WORKER_MESSAGE_TYPES,
   type ServiceWorkerMessage,
@@ -14,9 +12,6 @@ import {
 
 const SKIP_WAITING_MESSAGE: ServiceWorkerMessage = {
   type: SERVICE_WORKER_MESSAGE_TYPES.SKIP_WAITING,
-}
-const PROCESS_QUEUE_MESSAGE: ServiceWorkerMessage = {
-  type: SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE,
 }
 
 const registrationTasksByContainer = new WeakMap<
@@ -38,23 +33,6 @@ const pageListenerReleases = new WeakMap<ServiceWorkerRegistration, () => void>(
  */
 const isRemoved = (registration: ServiceWorkerRegistration) =>
   !registration.active && !registration.waiting && !registration.installing
-
-const requestQueueProcessing = (
-  registration: ServiceWorkerRegistration,
-  serviceWorkerContainer: ServiceWorkerContainer
-) => {
-  const controller = serviceWorkerContainer.controller
-  if (controller) {
-    if (typeof controller.postMessage === "function") {
-      controller.postMessage(PROCESS_QUEUE_MESSAGE)
-    }
-    return
-  }
-
-  if (registration.active && typeof registration.active.postMessage === "function") {
-    registration.active.postMessage(PROCESS_QUEUE_MESSAGE)
-  }
-}
 
 /**
  * Settles when a worker is active. A first install that fails (for example when
@@ -177,44 +155,6 @@ async function registerServiceWorkerOnce(
       dispatchServiceWorkerUpdate(detail)
     }
 
-    const registerBackgroundSync = () => {
-      if (!("sync" in registration)) return Promise.resolve()
-
-      return (
-        registration as ServiceWorkerRegistration & {
-          sync: { register: (tag: string) => Promise<void> }
-        }
-      ).sync
-        .register("sync-offline-mutations")
-        .catch(() => {
-          // Background Sync is optional; queue processing already falls back
-          // to the controller/active-worker postMessage path.
-        })
-    }
-
-    const sendQueueSignal = () => {
-      if (typeof navigator.onLine === "boolean" && !navigator.onLine) {
-        return
-      }
-      const backgroundSync = registerBackgroundSync()
-      requestQueueProcessing(registration, serviceWorkerContainer)
-      return backgroundSync
-    }
-
-    // Answer the worker's replay-credential requests before it can ask for them.
-    installReplayCredentialResponder(serviceWorkerContainer)
-    // Record the worker's dead-letter notices for the page; independent of any signed-in account.
-    installOfflineDeadLetterListener(serviceWorkerContainer)
-    sendQueueSignal()
-
-    const sendQueueSignalWhenVisible = () => {
-      if (document.visibilityState === "visible") {
-        sendQueueSignal()
-      }
-    }
-    window.addEventListener("online", sendQueueSignal)
-    document.addEventListener("visibilitychange", sendQueueSignalWhenVisible)
-
     const waitingWorker = registration.waiting
     if (waitingWorker && serviceWorkerContainer.controller) {
       showUpdateAvailable(waitingWorker)
@@ -276,11 +216,9 @@ async function registerServiceWorkerOnce(
     }
     serviceWorkerContainer.addEventListener("controllerchange", onControllerChange)
 
-    // A later registration in this document must not inherit these: the old
+    // A later registration in this document must not inherit this: the old
     // controller-change listener would read its first claim as an update.
     pageListenerReleases.set(registration, () => {
-      window.removeEventListener("online", sendQueueSignal)
-      document.removeEventListener("visibilitychange", sendQueueSignalWhenVisible)
       serviceWorkerContainer.removeEventListener("controllerchange", onControllerChange)
     })
 

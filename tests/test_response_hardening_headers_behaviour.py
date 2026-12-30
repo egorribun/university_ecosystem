@@ -4,191 +4,126 @@ from __future__ import annotations
 
 import pytest
 from starlette.datastructures import MutableHeaders
-from starlette.requests import Request
-from starlette.responses import Response
 from starlette.types import Message, Receive, Scope, Send
 
-from app.core.middleware.response_hardening import (
-    ResponseHardeningMiddleware,
-    http_response_hardening,
-)
+from app.core.middleware.response_hardening import ResponseHardeningMiddleware
 
 
-def _make_request(
+async def _run_hardening(
     *,
     path: str = "/api/v1/items",
     method: str = "GET",
-    headers: list[tuple[bytes, bytes]] | None = None,
-) -> Request:
-    scope: Scope = {
-        "type": "http",
-        "asgi": {"version": "3.0"},
-        "http_version": "1.1",
-        "method": method,
-        "scheme": "https",
-        "path": path,
-        "raw_path": path.encode("ascii"),
-        "query_string": b"",
-        "headers": headers or [],
-        "server": ("app.example.test", 443),
-        "client": ("203.0.113.10", 12345),
-    }
+    status_code: int = 200,
+    request_headers: list[tuple[bytes, bytes]] | None = None,
+    response_headers: list[tuple[bytes, bytes]] | None = None,
+) -> MutableHeaders:
+    captured: list[Message] = []
 
     async def _receive() -> Message:
         return {"type": "http.request", "body": b"", "more_body": False}
 
-    return Request(scope, _receive)
+    async def _send(message: Message) -> None:
+        captured.append(message)
 
-
-@pytest.mark.asyncio
-async def test_http_response_hardening_sets_static_cache_control_only_for_200_and_preserves_existing() -> (
-    None
-):
-    async def _call_static_ok(incoming: Request) -> Response:
-        assert incoming.url.path == "/static/avatar.png"
-        return Response(content=b"img", status_code=200)
-
-    async def _call_static_preset(incoming: Request) -> Response:
-        assert incoming.url.path == "/static/avatar.png"
-        return Response(
-            content=b"img",
-            status_code=200,
-            headers={"Cache-Control": "no-store"},
+    async def _inner(scope: Scope, receive: Receive, send: Send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": status_code,
+                "headers": list(response_headers or []),
+            }
         )
 
-    async def _call_static_missing(incoming: Request) -> Response:
-        assert incoming.url.path == "/static/avatar.png"
-        return Response(content=b"missing", status_code=404)
-
-    async def _call_api_ok(incoming: Request) -> Response:
-        assert incoming.url.path == "/api/v1/items"
-        return Response(content=b"ok", status_code=200)
-
-    static_ok = await http_response_hardening(
-        _make_request(path="/static/avatar.png"), _call_static_ok
-    )
-    assert static_ok.headers["Cache-Control"] == "public, max-age=86400"
-
-    static_preset = await http_response_hardening(
-        _make_request(path="/static/avatar.png"), _call_static_preset
-    )
-    assert static_preset.headers["Cache-Control"] == "no-store"
-
-    static_missing = await http_response_hardening(
-        _make_request(path="/static/avatar.png"), _call_static_missing
-    )
-    assert "cache-control" not in static_missing.headers
-
-    api_ok = await http_response_hardening(
-        _make_request(path="/api/v1/items"), _call_api_ok
-    )
-    assert "cache-control" not in api_ok.headers
+    scope: Scope = {
+        "type": "http",
+        "path": path,
+        "method": method,
+        "headers": request_headers or [],
+    }
+    await ResponseHardeningMiddleware(_inner)(scope, _receive, _send)
+    assert len(captured) == 1
+    return MutableHeaders(scope=captured[0])
 
 
 @pytest.mark.asyncio
-async def test_http_response_hardening_manages_vary_for_cors_origins_and_preflight() -> (
-    None
-):
-    async def _respond(
-        headers: dict[str, str],
-        *,
-        path: str = "/api/v1/items",
-        method: str = "GET",
-        status_code: int = 200,
-        request_headers: list[tuple[bytes, bytes]] | None = None,
-    ) -> tuple[Response, list[Request]]:
-        request = _make_request(path=path, method=method, headers=request_headers)
-        seen: list[Request] = []
+async def test_middleware_static_cache_control_200_and_preserves_existing() -> None:
+    static_ok = await _run_hardening(path="/static/avatar.png", status_code=200)
+    assert static_ok["Cache-Control"] == "public, max-age=86400"
 
-        async def _call_next(incoming: Request) -> Response:
-            seen.append(incoming)
-            return Response(content=b"ok", status_code=status_code, headers=headers)
+    static_preset = await _run_hardening(
+        path="/static/avatar.png",
+        status_code=200,
+        response_headers=[(b"cache-control", b"no-store")],
+    )
+    assert static_preset["Cache-Control"] == "no-store"
 
-        response = await http_response_hardening(request, _call_next)
-        return response, seen
+    static_missing = await _run_hardening(path="/static/avatar.png", status_code=404)
+    assert "cache-control" not in static_missing
 
-    no_acao, seen_no_acao = await _respond(
-        {},
+    api_ok = await _run_hardening(path="/api/v1/items", status_code=200)
+    assert "cache-control" not in api_ok
+
+
+@pytest.mark.asyncio
+async def test_middleware_manages_vary_for_cors_origins_and_preflight() -> None:
+    no_acao = await _run_hardening(
         method="OPTIONS",
         status_code=204,
         request_headers=[(b"access-control-request-headers", b"authorization")],
     )
-    assert len(seen_no_acao) == 1
-    assert "vary" not in no_acao.headers
+    assert "vary" not in no_acao
 
-    wildcard, _ = await _respond(
-        {"Access-Control-Allow-Origin": "*"},
+    wildcard = await _run_hardening(
         method="OPTIONS",
         status_code=204,
         request_headers=[(b"access-control-request-headers", b"authorization")],
+        response_headers=[(b"access-control-allow-origin", b"*")],
     )
-    assert "vary" not in wildcard.headers
+    assert "vary" not in wildcard
 
-    origin_get, _ = await _respond(
-        {"Access-Control-Allow-Origin": "https://app.example.test"},
+    origin_get = await _run_hardening(
         method="GET",
         status_code=200,
+        response_headers=[
+            (b"access-control-allow-origin", b"https://app.example.test")
+        ],
     )
-    assert origin_get.headers["Vary"] == "Origin"
+    assert origin_get["Vary"] == "Origin"
 
-    preflight_no_acrh, _ = await _respond(
-        {"Access-Control-Allow-Origin": "https://app.example.test"},
+    preflight_no_acrh = await _run_hardening(
         method="OPTIONS",
         status_code=204,
+        response_headers=[
+            (b"access-control-allow-origin", b"https://app.example.test")
+        ],
     )
-    assert preflight_no_acrh.headers["Vary"] == "Access-Control-Request-Method, Origin"
+    assert preflight_no_acrh["Vary"] == "Access-Control-Request-Method, Origin"
 
-    preflight_acrh, _ = await _respond(
-        {
-            "Access-Control-Allow-Origin": "https://app.example.test",
-            "Vary": "Accept-Encoding, Origin",
-        },
+    preflight_acrh = await _run_hardening(
         path="/static/guide.pdf",
         method="options",
         status_code=200,
         request_headers=[(b"access-control-request-headers", b"authorization")],
+        response_headers=[
+            (b"access-control-allow-origin", b"https://app.example.test"),
+            (b"vary", b"Accept-Encoding, Origin"),
+        ],
     )
-    assert preflight_acrh.headers["Cache-Control"] == "public, max-age=86400"
-    assert preflight_acrh.headers["Vary"] == (
+    assert preflight_acrh["Cache-Control"] == "public, max-age=86400"
+    assert preflight_acrh["Vary"] == (
         "Accept-Encoding, Access-Control-Request-Headers, "
         "Access-Control-Request-Method, Origin"
     )
 
-    dedup, _ = await _respond(
-        {
-            "Access-Control-Allow-Origin": "https://app.example.test",
-            "Vary": "Origin",
-        },
+    dedup = await _run_hardening(
         method="GET",
         status_code=200,
+        response_headers=[
+            (b"access-control-allow-origin", b"https://app.example.test"),
+            (b"vary", b"Origin"),
+        ],
     )
-    assert dedup.headers["Vary"] == "Origin"
-
-
-@pytest.mark.asyncio
-async def test_http_response_hardening_passes_exact_request_instance() -> None:
-    request = _make_request(
-        path="/static/guide.pdf",
-        method="options",
-        headers=[(b"access-control-request-headers", b"authorization")],
-    )
-    seen_requests: list[Request] = []
-
-    async def _call_next(incoming: Request) -> Response:
-        seen_requests.append(incoming)
-        return Response(
-            content=b"ok",
-            status_code=200,
-            headers={"Access-Control-Allow-Origin": "https://app.example.test"},
-        )
-
-    response = await http_response_hardening(request, _call_next)
-
-    assert seen_requests == [request]
-    assert response.headers["Cache-Control"] == "public, max-age=86400"
-    assert response.headers["Vary"] == (
-        "Access-Control-Request-Headers, Access-Control-Request-Method, Origin"
-    )
+    assert dedup["Vary"] == "Origin"
 
 
 @pytest.mark.asyncio

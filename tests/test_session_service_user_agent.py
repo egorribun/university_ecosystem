@@ -38,10 +38,6 @@ class _FakeRepository:
         return object()
 
 
-async def _no_redis_sync(*_args: object) -> None:
-    return None
-
-
 def _persisted_session_data(user_agent: str | None) -> dict[str, Any]:
     user_id = uuid4()
     service = SessionService.__new__(SessionService)
@@ -49,7 +45,6 @@ def _persisted_session_data(user_agent: str | None) -> dict[str, Any]:
     service.repo = _FakeRepository()
     service._enforce_concurrent_limit = AsyncMock()
     service._mint_jwt = lambda *_args: "test-token"
-    service._sync_to_redis = _no_redis_sync
 
     asyncio.run(
         service.create_access_token(

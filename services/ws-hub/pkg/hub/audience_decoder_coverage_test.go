@@ -134,12 +134,12 @@ func TestProcessChatDeliveryRejectsSequencedAudienceAndCheckpointFailures(t *tes
 				hubJSONMarshalFunc = json.Marshal
 			}
 
-			h.processChatDelivery(context.Background(), &nats.Msg{
+			h.processChatDeliveryFor(context.Background(), &nats.Msg{
 				Subject: "chat.room",
 				Reply:   "$JS.ACK.CHAT_EVENTS.offline-replay.1.17.17.1690000000000000000.0",
 				Sub:     &nats.Subscription{},
 				Data:    []byte(test.data),
-			}, test.requireSequence)
+			}, test.requireSequence, nil)
 			if test.requireSequence {
 				assert.Zero(t, ackCount)
 				assert.Equal(t, 1, termCount)
@@ -184,10 +184,10 @@ func TestProcessChatDelivery_ValidationLogsOmitRoomIdentifiers(t *testing.T) {
 			var logs strings.Builder
 			h := newNatsTestHub(&mockAuthClient{allowed: true}, "", 1)
 			h.Logger = logging.NewJSONLogger(&logs, nil)
-			h.processChatDelivery(t.Context(), &nats.Msg{
+			h.processChatDeliveryFor(t.Context(), &nats.Msg{
 				Subject: "chat." + subjectRoom,
 				Data:    []byte(tc.data),
-			}, false)
+			}, false, nil)
 
 			assert.Contains(t, logs.String(), tc.warning)
 			assert.NotContains(t, logs.String(), subjectRoom)

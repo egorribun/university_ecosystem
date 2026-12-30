@@ -47,7 +47,9 @@ async def test_get_dlq_status_combines_database_and_circuit_breaker_state():
 
     with (
         patch.object(dlq_module, "DeadLetterQueue", dead_letter_queue_class),
-        patch.object(dlq_module, "get_circuit_breaker", return_value=circuit_breaker),
+        patch.object(
+            dlq_module, "get_dlq_circuit_breaker", return_value=circuit_breaker
+        ),
         patch.object(
             dlq_module,
             "_count_unresolved_outbox_failures",
@@ -75,7 +77,9 @@ async def test_trigger_dlq_replay_covers_all_and_single_targets():
 
     with (
         patch.object(dlq_module, "DeadLetterQueue", return_value=db_dlq),
-        patch.object(dlq_module, "get_circuit_breaker", return_value=circuit_breaker),
+        patch.object(
+            dlq_module, "get_dlq_circuit_breaker", return_value=circuit_breaker
+        ),
     ):
         all_result = await call_injected(
             trigger_dlq_replay,

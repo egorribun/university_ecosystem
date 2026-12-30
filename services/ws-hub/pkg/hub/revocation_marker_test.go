@@ -313,12 +313,7 @@ func TestRecoveredNATSPanicsTerminateMessages(t *testing.T) {
 		{
 			name:    "chat",
 			subject: "chat.room",
-			handler: func(h *Hub) nats.MsgHandler { return h.handleChatDelivery(context.Background(), true) },
-		},
-		{
-			name:    "notifications",
-			subject: "notifications." + testUserID,
-			handler: func(h *Hub) nats.MsgHandler { return h.handleNotifications(context.Background()) },
+			handler: func(h *Hub) nats.MsgHandler { return h.handleChatDeliveryFor(context.Background(), true, nil) },
 		},
 		{
 			name:    "cache invalidation",
@@ -367,8 +362,8 @@ func TestPanicTermFailureFallsBackToFiveSecondNak(t *testing.T) {
 	}
 
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "internal-secret", 10)
-	h.handleNotifications(context.Background())(&nats.Msg{
-		Subject: "notifications." + testUserID,
+	h.handleChatDeliveryFor(context.Background(), false, nil)(&nats.Msg{
+		Subject: "chat." + testRoomID,
 		Data:    []byte("{}"),
 	})
 
@@ -389,11 +384,11 @@ func TestUnboundPanicMessageDoesNotScheduleNak(t *testing.T) {
 	jetStreamNakFunc = func(*nats.Msg, time.Duration) error { nakCalls++; return nil }
 
 	h := &Hub{}
-	h.handleNATSCallbackPanic(context.Background(), &nats.Msg{Subject: "core.subject"}, "core")
+	h.handleNATSCallbackPanicFor(context.Background(), &nats.Msg{Subject: "core.subject"}, "core", nil)
 	assert.Zero(t, nakCalls, "core NATS messages do not have JetStream redelivery controls")
 
 	// The nil message path cannot be acknowledged, and remains safe to handle.
-	h.handleNATSCallbackPanic(context.Background(), nil, "synthetic")
+	h.handleNATSCallbackPanicFor(context.Background(), nil, "synthetic", nil)
 }
 
 func TestRecoveredPanicAndTermErrorAreNotLogged(t *testing.T) {
@@ -422,18 +417,18 @@ func TestRecoveredPanicAndTermErrorAreNotLogged(t *testing.T) {
 	var logs strings.Builder
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "internal-secret", 10)
 	h.Logger = slog.New(slog.NewTextHandler(&logs, nil))
-	h.handleNotifications(context.Background())(&nats.Msg{
-		Subject: "notifications." + testUserID,
+	h.handleChatDeliveryFor(context.Background(), false, nil)(&nats.Msg{
+		Subject: "chat." + testRoomID,
 		Data:    []byte("{}"),
 	})
 
 	logOutput := logs.String()
 	assert.NotContains(t, logOutput, canary, "panic and TERM error details may contain credentials")
-	assert.NotContains(t, logOutput, "notifications."+testUserID,
-		"the concrete per-user subject must not be logged")
+	assert.NotContains(t, logOutput, "chat."+testRoomID,
+		"the concrete room subject must not be logged")
 	assert.Contains(t, logOutput, "Recovered panic in NATS callback")
-	assert.Contains(t, logOutput, "callback=notifications")
-	assert.Contains(t, logOutput, `subject=notifications.*`, "logs use the safe subscription pattern")
+	assert.Contains(t, logOutput, "callback=chat")
+	assert.Contains(t, logOutput, `subject=chat.*`, "logs use the safe subscription pattern")
 	assert.Contains(t, logOutput, "Could not TERM NATS message after callback panic; retry NAK attempted")
 	assert.Equal(t, 1, termCalls)
 	assert.Equal(t, []time.Duration{5 * time.Second}, nakDelays,
@@ -486,8 +481,8 @@ func TestPanicNilIsTerminatedWithPanicNilCompatibility(t *testing.T) {
 	h := newNatsTestHub(&mockAuthClient{allowed: true}, "internal-secret", 10)
 	t.Cleanup(h.Stop)
 	h.Logger = nil
-	h.handleNotifications(context.Background())(&nats.Msg{
-		Subject: "notifications." + testUserID,
+	h.handleChatDeliveryFor(context.Background(), false, nil)(&nats.Msg{
+		Subject: "chat." + testRoomID,
 		Data:    []byte("{}"),
 	})
 	assert.Equal(t, 1, termCalls, "panic(nil) must be handled even when recover returns nil")
@@ -512,10 +507,7 @@ func TestNormalCallbackEarlyReturnsDoNotTerminateMessages(t *testing.T) {
 		handler func(*Hub, context.Context) nats.MsgHandler
 	}{
 		{name: "chat", subject: "chat.room", handler: func(h *Hub, ctx context.Context) nats.MsgHandler {
-			return h.handleChatDelivery(ctx, false)
-		}},
-		{name: "notifications", subject: "notifications." + testUserID, handler: func(h *Hub, ctx context.Context) nats.MsgHandler {
-			return h.handleNotifications(ctx)
+			return h.handleChatDeliveryFor(ctx, false, nil)
 		}},
 		{name: "cache invalidation", subject: "cache.invalidate", handler: func(h *Hub, ctx context.Context) nats.MsgHandler {
 			return h.handleCacheInvalidation(ctx)

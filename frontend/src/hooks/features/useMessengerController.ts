@@ -25,7 +25,7 @@ import { CSRF_REJECTED_HEADER } from "@/constants/serviceWorkerMessages"
 import { extractApiError } from "@/utils/error"
 import { presets } from "@/utils/date"
 import { formatCampusDate, getCampusDateKey, getCampusRelativeDay } from "@/utils/campusTimezone"
-import { compareMessageOrder } from "@/utils/messageOrder"
+import { compareMessageOrder, messageEpochMicroseconds } from "@/utils/messageOrder"
 import { useAuth } from "@/contexts/AuthContext"
 import { useCampusDisplayTimezone } from "@/contexts/CampusTimezoneContext"
 import { useMessenger } from "@/contexts/MessengerContext"
@@ -119,10 +119,10 @@ const pickNewerTimestamp = (
 ): string | null | undefined => {
   if (!liveValue) return fetchedValue
   if (!fetchedValue) return liveValue
-  const liveTime = Date.parse(liveValue)
-  const fetchedTime = Date.parse(fetchedValue)
-  if (!Number.isFinite(liveTime)) return Number.isFinite(fetchedTime) ? fetchedValue : liveValue
-  if (!Number.isFinite(fetchedTime)) return liveValue
+  const liveTime = messageEpochMicroseconds(liveValue)
+  const fetchedTime = messageEpochMicroseconds(fetchedValue)
+  if (liveTime === null) return fetchedTime !== null ? fetchedValue : liveValue
+  if (fetchedTime === null) return liveValue
   return fetchedTime > liveTime ? fetchedValue : liveValue
 }
 
@@ -164,11 +164,10 @@ const mergeMessageVersions = (
     return { ...merged, deleted_at: deletedAt, content: "", attachments: [] }
   }
 
-  const liveEditTime = live.edited_at ? Date.parse(live.edited_at) : Number.NaN
-  const fetchedEditTime = fetched.edited_at ? Date.parse(fetched.edited_at) : Number.NaN
+  const liveEditTime = live.edited_at ? messageEpochMicroseconds(live.edited_at) : null
+  const fetchedEditTime = fetched.edited_at ? messageEpochMicroseconds(fetched.edited_at) : null
   const fetchedHasNewerEdit =
-    Number.isFinite(fetchedEditTime) &&
-    (!live.edited_at || !Number.isFinite(liveEditTime) || fetchedEditTime > liveEditTime)
+    fetchedEditTime !== null && (liveEditTime === null || fetchedEditTime > liveEditTime)
 
   return fetchedHasNewerEdit
     ? { ...merged, content: fetched.content, edited_at: fetched.edited_at }
@@ -354,7 +353,17 @@ const mergeReadReceipts = (
   const latest = new Map<string, string>()
   for (const receipt of [...(first ?? []), ...(second ?? [])]) {
     const known = latest.get(receipt.user_id)
-    if (known === undefined || Date.parse(receipt.last_read_at) > Date.parse(known)) {
+    if (known === undefined) {
+      latest.set(receipt.user_id, receipt.last_read_at)
+      continue
+    }
+    const knownEpoch = messageEpochMicroseconds(known)
+    const incomingEpoch = messageEpochMicroseconds(receipt.last_read_at)
+    const replacesExisting =
+      knownEpoch !== null
+        ? incomingEpoch !== null && incomingEpoch > knownEpoch
+        : incomingEpoch !== null || receipt.last_read_at !== known
+    if (replacesExisting) {
       latest.set(receipt.user_id, receipt.last_read_at)
     }
   }
@@ -416,7 +425,7 @@ export const useMessengerController = () => {
   const { user } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const accountId = user?.id ?? null
-  const [, , currentBrowserSession] = useSessionIdentity()
+  const [sessionEpoch, sessionGeneration, currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession === true
   // Names the person at the keyboard. The account id is a placeholder until
   // GET /users/me answers, so it cannot say whose unsent work this is.
@@ -599,7 +608,7 @@ export const useMessengerController = () => {
       chatPageAbortRef.current = null
       chatPageRequestRef.current = null
     }
-  }, [accountId, sessionIsCurrent])
+  }, [accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   useEffect(() => {
     // Snapshot the ref to a local variable so the cleanup closure references
@@ -614,14 +623,18 @@ export const useMessengerController = () => {
     }
   }, [])
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     olderHistoryAbortRef.current?.abort()
     olderHistoryAbortRef.current = null
     olderHistoryRequestRef.current = null
     setIsLoadingOlderMessages(false)
     setOlderMessagesError(false)
-    return () => olderHistoryAbortRef.current?.abort()
-  }, [selectedChatId])
+    return () => {
+      olderHistoryAbortRef.current?.abort()
+      olderHistoryAbortRef.current = null
+      olderHistoryRequestRef.current = null
+    }
+  }, [selectedChatId, accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   // --- Queries ---
 
@@ -774,8 +787,8 @@ export const useMessengerController = () => {
     }),
     enabled: !!selectedChatId && detailNeeded,
     retry: false,
-    // This runs only when the server's list lacks the chat, so a cached copy, even a
-    // fresh one restored on reload, may belong to a chat this user has just lost.
+    // Always revalidate on mount: a missing chat may have been revoked, and a
+    // listed group may carry stale metadata or read receipts from disk cache.
     staleTime: 0,
   })
   const singleChatPage = useMemo(
@@ -846,9 +859,12 @@ export const useMessengerController = () => {
     const inFlight = olderHistoryRequestRef.current
     if (inFlight) return inFlight
     const cursor = messagesData?.next_cursor
-    if (!selectedChatId || !messagesData?.has_more || !cursor) return Promise.resolve()
+    if (!accountId || !sessionIsCurrent || !selectedChatId || !messagesData?.has_more || !cursor) {
+      return Promise.resolve()
+    }
 
     const requestedChatId = selectedChatId
+    const ownsSession = captureSessionEpoch()
     const abortController = new AbortController()
     olderHistoryAbortRef.current = abortController
     setIsLoadingOlderMessages(true)
@@ -857,13 +873,13 @@ export const useMessengerController = () => {
     const request = chatApi
       .getMessages(requestedChatId, cursor, 50, abortController.signal)
       .then((olderPage) => {
-        if (abortController.signal.aborted) return
+        if (abortController.signal.aborted || !ownsSession()) return
         queryClient.setQueryData<MessagesListResponse>(["messages", requestedChatId], (current) =>
           mergeOlderMessagePage(current, olderPage)
         )
       })
       .catch(() => {
-        if (!abortController.signal.aborted) setOlderMessagesError(true)
+        if (!abortController.signal.aborted && ownsSession()) setOlderMessagesError(true)
       })
       .finally(() => {
         if (olderHistoryRequestRef.current === request) {
@@ -874,25 +890,49 @@ export const useMessengerController = () => {
       })
     olderHistoryRequestRef.current = request
     return request
-  }, [messagesData?.has_more, messagesData?.next_cursor, queryClient, selectedChatId])
+  }, [
+    accountId,
+    messagesData?.has_more,
+    messagesData?.next_cursor,
+    queryClient,
+    selectedChatId,
+    sessionIsCurrent,
+  ])
 
   // --- Computed ---
 
   const activeChat = useMemo(() => {
-    if (!selectedChatId) return null
+    if (!selectedChatId || singleChatData === null) return null
     const inList = chats.find((c) => c.id === selectedChatId)
     const detail =
       projectedSingleChat && projectedSingleChat.id === selectedChatId ? projectedSingleChat : null
     if (inList) {
-      return inList.chat_type === "group" && detail
-        ? {
-            ...inList,
-            read_receipts: mergeReadReceipts(inList.read_receipts, detail.read_receipts),
-          }
-        : inList
+      if (inList.chat_type !== "group" || !detail) return inList
+      // A tie keeps the list: a change of the roster does not move updated_at, and the
+      // age of a cached answer says nothing about the age of what it holds.
+      const detailUpdatedAt = messageEpochMicroseconds(detail.updated_at ?? "")
+      const inListUpdatedAt = messageEpochMicroseconds(inList.updated_at ?? "")
+      const preferDetailMetadata =
+        detailUpdatedAt !== null && inListUpdatedAt !== null && detailUpdatedAt > inListUpdatedAt
+      const readReceipts = mergeReadReceipts(inList.read_receipts, detail.read_receipts)
+      if (preferDetailMetadata) {
+        return {
+          ...inList,
+          ...detail,
+          unread_count: inList.unread_count,
+          last_message: inList.last_message,
+          presence: inList.presence ?? detail.presence,
+          read_receipts: readReceipts,
+        }
+      }
+      return {
+        ...inList,
+        presence: inList.presence ?? detail.presence,
+        read_receipts: readReceipts,
+      }
     }
     return detail
-  }, [selectedChatId, chats, projectedSingleChat])
+  }, [selectedChatId, singleChatData, chats, projectedSingleChat])
 
   const singleChatStatus: "loading" | "error" | "unavailable" | null =
     !selectedChatId || activeChat
@@ -966,7 +1006,9 @@ export const useMessengerController = () => {
         seenByCount = others.filter((p) => {
           const receipt = activeChat.read_receipts?.find((r) => r.user_id === p.id)
           if (!receipt) return false
-          return new Date(receipt.last_read_at).getTime() >= new Date(m.created_at).getTime()
+          const receiptTime = messageEpochMicroseconds(receipt.last_read_at)
+          const createdAtTime = messageEpochMicroseconds(m.created_at)
+          return receiptTime !== null && createdAtTime !== null && receiptTime >= createdAtTime
         }).length
       }
       const isRead = seenByCount !== undefined ? seenByCount > 0 : m.read_status
@@ -1288,6 +1330,13 @@ export const useMessengerController = () => {
       ),
     onMutate: (variables) => {
       const { chatId } = variables
+      if (chatId === selectedChatIdRef.current) {
+        olderHistoryAbortRef.current?.abort()
+        olderHistoryAbortRef.current = null
+        olderHistoryRequestRef.current = null
+        setIsLoadingOlderMessages(false)
+        setOlderMessagesError(false)
+      }
       void queryClient.cancelQueries({ queryKey: ["messages", chatId] })
       void queryClient.cancelQueries({ queryKey: ["chats"] })
       variables[OPERATION_RECEIPT] = beginMessengerOperation(queryClient, accountId, chatId, {
@@ -1526,14 +1575,18 @@ export const useMessengerController = () => {
   // The hub took the open chat's room away. When the server says the chat no
   // longer exists, the view closes it; otherwise the usual queries decide.
   useEffect(() => {
-    if (!selectedChatId) return undefined
+    if (!accountId || !selectedChatId) return undefined
     let current = true
     const unsubscribe = onRoomRevocation((revokedChatId) => {
       if (revokedChatId !== selectedChatId) return
-      chatApi.getChat(revokedChatId).then(undefined, (error: unknown) => {
-        if (!current || !isAxiosError(error) || error.response?.status !== 404) return
+      const ownsSession = captureSessionEpoch()
+      chatApi.getCurrentChat(revokedChatId).then(undefined, (error: unknown) => {
+        if (!current || !ownsSession() || !isAxiosError(error) || error.response?.status !== 404) {
+          return
+        }
         // Leave first: queries removed under an open view would be fetched again.
         void Promise.resolve(navigate({ to: "/messenger", ignoreBlocker: true })).then(() => {
+          if (!ownsSession()) return
           queryClient.removeQueries({ queryKey: ["messages", revokedChatId] })
           queryClient.removeQueries({ queryKey: ["chats", revokedChatId] })
         })
@@ -1543,7 +1596,7 @@ export const useMessengerController = () => {
       current = false
       unsubscribe()
     }
-  }, [selectedChatId, navigate, queryClient])
+  }, [selectedChatId, accountId, navigate, queryClient])
 
   // Room membership follows the logical account/room, not transport liveness.
   // sendJoin records the desired room while offline; the socket hook rejoins

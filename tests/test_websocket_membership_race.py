@@ -10,10 +10,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from app.api.ws import connection_manager, presence
+from app.api.ws import connection_manager
 from app.core import nats_broker
 from app.deps import cache as cache_module
-from app.deps.cache import MemoryCache, versioned_key
+from app.deps.cache import MemoryCache
 
 
 @pytest.mark.asyncio
@@ -45,7 +45,6 @@ async def test_inflight_old_roster_cannot_poison_next_broadcast(
 
     monkeypatch.setattr(cache_module, "_cache_backend", cache)
     assert cache_module.get_cache() is cache
-    assert presence.get_cache() is cache
     monkeypatch.setattr(connection_manager, "ChatRepository", Repository)
     publish = AsyncMock()
     monkeypatch.setattr(nats_broker.broker, "publish_core", publish)
@@ -55,7 +54,6 @@ async def test_inflight_old_roster_cannot_poison_next_broadcast(
     try:
         await asyncio.wait_for(db_read_started.wait(), timeout=2)
         current.remove(removed_id)  # committed removal
-        await presence.invalidate_chat_participants_cache(chat_id)
     finally:
         resume_db_read.set()
         await asyncio.wait_for(first, timeout=2)
@@ -73,8 +71,7 @@ async def test_existing_stale_cache_cannot_authorize_chat_fanout(
     cache = MemoryCache(default_ttl=120)
     monkeypatch.setattr(cache_module, "_cache_backend", cache)
     assert cache_module.get_cache() is cache
-    assert presence.get_cache() is cache
-    cache_key = versioned_key(f"chat:{chat_id}:participants")
+    cache_key = f"v1:chat:{chat_id}:participants"
     stale_participants = [str(owner_id), str(removed_id)]
     await cache.set(cache_key, stale_participants, ttl=3600)
     cached = await cache.get(cache_key)

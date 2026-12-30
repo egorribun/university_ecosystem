@@ -92,14 +92,14 @@ def login_service(
         session_manager=session_manager,
         db_session=mock_db,
     )
-    # Mock result chaining globally for this service's repo
-    ls.repo.db.execute.return_value = MagicMock()
-    ls.repo.db.add = MagicMock()
-    ls.repo.db.execute.return_value.scalars.return_value = MagicMock()
-    ls.repo.db.execute.return_value.scalars.return_value.first.return_value = None
-    ls.repo.db.execute.return_value.scalars.return_value.all.return_value = []
+    # Mock result chaining globally for the auth repository
+    mock_db.db.execute.return_value = MagicMock()
+    mock_db.db.add = MagicMock()
+    mock_db.db.execute.return_value.scalars.return_value = MagicMock()
+    mock_db.db.execute.return_value.scalars.return_value.first.return_value = None
+    mock_db.db.execute.return_value.scalars.return_value.all.return_value = []
     # Service now uses AuthRepository methods instead of raw queries
-    ls.repo.has_active_mfa.return_value = False
+    mock_db.has_active_mfa.return_value = False
     return ls
 
 
@@ -111,16 +111,10 @@ def mock_request():
     return req
 
 
-@pytest.fixture
-def mock_background_tasks():
-    return MagicMock()
-
-
 async def test_perform_login_success_no_mfa(
     login_service,
     mock_profile_service,
     mock_request,
-    mock_background_tasks,
     mock_session_service,
 ):
     # Setup
@@ -150,7 +144,7 @@ async def test_perform_login_success_no_mfa(
 
             # Execute
             result = await login_service.perform_login(
-                email, password, mock_request, MagicMock(), mock_background_tasks
+                email, password, mock_request, MagicMock()
             )
 
             # Assert
@@ -159,7 +153,7 @@ async def test_perform_login_success_no_mfa(
 
 
 async def test_perform_login_user_not_found(
-    login_service, mock_profile_service, mock_request, mock_background_tasks
+    login_service, mock_profile_service, mock_request
 ):
     email = "unknown@example.com"
     password = "password"
@@ -170,9 +164,7 @@ async def test_perform_login_user_not_found(
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as exc:
-        await login_service.perform_login(
-            email, password, mock_request, MagicMock(), mock_background_tasks
-        )
+        await login_service.perform_login(email, password, mock_request, MagicMock())
 
     assert exc.value.status_code == 401
 
@@ -182,7 +174,6 @@ async def test_perform_login_locked_out(
     mock_profile_service,
     mock_lockout_service,
     mock_request,
-    mock_background_tasks,
 ):
     email = "locked@example.com"
     mock_profile_service.get_auth_user_by_email.return_value = MagicMock()
@@ -196,9 +187,7 @@ async def test_perform_login_locked_out(
     from fastapi import HTTPException
 
     with pytest.raises(HTTPException) as exc:
-        await login_service.perform_login(
-            email, "password", mock_request, MagicMock(), mock_background_tasks
-        )
+        await login_service.perform_login(email, "password", mock_request, MagicMock())
 
     assert exc.value.status_code == 423
 
@@ -208,7 +197,6 @@ async def test_perform_login_invalid_password(
     mock_lockout_service,
     mock_profile_service,
     mock_request,
-    mock_background_tasks,
 ):
     email = "test@example.com"
     password = "wrongpassword"
@@ -228,7 +216,7 @@ async def test_perform_login_invalid_password(
 
         with pytest.raises(HTTPException) as exc:
             await login_service.perform_login(
-                email, password, mock_request, MagicMock(), mock_background_tasks
+                email, password, mock_request, MagicMock()
             )
         assert exc.value.status_code == 401
 
@@ -237,7 +225,7 @@ async def test_perform_login_invalid_password(
 
 
 async def test_perform_login_mfa_required_no_factors(
-    login_service, mock_profile_service, mock_request, mock_background_tasks
+    login_service, mock_profile_service, mock_request
 ):
     email = "test@example.com"
     user = MagicMock()
@@ -272,13 +260,12 @@ async def test_perform_login_mfa_required_no_factors(
                         "password",
                         mock_request,
                         MagicMock(),
-                        mock_background_tasks,
                     )
                 assert exc.value.status_code == 400
 
 
 async def test_perform_login_mfa_required_success(
-    login_service, mock_profile_service, mock_request, mock_background_tasks
+    login_service, mock_profile_service, mock_request
 ):
     email = "test@example.com"
     user = MagicMock()
@@ -320,7 +307,7 @@ async def test_perform_login_mfa_required_success(
 
                 response = MagicMock()
                 result = await login_service.perform_login(
-                    email, "password", mock_request, response, mock_background_tasks
+                    email, "password", mock_request, response
                 )
 
                 assert result.status == "mfa_required"
@@ -328,7 +315,7 @@ async def test_perform_login_mfa_required_success(
 
 
 async def test_finalize_login_success(
-    login_service, mock_session_service, mock_request, mock_background_tasks
+    login_service, mock_session_service, mock_request
 ):
     user = MagicMock()
     user.id = uuid4()
@@ -371,7 +358,6 @@ async def test_finalize_login_success(
                         user,
                         mock_request,
                         response,
-                        mock_background_tasks,
                         mfa_completed=True,
                     )
 

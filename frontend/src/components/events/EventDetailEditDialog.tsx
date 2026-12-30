@@ -4,11 +4,12 @@
  * Handles PATCH /events/{id} and image upload.
  */
 
-import { useState, useCallback, useMemo, useEffect } from "react"
+import { useState, useCallback, useMemo, useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { useQueryClient } from "@tanstack/react-query"
 import { EventEditDialog } from "./EventEditDialog"
 import { useEditConflict } from "@/hooks/useEditConflict"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { ifMatch, isEditConflict, rebaseOnto } from "@/utils/editConflict"
 import { draftAsShown, eventFormDraft, type EventFormDraft } from "@/utils/eventDraft"
 import { uploadEventImage } from "@/api/events"
@@ -19,7 +20,8 @@ import { changedFields } from "@/utils/changedFields"
 import { useCampusTimezone } from "@/contexts/CampusTimezoneContext"
 import { resolveCampusEventDateRange } from "@/utils/eventDateTime"
 import { invalidateDashboardEvents } from "@/hooks/useDashboardEvents"
-import { awaitUpload } from "@/utils/awaitUpload"
+import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 interface EventDetailEditDialogProps {
   open: boolean
@@ -30,8 +32,6 @@ interface EventDetailEditDialogProps {
 }
 
 const EVENT_DIALOG_NAMESPACES = ["events", "common"] as const
-
-const toDraft = (event: Event): EventFormDraft => ({ id: event.id, ...eventFormDraft(event) })
 
 export function EventDetailEditDialog({
   open,
@@ -44,7 +44,7 @@ export function EventDetailEditDialog({
   const queryClient = useQueryClient()
   const campusTimezone = useCampusTimezone()
 
-  const initialDraft = useMemo(() => toDraft(event), [event])
+  const initialDraft = useMemo(() => eventFormDraft(event), [event])
 
   const [draft, setDraft] = useState<EventFormDraft>(initialDraft)
   // What the form was filled with: a save sends only what differs from it, so a
@@ -65,6 +65,7 @@ export function EventDetailEditDialog({
   const [imageLoading, setImageLoading] = useState(false)
   const [newImage, setNewImage] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
+  const [uploadedImageCache] = useState(createUploadedImageCache)
 
   // Create/revoke ObjectURL preview when user picks a new image
   useEffect(() => {
@@ -80,17 +81,29 @@ export function EventDetailEditDialog({
   const language = i18n.language.startsWith("en") ? "en" : "ru"
   const loadLatest = useCallback(async () => {
     const { data } = await api.get<Event>(`/events/${event.id}`, { params: { lang: language } })
-    return toDraft(data)
+    return eventFormDraft(data)
   }, [event.id, language])
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
+  const openingRef = useRef(0)
+  const savingRef = useRef(false)
 
-  useEffect(() => {
-    if (!open) {
-      clearConflict()
-      setNewImage(null)
-    }
+  useIsomorphicLayoutEffect(() => {
+    openingRef.current += 1
+    savingRef.current = false
+    setLoading(false)
+    setImageLoading(false)
+    clearConflict()
+    setNewImage(null)
   }, [open, clearConflict])
+
+  useEffect(
+    () => () => {
+      openingRef.current += 1
+      savingRef.current = false
+    },
+    []
+  )
 
   // Reset state when dialog closes
   const handleClose = useCallback(() => {
@@ -118,21 +131,36 @@ export function EventDetailEditDialog({
     )
     if (!dateRange.valid || !dateRange.startsAt || !dateRange.endsAt) return
 
+    if (savingRef.current) return
+    const opening = openingRef.current
+    const ownsSession = captureSessionEpoch()
+    savingRef.current = true
     setLoading(true)
+    let inUpload = false
     try {
       // Upload image if changed
       let imageUrl = values.image_url
       if (newImage) {
-        setImageLoading(true)
-        await awaitUpload(
-          uploadEventImage(newImage, event.id, uploadSignal),
-          uploadSignal,
-          (url) => {
-            imageUrl = url
-          }
-        )
-        if (uploadSignal.aborted) return
-        setImageLoading(false)
+        const cachedImageUrl = uploadedImageCache.get(newImage)
+        if (cachedImageUrl !== undefined) {
+          imageUrl = cachedImageUrl
+        } else {
+          setImageLoading(true)
+          let uploadedUrl = ""
+          inUpload = true
+          await awaitUpload(
+            uploadEventImage(newImage, event.id, uploadSignal),
+            uploadSignal,
+            (url) => {
+              uploadedUrl = url
+            }
+          )
+          inUpload = false
+          if (uploadSignal.aborted || !ownsSession() || openingRef.current !== opening) return
+          imageUrl = uploadedUrl
+          uploadedImageCache.set(newImage, uploadedUrl)
+          setImageLoading(false)
+        }
       }
 
       const next = {
@@ -151,6 +179,7 @@ export function EventDetailEditDialog({
         headers: ifMatch(opened.version),
         params: { lang: language },
       })
+      if (!ownsSession()) return
       // The page takes the server's answer at once: the next edit starts from it
       // and sends its version. The answer says nothing about the own registration.
       queryClient.setQueryData<Event>(
@@ -168,14 +197,19 @@ export function EventDetailEditDialog({
       void invalidateDashboardEvents(queryClient)
 
       onSuccess(t("events:card.messages.saveSuccess"))
-      handleClose()
+      if (openingRef.current === opening) handleClose()
     } catch (err) {
+      if (!ownsSession() || (inUpload && openingRef.current !== opening)) return
       logError("[EventDetailEditDialog] Save failed:", err)
-      if (isEditConflict(err)) conflict.report(opened.version)
+      // A form opened again meanwhile holds another version than the refused one.
+      if (isEditConflict(err) && openingRef.current === opening) conflict.report(opened.version)
       else onError(t("events:card.messages.saveFailure"))
     } finally {
-      setLoading(false)
-      setImageLoading(false)
+      if (openingRef.current === opening) {
+        savingRef.current = false
+        setLoading(false)
+        setImageLoading(false)
+      }
     }
   }
 

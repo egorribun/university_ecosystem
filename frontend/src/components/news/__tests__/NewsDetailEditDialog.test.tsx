@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react"
-import { render, screen, waitFor } from "@testing-library/react"
+import { act, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query"
 import { describe, it, expect, vi } from "vitest"
@@ -28,6 +28,7 @@ vi.mock("@/api/news", () => ({
 vi.mock("@/app/logger", () => ({ logError: apiMocks.logError }))
 
 import { NewsDetailEditDialog } from "@/components/news/NewsDetailEditDialog"
+import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { editConflictError } from "@/tests/helpers/editConflictError"
 
 const initialData = {
@@ -91,6 +92,34 @@ describe("NewsDetailEditDialog", () => {
     renderDialog()
 
     expect(screen.getByRole("dialog", { name: "news:dialogs.edit.title" })).toBeInTheDocument()
+  })
+
+  it("trims title and content before saving", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    const content = screen.getByDisplayValue(initialData.content)
+    await user.clear(title)
+    await user.type(title, "  Trimmed Title  ")
+    await user.clear(content)
+    await user.type(content, "  Trimmed Content  ")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: "Trimmed Title",
+        content: "Trimmed Content",
+        title_en: initialData.title_en,
+        content_en: initialData.content_en,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
   })
 })
 
@@ -183,6 +212,66 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     )
   })
 
+  it("reuses the uploaded image when saving anyway after a conflict", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const picture = new File([pngBytes], "mine.png", { type: "image/png" })
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const user = userEvent.setup()
+      const onSuccess = vi.fn()
+      const onError = vi.fn()
+      apiMocks.uploadNewsImage.mockReset().mockResolvedValue("https://example.test/mine.png")
+      apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+      apiMocks.updateNews.mockRejectedValueOnce(editConflictError())
+      apiMocks.fetchNewsItem.mockReset().mockResolvedValue({
+        status: 200,
+        data: { ...theirs, image_url: "https://example.test/theirs.png" },
+      })
+      renderDialog({
+        ...baseProps,
+        initialData: { ...initialData, version: "v1" },
+        onSuccess,
+        onError,
+      })
+
+      const title = screen.getByDisplayValue(initialData.title)
+      await user.clear(title)
+      await user.type(title, "My title")
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, picture)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "common:buttons.changePhoto" })).toBeEnabled()
+      )
+      await user.click(save())
+      await screen.findByRole("button", { name: "editConflict.show" })
+      expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+
+      await user.click(screen.getByRole("button", { name: "editConflict.show" }))
+      expect(await screen.findByText("Their text")).toBeInTheDocument()
+      await user.click(screen.getByRole("button", { name: "editConflict.saveAnyway" }))
+
+      await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+      expect(onError).not.toHaveBeenCalled()
+      expect(apiMocks.uploadNewsImage).toHaveBeenCalledTimes(1)
+      expect(apiMocks.updateNews).toHaveBeenCalledTimes(2)
+      expect(apiMocks.updateNews).toHaveBeenLastCalledWith(
+        "news-1",
+        {
+          title: "My title",
+          content: "Their text",
+          title_en: "Their title in English",
+          content_en: initialData.content_en,
+          image_url: "https://example.test/mine.png",
+        },
+        "v2"
+      )
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
+  })
+
   it("takes the new version into the form when asked to", async () => {
     const { user, title } = await refuseSave()
 
@@ -260,18 +349,21 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(save()).toBeDisabled()
   })
 
-  it("ignores a late edit conflict from a save discarded before reopening", async () => {
+  it("reports a late edit conflict as a failed save once the form was opened again", async () => {
     const user = userEvent.setup()
     let rejectStaleSave: (error: unknown) => void = () => undefined
-    apiMocks.updateNews.mockReset().mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectStaleSave = reject
-        })
-    )
+    let staleSave: Promise<{ data: Record<string, unknown> }> = Promise.resolve({ data: {} })
+    apiMocks.updateNews.mockReset().mockImplementationOnce(() => {
+      staleSave = new Promise((_resolve, reject) => {
+        rejectStaleSave = reject
+      })
+      return staleSave
+    })
     const onClose = vi.fn()
+    const onError = vi.fn()
     const view = renderDialog({
       onClose,
+      onError,
       initialData: { ...initialData, version: "v1" },
     })
 
@@ -287,6 +379,7 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
           {...baseProps}
           open={false}
           onClose={onClose}
+          onError={onError}
           initialData={{ ...initialData, version: "v1" }}
         />
       </QueryClientProvider>
@@ -297,17 +390,313 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
           {...baseProps}
           open
           onClose={onClose}
+          onError={onError}
           initialData={{ ...initialData, title: "Fresh title", version: "v2" }}
         />
       </QueryClientProvider>
     )
 
-    rejectStaleSave(editConflictError())
-
-    await waitFor(() => {
-      expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
+    await act(async () => {
+      rejectStaleSave(editConflictError())
+      await staleSave.catch(() => undefined)
+      await Promise.resolve()
     })
+
+    expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
+    expect(onError).toHaveBeenCalledWith("news:notifications.savedError")
+  })
+})
+
+describe("NewsDetailEditDialog - optional English fields", () => {
+  it.each([
+    ["empty", ""],
+    ["whitespace-only", "   "],
+  ])("sends null when title_en and content_en are %s", async (_label, value) => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.clear(contentEn)
+    if (value) {
+      await user.type(titleEn, value)
+      await user.type(contentEn, value)
+    }
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: null,
+        content_en: null,
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+
+  it("trims non-empty title_en and content_en before saving", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+    renderDialog({ onSuccess })
+
+    const titleEn = screen.getByLabelText("news:form.title_en")
+    const contentEn = screen.getByLabelText("news:form.content_en")
+    await user.clear(titleEn)
+    await user.type(titleEn, "  English title  ")
+    await user.clear(contentEn)
+    await user.type(contentEn, "  English body  ")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(apiMocks.updateNews).toHaveBeenCalledExactlyOnceWith(
+      "news-1",
+      {
+        title: initialData.title,
+        content: initialData.content,
+        title_en: "English title",
+        content_en: "English body",
+        image_url: initialData.image_url,
+      },
+      undefined
+    )
+  })
+})
+
+describe("NewsDetailEditDialog - cache preservation after save", () => {
+  const updatedResponse = {
+    data: {
+      id: "news-1",
+      title: "Updated title",
+      content: initialData.content,
+      likes_count: 0,
+      comments_count: 0,
+      is_liked: false,
+    },
+  }
+
+  it("keeps cached counters and like state when updating the cached news item", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    view.client.setQueryData(["news", "news-1", "ru"], {
+      id: "news-1",
+      title: initialData.title,
+      content: initialData.content,
+      likes_count: 12,
+      comments_count: 5,
+      is_liked: true,
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 12,
+        comments_count: 5,
+        is_liked: true,
+      })
+    )
+  })
+
+  it("stores the server response when the news item is not yet cached", async () => {
+    const user = userEvent.setup()
+    const onSuccess = vi.fn()
+    apiMocks.updateNews.mockReset().mockResolvedValue(updatedResponse)
+    const view = renderDialog({ onSuccess })
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toBeUndefined()
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "Updated title")
+    await user.click(screen.getByRole("button", { name: "common:buttons.save" }))
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledOnce())
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(
+      expect.objectContaining({
+        title: "Updated title",
+        likes_count: 0,
+        comments_count: 0,
+        is_liked: false,
+      })
+    )
+  })
+})
+
+describe("NewsDetailEditDialog - discarded saves and session changes", () => {
+  const save = () => screen.getByRole("button", { name: "common:buttons.save" })
+
+  it("reports a late failure of a save once the form was opened again", async () => {
+    const user = userEvent.setup()
+    let rejectStaleSave: (error: unknown) => void = () => undefined
+    let staleSave: Promise<{ data: Record<string, unknown> }> = Promise.resolve({ data: {} })
+    apiMocks.updateNews.mockReset().mockImplementationOnce(() => {
+      staleSave = new Promise((_resolve, reject) => {
+        rejectStaleSave = reject
+      })
+      return staleSave
+    })
+    const onClose = vi.fn()
+    const onError = vi.fn()
+    const view = renderDialog({
+      onClose,
+      onError,
+      initialData: { ...initialData, version: "v1" },
+    })
+
+    const title = screen.getByDisplayValue(initialData.title)
+    await user.clear(title)
+    await user.type(title, "My first draft")
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open={false}
+          onClose={onClose}
+          onError={onError}
+          initialData={{ ...initialData, version: "v1" }}
+        />
+      </QueryClientProvider>
+    )
+    view.rerender(
+      <QueryClientProvider client={view.client}>
+        <NewsDetailEditDialog
+          {...baseProps}
+          open
+          onClose={onClose}
+          onError={onError}
+          initialData={{ ...initialData, title: "Fresh title", version: "v2" }}
+        />
+      </QueryClientProvider>
+    )
+
+    await act(async () => {
+      rejectStaleSave(new Error("boom"))
+      await staleSave.catch(() => undefined)
+      await Promise.resolve()
+    })
+
+    expect(screen.getByRole("dialog", { name: "news:dialogs.edit.title" })).toBeInTheDocument()
+    expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+    expect(save()).toBeEnabled()
+    expect(onError).toHaveBeenCalledWith("news:notifications.savedError")
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("does not update the cache or notify success when the session changes during save", async () => {
+    const user = userEvent.setup()
+    let resolveStaleSave: (value: { data: Record<string, unknown> }) => void = () => undefined
+    let staleSave: Promise<{ data: Record<string, unknown> }> = Promise.resolve({ data: {} })
+    apiMocks.updateNews.mockReset().mockImplementationOnce(() => {
+      staleSave = new Promise((resolve) => {
+        resolveStaleSave = resolve
+      })
+      return staleSave
+    })
+    const onClose = vi.fn()
+    const onSuccess = vi.fn()
+    const onError = vi.fn()
+    const view = renderDialog({ onClose, onSuccess, onError })
+    const cachedItem = {
+      id: "news-1",
+      title: initialData.title,
+      content: initialData.content,
+      likes_count: 12,
+      comments_count: 5,
+      is_liked: true,
+    }
+    view.client.setQueryData(["news", "news-1", "ru"], cachedItem)
+
+    await user.click(save())
+    await waitFor(() => expect(apiMocks.updateNews).toHaveBeenCalledOnce())
+
+    invalidateSessionEpoch()
+
+    await act(async () => {
+      resolveStaleSave({
+        data: {
+          id: "news-1",
+          title: "Updated after session change",
+          content: initialData.content,
+          likes_count: 0,
+          comments_count: 0,
+          is_liked: false,
+        },
+      })
+      await staleSave
+      await Promise.resolve()
+    })
+
+    expect(view.client.getQueryData(["news", "news-1", "ru"])).toEqual(cachedItem)
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(onError).not.toHaveBeenCalled()
+    expect(onClose).not.toHaveBeenCalled()
+  })
+
+  it("does not call updateNews when the session changes while uploading an image", async () => {
+    const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const picture = new File([pngBytes], "mine.png", { type: "image/png" })
+    const createObjectURL = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:mine")
+    const revokeObjectURL = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined)
+    try {
+      const user = userEvent.setup()
+      let resolveUpload: (url: string) => void = () => undefined
+      let pendingUpload: Promise<string> = Promise.resolve("")
+      apiMocks.uploadNewsImage.mockReset().mockImplementationOnce(() => {
+        pendingUpload = new Promise((resolve) => {
+          resolveUpload = resolve
+        })
+        return pendingUpload
+      })
+      apiMocks.updateNews.mockReset().mockResolvedValue({ data: {} })
+      const onClose = vi.fn()
+      const onSuccess = vi.fn()
+      const onError = vi.fn()
+      renderDialog({ onClose, onSuccess, onError })
+
+      const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')!
+      await user.upload(fileInput, picture)
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: "common:buttons.changePhoto" })).toBeEnabled()
+      )
+      await user.click(save())
+      await waitFor(() => expect(apiMocks.uploadNewsImage).toHaveBeenCalledOnce())
+
+      invalidateSessionEpoch()
+
+      await act(async () => {
+        resolveUpload("https://example.test/mine.png")
+        await pendingUpload
+        await Promise.resolve()
+        await Promise.resolve()
+      })
+
+      expect(apiMocks.updateNews).not.toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+      expect(onError).not.toHaveBeenCalled()
+      expect(onClose).not.toHaveBeenCalled()
+    } finally {
+      createObjectURL.mockRestore()
+      revokeObjectURL.mockRestore()
+    }
   })
 })

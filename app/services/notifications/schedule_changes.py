@@ -11,6 +11,7 @@ from __future__ import annotations
 import uuid
 from collections.abc import Mapping
 from datetime import datetime
+from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from app.services.notification_templates import (
 )
 from app.services.notifications.dedupe import lock_notification_dedupe
 from app.services.notifications.delivery import create_notifications_for_users
+from app.services.push_topics import IN_LIST_CHUNK
 
 if TYPE_CHECKING:
     from app.core.protocols import AsyncDatabaseSession
@@ -30,7 +32,7 @@ SCHEDULE_CHANGE_TOPIC = "schedule.changed"
 # The registered template scenario, also stored as the notification type.
 _SCHEDULE_CHANGE_TYPE = "schedule.change"
 _WEEKDAYS = frozenset(
-    {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"}
+    {"monday", "tuesday", "wednesday", "thursday", "friday", "saturday"}
 )
 
 
@@ -109,23 +111,29 @@ def _render(
 async def _active_members(
     db: AsyncDatabaseSession, group_ids: list[uuid.UUID]
 ) -> list[uuid.UUID]:
-    rows = await db.execute(
-        select(User.id)
-        .where(User.group_id.in_(group_ids))
-        .where(User.is_active.is_(True))
-    )
-    return list(rows.scalars().all())
+    members: list[uuid.UUID] = []
+    for group_chunk in batched(dict.fromkeys(group_ids), IN_LIST_CHUNK, strict=False):
+        rows = await db.execute(
+            select(User.id)
+            .where(User.group_id.in_(list(group_chunk)))
+            .where(User.is_active.is_(True))
+        )
+        members.extend(rows.scalars().all())
+    return members
 
 
 async def _already_notified(
     db: AsyncDatabaseSession, user_ids: list[uuid.UUID], dedupe_key: str
 ) -> set[uuid.UUID]:
-    rows = await db.execute(
-        select(Notification.user_id)
-        .where(Notification.user_id.in_(user_ids))
-        .where(Notification.dedupe_key == dedupe_key)
-    )
-    return set(rows.scalars().all())
+    notified: set[uuid.UUID] = set()
+    for user_chunk in batched(user_ids, IN_LIST_CHUNK, strict=False):
+        rows = await db.execute(
+            select(Notification.user_id)
+            .where(Notification.user_id.in_(list(user_chunk)))
+            .where(Notification.dedupe_key == dedupe_key)
+        )
+        notified.update(rows.scalars().all())
+    return notified
 
 
 async def notify_about_schedule_change(

@@ -1812,12 +1812,9 @@ async def _require_empty_restore_bucket(client: Any, bucket: str, prefix: str) -
     stored_versions = versions.get("Versions", [])
     delete_markers = versions.get("DeleteMarkers", [])
     pending_uploads = uploads.get("Uploads", [])
+    key_count = current.get("KeyCount")
     if (
-        type(current.get("KeyCount")) is not int
-        or current.get("KeyCount") != 0
-        or current.get("IsTruncated") is not False
-        or versions.get("IsTruncated") is not False
-        or uploads.get("IsTruncated") is not False
+        type(key_count) is not int
         or not isinstance(contents, list)
         or not isinstance(stored_versions, list)
         or not isinstance(delete_markers, list)
@@ -1826,11 +1823,20 @@ async def _require_empty_restore_bucket(client: Any, bucket: str, prefix: str) -
         raise BackupArtifactError(
             "Restore object prefix emptiness could not be established"
         )
-    if contents or stored_versions or delete_markers:
+    if contents or stored_versions or delete_markers or key_count > 0:
         raise BackupArtifactError("Restore object target prefix must be empty")
     if pending_uploads:
         raise BackupArtifactError(
             "Restore object target prefix has incomplete multipart uploads"
+        )
+    if (
+        key_count != 0
+        or current.get("IsTruncated") is not False
+        or versions.get("IsTruncated") is not False
+        or uploads.get("IsTruncated") is not False
+    ):
+        raise BackupArtifactError(
+            "Restore object prefix emptiness could not be established"
         )
 
 
