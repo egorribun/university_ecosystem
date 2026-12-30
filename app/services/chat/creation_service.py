@@ -28,6 +28,7 @@ from app.core.exceptions import BusinessRuleViolation
 from app.core.protocols import AsyncDatabaseSession
 from app.deps.cache import BaseCache
 from app.models.chat import dm_key_for
+from app.repositories.chat_repository import ErasedParticipantError
 from app.schemas.chat import ChatParticipant, ChatResponse, PresenceStatus
 
 
@@ -150,9 +151,17 @@ class ChatCreationService:
                 try:
                     async with self.uow:
                         new_chat = await self.repository.create_chat(
-                            [user, participant]
+                            [user, participant],
+                            reject_erased_user_id=participant_id,
                         )
                         await self.uow.commit()
+                except ErasedParticipantError:
+                    kept = await self.repository.find_existing_dm(
+                        user_id, participant_id
+                    )
+                    return await self._existing_chat_response(
+                        ensure_exists(kept, "users", locale)
+                    )
                 except IntegrityError as exc:
                     if not _is_dm_key_conflict(exc):
                         raise

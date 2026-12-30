@@ -61,6 +61,10 @@ def _account_erased() -> Any:
     )
 
 
+class ErasedParticipantError(Exception):
+    """Raised when a locked direct-chat participant row is already erased."""
+
+
 # SQL CTE aliases are case-insensitive across supported dialects; a case-only
 # mutation of this literal is therefore equivalent by construction.
 _RANKED_MSG_CTE_NAME = "ranked_msg"  # pragma: no mutate
@@ -726,7 +730,12 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
         row = result.scalars().first()
         return self._to_dto(row) if row else None
 
-    async def create_chat(self, participants: list[User]) -> ChatDTO:
+    async def create_chat(
+        self,
+        participants: list[User],
+        *,
+        reject_erased_user_id: uuid.UUID | None = None,
+    ) -> ChatDTO:
         """
         Create a new chat with the given participants.
         """
@@ -745,7 +754,13 @@ class ChatRepository(BaseRepository[Chat, ChatDTO, dict[str, Any], dict[str, Any
                     .with_for_update(read=True)
                 )
             ).all()
-            if not any(is_erased for _, is_erased in rows):
+            erased_ids = {user_id for user_id, is_erased in rows if is_erased}
+            if (
+                reject_erased_user_id is not None
+                and reject_erased_user_id in erased_ids
+            ):
+                raise ErasedParticipantError(str(reject_erased_user_id))
+            if not erased_ids:
                 dm_key = dm_key_for(pair_ids[0], pair_ids[1])
         new_chat = Chat(dm_key=dm_key)
         for p in participants:
