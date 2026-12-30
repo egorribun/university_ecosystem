@@ -267,7 +267,8 @@ outbox и migrations работают под UID 10001, инициализато
 PgBouncer под 70 (см. заголовок `docker-compose.prod.yml`), а gateway, ws-hub и
 file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_internal_secret` и
 `internal_auth_token`; с POSIX ACL:
-`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`,
+`setfacl -m u:10001:x .secrets`, `setfacl -m u:65532:r
 "$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
 `setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
