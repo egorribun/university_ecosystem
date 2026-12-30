@@ -46,6 +46,7 @@ _DOCS_WITH_PATHS = (
     "docs/DEPLOY.md",
     "docs/DEPLOY.en.md",
 )
+_RUNTIME_GENERATED_PATHS = frozenset({".temporal-bootstrap/profile.toml"})
 
 
 def _text(relative: str) -> str:
@@ -170,10 +171,13 @@ def _repository_path_tokens(document: str) -> set[str]:
 
 
 def test_repository_paths_named_in_cross_document_guides_exist() -> None:
+    assert ".temporal-bootstrap/" in _text(".gitignore")
     missing: list[str] = []
     for relative in _DOCS_WITH_PATHS:
         document_dir = (ROOT / relative).parent
         for candidate in sorted(_repository_path_tokens(_text(relative))):
+            if candidate in _RUNTIME_GENERATED_PATHS:
+                continue
             # DEPLOY guides name frontend paths relative to the frontend directory.
             bases = (ROOT, document_dir, ROOT / "frontend")
             if not any(
