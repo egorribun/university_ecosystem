@@ -1132,4 +1132,71 @@ describe("NewsDetail edge cases", () => {
       client.clear()
     }
   })
+
+  it("never mounts the previous admin's unsaved draft when a second admin reopens edit", async () => {
+    fixture.user = ADMIN_USER
+    const client = createTestClient()
+    seedArticle(client, makeArticle())
+    seedInteractions(client, ARTICLE_ID)
+    const user = userEvent.setup()
+    const view = renderNewsDetail(client)
+    const holdReload = deferred<void>()
+    const seenTitleValues: string[] = []
+    const record = (nodes: NodeList) => {
+      for (const node of nodes) {
+        if (node instanceof HTMLInputElement && node.id === "edit-title") {
+          seenTitleValues.push(node.value)
+        }
+        if (node instanceof Element) {
+          for (const el of node.querySelectorAll<HTMLInputElement>("#edit-title")) {
+            seenTitleValues.push(el.value)
+          }
+        }
+      }
+    }
+    const observer = new MutationObserver((mutations) => {
+      for (const mutation of mutations) {
+        record(mutation.addedNodes)
+        record(mutation.removedNodes)
+      }
+    })
+    try {
+      await user.click(screen.getByRole("button", { name: "Edit news" }))
+      const dialog = screen.getByRole("dialog", { name: "Edit news" })
+      const titleInput = within(dialog).getByLabelText(/^Title\s*\*?$/u)
+      await user.clear(titleInput)
+      await user.type(titleInput, "Admin private draft")
+      expect(titleInput).toHaveValue("Admin private draft")
+
+      fixture.user = SECOND_ADMIN_USER
+      act(() => {
+        useAuthStore.setState({ user: SECOND_ADMIN_USER, loading: false })
+      })
+      view.rerenderWith()
+
+      server.use(
+        http.get(`*/news/${ARTICLE_ID}`, async () => {
+          await holdReload.promise
+          return HttpResponse.json(makeArticle())
+        })
+      )
+
+      observer.observe(document.body, { childList: true, subtree: true })
+
+      await user.click(screen.getByRole("button", { name: "Edit news" }))
+      for (const mutation of observer.takeRecords()) {
+        record(mutation.addedNodes)
+        record(mutation.removedNodes)
+      }
+      observer.disconnect()
+
+      expect(seenTitleValues).not.toContain("Admin private draft")
+      expect(screen.getByRole("status")).toBeInTheDocument()
+    } finally {
+      observer.disconnect()
+      holdReload.resolve()
+      view.unmount()
+      client.clear()
+    }
+  })
 })
