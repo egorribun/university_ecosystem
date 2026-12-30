@@ -146,6 +146,8 @@ class ChatCreationService:
                     user_id, participant_id
                 )
                 if existing_chat:
+                    if await self.repository.get_user_not_erased(user_id) is None:
+                        raise_not_found("users", locale)
                     return await self._existing_chat_response(existing_chat)
 
                 try:

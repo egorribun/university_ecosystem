@@ -48,6 +48,7 @@ from nats.errors import (
     NoServersError,
     StaleConnectionError,
 )
+from nats.errors import Error as NatsError
 from redis.exceptions import (
     ConnectionError as RedisConnectionError,
 )
@@ -1482,12 +1483,7 @@ class ChatMaintenanceService:
                 ConnectionError,
                 TimeoutError,
                 OSError,
-                ConnectionClosedError,
-                ConnectionDrainingError,
-                ConnectionReconnectingError,
-                NoRespondersError,
-                NoServersError,
-                StaleConnectionError,
+                NatsError,
             ):
                 logger.warning("chat_add_participant_hub_invalidation_failed")
             except RuntimeError as error:

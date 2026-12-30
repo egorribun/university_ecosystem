@@ -17,6 +17,7 @@ from sqlalchemy import delete, event, func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.constants import ANONYMIZED_USER_CREDENTIAL
+from app.core.localization import translate
 from app.models import User
 from app.models.chat import Chat, Message, chat_participants
 from app.models.domain_events import StoredEvent
@@ -983,3 +984,44 @@ async def test_create_chat_refuses_new_dm_when_caller_is_erased_before_row_lock(
     assert exc.value.status_code == 404
     assert await db_session.scalar(select(func.count()).select_from(Chat)) == 0
     assert lock.release.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_create_chat_refuses_existing_dm_when_caller_is_erased(
+    db_session, user_factory
+) -> None:
+    alice = await user_factory(
+        email=f"dm-alice-existing-erased-{uuid.uuid4().hex}@example.com"
+    )
+    bob = await user_factory(
+        email=f"dm-bob-existing-fresh-{uuid.uuid4().hex}@example.com"
+    )
+    alice_id, bob_id = alice.id, bob.id
+    await db_session.commit()
+    db_session.expunge_all()
+
+    alice_reloaded = await db_session.get(User, alice_id)
+    bob_reloaded = await db_session.get(User, bob_id)
+    assert alice_reloaded is not None and bob_reloaded is not None
+
+    await ChatRepository(db_session).create_chat([alice_reloaded, bob_reloaded])
+    await db_session.execute(
+        update(User)
+        .where(User.id == alice_id)
+        .values(is_active=False, hashed_password=ANONYMIZED_USER_CREDENTIAL)
+        .execution_options(synchronize_session=False)
+    )
+    await db_session.commit()
+    await db_session.refresh(alice_reloaded)
+
+    cache, _client, lock = _fake_cache()
+    uow = uow_from_session(db_session)
+    service = ChatCreationService(uow, db_session, cache)
+
+    with pytest.raises(HTTPException) as exc:
+        await service.create_chat(alice_reloaded, bob_id, "en")
+
+    assert exc.value.status_code == 404
+    assert exc.value.detail == translate("errors.users.not_found", locale="en")
+    assert await db_session.scalar(select(func.count()).select_from(Chat)) == 1
+    assert lock.acquire.await_count == lock.release.await_count
