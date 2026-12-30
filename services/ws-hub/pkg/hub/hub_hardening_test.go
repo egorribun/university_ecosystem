@@ -185,17 +185,27 @@ func TestDisconnectIsolatesStalledSessionGate(t *testing.T) {
 	t.Parallel()
 
 	cases := []struct {
-		name   string
-		invoke func(h *Hub, userID, jti string)
+		name     string
+		wantCode int
+		invoke   func(h *Hub, userID, jti string)
 	}{
 		{
-			name: "disconnectSessionContext",
+			name:     "disconnectSessionsAfterSubscriptionLoss",
+			wantCode: websocket.ClosePolicyViolation,
+			invoke: func(h *Hub, _, _ string) {
+				h.disconnectSessionsAfterSubscriptionLoss()
+			},
+		},
+		{
+			name:     "disconnectSessionContext",
+			wantCode: 4401,
 			invoke: func(h *Hub, _, jti string) {
 				h.disconnectSessionContext(context.Background(), jti, 4401, "Session revoked")
 			},
 		},
 		{
-			name: "DisconnectUser",
+			name:     "DisconnectUser",
+			wantCode: 4401,
 			invoke: func(h *Hub, userID, _ string) {
 				h.DisconnectUser(userID, 4401, "Access Revoked")
 			},
@@ -300,7 +310,7 @@ func TestDisconnectIsolatesStalledSessionGate(t *testing.T) {
 
 			assert.True(t, healthy.sessionRevoked.Load(), "healthy peer must be fenced before transport close completes")
 			assert.Error(t, healthy.ctx.Err(), "healthy peer context must be canceled")
-			assert.Equal(t, 4401, healthySess.recordedCloseCode(), "healthy peer must receive close code 4401")
+			assert.Equal(t, tc.wantCode, healthySess.recordedCloseCode(), "healthy peer must receive the close code")
 
 			releaseOnce.Do(func() { close(releaseStalled) })
 			select {

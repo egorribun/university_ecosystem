@@ -482,7 +482,9 @@ func (h *Hub) disconnectSessionsAfterSubscriptionLoss() {
 		clients = append(clients, client)
 	}
 	h.mu.RUnlock()
+	// One stalled socket must not hold up the revocation of the others.
+	disconnectClients(clients, websocket.ClosePolicyViolation, "Session verification unavailable")
 	for _, client := range clients {
-		client.RevokeSession(websocket.ClosePolicyViolation, "Session verification unavailable")
+		h.unregisterClient(client.ctx, client)
 	}
 }
