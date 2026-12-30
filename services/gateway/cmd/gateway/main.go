@@ -1121,12 +1121,21 @@ func startMetricsServer(wg *sync.WaitGroup, logger *slog.Logger, serverErr chan<
 }
 
 func shutdownManagedServers(shutdownCtx context.Context, logger *slog.Logger, srv, metricsSrv *http.Server) {
-	if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
-		logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", err)
-	}
-	if err := callShutdownMetricsServer(metricsSrv, shutdownCtx); err != nil {
-		logger.ErrorContext(shutdownCtx, "Metrics server forced to shutdown", "err", err)
-	}
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		if err := callShutdownHTTPServer(srv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "Server forced to shutdown", "err", errors.Join(err, srv.Close()))
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		if err := callShutdownMetricsServer(metricsSrv, shutdownCtx); err != nil {
+			logger.ErrorContext(shutdownCtx, "Metrics server forced to shutdown", "err", errors.Join(err, metricsSrv.Close()))
+		}
+	}()
+	wg.Wait()
 }
 
 // newAPIServer builds the public listener. ReadTimeout stays zero on purpose:

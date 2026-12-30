@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -274,4 +276,69 @@ func TestPresenceFrameThatCannotBeEncodedIsNotSent(t *testing.T) {
 
 	assert.Empty(t, client.Send)
 	assert.True(t, strings.Contains(logs.String(), "Failed to marshal presence frame"), logs.String())
+}
+
+type cancelAwareReporter struct {
+	RoomAuthClient
+	calls             atomic.Int32
+	firstCallCanceled atomic.Bool
+	enteredOnce       sync.Once
+	entered           chan struct{}
+	release           chan struct{}
+}
+
+func (r *cancelAwareReporter) ReportPresence(ctx context.Context, _ []PresenceChange) error {
+	if r.calls.Add(1) == 1 {
+		r.enteredOnce.Do(func() { close(r.entered) })
+		select {
+		case <-ctx.Done():
+			r.firstCallCanceled.Store(true)
+			return ctx.Err()
+		case <-r.release:
+			return errors.New("not canceled")
+		}
+	}
+	return nil
+}
+
+func TestPresenceCloseCancelsInFlightWorkerFlush(t *testing.T) {
+	rdb := presenceRedis(t, miniredis.RunT(t).Addr())
+	reporter := &cancelAwareReporter{
+		entered: make(chan struct{}),
+		release: make(chan struct{}),
+	}
+	var releaseOnce sync.Once
+	tracker := newPresenceTracker(rdb, reporter, slog.New(slog.NewTextHandler(io.Discard, nil)), connectedToThisHub)
+	require.NotNil(t, tracker)
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(reporter.release) })
+		tracker.close(context.Background())
+	})
+
+	for range presenceBatchSize * 2 {
+		tracker.mark(uuid.NewString(), "")
+	}
+	tracker.start(t.Context())
+
+	select {
+	case <-reporter.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("presence worker did not enter ReportPresence")
+	}
+
+	closed := make(chan struct{})
+	go func() {
+		defer close(closed)
+		tracker.close(context.Background())
+	}()
+
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		releaseOnce.Do(func() { close(reporter.release) })
+		<-closed
+		t.Fatal("presenceTracker.close did not cancel in-flight worker flush")
+	}
+
+	assert.True(t, reporter.firstCallCanceled.Load())
 }

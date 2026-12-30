@@ -828,3 +828,28 @@ func TestLoad_ReleaseWithoutFileProcessingNeedsNoGRPCClientFiles(t *testing.T) {
 		})
 	}
 }
+
+func TestLoad_RejectsUnknownEnvironment(t *testing.T) {
+	for _, env := range []string{"prod", "stage", "   "} {
+		t.Run("rejects/"+env, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", randomStrongTestValue(t))
+			t.Setenv("VITE_ENVIRONMENT", env)
+
+			cfg, err := Load()
+
+			assert.Nil(t, cfg)
+			assert.ErrorContains(t, err, "VITE_ENVIRONMENT")
+		})
+	}
+	for _, env := range []string{"test", "testing"} {
+		t.Run("accepts/"+env, func(t *testing.T) {
+			t.Setenv("JWT_SECRET", randomStrongTestValue(t))
+			t.Setenv("VITE_ENVIRONMENT", env)
+
+			cfg, err := Load()
+
+			require.NoError(t, err)
+			require.NotNil(t, cfg)
+		})
+	}
+}

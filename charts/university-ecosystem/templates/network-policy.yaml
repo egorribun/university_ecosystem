@@ -1,6 +1,7 @@
 # NetworkPolicy — default-deny + per-component allow-lists.
 {{- $internalJWKSURL := printf "%s://%s:%v/.well-known/jwks.json" (ternary "https" "http" .Values.internalHttpMTLS.enabled) (include "university-ecosystem.componentName" (dict "root" . "component" "backend")) .Values.backend.service.port -}}
 {{- $fileProcessorUsesBackendJWKS := and .Values.fileProcessor.enabled (or (not .Values.fileProcessor.config.jwksURL) (eq .Values.fileProcessor.config.jwksURL $internalJWKSURL)) -}}
+{{- $gatewayUsesExternalJWKS := and (not .Values.internalHttpMTLS.enabled) (has .Values.global.environment (list "staging" "production")) -}}
 #
 # Design rationale:
 #   1. A namespace-wide default-deny blocks ALL ingress and egress for every pod
@@ -31,12 +32,10 @@
     {{- fail (printf "networkPolicy.httpsEgress.exceptIPv6CIDRs must include %s" $cidr) -}}
   {{- end -}}
 {{- end -}}
-{{- if has .Values.global.environment (list "staging" "production") -}}
-  {{- if eq (len .Values.networkPolicy.gatewayJWKS.egressCIDRs) 0 -}}
-    {{- fail "networkPolicy.gatewayJWKS.egressCIDRs must contain owner-verified CIDRs for the external HTTPS JWKS issuer in staging/production" -}}
-  {{- end -}}
-  {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.gatewayJWKS.egressCIDRs" "cidrs" .Values.networkPolicy.gatewayJWKS.egressCIDRs) -}}
+{{- if and $gatewayUsesExternalJWKS (eq (len .Values.networkPolicy.gatewayJWKS.egressCIDRs) 0) -}}
+  {{- fail "networkPolicy.gatewayJWKS.egressCIDRs must contain owner-verified CIDRs for the external HTTPS JWKS issuer in staging/production" -}}
 {{- end -}}
+{{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.gatewayJWKS.egressCIDRs" "cidrs" .Values.networkPolicy.gatewayJWKS.egressCIDRs) -}}
 {{- include "university-ecosystem.validateEgressCIDRs" (dict "path" "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs" "cidrs" .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) -}}
 {{- if and .Values.fileProcessor.enabled (not $fileProcessorUsesBackendJWKS) (eq (len .Values.networkPolicy.fileProcessorHTTPSEgress.egressCIDRs) 0) -}}
   {{- fail "networkPolicy.fileProcessorHTTPSEgress.egressCIDRs must contain owner-verified CIDRs for an external HTTPS fileProcessor.config.jwksURL" -}}
@@ -219,7 +218,7 @@ spec:
       ports:
         - protocol: TCP
           port: 4317
-    {{- if or (eq .Values.global.environment "staging") (eq .Values.global.environment "production") }}
+    {{- if $gatewayUsesExternalJWKS }}
     # Release JWKS discovery can reach only owner-configured issuer CIDRs.
     {{- range $cidr := .Values.networkPolicy.gatewayJWKS.egressCIDRs }}
     - to:

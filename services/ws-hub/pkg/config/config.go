@@ -283,6 +283,15 @@ func LoadConfig() (*Config, error) {
 	if sendBufferSize <= 0 {
 		return nil, fmt.Errorf("WS_SEND_BUFFER_SIZE must be greater than zero")
 	}
+	environment := "development"
+	if rawEnv, envSet := os.LookupEnv("VITE_ENVIRONMENT"); envSet && rawEnv != "" {
+		switch strings.ToLower(strings.TrimSpace(rawEnv)) {
+		case "development", "test", "testing", "staging", "production":
+			environment = rawEnv
+		default:
+			return nil, fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+		}
+	}
 	return &Config{
 		Port:          getEnv("WS_HUB_PORT", "8081"),
 		MetricsAddr:   getEnv("WS_HUB_METRICS_ADDR", "127.0.0.1:9108"),
@@ -290,7 +299,7 @@ func LoadConfig() (*Config, error) {
 		NatsUser:      natsUser,     // empty means no auth override
 		NatsPassword:  natsPassword, // empty means no auth override
 		NatsAuthToken: natsAuthToken,
-		Environment:   getEnv("VITE_ENVIRONMENT", "development"),
+		Environment:   environment,
 		// Include the port-80 Caddy edge origin used by local compose.  Explicit
 		// origins configured through ALLOWED_ORIGINS still replace this safe local
 		// default entirely.

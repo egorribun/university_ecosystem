@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"io"
 	"log/slog"
@@ -11,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gorilla/websocket"
+	"github.com/prometheus/client_golang/prometheus/testutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -142,6 +145,319 @@ func TestDisconnectUserFencesSessionGateAndRevokedFlag(t *testing.T) {
 	assert.True(t, reserved, "DisconnectUser must reserve the control close frame")
 	assert.Equal(t, 4401, code)
 	assert.Equal(t, "access_revoked", reason)
+}
+
+type disconnectGateTestSession struct {
+	Session
+	mu        sync.Mutex
+	closeCode int
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func newDisconnectGateTestSession() *disconnectGateTestSession {
+	return &disconnectGateTestSession{closed: make(chan struct{})}
+}
+
+func (s *disconnectGateTestSession) SetWriteDeadline(time.Time) error { return nil }
+
+func (s *disconnectGateTestSession) WriteMessage(messageType int, data []byte) error {
+	if messageType == websocket.CloseMessage && len(data) >= 2 {
+		s.mu.Lock()
+		s.closeCode = int(binary.BigEndian.Uint16(data[:2]))
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+func (s *disconnectGateTestSession) Close() error {
+	s.closeOnce.Do(func() { close(s.closed) })
+	return nil
+}
+
+func (s *disconnectGateTestSession) recordedCloseCode() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.closeCode
+}
+
+func TestDisconnectIsolatesStalledSessionGate(t *testing.T) {
+	t.Parallel()
+
+	cases := []struct {
+		name   string
+		invoke func(h *Hub, userID, jti string)
+	}{
+		{
+			name: "disconnectSessionContext",
+			invoke: func(h *Hub, _, jti string) {
+				h.disconnectSessionContext(context.Background(), jti, 4401, "Session revoked")
+			},
+		},
+		{
+			name: "DisconnectUser",
+			invoke: func(h *Hub, userID, _ string) {
+				h.DisconnectUser(userID, 4401, "Access Revoked")
+			},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			const userID = "user-isolated"
+			const jti = "jti-isolated"
+
+			h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
+			require.NoError(t, err)
+			t.Cleanup(h.Stop)
+
+			stalledClients := make([]*Client, maxParallelClientCloses)
+			h.mu.Lock()
+			for i := range stalledClients {
+				stalledCtx, stalledCancel := context.WithCancel(context.Background())
+				t.Cleanup(stalledCancel)
+				stalled := &Client{
+					ID:         fmt.Sprintf("stalled-%d", i),
+					UserID:     userID,
+					SessionJTI: jti,
+					Hub:        h,
+					Conn:       newDisconnectGateTestSession(),
+					Send:       make(chan []byte, 4),
+					Rooms:      make(map[string]bool),
+					ctx:        stalledCtx,
+					cancel:     stalledCancel,
+				}
+				stalledClients[i] = stalled
+				h.Clients[stalled.ID] = stalled
+				h.indexClientLocked(stalled)
+			}
+
+			healthyCtx, healthyCancel := context.WithCancel(context.Background())
+			defer healthyCancel()
+			healthySess := newDisconnectGateTestSession()
+			healthy := &Client{
+				ID:         "healthy",
+				UserID:     userID,
+				SessionJTI: jti,
+				Hub:        h,
+				Conn:       healthySess,
+				Send:       make(chan []byte, 4),
+				Rooms:      make(map[string]bool),
+				ctx:        healthyCtx,
+				cancel:     healthyCancel,
+			}
+			h.Clients[healthy.ID] = healthy
+			h.indexClientLocked(healthy)
+			h.mu.Unlock()
+
+			locked := make(chan struct{}, len(stalledClients))
+			releaseStalled := make(chan struct{})
+			helpersDone := make(chan struct{})
+			var helpersWG sync.WaitGroup
+			var releaseOnce sync.Once
+			for _, stalled := range stalledClients {
+				helpersWG.Add(1)
+				go func() {
+					defer helpersWG.Done()
+					stalled.sessionGate.RLock()
+					stalled.writeMu.Lock()
+					locked <- struct{}{}
+					<-releaseStalled
+					stalled.writeMu.Unlock()
+					stalled.sessionGate.RUnlock()
+				}()
+			}
+			go func() {
+				helpersWG.Wait()
+				close(helpersDone)
+			}()
+			t.Cleanup(func() {
+				releaseOnce.Do(func() { close(releaseStalled) })
+				<-helpersDone
+			})
+			for range stalledClients {
+				<-locked
+			}
+
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				tc.invoke(h, userID, jti)
+			}()
+			t.Cleanup(func() {
+				releaseOnce.Do(func() { close(releaseStalled) })
+				<-helpersDone
+				<-done
+			})
+
+			select {
+			case <-healthySess.closed:
+			case <-time.After(500 * time.Millisecond):
+				t.Fatal("disconnect stalled healthy peer while stalled clients held sessionGate and writeMu")
+			}
+
+			assert.True(t, healthy.sessionRevoked.Load(), "healthy peer must be fenced before transport close completes")
+			assert.Error(t, healthy.ctx.Err(), "healthy peer context must be canceled")
+			assert.Equal(t, 4401, healthySess.recordedCloseCode(), "healthy peer must receive close code 4401")
+
+			releaseOnce.Do(func() { close(releaseStalled) })
+			select {
+			case <-done:
+			case <-time.After(2 * time.Second):
+				t.Fatal("disconnect did not complete after releasing stalled clients")
+			}
+
+			h.mu.RLock()
+			defer h.mu.RUnlock()
+			for _, stalled := range stalledClients {
+				assert.True(t, stalled.sessionRevoked.Load(), "stalled client must be marked revoked once released")
+				_, present := h.Clients[stalled.ID]
+				assert.False(t, present, "stalled client must be unregistered after disconnect completes")
+			}
+		})
+	}
+
+	t.Run("writeMu_stalled_beyond_worker_cap", func(t *testing.T) {
+		t.Parallel()
+
+		const userID = "user-write-stalled"
+		const jti = "jti-write-stalled"
+
+		h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
+		require.NoError(t, err)
+		t.Cleanup(h.Stop)
+
+		stalledClients := make([]*Client, maxParallelClientCloses)
+		allClients := make([]*Client, 0, maxParallelClientCloses+1)
+		h.mu.Lock()
+		for i := range stalledClients {
+			stalledCtx, stalledCancel := context.WithCancel(context.Background())
+			t.Cleanup(stalledCancel)
+			stalled := &Client{
+				ID:         fmt.Sprintf("write-stalled-%d", i),
+				UserID:     userID,
+				SessionJTI: jti,
+				Hub:        h,
+				Conn:       newDisconnectGateTestSession(),
+				Send:       make(chan []byte, 4),
+				Rooms:      make(map[string]bool),
+				ctx:        stalledCtx,
+				cancel:     stalledCancel,
+			}
+			stalledClients[i] = stalled
+			allClients = append(allClients, stalled)
+			h.Clients[stalled.ID] = stalled
+			h.indexClientLocked(stalled)
+		}
+
+		healthyCtx, healthyCancel := context.WithCancel(context.Background())
+		defer healthyCancel()
+		healthySess := newDisconnectGateTestSession()
+		healthy := &Client{
+			ID:         "write-healthy",
+			UserID:     userID,
+			SessionJTI: jti,
+			Hub:        h,
+			Conn:       healthySess,
+			Send:       make(chan []byte, 4),
+			Rooms:      make(map[string]bool),
+			ctx:        healthyCtx,
+			cancel:     healthyCancel,
+		}
+		allClients = append(allClients, healthy)
+		h.Clients[healthy.ID] = healthy
+		h.indexClientLocked(healthy)
+		h.mu.Unlock()
+
+		locked := make(chan struct{}, len(stalledClients))
+		releaseStalled := make(chan struct{})
+		helpersDone := make(chan struct{})
+		var helpersWG sync.WaitGroup
+		var releaseOnce sync.Once
+		for _, stalled := range stalledClients {
+			helpersWG.Add(1)
+			go func() {
+				defer helpersWG.Done()
+				stalled.writeMu.Lock()
+				locked <- struct{}{}
+				<-releaseStalled
+				stalled.writeMu.Unlock()
+			}()
+		}
+		go func() {
+			helpersWG.Wait()
+			close(helpersDone)
+		}()
+		t.Cleanup(func() {
+			releaseOnce.Do(func() { close(releaseStalled) })
+			<-helpersDone
+		})
+		for range stalledClients {
+			<-locked
+		}
+
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			h.disconnectSessionContext(context.Background(), jti, 4401, "Session revoked")
+		}()
+		t.Cleanup(func() {
+			releaseOnce.Do(func() { close(releaseStalled) })
+			<-helpersDone
+			<-done
+		})
+
+		require.Eventually(t, func() bool {
+			for _, client := range allClients {
+				if !client.sessionRevoked.Load() || client.ctx.Err() == nil {
+					return false
+				}
+			}
+			return true
+		}, 500*time.Millisecond, time.Millisecond, "all clients must be fenced and canceled even when writeMu saturates close workers")
+
+		releaseOnce.Do(func() { close(releaseStalled) })
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("disconnect did not complete after releasing writeMu-stalled clients")
+		}
+
+		assert.Equal(t, 4401, healthySess.recordedCloseCode(), "healthy peer must receive close code 4401")
+		h.mu.RLock()
+		remaining := len(h.Clients)
+		h.mu.RUnlock()
+		assert.Zero(t, remaining, "all disconnected clients must be unregistered")
+	})
+}
+
+func TestHandleRegisterIncrementsMaxClientsMetric(t *testing.T) {
+	activeBefore := testutil.ToFloat64(ActiveConnections)
+	t.Cleanup(func() { ActiveConnections.Set(activeBefore) })
+
+	h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{MaxClients: 1}, nil)
+	require.NoError(t, err)
+	t.Cleanup(h.Stop)
+
+	srv1, _ := newConnPair(t)
+	first := newClientOn(h, srv1, "max-clients-1", "user-max-1")
+	srv2, _ := newConnPair(t)
+	second := newClientOn(h, srv2, "max-clients-2", "user-max-2")
+
+	before := testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("max_clients"))
+
+	h.handleRegister(t.Context(), first)
+	h.handleRegister(t.Context(), second)
+
+	h.mu.RLock()
+	_, firstPresent := h.Clients[first.ID]
+	_, secondPresent := h.Clients[second.ID]
+	h.mu.RUnlock()
+	assert.True(t, firstPresent, "first client must be registered")
+	assert.False(t, secondPresent, "second client must be rejected at capacity")
+	assert.Equal(t, before+1, testutil.ToFloat64(AuthFailuresTotal.WithLabelValues("max_clients")))
 }
 
 func TestWSUpgradeRateLimiterBoundedCapacity(t *testing.T) {

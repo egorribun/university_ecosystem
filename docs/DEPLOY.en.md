@@ -125,7 +125,7 @@ The remaining secret files need no counterpart: `AUDIT_LOG_SECRET_SOURCE_FILE`,
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
-`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
 `SMTP_PASSWORD_SOURCE_FILE`, and `VAPID_PRIVATE_KEY_SOURCE_FILE`, which may be
 empty while Web Push is off.
 
@@ -266,7 +266,15 @@ ws-hub and file-processor as 65532, which read `internal_hmac_secret`,
 `setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password`, plus execute (`x`) for those
-UIDs on `"$S"` and every parent directory. Check the key as UID 10001 before the
+UIDs on `"$S"` and every parent directory. With `--profile temporal`,
+`file-processor` (UID 65532) also reads `.secrets/jwt_rs256.pub.pem` and
+`.secrets/temporal_api_key`, and `temporal-namespace-init` (UID 1000) reads
+`.secrets/temporal_api_key` and `.temporal-bootstrap/profile.toml`; grant
+`setfacl -m u:65532:r .secrets/jwt_rs256.pub.pem .secrets/temporal_api_key`,
+`setfacl -m u:1000:r .secrets/temporal_api_key .temporal-bootstrap/profile.toml`,
+`setfacl -m u:65532:x .secrets`, and
+`setfacl -m u:1000:x .secrets .temporal-bootstrap` (plus execute (`x`) on parent
+directories). Check the key as UID 10001 before the
 first start (`test -r`): outside development, an unreadable
 `.secrets/jwt_rs256.pem` fails closed at startup with `RuntimeError`
 (`Failed to load JWT_PRIVATE_KEY_PATH`); in development, the backend logs a

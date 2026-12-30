@@ -68,4 +68,30 @@ func TestChatTransportWarningsOmitRoomIdentifiers(t *testing.T) {
 		assertWarning(t, "Broadcast channel full, dropping NATS chat message")
 		assert.Len(t, h.Broadcast, 1)
 	})
+
+	t.Run("unsequenced message cannot be broadcast", func(t *testing.T) {
+		previous := hubJSONMarshalFunc
+		t.Cleanup(func() { hubJSONMarshalFunc = previous })
+		hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New(errorDetail) }
+		logs.Reset()
+		h.enqueueChatDeliveryFor(t.Context(), msg, &Message{Room: room}, "", false, nil)
+		output := assertWarning(t, "ws-hub: unsequenced chat message cannot be broadcast")
+		assert.NotContains(t, output, errorDetail)
+	})
+
+	t.Run("missing-audience checkpoint marshal failure", func(t *testing.T) {
+		const boundRoom = "synthetic-subject-conversation"
+		wireMsg := &nats.Msg{
+			Subject: subject,
+			Data:    []byte(`{"type":"message","room":"` + boundRoom + `","payload":{"type":"chat_message","chat_id":"` + boundRoom + `"}}`),
+		}
+		previous := hubJSONMarshalFunc
+		t.Cleanup(func() { hubJSONMarshalFunc = previous })
+		hubJSONMarshalFunc = func(any) ([]byte, error) { return nil, errors.New(errorDetail) }
+		logs.Reset()
+		h.processChatDeliveryFor(t.Context(), wireMsg, false, nil)
+		output := assertWarning(t, "ws-hub: failed to build missing-audience checkpoint")
+		assert.NotContains(t, output, boundRoom)
+		assert.NotContains(t, output, errorDetail)
+	})
 }

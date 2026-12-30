@@ -1148,6 +1148,7 @@ func (h *Hub) rejectRegistration(runCtx context.Context, client *Client, closeCo
 }
 
 func (h *Hub) rejectMaxClients(runCtx context.Context, client *Client) {
+	AuthFailuresTotal.WithLabelValues("max_clients").Inc()
 	if h.Logger != nil && h.Logger.Enabled(runCtx, slog.LevelWarn) {
 		h.Logger.WarnContext(runCtx, "Max connections reached, rejecting client",
 			"id", client.ID,
@@ -2035,7 +2036,7 @@ func (h *Hub) processChatDeliveryFor(
 		checkpointPayload, err := hubJSONMarshalFunc(checkpointFields)
 		if err != nil {
 			h.Logger.WarnContext(ctx, "ws-hub: failed to build missing-audience checkpoint",
-				"subject", msg.Subject, "room", wsMsg.Room, "err", err)
+				"error_type", fmt.Sprintf("%T", err))
 			if requireSequence {
 				h.rejectUndeliverableSequencedChatFor(ctx, msg, &wsMsg, "checkpoint marshal failed", tracker)
 			} else {
@@ -2383,7 +2384,7 @@ func (h *Hub) enqueueChatDeliveryFor(
 		}
 		BroadcastDropsTotal.Inc()
 		h.Logger.WarnContext(ctx, "ws-hub: unsequenced chat message cannot be broadcast; resynchronizing room",
-			"room", wsMsg.Room, "reason", reason)
+			"reason", reason)
 		h.scheduleFailRoomClients(wsMsg.Room)
 		return
 	}
@@ -3068,13 +3069,36 @@ func (h *Hub) targetsForJTILocked(jti string) []*Client {
 	return targets
 }
 
-func fenceClientsForDisconnect(targets []*Client, closeCode int, reason string) {
+func disconnectClients(targets []*Client, closeCode int, reason string) {
 	for _, client := range targets {
 		client.reserveControlFrameClose(closeCode, reason)
-		client.sessionGate.Lock()
-		client.sessionRevoked.Store(true)
-		client.sessionGate.Unlock()
 	}
+	var fenceWG sync.WaitGroup
+	fenceWG.Add(len(targets))
+	closeCh := make(chan *Client, len(targets))
+	var closeWG sync.WaitGroup
+	workerCount := min(len(targets), maxParallelClientCloses)
+	for worker := 0; worker < workerCount; worker++ {
+		closeWG.Add(1)
+		startTrackedGoroutine(func() {
+			for client := range closeCh {
+				client.closeTransportWithControlFrame(closeCode, reason)
+			}
+		}, closeWG.Done)
+	}
+	for _, client := range targets {
+		startTrackedGoroutine(func() {
+			client.sessionGate.Lock()
+			client.sessionRevoked.Store(true)
+			client.sessionGate.Unlock()
+			client.cancelConnection()
+			client.cancelAllRoomReplays()
+			closeCh <- client
+		}, fenceWG.Done)
+	}
+	fenceWG.Wait()
+	close(closeCh)
+	closeWG.Wait()
 }
 
 // DisconnectUser finds active client(s) for the given userID under a read lock (Hub.mu.RLock),
@@ -3097,12 +3121,7 @@ func (h *Hub) DisconnectUser(userID string, closeCode int, reason string) {
 	h.Logger.InfoContext(context.Background(), "Disconnecting active user sessions",
 		"count", len(targets), "code", closeCode, "reason", reason)
 
-	fenceClientsForDisconnect(targets, closeCode, reason)
-	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
-		client.closeTransportWithControlFrame(closeCode, reason)
-	}, func() {
-		cancelClientWork(targets)
-	})
+	disconnectClients(targets, closeCode, reason)
 	for _, client := range targets {
 		h.unregisterClient(client.ctx, client)
 	}
@@ -3130,12 +3149,7 @@ func (h *Hub) disconnectSessionContext(ctx context.Context, jti string, closeCod
 	}
 	// Reserve the event close before publishing revocation to concurrent pumps.
 	// Close each action gate before transport teardown can block on a write mutex.
-	fenceClientsForDisconnect(targets, closeCode, reason)
-	closeClientTransportsInParallelWithAfterDispatch(targets, closeCode, reason, func(client *Client) {
-		client.closeTransportWithControlFrame(closeCode, reason)
-	}, func() {
-		cancelClientWork(targets)
-	})
+	disconnectClients(targets, closeCode, reason)
 	for _, client := range targets {
 		h.unregisterClient(ctx, client)
 	}

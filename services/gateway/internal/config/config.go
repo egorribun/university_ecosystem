@@ -153,7 +153,14 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	if value, explicitlySet := os.LookupEnv("JWT_AUDIENCE"); explicitlySet {
 		jwtAudience = strings.TrimSpace(value)
 	}
-	environment := getEnv("VITE_ENVIRONMENT", "development")
+	rawEnvironment, envSet := os.LookupEnv("VITE_ENVIRONMENT")
+	environment := "development"
+	if envSet && rawEnvironment != "" {
+		if strings.TrimSpace(rawEnvironment) == "" {
+			return nil, fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+		}
+		environment = rawEnvironment
+	}
 	jwtIssuer, issuerSet := os.LookupEnv("JWT_ISSUER")
 	if issuerSet {
 		jwtIssuer = middleware.TrimJWTIssuerWhitespace(jwtIssuer)
@@ -226,7 +233,15 @@ func loadFromEnvironmentChecked() (*Config, error) {
 
 func validateConfig(cfg *Config) error {
 	environment := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	isRelease := environment == "staging" || environment == "production"
+	var isRelease bool
+	switch environment {
+	case "", "development", "test", "testing":
+		isRelease = false
+	case "staging", "production":
+		isRelease = true
+	default:
+		return fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+	}
 	if !isRelease && !cfg.jwtIssuerExplicit && cfg.JWTIssuer == "" {
 		// Directly constructed development configs keep the backend-matched default.
 		cfg.JWTIssuer = defaultJWTIssuer
