@@ -547,7 +547,15 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 	require.NotNil(t, preflightResponse)
 	t.Cleanup(func() { require.NoError(t, preflightResponse.Body.Close()) })
 	assert.Equal(t, http.StatusNoContent, preflightResponse.StatusCode)
-	allowedHeaders := strings.ToLower(preflightResponse.Header.Get("Access-Control-Allow-Headers"))
+	rawAllowed := preflightResponse.Header.Get("Access-Control-Allow-Headers")
+	allowedHeaders := strings.ToLower(rawAllowed)
+	allowed := make(map[string]bool)
+	for _, token := range strings.Split(rawAllowed, ",") {
+		name := strings.ToLower(strings.TrimSpace(token))
+		if name != "" {
+			allowed[name] = true
+		}
+	}
 	for _, want := range []string{
 		"accept",
 		"accept-language",
@@ -559,7 +567,7 @@ func TestSetupRouter_WSTicketUsesAuthenticatedBackendRoute(t *testing.T) {
 		"x-requested-with",
 		"if-match",
 	} {
-		assert.Contains(t, allowedHeaders, want)
+		assert.True(t, allowed[want], "expected allowed CORS header %q in %q", want, rawAllowed)
 	}
 	assert.NotContains(t, allowedHeaders, "x-tenant-id")
 	assert.NotContains(t, allowedHeaders, strings.ToLower(pb.ProcessingCapabilityHeader))
