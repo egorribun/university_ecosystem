@@ -449,7 +449,6 @@ jobs:
           API_HOST: ${{ vars.API_HOST }}
           TLS_SECRET_NAME: ${{ vars.TLS_SECRET_NAME }}
           CERT_MANAGER_ISSUER_NAME: ${{ vars.CERT_MANAGER_ISSUER_NAME }}
-          FLAGD_HOST: ${{ vars.FLAGD_HOST }}
           OTLP_ENDPOINT: ${{ vars.OTLP_ENDPOINT }}
           MINIO_ENDPOINT: ${{ vars.MINIO_ENDPOINT }}
           MINIO_EGRESS_CIDRS: ${{ vars.MINIO_EGRESS_CIDRS }}
