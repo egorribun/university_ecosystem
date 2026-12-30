@@ -1611,9 +1611,10 @@ func TestResubscribeChatIgnoresStalePreviousConsumerDuringStreamRecreation(
 			) (*nats.Subscription, error) {
 				if subject == "chat.*" {
 					subscribeIdx++
-					if subscribeIdx == 1 {
+					switch subscribeIdx {
+					case 1:
 						previousChatHandler = cb
-					} else if subscribeIdx == 2 {
+					case 2:
 						deliverAck(h, previousChatHandler, 105, "msg-105-only")
 					}
 					return &nats.Subscription{}, nil

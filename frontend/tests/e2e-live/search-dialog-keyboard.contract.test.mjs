@@ -28,8 +28,8 @@ test("SearchDialog focus regression uses the real seeded browser and keyboard", 
   )
   assert.match(
     dialog,
-    /const hasUser = useAuthStore\(\(state\) => state\.user !== null\)/u,
-    "tracks user presence so signed-out visitors never start a server search request"
+    /const owner = useAuthStore\(getConfirmedUserId\)\s+const hasUser = owner !== null/u,
+    "waits for a confirmed account so signed-out visitors never start a server search request"
   )
   assert.match(
     dialog,

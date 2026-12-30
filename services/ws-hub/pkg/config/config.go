@@ -232,6 +232,19 @@ func getEnvIntStrict(key string, defaultValue int) (int, error) {
 	return value, nil
 }
 
+func environmentFromEnv() (string, error) {
+	environment := os.Getenv("VITE_ENVIRONMENT")
+	if environment == "" {
+		return "development", nil
+	}
+	switch strings.ToLower(strings.TrimSpace(environment)) {
+	case "development", "test", "testing", "staging", "production":
+		return environment, nil
+	default:
+		return "", fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+	}
+}
+
 // LoadConfig initializes Config from env vars and fails closed on any configured secret file error.
 func LoadConfig() (*Config, error) {
 	natsURL, err := secretEnvOrDefault("NATS_URL", "nats://nats:4222")
@@ -283,14 +296,9 @@ func LoadConfig() (*Config, error) {
 	if sendBufferSize <= 0 {
 		return nil, fmt.Errorf("WS_SEND_BUFFER_SIZE must be greater than zero")
 	}
-	environment := "development"
-	if rawEnv, envSet := os.LookupEnv("VITE_ENVIRONMENT"); envSet && rawEnv != "" {
-		switch strings.ToLower(strings.TrimSpace(rawEnv)) {
-		case "development", "test", "testing", "staging", "production":
-			environment = rawEnv
-		default:
-			return nil, fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
-		}
+	environment, err := environmentFromEnv()
+	if err != nil {
+		return nil, err
 	}
 	return &Config{
 		Port:          getEnv("WS_HUB_PORT", "8081"),

@@ -153,26 +153,11 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	if value, explicitlySet := os.LookupEnv("JWT_AUDIENCE"); explicitlySet {
 		jwtAudience = strings.TrimSpace(value)
 	}
-	rawEnvironment, envSet := os.LookupEnv("VITE_ENVIRONMENT")
-	environment := "development"
-	if envSet && rawEnvironment != "" {
-		if strings.TrimSpace(rawEnvironment) == "" {
-			return nil, fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
-		}
-		environment = rawEnvironment
+	environment, err := environmentFromEnv()
+	if err != nil {
+		return nil, err
 	}
-	jwtIssuer, issuerSet := os.LookupEnv("JWT_ISSUER")
-	if issuerSet {
-		jwtIssuer = middleware.TrimJWTIssuerWhitespace(jwtIssuer)
-	} else {
-		switch strings.ToLower(strings.TrimSpace(environment)) {
-		case "staging", "production":
-			// Release environments must receive the same explicit issuer as the backend.
-			jwtIssuer = ""
-		default:
-			jwtIssuer = defaultJWTIssuer
-		}
-	}
+	jwtIssuer, issuerSet := jwtIssuerFromEnv(environment)
 	internalHTTPMTLSEnabled, err := parseInternalHTTPMTLSEnabled(os.Getenv("INTERNAL_HTTP_MTLS_ENABLED"))
 	if err != nil {
 		return nil, err
@@ -231,6 +216,31 @@ func loadFromEnvironmentChecked() (*Config, error) {
 	}, nil
 }
 
+func environmentFromEnv() (string, error) {
+	environment := os.Getenv("VITE_ENVIRONMENT")
+	if environment == "" {
+		return "development", nil
+	}
+	if strings.TrimSpace(environment) == "" {
+		return "", fmt.Errorf("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
+	}
+	return environment, nil
+}
+
+// jwtIssuerFromEnv returns the issuer and whether the deployment set it.
+func jwtIssuerFromEnv(environment string) (string, bool) {
+	if issuer, issuerSet := os.LookupEnv("JWT_ISSUER"); issuerSet {
+		return middleware.TrimJWTIssuerWhitespace(issuer), true
+	}
+	switch strings.ToLower(strings.TrimSpace(environment)) {
+	case "staging", "production":
+		// Release environments must receive the same explicit issuer as the backend.
+		return "", false
+	default:
+		return defaultJWTIssuer, false
+	}
+}
+
 func validateConfig(cfg *Config) error {
 	environment := strings.ToLower(strings.TrimSpace(cfg.Environment))
 	var isRelease bool
@@ -253,22 +263,8 @@ func validateConfig(cfg *Config) error {
 		return err
 	}
 	if isRelease {
-		cfg.InternalHMACSecret = strings.TrimSpace(cfg.InternalHMACSecret)
-		if err := validateStrongSecret("INTERNAL_HMAC_SECRET", cfg.InternalHMACSecret); err != nil {
+		if err := validateReleaseConfig(cfg, environment); err != nil {
 			return err
-		}
-		cfg.FileProcessingCapabilitySecret = strings.TrimSpace(cfg.FileProcessingCapabilitySecret)
-		if err := validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", cfg.FileProcessingCapabilitySecret); err != nil {
-			return err
-		}
-		if !cfg.GrpcUseTLS {
-			return fmt.Errorf("GRPC_USE_TLS=true is required in %s", environment)
-		}
-		// Without the file processor no gRPC connection is opened.
-		if !cfg.FileProcessingDisabled {
-			if err := validateConventionalGRPCConfig(cfg, environment); err != nil {
-				return err
-			}
 		}
 	}
 
@@ -279,6 +275,25 @@ func validateConfig(cfg *Config) error {
 	}
 
 	return nil
+}
+
+func validateReleaseConfig(cfg *Config, environment string) error {
+	cfg.InternalHMACSecret = strings.TrimSpace(cfg.InternalHMACSecret)
+	if err := validateStrongSecret("INTERNAL_HMAC_SECRET", cfg.InternalHMACSecret); err != nil {
+		return err
+	}
+	cfg.FileProcessingCapabilitySecret = strings.TrimSpace(cfg.FileProcessingCapabilitySecret)
+	if err := validateStrongSecret("FILE_PROCESSING_CAPABILITY_SECRET", cfg.FileProcessingCapabilitySecret); err != nil {
+		return err
+	}
+	if !cfg.GrpcUseTLS {
+		return fmt.Errorf("GRPC_USE_TLS=true is required in %s", environment)
+	}
+	// Without the file processor no gRPC connection is opened.
+	if cfg.FileProcessingDisabled {
+		return nil
+	}
+	return validateConventionalGRPCConfig(cfg, environment)
 }
 
 func validateRequestSettings(cfg *Config) error {

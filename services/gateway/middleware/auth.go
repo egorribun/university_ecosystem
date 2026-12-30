@@ -1042,7 +1042,7 @@ func validateIAT(claims *Claims) error {
 // parser allows jwtMaxClockSkew for iat and nbf, so revoked or expired tokens
 // cannot be accepted past their expiration boundary.
 func validateStrictExpiry(claims *Claims) error {
-	if claims.ExpiresAt == nil || !claims.ExpiresAt.Time.After(time.Now()) {
+	if claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now()) {
 		return fmt.Errorf("token expired")
 	}
 	return nil
@@ -1276,8 +1276,8 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 		}
 
 		// Edge-level Session Revocation Check with L1 Cache (fail-secure)
-		isValid, shouldDeny, _ := m.verifySession(c.Request.Context(), claims.ID, true)
-		if shouldDeny {
+		isValid, _, err := m.verifySession(c.Request.Context(), claims.ID, true)
+		if err != nil {
 			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
 				"error": "session verification temporarily unavailable",
 			})
