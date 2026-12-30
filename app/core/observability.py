@@ -798,7 +798,10 @@ def _create_metrics_asgi_app(
     @app.get("/metrics")
     async def metrics_endpoint() -> Response:
         if before_scrape is not None:
-            await before_scrape()
+            try:
+                await before_scrape()
+            except Exception:  # RZ-22-01-JUSTIFIED: metrics guard
+                _logger.warning("Metrics before_scrape hook failed", exc_info=True)
         content = generate_latest(registry)
         return Response(
             content,

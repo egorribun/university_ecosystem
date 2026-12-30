@@ -899,3 +899,168 @@ def test_configure_otel_attaches_prometheus_reader_for_metrics_listener(
     else:
         prometheus_reader_factory.assert_not_called()
         assert readers == []
+
+
+@pytest.mark.asyncio
+async def test_scrape_returns_pool_metrics_during_database_outage_and_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.core import metrics as metrics_mod
+    from app.core import observability
+    from app.deps import cache as cache_mod
+
+    class FakePool:
+        def size(self) -> int:
+            return 10
+
+        def checkedout(self) -> int:
+            return 9
+
+        def overflow(self) -> int:
+            return 1
+
+    class FakeConn:
+        async def execute(self, _stmt: Any) -> None:
+            return None
+
+    class FakeConnectCtx:
+        async def __aenter__(self) -> FakeConn:
+            return FakeConn()
+
+        async def __aexit__(self, *_exc: object) -> bool:
+            return False
+
+    def raise_connect_error() -> Any:
+        raise OSError("db down")
+
+    fake_client = SimpleNamespace(
+        ping=AsyncMock(return_value=True),
+        info=AsyncMock(return_value={"used_memory": 12}),
+        dbsize=AsyncMock(return_value=4),
+    )
+
+    class FakeRedisCache(cache_mod.RedisCache):
+        def __init__(self) -> None:
+            pass
+
+        async def _get_client(self) -> Any:
+            return fake_client
+
+    tracked_gauges = (
+        metrics_mod._DB_POOL_SIZE,
+        metrics_mod._DB_POOL_CHECKEDOUT,
+        metrics_mod._DB_POOL_OVERFLOW,
+        metrics_mod._DB_HEALTH,
+        metrics_mod._REDIS_HEALTH,
+    )
+    previous_values = [
+        (gauge, gauge._value.get()) for gauge in tracked_gauges if gauge is not None
+    ]
+
+    app = observability.create_metrics_app(
+        title="backend metrics",
+        before_scrape=metrics_mod.refresh_runtime_metrics,
+    )
+    transport = httpx.ASGITransport(app=app)
+
+    try:
+        # Subcase A: DB outage still serves pool metrics and marks db_health=0.
+        monkeypatch.setattr(
+            metrics_mod,
+            "engine",
+            SimpleNamespace(
+                sync_engine=SimpleNamespace(pool=FakePool()),
+                connect=raise_connect_error,
+            ),
+        )
+        monkeypatch.setattr(cache_mod, "get_cache", object)
+        if metrics_mod._DB_HEALTH is not None:
+            metrics_mod._DB_HEALTH.set(1)
+
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            outage = await client.get("/metrics")
+
+        assert outage.status_code == 200
+        assert "db_pool_size 10.0" in outage.text
+        assert "db_pool_checkedout 9.0" in outage.text
+        assert "db_pool_overflow 1.0" in outage.text
+        assert "db_health 0.0" in outage.text
+
+        # Subcase B: DB probe timeout uses _SCRAPE_PROBE_TIMEOUT_SECONDS and returns pool metrics.
+        expected_timeout = metrics_mod._SCRAPE_PROBE_TIMEOUT_SECONDS
+        timeouts: list[float | None] = []
+
+        async def fake_wait_for(awaitable: Any, timeout: float | None = None) -> Any:
+            assert timeout == expected_timeout
+            timeouts.append(timeout)
+            close = getattr(awaitable, "close", None)
+            if close is not None:
+                close()
+            raise TimeoutError("probe timed out")
+
+        monkeypatch.setattr(
+            metrics_mod,
+            "engine",
+            SimpleNamespace(
+                sync_engine=SimpleNamespace(pool=FakePool()),
+                connect=lambda: FakeConnectCtx(),
+            ),
+        )
+        monkeypatch.setattr(metrics_mod.asyncio, "wait_for", fake_wait_for)
+        if metrics_mod._DB_HEALTH is not None:
+            metrics_mod._DB_HEALTH.set(1)
+
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            db_timeout = await client.get("/metrics")
+
+        assert db_timeout.status_code == 200
+        assert "db_pool_size 10.0" in db_timeout.text
+        assert "db_pool_checkedout 9.0" in db_timeout.text
+        assert "db_pool_overflow 1.0" in db_timeout.text
+        assert "db_health 0.0" in db_timeout.text
+        assert timeouts == [expected_timeout]
+
+        # Subcase C: Redis probe timeout sets redis_health=0 while serving pool metrics.
+        timeouts.clear()
+        monkeypatch.setattr(cache_mod, "get_cache", lambda: FakeRedisCache())
+        if metrics_mod._REDIS_HEALTH is not None:
+            metrics_mod._REDIS_HEALTH.set(1)
+
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://test"
+        ) as client:
+            redis_timeout = await client.get("/metrics")
+
+        assert redis_timeout.status_code == 200
+        assert "redis_health 0.0" in redis_timeout.text
+        assert "db_pool_size 10.0" in redis_timeout.text
+        assert timeouts == [expected_timeout, expected_timeout]
+    finally:
+        for gauge, value in previous_values:
+            gauge.set(value)
+
+
+@pytest.mark.asyncio
+async def test_create_metrics_app_still_serves_metrics_when_before_scrape_raises() -> (
+    None
+):
+    from app.core import observability
+
+    async def failing_hook() -> None:
+        raise RuntimeError("probe failed")
+
+    app = observability.create_metrics_app(
+        title="faulty probe",
+        before_scrape=failing_hook,
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        response = await client.get("/metrics")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/plain")
+    assert "# " in response.text
