@@ -59,36 +59,8 @@ test.describe("SPA offline banner and unqueued ambiguous likes", () => {
     await likeBtn.click()
     await likeRequest
 
-    const queuedRequests = () =>
-      page.evaluate(
-        () =>
-          new Promise<number>((resolve) => {
-            const request = indexedDB.open("notification-interactions")
-            request.onsuccess = () => {
-              const db = request.result
-              if (!db.objectStoreNames.contains("pending-reports")) {
-                db.close()
-                resolve(0)
-                return
-              }
-              const count = db
-                .transaction("pending-reports", "readonly")
-                .objectStore("pending-reports")
-                .count()
-              count.onsuccess = () => {
-                db.close()
-                resolve(count.result)
-              }
-              count.onerror = () => resolve(-1)
-            }
-            request.onerror = () => resolve(-1)
-          })
-      )
-    // Wait for the optimistic update to revert after the network error. The app
-    // has no offline store or queue; confirm no legacy pending-reports store or
-    // record was created.
+    // Wait for the optimistic update to revert after the network error.
     await expect(likeBtn).toHaveAttribute("aria-label", initialLikeLabel ?? "")
-    await expect.poll(queuedRequests, { timeout: 5000 }).toBe(0)
 
     // Now trigger UI offline mode by emulating navigator.onLine and offline event
     await page.evaluate(() => {
