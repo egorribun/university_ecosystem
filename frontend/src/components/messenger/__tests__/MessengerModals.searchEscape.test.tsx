@@ -5,8 +5,10 @@ import { I18nextProvider } from "react-i18next"
 import { describe, expect, it, vi } from "vitest"
 
 import type { Chat } from "@/api/chat"
+import { ForwardModal } from "@/components/messenger/ForwardModal"
 import { GroupInfoPanel } from "@/components/messenger/GroupInfoPanel"
 import { NewChatModal } from "@/components/messenger/NewChatModal"
+import type { Contact } from "@/components/messenger/types"
 import { SearchDialog } from "@/components/search/SearchDialog"
 import { AppShellProvider } from "@/contexts/AppShellContext"
 import { createI18nInstance } from "@/i18n/config"
@@ -63,10 +65,22 @@ const groupChat: Chat = {
   updated_at: "2026-06-01T00:00:00Z",
 }
 
+const forwardContacts: Contact[] = [
+  {
+    id: "contact-1",
+    name: "Olga Owner",
+    avatar: "",
+    lastMessage: "Hello",
+    lastMessageTime: "10:00",
+    unread: 0,
+    online: true,
+  },
+]
+
 const testClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
 
-/** One of the two messenger dialogs beside the application search. */
-function modalUi(kind: "modal" | "panel", open: boolean, onClose: () => void) {
+/** One of the messenger dialogs beside the application search. */
+function modalUi(kind: "modal" | "panel" | "forward", open: boolean, onClose: () => void) {
   return (
     <I18nextProvider i18n={createI18nInstance("en")}>
       <AppShellProvider>
@@ -79,7 +93,7 @@ function modalUi(kind: "modal" | "panel", open: boolean, onClose: () => void) {
               onSelect={vi.fn()}
               onCreateGroup={vi.fn()}
             />
-          ) : (
+          ) : kind === "panel" ? (
             <GroupInfoPanel
               open={open}
               onClose={onClose}
@@ -89,6 +103,13 @@ function modalUi(kind: "modal" | "panel", open: boolean, onClose: () => void) {
               onRename={vi.fn()}
               onAddMember={vi.fn()}
               onRemoveMember={vi.fn()}
+            />
+          ) : (
+            <ForwardModal
+              open={open}
+              onClose={onClose}
+              contacts={forwardContacts}
+              onSelect={vi.fn()}
             />
           )}
         </QueryClientProvider>
@@ -175,6 +196,30 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
   })
 
+  it("closes only SearchDialog when opened over ForwardModal", async () => {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(modalUi("forward", true, onClose))
+
+    const modal = screen.getByRole("dialog")
+    await waitFor(() => expect(modal).toBeInTheDocument())
+    act(() => {
+      fireEvent.keyDown(modal, { key: "k", ctrlKey: true })
+    })
+    const search = screen.getByRole("textbox", { name: "Search the application" })
+    await waitFor(() => expect(search).toHaveFocus())
+
+    await user.keyboard("{Escape}")
+
+    await waitFor(() => expect(search).not.toBeInTheDocument())
+    expect(onClose).not.toHaveBeenCalled()
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+
+    // With the search gone the modal listens for Escape again.
+    await user.keyboard("{Escape}")
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  })
+
   it("leaves the discard question open when Escape closes a search above it", async () => {
     const user = userEvent.setup()
     const onClose = vi.fn()
@@ -199,7 +244,7 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     expect(onClose).not.toHaveBeenCalled()
   })
 
-  it.each(["modal", "panel"] as const)(
+  it.each(["modal", "panel", "forward"] as const)(
     "leaves the %s open when something inside already answered Escape",
     async (kind) => {
       const user = userEvent.setup()
@@ -223,7 +268,7 @@ describe("Escape when SearchDialog is open over messenger modals", () => {
     }
   )
 
-  it.each(["modal", "panel"] as const)(
+  it.each(["modal", "panel", "forward"] as const)(
     "listens for Escape again when the %s is reopened after closing under a search",
     async (kind) => {
       const user = userEvent.setup()
