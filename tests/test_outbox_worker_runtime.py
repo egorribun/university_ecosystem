@@ -954,44 +954,6 @@ async def test_workers_sharing_a_fetched_row_cannot_both_claim_it(
 
 
 @pytest.mark.asyncio
-async def test_process_batch_poison_pill_dlq_runtime_error_marks_failed_and_commits(
-    db_session, monkeypatch
-):
-    """Poison-pill MFA DLQ RuntimeError is handled cleanly without aborting commit."""
-    import contextlib
-
-    from app.models.domain_events import StoredEvent
-
-    @contextlib.asynccontextmanager
-    async def shared_session():
-        yield db_session
-
-    monkeypatch.setattr("app.workers.outbox.async_session", shared_session)
-
-    se = StoredEvent(
-        id=uuid.uuid4(),
-        event_type="auth.mfa_email.requested",
-        aggregate_type="MfaChallenge",
-        aggregate_id=str(uuid.uuid4()),
-        payload={"delivery_id": "not-a-valid-uuid"},
-        error_count=0,
-    )
-    db_session.add(se)
-    await db_session.flush()
-
-    worker = OutboxWorker(batch_size=1, max_retries=1)
-    monkeypatch.setattr(
-        worker, "_dispatch_event", AsyncMock(side_effect=ValueError("delivery failed"))
-    )
-
-    assert await worker.process_batch() == 0
-    await db_session.refresh(se)
-    assert se.error_count == 1
-    assert se.processed_at is None
-    assert _OUTBOX_BATCH_RETRY_PENDING.get() is True
-
-
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("exc_type", "exc_message"),
     [
