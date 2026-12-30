@@ -11,6 +11,7 @@ const API_CACHE = "api-cache"
 const API_CACHE_EXPIRATION = { maxEntries: 100, maxAgeSeconds: 60 * 60 }
 const EXPIRATION_DB_NAME = "workbox-expiration"
 const EXPIRATION_STORE_NAME = "cache-entries"
+const LEGACY_OFFLINE_DB_NAME = "notification-interactions"
 const LEGACY_CACHE_NAMES = new Set([
   API_CACHE,
   "api-news-cache",
@@ -236,6 +237,27 @@ export async function purgeLegacyCaches() {
   const names = await caches.keys()
   await Promise.all(names.filter(isLegacyCacheName).map((name) => deleteCacheAndMetadata(name)))
   await sweepExpirationMetadata(isLegacyCacheName)
+}
+
+/**
+ * Deletes the retired offline-queue database once without delaying or failing
+ * service-worker startup, including when another tab holds the database open.
+ */
+export function purgeLegacyOfflineDatabase(): Promise<void> {
+  if (typeof indexedDB === "undefined" || typeof indexedDB.deleteDatabase !== "function") {
+    return Promise.resolve()
+  }
+  return new Promise<void>((resolve) => {
+    const finish = () => resolve()
+    try {
+      const request = indexedDB.deleteDatabase(LEGACY_OFFLINE_DB_NAME)
+      request.onsuccess = finish
+      request.onerror = finish
+      request.onblocked = finish
+    } catch {
+      finish()
+    }
+  })
 }
 
 export function getSessionHash() {

@@ -46,13 +46,6 @@ const mocks = vi.hoisted(() => ({
   prefetchEventsListQuery: vi.fn(),
   logWarning: vi.fn(),
   logError: vi.fn(),
-  captureOfflineSession: vi.fn((): string | null => null),
-  discardOfflineSession: vi.fn(async (_session: string) => {}),
-}))
-
-vi.mock("@/api/offlineSession", () => ({
-  captureOfflineSession: mocks.captureOfflineSession,
-  discardOfflineSession: mocks.discardOfflineSession,
 }))
 
 vi.mock("@/api/client", () => ({
@@ -207,8 +200,6 @@ beforeEach(() => {
   mocks.hasPushConsent.mockReturnValue(false)
   mocks.syncPushForConfirmedIdentity.mockResolvedValue(null)
   mocks.releasePushServerBinding.mockResolvedValue(undefined)
-  mocks.captureOfflineSession.mockReturnValue(null)
-  mocks.discardOfflineSession.mockResolvedValue(undefined)
   useLogoutNoticeStore.setState({
     notice: null,
     signedOut: false,
@@ -908,51 +899,6 @@ describe("logout", () => {
     expect(w.handleUnauthorized).toHaveBeenCalled()
   })
 
-  it("discards the ending session's offline records before signing out", async () => {
-    const w = makeWires({ user: fullUser() })
-    mocks.captureOfflineSession.mockReturnValue("session-A")
-    let finishDiscard!: () => void
-    mocks.discardOfflineSession.mockImplementation(
-      () =>
-        new Promise<void>((resolve) => {
-          finishDiscard = resolve
-        })
-    )
-    const { result } = renderApi(w)
-
-    let signOut!: Promise<unknown>
-    await act(async () => {
-      signOut = result.current.logout()
-      await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-    // The answer to the sign-out request may clear this origin's storage, so it waits.
-    expect(mocks.discardOfflineSession).toHaveBeenCalledExactlyOnceWith("session-A")
-    expect(mocks.apiPost).not.toHaveBeenCalled()
-
-    await act(async () => {
-      finishDiscard()
-      await signOut
-    })
-    expect(mocks.apiPost).toHaveBeenCalledWith("/auth/logout")
-    expect(w.handleUnauthorized).toHaveBeenCalledOnce()
-  })
-
-  it("discards nothing for a session that was never verified", async () => {
-    const w = makeWires({ user: fullUser() })
-    mocks.captureOfflineSession.mockReturnValue("session-A")
-    const { result } = renderApi(w)
-    await act(async () => {
-      await result.current.logout()
-    })
-    expect(mocks.discardOfflineSession).toHaveBeenCalledWith("session-A")
-
-    mocks.captureOfflineSession.mockReturnValue(null)
-    await act(async () => {
-      await result.current.logout()
-    })
-    expect(mocks.discardOfflineSession).toHaveBeenCalledOnce()
-  })
-
   it("unbinds this browser endpoint on the server before ending the session", async () => {
     const w = makeWires({ user: fullUser() })
     const order: string[] = []
@@ -1014,6 +960,33 @@ describe("logout", () => {
     })
     // The tab no longer hears its own broadcast, so it records this itself.
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+  })
+
+  it("completes anonymous logout without calling the server or touching IndexedDB", async () => {
+    const open = vi.fn()
+    const deleteDatabase = vi.fn()
+    const databases = vi.fn()
+    vi.stubGlobal("indexedDB", { open, deleteDatabase, databases })
+    const w = makeWires({ user: null })
+    const { result } = renderApi(w)
+
+    try {
+      let signedOut: boolean | undefined
+      await act(async () => {
+        signedOut = await result.current.logout()
+      })
+
+      expect(signedOut).toBe(true)
+      expect(mocks.apiPost).not.toHaveBeenCalled()
+      expect(mocks.releasePushServerBinding).not.toHaveBeenCalled()
+      expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
+      expect(w.handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
+      expect(open).not.toHaveBeenCalled()
+      expect(deleteDatabase).not.toHaveBeenCalled()
+      expect(databases).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it("continues confirmed current-session cleanup when generation persistence fails", async () => {
@@ -1714,26 +1687,6 @@ describe("logout", () => {
     expect(handleUnauthorized).toHaveBeenCalledExactlyOnceWith(unconfirmedSignOut)
     expect(isCurrentBrowserSession()).toBe(false)
     expect(useLogoutNoticeStore.getState().notice).toBe("server-unconfirmed")
-  })
-
-  it("reports supersession without local sign-out when an anonymous logout loses its session", async () => {
-    const w = makeWires({ user: null })
-    mocks.captureOfflineSession.mockReturnValue("session-anon")
-    mocks.discardOfflineSession.mockImplementationOnce(async () => {
-      rotateBrowserSession()
-    })
-    const { result } = renderApi(w)
-    let signedOut: boolean | undefined
-
-    await act(async () => {
-      signedOut = await result.current.logout()
-    })
-
-    expect(signedOut).toBe(false)
-    expect(w.handleUnauthorized).not.toHaveBeenCalled()
-    expect(mocks.logWarning).toHaveBeenCalledExactlyOnceWith(
-      "Logout was superseded by another session change"
-    )
   })
 
   it("keeps logout uncertainty when a second unconfirmed caller joins a failing sign-out", async () => {

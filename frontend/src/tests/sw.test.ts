@@ -1,4 +1,3 @@
-import { NOTIFICATION_INTERACTIONS_DB_VERSION } from "@/constants/notificationInteractionsDb"
 import "fake-indexeddb/auto"
 import { IDBFactory } from "fake-indexeddb"
 import { MessageChannel } from "node:worker_threads"
@@ -73,26 +72,9 @@ vi.mock("workbox-expiration", () => {
   }
 })
 
-type PendingNavigation = {
-  id?: number
-  url: string
-  action?: string | null
-  timestamp: number
-}
-
-type PendingReport = PendingNavigation & {
-  reportUrl: string
-  payload?: Record<string, unknown>
-}
-
 type CacheEntryStore = Map<string, Response>
 
 type CacheStorageMock = CacheStorage & { __store: Map<string, CacheEntryStore> }
-
-type SyncEvent = Event & {
-  tag: string
-  waitUntil: (promise: Promise<unknown>) => void
-}
 
 const resolveRequestKey = (request: RequestInfo | URL): string => {
   if (typeof request === "string") return request
@@ -163,15 +145,8 @@ const createCacheStorageMock = (): CacheStorageMock => {
 }
 
 type ServiceWorkerTestingApi = {
-  storePendingNavigation: (record: PendingNavigation) => Promise<void>
-  storePendingReport: (record: PendingReport) => Promise<void>
-  readPendingNavigations: () => Promise<PendingNavigation[]>
-  readPendingReports: () => Promise<PendingReport[]>
-  processAllQueues: () => Promise<void>
   handleMediaRequest: (input: RequestInfo | URL, event?: Event) => Promise<Response>
 }
-
-type SwModule = typeof import("@/sw")
 
 type TestServiceWorkerScope = ServiceWorkerGlobalScope &
   typeof globalThis & {
@@ -261,8 +236,6 @@ const loadServiceWorker = async () => {
 }
 
 let listeners: Map<string, ((event: Event) => void)[]>
-let swModule: SwModule | undefined
-let offlineModule: typeof import("@/sw/offline") | undefined
 const pendingEvents: Promise<unknown>[] = []
 const eventErrors: unknown[] = []
 
@@ -278,17 +251,15 @@ beforeEach(async () => {
   vi.resetModules()
   routing.registeredRoutes.length = 0
   routing.navigationRoute = undefined
-  // Every worker fixture owns its queues, including records deliberately left
-  // pending by offline tests. Module resets do not clear IndexedDB databases.
+  // Every worker fixture owns its IndexedDB databases. Module resets do not clear them.
   vi.stubGlobal("indexedDB", new IDBFactory())
   const created = createServiceWorkerScope()
   listeners = created.listeners
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
-  swModule = await import("@/sw")
-  offlineModule = await import("@/sw/offline")
+  await import("@/sw")
   // Bootstrap starts asynchronously on import. Its testing API is installed
-  // only after both cache cleanup and IndexedDB initialization have finished.
+  // only after legacy cache and database cleanup have finished.
   await vi.waitFor(() => expect(created.scope.__SW_TESTING__).toBeDefined())
 }, 30_000)
 
@@ -304,8 +275,6 @@ afterEach(async () => {
     eventErrors.length = 0
     routing.registeredRoutes.length = 0
     routing.navigationRoute = undefined
-    swModule = undefined
-    offlineModule = undefined
   }
 })
 
@@ -315,35 +284,6 @@ const getListener = (type: string) => {
     throw new Error(`Expected listener for ${type}`)
   }
   return registered[registered.length - 1]!
-}
-
-const getSwModule = () => {
-  if (!swModule) {
-    throw new Error("SW module was not loaded")
-  }
-  return swModule
-}
-
-const getQueueModules = () => {
-  const module = getSwModule()
-  if (!offlineModule) {
-    throw new Error("SW offline module was not loaded")
-  }
-  return {
-    stores: {
-      storePendingNavigation: offlineModule.storePendingNavigation,
-      readPendingNavigations: offlineModule.readPendingNavigations,
-      storePendingReport: offlineModule.storePendingReport,
-      readPendingReports: offlineModule.readPendingReports,
-    },
-    processors: {
-      processAllQueues: offlineModule.processOfflineQueues,
-    },
-    sanitizers: {
-      sanitizeReportPayload: offlineModule.sanitizeReportPayload,
-    },
-    syncTags: module.queueSyncTags,
-  }
 }
 
 const dispatchSwMessage = async (data: Record<string, unknown>) => {
@@ -360,262 +300,6 @@ const dispatchSwMessage = async (data: Record<string, unknown>) => {
     await pending
   }
 }
-
-describe("queue helper module exports", () => {
-  test("sanitizes report payloads deeply", () => {
-    const { sanitizers } = getQueueModules()
-    const payload = {
-      ok: "value",
-      nested: {
-        valid: 1,
-        invalid: () => {},
-      },
-    }
-
-    const sanitized = sanitizers.sanitizeReportPayload(payload)
-
-    expect(sanitized).toEqual({
-      ok: "value",
-      nested: { valid: 1 },
-    })
-    expect("invalid" in ((sanitized as any)?.nested as Record<string, unknown>)).toBe(false)
-  })
-
-  test("truncates extremely deep report payloads to prevent stack overflow", () => {
-    const { sanitizers } = getQueueModules()
-    // Create an object nested 12 levels deep (MAX_SANITIZE_DEPTH = 10)
-    let payload: any = { value: "leaf" }
-    for (let i = 0; i < 12; i++) {
-      payload = { child: payload }
-    }
-
-    const sanitized = sanitizers.sanitizeReportPayload(payload) as any
-    // Verify that at level 11, it is replaced by "[truncated]"
-    let current = sanitized
-    for (let i = 0; i < 10; i++) {
-      current = current.child
-    }
-    expect(current.child).toBe("[truncated]")
-  })
-
-  test("report queue retains unbound data after connectivity returns", async () => {
-    const { stores, processors } = getQueueModules()
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(false)
-
-    await stores.storePendingReport({
-      url: "https://example.com/events",
-      reportUrl: "https://example.com/api/report",
-      timestamp: Date.now(),
-      payload: { keep: true },
-    })
-
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-
-    await processors.processAllQueues()
-    expect(fetchMock).not.toHaveBeenCalled()
-
-    scope.navigator.setOnline(true)
-    await processors.processAllQueues()
-
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await stores.readPendingReports()).toEqual([
-      expect.objectContaining({
-        reportUrl: "https://example.com/api/report",
-        payload: { keep: true },
-      }),
-    ])
-  })
-})
-
-describe("background sync integration", () => {
-  test("navigation sync retains unbound targets once back online", async () => {
-    const { stores, syncTags } = getQueueModules()
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(false)
-    scope.clients.openWindow = vi.fn(async () => null)
-
-    await stores.storePendingNavigation({
-      url: "https://example.com/home",
-      timestamp: Date.now(),
-    })
-
-    scope.navigator.setOnline(true)
-
-    const syncListener = getListener("sync")
-    const waitUntil = createWaitUntil()
-
-    const syncEvent = Object.assign(new Event("sync"), {
-      tag: syncTags.offlineMutations,
-      waitUntil,
-    }) as SyncEvent
-
-    syncListener(syncEvent)
-
-    const pending = waitUntil.mock.calls[0]?.[0]
-    if (pending instanceof Promise) {
-      await pending
-    }
-
-    expect(await stores.readPendingNavigations()).toEqual([
-      expect.objectContaining({ url: "https://example.com/home" }),
-    ])
-    expect(scope.clients.openWindow).not.toHaveBeenCalled()
-  })
-})
-
-describe("service worker offline queues", () => {
-  test("storePendingNavigation persists navigation requests", async () => {
-    const sw = await loadServiceWorker()
-    const record: PendingNavigation = {
-      url: "https://example.com/profile",
-      action: null,
-      timestamp: Date.now(),
-    }
-
-    await sw.storePendingNavigation(record)
-    const stored = await sw.readPendingNavigations()
-
-    expect(stored).toHaveLength(1)
-    expect(stored[0]).toMatchObject({ url: record.url, action: record.action })
-    expect(typeof stored[0]!.id).toBe("number")
-  })
-
-  test("direct processors retain unbound navigation and report entries", async () => {
-    const sw = await loadServiceWorker()
-    const timestamp = Date.now()
-
-    await sw.storePendingNavigation({ url: "https://example.com/dashboard", timestamp })
-    await sw.storePendingReport({
-      url: "https://example.com/dashboard",
-      timestamp,
-      reportUrl: "https://example.com/api/report",
-    })
-
-    const scope = self as unknown as TestServiceWorkerScope
-
-    scope.navigator.setOnline(true)
-    scope.clients.matchAll = vi.fn(async () => [])
-    scope.clients.openWindow = vi.fn(async () => null)
-
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-
-    await sw.processAllQueues()
-
-    expect(await sw.readPendingNavigations()).toEqual([
-      expect.objectContaining({ url: "https://example.com/dashboard", timestamp }),
-    ])
-    expect(await sw.readPendingReports()).toEqual([
-      expect.objectContaining({ reportUrl: "https://example.com/api/report", timestamp }),
-    ])
-    expect(scope.clients.openWindow).not.toHaveBeenCalled()
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  test("notificationclick queues offline interactions and the worker retains unbound records", async () => {
-    const scope = self as unknown as TestServiceWorkerScope
-
-    scope.navigator.setOnline(false)
-    scope.clients.matchAll = vi.fn(async () => [])
-    scope.clients.openWindow = vi.fn(async () => {
-      throw new Error("offline")
-    })
-
-    const notificationClick = getListener("notificationclick")
-    const waitUntil = createWaitUntil()
-
-    await notificationClick({
-      action: undefined,
-      notification: {
-        close: vi.fn(),
-        data: {
-          url: "/courses",
-          reportUrl: "/api/notifications/report",
-        },
-      },
-      waitUntil,
-    } as unknown as NotificationEvent)
-
-    const waitResult = waitUntil.mock.results[0]?.value
-    if (waitResult instanceof Promise) {
-      await waitResult
-    }
-
-    const sw = await loadServiceWorker()
-    const navigationsBefore = await sw.readPendingNavigations()
-    const reportsBefore = await sw.readPendingReports()
-
-    expect(navigationsBefore).toHaveLength(1)
-    expect(navigationsBefore[0]).toMatchObject({ url: "https://example.com/courses" })
-    expect(reportsBefore).toHaveLength(1)
-    expect(reportsBefore[0]).toMatchObject({
-      reportUrl: "https://example.com/api/notifications/report",
-    })
-
-    scope.navigator.setOnline(true)
-    scope.clients.openWindow = vi.fn(async () => null)
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-
-    await sw.processAllQueues()
-
-    expect(await sw.readPendingNavigations()).toEqual(navigationsBefore)
-    expect(await sw.readPendingReports()).toEqual(reportsBefore)
-    expect(scope.clients.openWindow).not.toHaveBeenCalled()
-    expect(fetchMock).not.toHaveBeenCalled()
-  })
-
-  test("notificationclick sanitizes report payloads before sending", async () => {
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(true)
-    // A controlled window must supply the CSRF token before a report can be sent.
-    const controlledWindow = {
-      postMessage: vi.fn((_message: unknown, transfer: MessagePort[]) => {
-        transfer[0]?.postMessage({ csrfToken: "csrf-sanitize", sessionNonce: "session-sanitize" })
-      }),
-    }
-    scope.clients.matchAll = vi.fn(async () => [controlledWindow as unknown as WindowClient])
-    scope.clients.openWindow = vi.fn(async () => null)
-
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-
-    const notificationClick = getListener("notificationclick")
-    const waitUntil = createWaitUntil()
-    const timestamp = Date.now()
-
-    notificationClick({
-      action: undefined,
-      notification: {
-        close: vi.fn(),
-        data: {
-          url: "/sanitized",
-          reportUrl: "/api/notifications/report",
-          reportPayload: {
-            keep: "yes",
-            nested: { ok: true, drop: () => {} },
-            arr: [1, { keep: "a", drop: () => {} }],
-          },
-          notificationId: "abc",
-        },
-      },
-      waitUntil,
-      timeStamp: timestamp,
-    } as unknown as NotificationEvent)
-
-    const pending = waitUntil.mock.calls[0]?.[0]
-    if (pending instanceof Promise) {
-      await pending
-    }
-
-    const [, requestInit] = fetchMock.mock.calls[0]!
-    expect(requestInit?.headers).toMatchObject({ "X-CSRF-Token": "csrf-sanitize" })
-    const parsed = JSON.parse((requestInit?.body as string) ?? "{}")
-    expect(parsed.keep).toBe("yes")
-    expect(parsed.nested).toEqual({ ok: true })
-    expect(parsed.arr).toEqual([1, { keep: "a" }])
-    expect(parsed.drop).toBeUndefined()
-    expect(parsed.notificationId).toBe("abc")
-  })
-})
 
 describe("service worker push handling", () => {
   test("confirmed targeted push shows notification and refreshes open windows", async () => {
@@ -852,124 +536,6 @@ describe("service worker media cache controls", () => {
     await expect(response.text()).resolves.toBe("cached-delta-val")
   })
 
-  test("IndexedDB upgrade from version 3 creates dedupeKey index", async () => {
-    const offline = await import("@/sw/offline")
-    const idb = await import("idb")
-
-    const testDbName = "notification-interactions-upgrade-test"
-
-    // Create the database at version 3 without the index
-    const db3 = await idb.openDB(testDbName, 3, {
-      upgrade(db) {
-        db.createObjectStore(offline.STORES.REPORT, { keyPath: "id", autoIncrement: true })
-      },
-    })
-    db3.close()
-
-    // Redirect indexedDB.open calls from "notification-interactions" to testDbName
-    const origOpen = globalThis.indexedDB.open
-    vi.spyOn(globalThis.indexedDB, "open").mockImplementation(function (name, version) {
-      const targetName = name === "notification-interactions" ? testDbName : name
-      return origOpen.call(globalThis.indexedDB, targetName, version)
-    })
-
-    // Call initOfflineQueue which upgrades the test database to the current version and adds the index
-    await offline.initOfflineQueue()
-
-    // Reopen database and verify the index exists
-    const db4 = await idb.openDB(testDbName, NOTIFICATION_INTERACTIONS_DB_VERSION)
-    const tx = db4.transaction(offline.STORES.REPORT, "readonly")
-    const store = tx.objectStore(offline.STORES.REPORT)
-    expect(store.indexNames.contains("dedupeKey")).toBe(true)
-    db4.close()
-  })
-
-  test("the worker retains unbound reports without fetching", async () => {
-    const offline = await import("@/sw/offline")
-    const idb = await import("idb")
-    const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.REPORT)
-
-    await db.add(offline.STORES.REPORT, {
-      url: "https://example.com/api/news/1/like",
-      reportUrl: "https://example.com/api/news/1/like",
-      method: "POST",
-      payload: { value: true },
-    })
-    await db.add(offline.STORES.REPORT, {
-      url: "https://example.com/api/news/2/like",
-      reportUrl: "https://example.com/api/news/2/like",
-      method: "POST",
-      payload: { value: true },
-    })
-    const before = await db.getAll(offline.STORES.REPORT)
-
-    server.use(
-      http.post("https://example.com/api/news/1/like", () => HttpResponse.json({ ok: true })),
-      http.post("https://example.com/api/news/2/like", () =>
-        HttpResponse.json({ error: "bad" }, { status: 400 })
-      )
-    )
-
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(true)
-    const fetchMock = vi.spyOn(globalThis, "fetch")
-
-    // Clear navigations to isolate the report queue
-    await db.clear(offline.STORES.NAVIGATION)
-
-    await offline.processOfflineQueues()
-
-    const remaining = await db.getAll(offline.STORES.REPORT)
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(remaining).toEqual(before)
-  })
-
-  test("push click handles fetch failure and offline states by enqueuing reports", async () => {
-    const scope = self as unknown as TestServiceWorkerScope
-    const clickListener = listeners.get("notificationclick")?.[0]
-    expect(clickListener).toBeDefined()
-
-    const event = {
-      notification: {
-        data: {
-          url: "/chat/1",
-          reportUrl: "https://example.com/api/report-click",
-          reportPayload: { test: true },
-          notificationId: "123",
-        },
-        close: vi.fn(),
-      },
-      waitUntil: createWaitUntil(),
-    }
-
-    scope.navigator.setOnline(true)
-    server.use(http.post("https://example.com/api/report-click", () => HttpResponse.error()))
-
-    await clickListener!(event as any)
-    await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise))
-
-    const offline = await import("@/sw/offline")
-    const reportsA = await offline.readPendingReports()
-    expect(reportsA.length).toBeGreaterThan(0)
-
-    scope.navigator.setOnline(false)
-    const idb = await import("idb")
-    const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.REPORT)
-
-    const eventB = {
-      ...event,
-      waitUntil: createWaitUntil(),
-    }
-
-    await clickListener!(eventB as any)
-    await Promise.all(eventB.waitUntil.mock.calls.map(([promise]) => promise))
-
-    const reportsB = await offline.readPendingReports()
-    expect(reportsB.length).toBeGreaterThan(0)
-  })
-
   test("NavigationRoute error handler returns the precached shell or Response.error", async () => {
     const instance = routing.navigationRoute
     expect(instance).toBeDefined()
@@ -1027,54 +593,5 @@ describe("service worker media cache controls", () => {
       const result = await privateApiRoute.handler(mockEvent)
       expect(result).toBeDefined()
     }
-  })
-
-  test("offline processors return early when offline", async () => {
-    const offline = await import("@/sw/offline")
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(false)
-
-    // Verify they do not throw and return early/do nothing when navigator.onLine is false
-    await expect(offline.processOfflineQueues()).resolves.toBeUndefined()
-  })
-
-  test("storePendingReport keeps its default method and the worker holds an unbound GET report", async () => {
-    const offline = await import("@/sw/offline")
-    const idb = await import("idb")
-    const db = await idb.openDB("notification-interactions", NOTIFICATION_INTERACTIONS_DB_VERSION)
-    await db.clear(offline.STORES.REPORT)
-
-    // Test default POST method when not specified
-    await offline.storePendingReport({
-      url: "https://example.com/url",
-      reportUrl: "https://example.com/api/report-default",
-      timestamp: Date.now(),
-    })
-    const reports = await offline.readPendingReports()
-    expect(reports[0]!.method).toBe("POST")
-
-    // A legacy GET is also held because its origin session is unknown.
-    // Clear navigations and the report above to isolate
-    await db.clear(offline.STORES.NAVIGATION)
-    await db.clear(offline.STORES.REPORT)
-    await db.add(offline.STORES.REPORT, {
-      url: "https://example.com/api/news/get-test",
-      reportUrl: "https://example.com/api/news/get-test",
-      method: "GET",
-      payload: { value: true },
-    })
-
-    const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true } as Response)
-    const scope = self as unknown as TestServiceWorkerScope
-    scope.navigator.setOnline(true)
-
-    await offline.processOfflineQueues()
-
-    expect(fetchMock).not.toHaveBeenCalled()
-    expect(await db.getAll(offline.STORES.REPORT)).toEqual([
-      expect.objectContaining({ method: "GET", payload: { value: true } }),
-    ])
-
-    fetchMock.mockRestore()
   })
 })

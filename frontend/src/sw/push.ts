@@ -9,8 +9,6 @@ import {
   parsePushEventData,
 } from "@/push/notification-helpers"
 import { resolveNotificationDeepLink, resolveOptionalSameOriginUrl } from "@/notifications/contract"
-import { sanitizeReportPayload, storePendingNavigation, storePendingReport } from "./offline"
-import { requestReplayCredentials } from "./replayCredentials"
 import {
   PUSH_NOTIFICATION_MESSAGE_TYPE,
   PUSH_SUBSCRIPTION_CHANGED_MESSAGE_TYPE,
@@ -91,28 +89,6 @@ function buildGenericNotification(url = "/", silent = false) {
       ...(silent ? { silent: true } : {}),
       data: { url },
     },
-  }
-}
-
-/**
- * Posts a click report with the window-issued CSRF token. Only a 2xx response counts as
- * delivered; anything else is queued for replay under the same session rules.
- */
-async function postReport(
-  reportUrl: string,
-  payload: unknown,
-  csrfToken: string
-): Promise<boolean> {
-  try {
-    const response = await fetch(reportUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "X-CSRF-Token": csrfToken },
-      body: JSON.stringify(payload),
-      keepalive: true,
-    })
-    return response.ok && !response.redirected
-  } catch (_err) {
-    return false
   }
 }
 
@@ -214,10 +190,7 @@ export function initPushHandlers() {
       resolveOptionalSameOriginUrl(actionUrl, self.location.origin) ?? clickData?.url
     const absoluteUrl = resolveNotificationDeepLink(targetUrl, self.location.origin)
 
-    const handleNavigationAndReporting = async () => {
-      // Requested before navigation so a window that is focused below can also answer.
-      const replayCredentials = clickData ? requestReplayCredentials() : Promise.resolve(null)
-      let navigated = false
+    const handleNavigation = async () => {
       try {
         const clientList = await self.clients.matchAll({
           type: "window",
@@ -226,84 +199,17 @@ export function initPushHandlers() {
         for (const client of clientList) {
           if ("url" in client && client.url === absoluteUrl && "focus" in client) {
             await (client as WindowClient).focus()
-            navigated = true
-            break
-          }
-        }
-        if (!navigated && self.clients.openWindow) {
-          const client = await self.clients.openWindow(absoluteUrl)
-          if (client) {
-            navigated = true
-          }
-        }
-      } catch (_err) {
-        // Navigation failed
-      }
-
-      // Records created here are bound to the session that answered, or left unbound.
-      const credentials = await replayCredentials
-      const sessionNonce = credentials?.sessionNonce ?? null
-
-      if (clickData?.reportUrl) {
-        const absoluteReportUrl = resolveOptionalSameOriginUrl(
-          clickData.reportUrl,
-          self.location.origin
-        )
-        if (!absoluteReportUrl) {
-          if (!navigated) {
-            await storePendingNavigation({ url: absoluteUrl, timestamp: Date.now(), sessionNonce })
-          }
-          return
-        }
-        const rawPayload = clickData.reportPayload || {}
-        const sanitized = sanitizeReportPayload(rawPayload)
-        const payload =
-          typeof sanitized === "object" && !Array.isArray(sanitized)
-            ? { ...sanitized, notificationId: clickData.notificationId }
-            : { notificationId: clickData.notificationId }
-
-        const isOnline = self.navigator.onLine !== false
-
-        if (isOnline) {
-          // Without a window-issued token the POST would be refused, so it is queued instead.
-          const delivered = credentials
-            ? await postReport(absoluteReportUrl, payload, credentials.csrfToken)
-            : false
-          if (!delivered) {
-            if (!navigated) {
-              await storePendingNavigation({
-                url: absoluteUrl,
-                timestamp: Date.now(),
-                sessionNonce,
-              })
-            }
-            await storePendingReport({
-              url: absoluteUrl,
-              reportUrl: absoluteReportUrl,
-              timestamp: Date.now(),
-              payload,
-              sessionNonce,
-            })
             return
           }
-          if (!navigated) {
-            await storePendingNavigation({ url: absoluteUrl, timestamp: Date.now(), sessionNonce })
-          }
-        } else {
-          await storePendingNavigation({ url: absoluteUrl, timestamp: Date.now(), sessionNonce })
-          await storePendingReport({
-            url: absoluteUrl,
-            reportUrl: absoluteReportUrl,
-            timestamp: Date.now(),
-            payload,
-            sessionNonce,
-          })
         }
-      } else if (!navigated) {
-        await storePendingNavigation({ url: absoluteUrl, timestamp: Date.now(), sessionNonce })
+        if (self.clients.openWindow) {
+          await self.clients.openWindow(absoluteUrl)
+        }
+      } catch {
+        // Navigation failed
       }
     }
 
-    event.waitUntil(handleNavigationAndReporting())
+    event.waitUntil(handleNavigation())
   })
 }

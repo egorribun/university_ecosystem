@@ -84,8 +84,9 @@ test.describe("SPA offline banner and unqueued ambiguous likes", () => {
             request.onerror = () => resolve(-1)
           })
       )
-    // Wait for the optimistic update to revert after the network error, then
-    // confirm no ambiguous interaction was written to the offline queue.
+    // Wait for the optimistic update to revert after the network error. The app
+    // has no offline store or queue; confirm no legacy pending-reports store or
+    // record was created.
     await expect(likeBtn).toHaveAttribute("aria-label", initialLikeLabel ?? "")
     await expect.poll(queuedRequests, { timeout: 5000 }).toBe(0)
 

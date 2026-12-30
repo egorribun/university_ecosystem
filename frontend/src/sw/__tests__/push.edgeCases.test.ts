@@ -6,40 +6,9 @@ import {
   getDefaultNotificationBody,
   getDefaultNotificationTitle,
 } from "@/push/notification-helpers"
-import { storePendingNavigation, storePendingReport } from "../offline"
 import { initPushHandlers } from "../push"
 
-type OfflineModule = typeof import("../offline")
-
-vi.mock("../offline", async (importOriginal) => {
-  const actual = await importOriginal<OfflineModule>()
-  return {
-    ...actual,
-    storePendingNavigation: vi.fn(),
-    storePendingReport: vi.fn(),
-  }
-})
-
 const VALID_USER_ID = "00000000-0000-4000-8000-000000000001"
-const WINDOW_CSRF = "csrf-edge"
-const WINDOW_SESSION = "session-edge"
-
-interface MockWindowClient {
-  visibilityState?: DocumentVisibilityState
-  url?: string
-  postMessage: ReturnType<typeof vi.fn>
-  focus?: ReturnType<typeof vi.fn>
-}
-
-function createAnsweringWindow(): MockWindowClient {
-  return {
-    visibilityState: "visible",
-    url: `${window.location.origin}/current`,
-    postMessage: vi.fn((_message: unknown, transfer?: MessagePort[]) => {
-      transfer?.[0]?.postMessage({ csrfToken: WINDOW_CSRF, sessionNonce: WINDOW_SESSION })
-    }),
-  }
-}
 
 describe("Service Worker push handler edge cases", () => {
   let listeners: Record<string, (event: Event) => void>
@@ -71,9 +40,6 @@ describe("Service Worker push handler edge cases", () => {
     vi.stubGlobal("clients", mockClients)
     vi.stubGlobal("registration", mockRegistration)
     onlineSpy = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true)
-
-    vi.mocked(storePendingNavigation).mockReset()
-    vi.mocked(storePendingReport).mockReset()
 
     initPushHandlers()
   })
@@ -376,7 +342,7 @@ describe("Service Worker push handler edge cases", () => {
     })
   })
 
-  describe("notification click action resolution and offline reporting", () => {
+  describe("notification click action resolution and navigation guards", () => {
     it("trims surrounding whitespace on event.action before matching actionUrls", async () => {
       await dispatchNotificationClick({
         action: "  open  ",
@@ -491,35 +457,26 @@ describe("Service Worker push handler edge cases", () => {
       )
     })
 
-    it("queues navigation and report without posting when navigator.onLine is false", async () => {
-      onlineSpy.mockReturnValue(false)
-      mockClients.matchAll.mockResolvedValue([createAnsweringWindow()])
-      mockClients.openWindow.mockResolvedValue({ url: `${window.location.origin}/target` })
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true, redirected: false, status: 204 })
-      vi.stubGlobal("fetch", fetchMock)
+    it("ignores clients lacking url or focus before opening the target window", async () => {
+      const targetUrl = `${window.location.origin}/target`
+      mockClients.matchAll.mockResolvedValue([{ focus: vi.fn() }, { url: targetUrl }])
+      mockClients.openWindow.mockResolvedValue({ url: targetUrl })
 
       await dispatchNotificationClick({
-        data: {
-          url: "/target",
-          reportUrl: "/api/v1/report-click",
-          notificationId: "offline-notif",
-          reportPayload: { ref: "push" },
-        },
+        data: { url: "/target" },
       })
 
-      expect(fetchMock).not.toHaveBeenCalled()
-      expect(storePendingNavigation).toHaveBeenCalledExactlyOnceWith({
-        url: `${window.location.origin}/target`,
-        timestamp: expect.any(Number),
-        sessionNonce: WINDOW_SESSION,
-      })
-      expect(storePendingReport).toHaveBeenCalledExactlyOnceWith({
-        url: `${window.location.origin}/target`,
-        reportUrl: `${window.location.origin}/api/v1/report-click`,
-        timestamp: expect.any(Number),
-        payload: { ref: "push", notificationId: "offline-notif" },
-        sessionNonce: WINDOW_SESSION,
-      })
+      expect(mockClients.openWindow).toHaveBeenCalledExactlyOnceWith(targetUrl)
+    })
+
+    it("returns cleanly when clients.openWindow is unavailable", async () => {
+      vi.stubGlobal("clients", { matchAll: mockClients.matchAll })
+
+      await expect(
+        dispatchNotificationClick({
+          data: { url: "/target" },
+        })
+      ).resolves.toBeDefined()
     })
   })
 })
