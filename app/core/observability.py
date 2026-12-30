@@ -378,16 +378,7 @@ def _configure_otel(engine: AsyncEngine) -> TracerProvider | None:
                 reader = PeriodicExportingMetricReader(metric_exporter)
                 meter_readers.append(reader)
 
-            backend_metrics_port = getattr(settings, "backend_metrics_port", 0)
-            dedicated_metrics_enabled = (
-                isinstance(backend_metrics_port, int)
-                and not isinstance(backend_metrics_port, bool)
-                and backend_metrics_port > 0
-            )
-            if (
-                getattr(settings, "enable_metrics_endpoint", False) is True
-                or dedicated_metrics_enabled
-            ):
+            if settings.enable_metrics_endpoint or settings.backend_metrics_port:
                 try:
                     from opentelemetry.exporter.prometheus import PrometheusMetricReader
                 except ImportError:

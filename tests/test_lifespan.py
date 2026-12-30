@@ -713,6 +713,7 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
 
         async with lifespan(app):
             # Lifespan context entered
@@ -755,6 +756,7 @@ async def test_lifespan_context_manager() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
 
         # Force registration flag to be True
         import app.core.lifespan as lifespan_module
@@ -997,6 +999,7 @@ async def test_lifespan_edge_cases_coverage() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
         async with lifespan(app):
             pass
         mock_logger.warning.assert_called_with(
@@ -1326,6 +1329,7 @@ async def test_lifespan_warm_cache_production() -> None:
         # ``settings`` is a MagicMock, so every unset boolean reads
         # truthy. State the outbox choice explicitly.
         mock_settings.embedded_outbox_worker_enabled = True
+        mock_settings.backend_metrics_port = 0
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1351,6 +1355,7 @@ async def test_lifespan_warm_cache_testing() -> None:
         patch("app.core.lifespan.settings") as mock_settings,
     ):
         mock_settings.environment = "testing"
+        mock_settings.backend_metrics_port = 0
         app = FastAPI()
         async with lifespan(app):
             pass
@@ -1442,6 +1447,8 @@ def _jwt_lifespan_settings(environment: str, key_path: str) -> object:
             "environment": environment,
             "smtp_host": "relay.invalid",
             "smtp_port": 587,
+            "backend_metrics_host": "127.0.0.1",
+            "backend_metrics_port": 0,
         },
     )()
 

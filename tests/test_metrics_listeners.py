@@ -1,4 +1,4 @@
-"""Tests for dedicated loopback Prometheus metrics listeners."""
+"""Tests for dedicated Prometheus metrics listeners."""
 
 from __future__ import annotations
 
@@ -701,10 +701,8 @@ async def test_lifespan_port_in_use_raises_and_runs_cleanup(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("port_value", [0, MagicMock()], ids=["zero", "magic-mock"])
-async def test_lifespan_starts_no_listener_when_port_disabled_or_non_int(
+async def test_lifespan_starts_no_listener_when_port_is_zero(
     monkeypatch: pytest.MonkeyPatch,
-    port_value: Any,
 ) -> None:
     from app.api import health as health_mod
     from app.core import lifespan as lifespan_mod
@@ -716,7 +714,7 @@ async def test_lifespan_starts_no_listener_when_port_disabled_or_non_int(
         smtp_port=0,
         enable_metrics_endpoint=False,
         backend_metrics_host="127.0.0.1",
-        backend_metrics_port=port_value,
+        backend_metrics_port=0,
     )
     _patch_lifespan_dependencies(monkeypatch, fake_settings)
     start_server_spy = AsyncMock()
@@ -739,7 +737,6 @@ async def test_lifespan_starts_no_listener_when_port_disabled_or_non_int(
     [
         pytest.param(False, 9102, True, id="dedicated-port-only"),
         pytest.param(False, 0, False, id="both-disabled"),
-        pytest.param(False, MagicMock(), False, id="non-int-port"),
         pytest.param(True, 0, True, id="public-endpoint-only"),
     ],
 )
