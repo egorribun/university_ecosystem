@@ -329,8 +329,8 @@ def optimize_image(
         raise ValueError("SVG images are not supported")
 
     # Resolve dimensions with sensible defaults
-    max_w = int(max_width or 1920)
-    max_h = int(max_height or 1920)
+    max_w = int(max_width if max_width is not None else 1920)
+    max_h = int(max_height if max_height is not None else 1920)
     if max_w <= 0:
         max_w = 1920
     if max_h <= 0:
