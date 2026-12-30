@@ -428,7 +428,6 @@ async def verify_totp_for_user(
         await _ensure_challenge_not_locked(
             db,
             loaded_challenge,
-            method=MFA_METHOD_TOTP,
             limit=limit,
             locale=locale,
         )

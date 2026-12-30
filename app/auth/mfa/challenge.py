@@ -244,7 +244,6 @@ async def _lock_challenge(
     db: AsyncSession,
     challenge: MfaChallenge,
     *,
-    method: str,
     limit: int | None,
     locale: str | None,
     status_code: int = status.HTTP_429_TOO_MANY_REQUESTS,
@@ -274,7 +273,6 @@ async def _ensure_challenge_not_locked(
     db: AsyncSession,
     challenge: MfaChallenge | None,
     *,
-    method: str,
     limit: int | None,
     locale: str | None,
     status_code: int = status.HTTP_429_TOO_MANY_REQUESTS,
@@ -286,7 +284,6 @@ async def _ensure_challenge_not_locked(
         await _lock_challenge(
             db,
             challenge,
-            method=method,
             limit=limit,
             locale=locale,
             status_code=status_code,
@@ -482,7 +479,6 @@ async def get_challenge(
         raise_http_error(
             status.HTTP_400_BAD_REQUEST, "errors.mfa.invalid_challenge", locale
         )
-        raise ValueError("Invalid challenge") from None
     stmt = select(MfaChallenge).where(MfaChallenge.id == challenge_id)
     if for_update:
         # A pre-read may already have placed this row in the identity map.
@@ -511,9 +507,6 @@ async def get_challenge(
     expires_at = challenge.expires_at
     if expires_at.tzinfo is None:
         expires_at = expires_at.replace(tzinfo=UTC)
-    consumed_at = challenge.consumed_at
-    if consumed_at is not None and consumed_at.tzinfo is None:
-        consumed_at = consumed_at.replace(tzinfo=UTC)
     if challenge.locked_at is not None or challenge.state == ChallengeState.LOCKED:
         raise_http_error(
             status.HTTP_429_TOO_MANY_REQUESTS,
@@ -521,7 +514,7 @@ async def get_challenge(
             locale,
         )
     if (
-        consumed_at is not None
+        challenge.consumed_at is not None
         or challenge.state != ChallengeState.PENDING
         or expires_at <= now
     ):
@@ -603,7 +596,6 @@ async def consume_challenge(
     await _ensure_challenge_not_locked(
         db,
         challenge,
-        method=provided_method or "unknown",
         limit=limit,
         locale=locale,
     )

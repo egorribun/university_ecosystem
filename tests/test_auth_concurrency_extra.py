@@ -350,7 +350,7 @@ class TestLockChallenge:
         db = AsyncMock()
 
         with pytest.raises(Exception):  # noqa: B017
-            await _lock_challenge(db, challenge, method="totp", limit=5, locale="en")
+            await _lock_challenge(db, challenge, limit=5, locale="en")
 
         db.flush.assert_awaited()
         assert challenge.consumed_at is not None
@@ -362,9 +362,7 @@ class TestEnsureChallengeNotLocked:
         from app.auth.mfa.challenge import _ensure_challenge_not_locked
 
         db = AsyncMock()
-        await _ensure_challenge_not_locked(
-            db, None, method="totp", limit=5, locale="en"
-        )
+        await _ensure_challenge_not_locked(db, None, limit=5, locale="en")
 
         db.execute.assert_not_awaited()
         db.flush.assert_not_awaited()
@@ -376,9 +374,7 @@ class TestEnsureChallengeNotLocked:
         db = AsyncMock()
         challenge = MagicMock()
         challenge.attempt_count = 100
-        await _ensure_challenge_not_locked(
-            db, challenge, method="totp", limit=None, locale="en"
-        )
+        await _ensure_challenge_not_locked(db, challenge, limit=None, locale="en")
 
         db.execute.assert_not_awaited()
         db.flush.assert_not_awaited()
@@ -393,9 +389,7 @@ class TestEnsureChallengeNotLocked:
         challenge.attempt_count = 2
         challenge.consumed_at = None
         challenge.state = ChallengeState.PENDING
-        result = await _ensure_challenge_not_locked(
-            db, challenge, method="totp", limit=5, locale="en"
-        )
+        result = await _ensure_challenge_not_locked(db, challenge, limit=5, locale="en")
 
         assert result is None
         assert challenge.attempt_count == 2
@@ -419,9 +413,7 @@ class TestEnsureChallengeNotLocked:
         challenge.state = ChallengeState.PENDING
 
         with pytest.raises(HTTPException) as caught:
-            await _ensure_challenge_not_locked(
-                db, challenge, method="totp", limit=5, locale="en"
-            )
+            await _ensure_challenge_not_locked(db, challenge, limit=5, locale="en")
 
         assert caught.value.status_code == 429
         assert challenge.state == ChallengeState.LOCKED
