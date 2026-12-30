@@ -6,8 +6,6 @@ type MetricRating = Metric["rating"]
 
 export interface CustomMetric extends Omit<Metric, "name"> {
   name: string
-  /** Bounded, non-personal context for the observation. */
-  label?: string
 }
 
 export type WebVitalMetric = Metric | CustomMetric
@@ -32,10 +30,6 @@ function isEnabled(value: string | undefined): boolean {
   return TRUE_VALUES.has(normalized)
 }
 
-function hasLabel(metric: WebVitalMetric): metric is WebVitalMetric & { label: string } {
-  return typeof (metric as { label?: unknown }).label === "string"
-}
-
 function sendMetric(endpoint: string, metric: WebVitalMetric): void {
   const payloadObject: Record<string, unknown> = {
     name: metric.name,
@@ -44,10 +38,6 @@ function sendMetric(endpoint: string, metric: WebVitalMetric): void {
     id: metric.id,
     rating: metric.rating,
     navigationType: metric.navigationType,
-  }
-
-  if (hasLabel(metric)) {
-    payloadObject.label = metric.label
   }
 
   const payload = JSON.stringify(payloadObject)
@@ -179,8 +169,7 @@ export function resolveNavigationType(): WebVitalMetric["navigationType"] {
 export function createCustomMetric(
   name: string,
   value: number,
-  thresholds: [number, number],
-  label?: string
+  thresholds: [number, number]
 ): CustomMetric {
   return {
     name,
@@ -191,7 +180,6 @@ export function createCustomMetric(
     entries: [],
     navigationType: resolveNavigationType(),
     navigationId: 0,
-    ...(label === undefined ? {} : { label }),
   }
 }
 
