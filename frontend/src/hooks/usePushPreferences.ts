@@ -84,19 +84,15 @@ type BindSeqState = {
   latestTopicsBindSeq: number
 }
 
-const bindSeqByClient = new WeakMap<QueryClient, Map<string, BindSeqState>>()
+const bindSeqByClient = new WeakMap<QueryClient, { scopeKey: string; state: BindSeqState }>()
 
 function getBindSeqState(queryClient: QueryClient, scopeKey: string): BindSeqState {
-  let states = bindSeqByClient.get(queryClient)
-  if (!states) {
-    states = new Map<string, BindSeqState>()
-    bindSeqByClient.set(queryClient, states)
+  const existing = bindSeqByClient.get(queryClient)
+  if (existing?.scopeKey === scopeKey) {
+    return existing.state
   }
-  let state = states.get(scopeKey)
-  if (!state) {
-    state = { bindSeq: 0, latestTopicsBindSeq: 0 }
-    states.set(scopeKey, state)
-  }
+  const state: BindSeqState = { bindSeq: 0, latestTopicsBindSeq: 0 }
+  bindSeqByClient.set(queryClient, { scopeKey, state })
   return state
 }
 
