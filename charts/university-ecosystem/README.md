@@ -104,9 +104,9 @@ Deployment. The release pins `wsHub.image.digest`, annotates its pod template
 with the exact source SHA, and atomically owns its Deployment, Service, HPA,
 PDB, ServiceAccount, ingress route, and NetworkPolicy. Its internal secret
 (`ws-hub-internal-secret`, used for `WS_HUB_INTERNAL_SECRET_FILE` and
-`INTERNAL_AUTH_TOKEN_FILE`) comes from `university-application` (it fetches JWT
-public keys over JWKS rather than mounting JWT keys); Redis and NATS
-endpoints/tokens come
+`INTERNAL_AUTH_TOKEN_FILE`) comes from `university-application` (it mounts no JWT
+keys and verifies no tokens: a one-time ticket admits each WebSocket); Redis and
+NATS endpoints/tokens come
 from `university-connections`. `/ws/ticket` terminates at the gateway and
 `/ws/chat` terminates at WS Hub on port 8081.
 
