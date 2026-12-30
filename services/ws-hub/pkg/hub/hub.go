@@ -19,8 +19,6 @@ import (
 
 	"github.com/gorilla/websocket"
 	lru "github.com/hashicorp/golang-lru/v2"
-	"github.com/lestrrat-go/httprc/v3"
-	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
 	goredis "github.com/redis/go-redis/v9"
 	"github.com/university-ecosystem/ws-hub/pkg/config"
@@ -251,15 +249,7 @@ type Hub struct {
 	// sent. Owned by the single presence subscription callback.
 	presenceStamps map[string]time.Time
 	// UpgradeLimiter caps per-IP WebSocket upgrade attempts.
-	UpgradeLimiter  *WSUpgradeRateLimiter
-	jwksCache       *jwk.Cache
-	jwksCacheCancel context.CancelFunc
-	jwksURL         string
-	jwksRefreshID   uint64 // guarded by jwksMu
-	// Refresh cleanup releases this lock without taking jwksMu.
-	jwksRefreshMu sync.Mutex
-	// jwksRefreshCancels is guarded by jwksRefreshMu.
-	jwksRefreshCancels map[uint64]context.CancelFunc
+	UpgradeLimiter *WSUpgradeRateLimiter
 	// maxClients caps the number of concurrently connected WebSocket clients.
 	maxClients int
 	// maxConnectionsPerUser caps concurrently connected clients for one user.
@@ -331,7 +321,6 @@ type Hub struct {
 	// Without this guard, a late subscription could outlive the Hub because
 	// stopOnce cannot cancel a callback installed after it has run.
 	stopped atomic.Bool
-	jwksMu  sync.Mutex
 	// revocationRedisClient is a distinct durable/noeviction security store. It
 	// holds the one-time upgrade tickets (which replace
 	// JWT-in-Sec-WebSocket-Protocol) and the revoked:jti tombstones; keeping it
@@ -419,21 +408,9 @@ type resumeTokenClaims struct {
 	ExpiresAt   int64  `json:"exp"`
 }
 
-const (
-	jwksCacheShutdownTimeout = 5 * time.Second
-	jwksRefreshTimeout       = 5 * time.Second
-)
-
 var (
 	newDedupLRUFunc = func(size int) (*lru.Cache[string, time.Time], error) {
 		return lru.New[string, time.Time](size)
-	}
-	newJWKSCacheFunc = jwk.NewCache
-	registerJWKSFunc = func(ctx context.Context, cache *jwk.Cache, url string, options ...jwk.RegisterOption) error {
-		return cache.Register(ctx, url, options...)
-	}
-	shutdownJWKSCacheFunc = func(ctx context.Context, cache *jwk.Cache) error {
-		return cache.Shutdown(ctx)
 	}
 	jetStreamAckFunc      = func(msg *nats.Msg) error { return msg.Ack() }
 	jetStreamNakFunc      = func(msg *nats.Msg, delay time.Duration) error { return msg.NakWithDelay(delay) }
@@ -796,7 +773,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 		Logger:                            logger,
 		authClient:                        authClient,
 		UpgradeLimiter:                    NewWSUpgradeRateLimiter(wsUpgradeRatePerMinute(cfg), 60),
-		jwksCache:                         nil, // Initialised via SetupJWKS()
 		maxClients:                        maxC,
 		maxConnectionsPerUser:             maxPerUser,
 		broadcastWorkers:                  workers,
@@ -821,130 +797,6 @@ func NewHub(nc *nats.Conn, logger *slog.Logger, authClient RoomAuthClient, cfg *
 	hub.revocationWatchdogInterval = time.Second
 	hub.consumerProbeInterval = defaultConsumerProbeInterval
 	return hub, nil
-}
-
-// SetupJWKS initialises the JWKS cache for RS256 token verification.
-func (h *Hub) SetupJWKS(ctx context.Context, jwksURL string) error {
-	if jwksURL == "" {
-		return nil
-	}
-
-	h.jwksMu.Lock()
-	h.closeJWKSCacheLocked(ctx)
-
-	jwksCtx, cancel := context.WithCancel(ctx)
-	jwksHTTPClient := jwk.WrapHTTPClientDefaults(h.newJWKSHTTPClient(jwksURL))
-	cache, err := newJWKSCacheFunc(
-		jwksCtx,
-		httprc.NewClient(
-			httprc.WithHTTPClient(jwksHTTPClient),
-			httprc.WithWhitelist(jwk.NewMapWhitelist().Add(jwksURL)),
-		),
-	)
-	if err != nil {
-		cancel()
-		h.jwksMu.Unlock()
-		return fmt.Errorf("failed to initialise JWKS cache: %w", err)
-	}
-	h.jwksCache = cache
-	h.jwksCacheCancel = cancel
-
-	// Keep registration non-blocking, matching the prior cache behavior. The
-	// explicit refresh below performs the initial fetch and leaves startup
-	// available if the trusted JWKS endpoint is temporarily unreachable.
-	err = registerJWKSFunc(
-		jwksCtx,
-		h.jwksCache,
-		jwksURL,
-		// Register sets an explicit per-resource HTTP client; otherwise jwk.Cache
-		// overrides httprc's worker client with its package default.
-		jwk.WithHTTPClient(jwksHTTPClient),
-		jwk.WithMinInterval(time.Hour),
-		jwk.WithWaitReady(false),
-	)
-	if err != nil {
-		h.closeJWKSCacheLocked(ctx)
-		h.jwksMu.Unlock()
-		return fmt.Errorf("failed to register JWKS URL %s: %w", jwksURL, err)
-	}
-	h.jwksURL = jwksURL
-	h.jwksMu.Unlock()
-
-	// Refresh outside jwksMu: Stop must be able to cancel this operation before
-	// waiting for the cache workers to finish.
-	if err := h.refreshJWKS(ctx); err != nil && h.Logger != nil {
-		h.Logger.WarnContext(ctx, "Initial JWKS fetch failed; will retry in background", "err", err)
-	}
-
-	if h.Logger != nil {
-		h.Logger.InfoContext(ctx, "JWKS cache initialised", "url", jwksURL)
-	}
-	return nil
-}
-
-// refreshJWKS snapshots the cache under jwksMu, then refreshes without holding
-// the lock. The caller context bounds this wait, and the hub tracks the derived
-// cancel function so cache shutdown also cancels every active HTTP refresh.
-func (h *Hub) refreshJWKS(ctx context.Context) error {
-	h.jwksMu.Lock()
-	cache := h.jwksCache
-	jwksURL := h.jwksURL
-	if cache == nil || jwksURL == "" {
-		h.jwksMu.Unlock()
-		return nil
-	}
-
-	refreshCtx, cancel := context.WithTimeout(ctx, jwksRefreshTimeout)
-	refreshID := h.jwksRefreshID
-	h.jwksRefreshID++
-	h.jwksRefreshMu.Lock()
-	if h.jwksRefreshCancels == nil {
-		h.jwksRefreshCancels = make(map[uint64]context.CancelFunc)
-	}
-	h.jwksRefreshCancels[refreshID] = cancel
-	h.jwksRefreshMu.Unlock()
-	h.jwksMu.Unlock()
-
-	defer func() {
-		cancel()
-		h.jwksRefreshMu.Lock()
-		delete(h.jwksRefreshCancels, refreshID)
-		h.jwksRefreshMu.Unlock()
-	}()
-
-	_, err := cache.Refresh(refreshCtx, jwksURL)
-	return err
-}
-
-// closeJWKSCacheLocked shuts down the v3 JWKS cache and its httprc workers.
-// The caller must hold jwksMu. Cancel first so refresh callers and HTTP fetches
-// stop before the bounded worker join begins.
-func (h *Hub) closeJWKSCacheLocked(ctx context.Context) {
-	h.jwksRefreshMu.Lock()
-	for _, cancel := range h.jwksRefreshCancels {
-		cancel()
-	}
-	h.jwksRefreshCancels = nil
-	h.jwksRefreshMu.Unlock()
-	if h.jwksCacheCancel != nil {
-		h.jwksCacheCancel()
-		h.jwksCacheCancel = nil
-	}
-	h.jwksURL = ""
-	cache := h.jwksCache
-	h.jwksCache = nil
-	if cache == nil {
-		return
-	}
-
-	shutdownCtx, cancel := context.WithTimeout(
-		context.WithoutCancel(ctx), jwksCacheShutdownTimeout,
-	)
-	err := shutdownJWKSCacheFunc(shutdownCtx, cache)
-	cancel()
-	if err != nil && h.Logger != nil {
-		h.Logger.WarnContext(ctx, "JWKS cache shutdown error", "err", err)
-	}
 }
 
 // registerClient transfers a newly upgraded client to Run without allowing a
@@ -3407,9 +3259,6 @@ func (h *Hub) stop(ctx context.Context) {
 		if h.UpgradeLimiter != nil {
 			h.UpgradeLimiter.Stop()
 		}
-		h.jwksMu.Lock()
-		h.closeJWKSCacheLocked(ctx)
-		h.jwksMu.Unlock()
 	})
 }
 
@@ -3535,14 +3384,6 @@ func closeClientTransportsInParallelCore(
 		afterDispatch()
 	}
 	workers.Wait()
-}
-
-// HasJWKSCache reports whether the JWKS cache has been initialised.
-// Used by the readiness health endpoint to detect degraded state.
-func (h *Hub) HasJWKSCache() bool {
-	h.jwksMu.Lock()
-	defer h.jwksMu.Unlock()
-	return h.jwksCache != nil
 }
 
 // authorizeRoomJoinStatus performs external authorization without holding the

@@ -37,10 +37,6 @@ type Config struct {
 	// BackendURL is the internal base URL of the Python FastAPI service.
 	// Used by the hub to authorize room-join requests via InternalAPIAuthClient.
 	BackendURL string
-	// JWKSURL points to the Python backend's /.well-known/jwks.json endpoint.
-	// The hub caches the key set and reports it in readiness; a WebSocket upgrade
-	// is authenticated by a one-time ticket, not by a token.
-	JWKSURL string
 	// TrustedProxiesSet is the O(1)-lookup equivalent for exact IP matches.
 	// built once at load time so RealIP() does a
 	// map lookup per request instead of an O(N) linear scan of the slice.
@@ -302,7 +298,6 @@ func LoadConfig() (*Config, error) {
 		TrustedProxiesSet:      trustedProxiesSet,
 		TrustedCIDRs:           trustedCIDRs,
 		BackendURL:             getEnv("BACKEND_INTERNAL_URL", "http://backend:8000"),
-		JWKSURL:                getEnv("JWKS_URL", "http://backend:8000/.well-known/jwks.json"),
 		SendBufferSize:         sendBufferSize,
 		BroadcastBufferSize:    getEnvInt("WS_BROADCAST_BUFFER_SIZE", 4096),
 		BroadcastWorkers:       min(getEnvInt("WS_BROADCAST_WORKERS", runtime.GOMAXPROCS(0)*2), 12),

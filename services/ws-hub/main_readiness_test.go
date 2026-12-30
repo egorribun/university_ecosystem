@@ -24,19 +24,16 @@ func TestReadinessFailsWhileRevocationReplayDrains(t *testing.T) {
 	oldNATS := healthNATSConnectedFunc
 	oldRedisConfigured := healthRedisConfiguredFunc
 	oldRedisPing := healthRedisPingFunc
-	oldJWKS := healthJWKSReadyFunc
 	oldDraining := healthRevocationCatchingUpFunc
 	t.Cleanup(func() {
 		healthNATSConnectedFunc = oldNATS
 		healthRedisConfiguredFunc = oldRedisConfigured
 		healthRedisPingFunc = oldRedisPing
-		healthJWKSReadyFunc = oldJWKS
 		healthRevocationCatchingUpFunc = oldDraining
 	})
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
 	healthRedisConfiguredFunc = func(*goredis.Client) bool { return true }
 	healthRedisPingFunc = func(context.Context, *goredis.Client) error { return nil }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 	handler := newReadinessHandler(h, logger, nil, nil, nil)
 
 	healthRevocationCatchingUpFunc = func(*hub.Hub) bool { return true }
@@ -52,9 +49,9 @@ func TestReadinessFailsWhileRevocationReplayDrains(t *testing.T) {
 	require.NotContains(t, drained.Body.String(), "revocation_replay")
 }
 
-// TestReadinessHandler_Returns503WhenHubStoppedWithJWKSReady verifies that
-// readiness fails closed once Stop begins even while JWKS still reports ready.
-func TestReadinessHandler_Returns503WhenHubStoppedWithJWKSReady(t *testing.T) {
+// TestReadinessHandler_Returns503WhenHubStopped verifies that
+// readiness fails closed once Stop begins while the dependencies still answer.
+func TestReadinessHandler_Returns503WhenHubStopped(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	h := mustNewTestHub(t, nil, logger, nil, &config.Config{}, nil, nil)
 	h.Stop()
@@ -62,19 +59,16 @@ func TestReadinessHandler_Returns503WhenHubStoppedWithJWKSReady(t *testing.T) {
 	oldNATS := healthNATSConnectedFunc
 	oldRedisConfigured := healthRedisConfiguredFunc
 	oldRedisPing := healthRedisPingFunc
-	oldJWKS := healthJWKSReadyFunc
 	oldDraining := healthRevocationCatchingUpFunc
 	t.Cleanup(func() {
 		healthNATSConnectedFunc = oldNATS
 		healthRedisConfiguredFunc = oldRedisConfigured
 		healthRedisPingFunc = oldRedisPing
-		healthJWKSReadyFunc = oldJWKS
 		healthRevocationCatchingUpFunc = oldDraining
 	})
 	healthNATSConnectedFunc = func(*nats.Conn) bool { return true }
 	healthRedisConfiguredFunc = func(*goredis.Client) bool { return true }
 	healthRedisPingFunc = func(context.Context, *goredis.Client) error { return nil }
-	healthJWKSReadyFunc = func(*hub.Hub) bool { return true }
 	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
 
 	handler := newReadinessHandler(h, logger, nil, nil, nil)

@@ -42,7 +42,6 @@ var (
 	newSpiffeClientFunc      = spiffe.NewClient
 	closeRedisFunc           = func(client *redis.Client) error { return client.Close() }
 	closeSpiffeClientFunc    = func(client *spiffe.Client) error { return client.Close() }
-	setupJWKSFunc            = func(h *hub.Hub, ctx context.Context, url string) error { return h.SetupJWKS(ctx, url) }
 	subscribeNATSFunc        = func(h *hub.Hub, ctx context.Context) error { return h.SubscribeToNATS(ctx) }
 	configureAuthSPIFFEFunc  = func(client *hub.InternalAPIAuthClient, spiffeClient *spiffe.Client, serverID string) error {
 		return client.WithSPIFFE(spiffeClient, serverID)
@@ -55,7 +54,6 @@ var (
 		}
 		return client.Ping(ctx).Err()
 	}
-	healthJWKSReadyFunc = func(h *hub.Hub) bool { return h.HasJWKSCache() }
 	// a replica whose cache.revoke replay is still draining is not ready.
 	healthRevocationCatchingUpFunc = func(h *hub.Hub) bool { return h.AdmissionClosed() }
 	shutdownHTTPServerFunc         = func(server *http.Server, ctx context.Context) error { return server.Shutdown(ctx) }
@@ -394,14 +392,6 @@ func setupHubWithRevocation(ctx context.Context, cfg *config.Config, logger *slo
 		}
 	}
 
-	if cfg.JWKSURL != "" {
-		if err := setupJWKSFunc(h, ctx, cfg.JWKSURL); err != nil {
-			logger.ErrorContext(ctx, "Failed to setup JWKS", "err", err)
-			h.Stop() //nolint:contextcheck // Hub.Stop cancels its own lifecycle context.
-			return nil, err
-		}
-	}
-
 	h.StartLimiterCleanup(ctx)
 	hub.StartTrackedGoroutine(func() { h.Run(ctx) })
 	if nc != nil {
@@ -485,9 +475,6 @@ func newReadinessHandler(h *hub.Hub, logger *slog.Logger, nc *nats.Conn, rdb *re
 		if status := revCache.ping(r.Context(), revocationRDB, readinessRedisCacheTTL); status != "" {
 			checks["revocation_redis"] = status
 		}
-		if !healthJWKSReadyFunc(h) {
-			checks["jwks"] = "not initialized"
-		}
 		// a replica whose revocation replay is still draining is not ready.
 		if healthRevocationCatchingUpFunc(h) {
 			checks["revocation_replay"] = "catching up"
@@ -520,7 +507,7 @@ func setupHandlers(mux *http.ServeMux, h *hub.Hub, cfg *config.Config, logger *s
 
 	// Separated liveness from readiness.
 	// /health/live — always returns 200 if the process is running (K8s liveness).
-	// /health/ready — checks NATS, Redis, and JWKS (K8s readiness).
+	// /health/ready — checks NATS, Redis and revocation replay (K8s readiness).
 	// /health — backward-compatible alias for /health/live.
 	mux.Handle("/health/live", otelhttp.NewHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := json.NewEncoder(w).Encode(map[string]string{"status": "alive"}); err != nil {

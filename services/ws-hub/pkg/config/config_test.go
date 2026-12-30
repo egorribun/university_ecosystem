@@ -22,7 +22,7 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 		"WS_HUB_PORT", "NATS_URL", "NATS_USER", "NATS_PASSWORD", "NATS_AUTH_TOKEN",
 		"VITE_ENVIRONMENT",
 		"ALLOWED_ORIGINS", "TRUSTED_PROXIES", "BACKEND_INTERNAL_URL",
-		"JWKS_URL", "WS_SEND_BUFFER_SIZE", "WS_BROADCAST_BUFFER_SIZE",
+		"WS_SEND_BUFFER_SIZE", "WS_BROADCAST_BUFFER_SIZE",
 		"WS_BROADCAST_WORKERS", "WS_HUB_INTERNAL_SECRET", "INTERNAL_AUTH_TOKEN", "WS_HUB_MAX_CLIENTS",
 		"WS_HUB_MAX_CONNECTIONS_PER_USER",
 		"WS_CLIENT_MSG_RATE_LIMIT", "WS_CLIENT_MSG_BURST",
@@ -52,7 +52,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Contains(t, cfg.TrustedProxiesSet, "::1")
 	require.Empty(t, cfg.TrustedCIDRs)
 	require.Equal(t, "http://backend:8000", cfg.BackendURL)
-	require.Equal(t, "http://backend:8000/.well-known/jwks.json", cfg.JWKSURL)
 	require.Empty(t, cfg.InternalAuthToken)
 	require.Equal(t, 256, cfg.SendBufferSize)
 	require.Equal(t, 4096, cfg.BroadcastBufferSize)
@@ -78,7 +77,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	t.Setenv("ALLOWED_ORIGINS", "https://app.example.com")
 	t.Setenv("TRUSTED_PROXIES", "10.0.0.1, 192.168.1.0/24, invalid-cidr/abc")
 	t.Setenv("BACKEND_INTERNAL_URL", "http://backend-prod:8000")
-	t.Setenv("JWKS_URL", "http://backend-prod:8000/jwks")
 	t.Setenv("WS_SEND_BUFFER_SIZE", "512")
 	t.Setenv("WS_BROADCAST_BUFFER_SIZE", "8192")
 	t.Setenv("WS_BROADCAST_WORKERS", "6")
@@ -106,7 +104,6 @@ func TestLoadConfig_DefaultsAndOverrides(t *testing.T) {
 	require.Len(t, cfg.TrustedCIDRs, 1)
 	require.Equal(t, "192.168.1.0/24", cfg.TrustedCIDRs[0].String())
 	require.Equal(t, "http://backend-prod:8000", cfg.BackendURL)
-	require.Equal(t, "http://backend-prod:8000/jwks", cfg.JWKSURL)
 	require.Equal(t, 512, cfg.SendBufferSize)
 	require.Equal(t, 8192, cfg.BroadcastBufferSize)
 	require.Equal(t, 6, cfg.BroadcastWorkers)

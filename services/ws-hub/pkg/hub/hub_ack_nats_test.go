@@ -1,4 +1,4 @@
-// JWKS refresh and NATS subscription contracts.
+// JetStream acknowledgement and NATS subscription contracts.
 package hub
 
 import (
@@ -8,69 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lestrrat-go/httprc/v3"
-	"github.com/lestrrat-go/jwx/v3/jwk"
 	"github.com/nats-io/nats.go"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 )
-
-// TestSetupJWKS_Scenarios covers empty, re-registration (cancelling old context), and invalid URL scenarios.
-func TestSetupJWKS_Scenarios(t *testing.T) {
-	h := setupTestHub()
-	t.Cleanup(h.Stop)
-	ctx := context.Background()
-
-	t.Run("empty URL returns nil", func(t *testing.T) {
-		err := h.SetupJWKS(ctx, "")
-		assert.NoError(t, err)
-	})
-
-	t.Run("re-registration cancels old context", func(t *testing.T) {
-		oldNewCache := newJWKSCacheFunc
-		oldShutdown := shutdownJWKSCacheFunc
-		t.Cleanup(func() {
-			newJWKSCacheFunc = oldNewCache
-			shutdownJWKSCacheFunc = oldShutdown
-		})
-
-		var createdCtxs []context.Context
-		var createdCaches []*jwk.Cache
-		var shutdownCaches []*jwk.Cache
-		newJWKSCacheFunc = func(cacheCtx context.Context, client *httprc.Client) (*jwk.Cache, error) {
-			cache, err := oldNewCache(cacheCtx, client)
-			if err == nil {
-				createdCtxs = append(createdCtxs, cacheCtx)
-				createdCaches = append(createdCaches, cache)
-			}
-			return cache, err
-		}
-		shutdownJWKSCacheFunc = func(shutdownCtx context.Context, cache *jwk.Cache) error {
-			shutdownCaches = append(shutdownCaches, cache)
-			return oldShutdown(shutdownCtx, cache)
-		}
-
-		err := h.SetupJWKS(ctx, "http://127.0.0.1:9999/first")
-		require.NoError(t, err)
-		require.Len(t, createdCtxs, 1)
-		require.Len(t, createdCaches, 1)
-		assert.NoError(t, createdCtxs[0].Err())
-
-		err = h.SetupJWKS(ctx, "http://127.0.0.1:9999/second")
-		require.NoError(t, err)
-		require.Len(t, createdCtxs, 2)
-		assert.ErrorIs(t, createdCtxs[0].Err(), context.Canceled)
-		assert.NoError(t, createdCtxs[1].Err())
-		require.Len(t, shutdownCaches, 1)
-		assert.Same(t, createdCaches[0], shutdownCaches[0])
-	})
-
-	t.Run("register invalid URL", func(t *testing.T) {
-		// v3 validates the trusted JWKS URL at registration and rejects malformed input.
-		err := h.SetupJWKS(ctx, "::invalid-url-scheme::")
-		assert.Error(t, err)
-	})
-}
 
 func TestSafeJetStreamAckNak_HandlesNilAndCoreMessages(t *testing.T) {
 	assert.NotPanics(t, func() {

@@ -16,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote, urlparse
+from urllib.parse import quote
 
 import yaml
 from networkpolicy_runtime_kube import (
@@ -141,18 +141,6 @@ while True:
     if remaining <= 0: break
     time.sleep(min(0.5, remaining))
 print(json.dumps({'result': result}))
-"""
-
-# Verify the processor phase's final JWKS in place without returning it.
-VERIFY_JWKS = r"""
-import json
-from pathlib import Path
-document = json.loads(Path('/tmp/jwks.json').read_text())
-keys = document.get('keys') if isinstance(document, dict) else None
-valid = isinstance(keys, list) and any(
-    isinstance(key, dict) and key.get('kty') == 'RSA' and key.get('kid')
-    and key.get('n') and key.get('e') for key in keys)
-print(json.dumps({'result': 'valid' if valid else 'invalid'}))
 """
 
 
@@ -965,20 +953,6 @@ def actual_ws_phase(
     try:
         app, store = rendered["probe-a"]
         deployment = ws_deployment(app, image, source_sha)
-        container = next(
-            c
-            for c in deployment["spec"]["template"]["spec"]["containers"]
-            if c["name"] == "ws-hub"
-        )
-        env = {entry["name"]: entry.get("value") for entry in container["env"]}
-        jwks = urlparse(env["JWKS_URL"])
-        if (jwks.scheme, jwks.hostname, jwks.port, jwks.path) != (
-            "http",
-            "probe-a-backend",
-            8000,
-            "/.well-known/jwks.json",
-        ):
-            raise ValueError("unexpected JWKS fixture target")
         token, cache_password, shared = (secrets.token_hex(32) for _ in range(3))
         values = {
             "WS_HUB_INTERNAL_SECRET_FILE": shared,
@@ -1027,9 +1001,6 @@ def actual_ws_phase(
         )
         if json.loads(result.stdout).get("result") != "ready":
             raise ValueError("NATS stream fixture unavailable")
-        stage = "jwks"
-        if run_in_pod(pods["a-backend"], VERIFY_JWKS, []).get("result") != "valid":
-            raise ValueError("JWKS fixture unavailable")
         # The real processor phase has already created this backend Service.
         stage = "deployment"
         service_account = find(

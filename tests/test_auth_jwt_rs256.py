@@ -4,7 +4,7 @@ Closes §Honesty #9 SSR layer (real Docker chain authed visual smoke
 FAILED at SSR auth-at-edge layer because backend signed HS256 but ssrAuth.ts
 validates via jose.createRemoteJWKSet which defaults to RS256). After
 , dev Docker backend signs RS256 (matches production deploy assumption +
-gateway's existing JWKS hot-reload + ws-hub's existing JWKS_URL default).
+gateway's existing JWKS hot-reload).
 
 Tests verify:
 - SessionService produces RS256-signed tokens when ALGORITHM=RS256 + private key loaded

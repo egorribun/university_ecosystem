@@ -314,7 +314,7 @@ def test_deploy_guides_match_jwt_key_startup_and_jwks_consumers() -> None:
     unavailable_status = status_match.group(1)
 
     jwks_url = str(go_compose["gateway"]["environment"]["JWKS_ENDPOINT"])
-    assert go_compose["ws-hub"]["environment"]["JWKS_URL"] == jwks_url
+    assert "JWKS_URL" not in go_compose["ws-hub"]["environment"]
     assert go_compose["file-processor"]["environment"]["FP_JWKS_URL"] == jwks_url
     assert "JWT signing key unavailable" in jwt_branch
     assert any(

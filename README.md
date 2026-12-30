@@ -36,7 +36,7 @@
 > This platform brings together academic services, security controls, and operational tooling in one ecosystem.
 
 - 📅 **Dynamic Academic Engine** – Real-time scheduling powered by a **Rust (PyO3)** native extension that checks timetables for conflicts.
-- 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring JWKS hot-reloading, a 60 KB frame cap, and a max-client pre-check.
+- 💬 **Real-Time Hub** – WebSockets via **Go + NATS**, featuring one-time-ticket admission, a 60 KB frame cap, and a max-client pre-check.
 - 🔒 **Relationship-Based Auth (ReBAC)** – Granular, Zanzibar-inspired permission management powered by **SpiceDB**.
 - 🖼️ **Media Intelligence & Workflows** – Asynchronous background processing and image optimization via **Go file-processor** and **Temporal.io** (both started on request, `-Temporal`), and S3-compatible **SeaweedFS** storage; the backend can enforce malware scanning through a configured `clamd` service.
 - ⚡ **Gateway Session-Revocation Cache** – The local L1 cache stores positive revocation tombstones and uses XFetch probabilistic early refresh to spread Redis rechecks; this reduces synchronized-refresh risk but does not guarantee zero cache stampedes.

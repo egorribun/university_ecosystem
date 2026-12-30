@@ -119,7 +119,6 @@ services:
       REVOCATION_REDIS_URL: redis://:${REVOCATION_REDIS_PASSWORD:?REVOCATION_REDIS_PASSWORD is required - set in .env file}@revocation-valkey:6379/0
       WS_HUB_INTERNAL_SECRET_FILE: /run/secrets/ws_hub_internal_secret
       INTERNAL_AUTH_TOKEN_FILE: /run/secrets/internal_auth_token
-      JWKS_URL: http://backend:8000/.well-known/jwks.json
       OTEL_EXPORTER_OTLP_ENDPOINT: tempo:4317
       AUTH_CLIENT_MAX_CONNS_PER_HOST: "50"
       SSL_CERT_FILE: /run/secrets/internal_tls_ca

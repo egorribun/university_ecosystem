@@ -536,7 +536,6 @@ precedence over the unprefixed name.
 | `JWKS_ENDPOINT` | Gateway JWKS URL for RS256 key discovery. | Unset |
 | `JWKS_PUBLIC_KEY_PEM` | Optional RS256 public key in PEM form. | Unset |
 | `JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds. | `300` |
-| `JWKS_URL` | ws-hub JWKS URL used to verify tokens. | `http://backend:8000/.well-known/jwks.json` |
 | `REDIS_URL` | Redis URL read by the gateway and ws-hub (`_FILE` supported). | Gateway: `redis://redis:6379/3`; ws-hub: `redis:6379` |
 | `REDIS_DB` | Redis logical database index for ws-hub. | `0` |
 | `REDIS_PASSWORD` | Redis password for ws-hub (`_FILE` supported). | Unset |

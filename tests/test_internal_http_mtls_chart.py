@@ -293,10 +293,7 @@ def test_flag_on_wires_backend_listener_probes_and_spiffe_clients() -> None:
         ws_hub_env["BACKEND_INTERNAL_URL"]
         == "https://university-ecosystem-backend:8000"
     )
-    assert (
-        ws_hub_env["JWKS_URL"]
-        == "https://university-ecosystem-backend:8000/.well-known/jwks.json"
-    )
+    assert "JWKS_URL" not in ws_hub_env
     assert ws_hub_env["SPIFFE_ENABLED"] == "true"
     assert ws_hub_env["SPIFFE_ENDPOINT_SOCKET"] == SPIFFE_SOCKET
     assert ws_hub_env["SPIFFE_MY_ID"] == staging["wsHubSpiffeID"]

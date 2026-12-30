@@ -179,7 +179,7 @@ except Exception as err:  # RZ-22-01-JUSTIFIED: fail-closed auth fallback with a
 - Private RSA signing key: `.secrets/jwt_rs256.pem`.
 - Outbound tokens: Signed using RS256 algorithm.
 - `LoginSessionManager.finalize_login` injects claims: `sub`, `exp`, `aud`, and `role` (`user.role.value`).
-- JWKS Endpoint: `/.well-known/jwks.json` publishes the public RSA JWKS (`kty=RSA`, `n`, `e`) for the edge gateway, ws-hub and file-processor. The former HMAC `kty=oct` stub under `/api/v1/.well-known/jwks.json` had no consumer and was removed.
+- JWKS Endpoint: `/.well-known/jwks.json` publishes the public RSA JWKS (`kty=RSA`, `n`, `e`) for the edge gateway and file-processor. The former HMAC `kty=oct` stub under `/api/v1/.well-known/jwks.json` had no consumer and was removed.
 - Cookies: `access_token_v2` must be issued as an `HttpOnly` cookie with `cookie_samesite="lax"`.
 
 ### 6.3. Storage Path Traversal Prevention

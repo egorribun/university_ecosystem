@@ -271,16 +271,6 @@ func TestValidateUpgradeTicketIdentity_RequiresDedicatedRevocationStore(t *testi
 }
 
 // ---------------------------------------------------------------------------
-// JWKS setup
-// ---------------------------------------------------------------------------
-
-func TestSetupJWKS_EmptyURLIsNoop(t *testing.T) {
-	h := setupTestHub()
-	require.NoError(t, h.SetupJWKS(context.Background(), ""))
-	assert.False(t, h.HasJWKSCache())
-}
-
-// ---------------------------------------------------------------------------
 // HandleWebSocket — full upgrade → join → broadcast → deliver E2E
 // ---------------------------------------------------------------------------
 
