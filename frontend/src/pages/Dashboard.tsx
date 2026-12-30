@@ -31,7 +31,7 @@ import { WidgetErrorBoundary } from "@/components/error/WidgetErrorBoundary"
 /** Session key for cascade reveal — module-level constant */
 const CASCADE_KEY = "dash-cascade-done"
 
-function getSessionStorage(): Storage | null {
+function getSessionStorage(): Storage | null | undefined {
   try {
     return sessionStorage
   } catch {
