@@ -163,7 +163,7 @@ The global rate limiter checks the trusted-proxy-aware client IP before authenti
 
 ### 5.3. Credentials and Metrics Listener
 - Staging and production reject the development MinIO credential `minioadmin` for both the access key and the secret key.
-- Job intake is gRPC `ProcessFile` and NATS. The HTTP listener (`FP_METRICS_PORT`, default `8080`) serves only `/metrics`.
+- Job intake is gRPC `ProcessFile`, which starts a Temporal workflow that the worker in the same process runs. The HTTP listener (`FP_METRICS_PORT`, default `8080`) serves only `/metrics`.
 
 ---
 
