@@ -282,7 +282,7 @@ const rawTextEnd = (source: string, name: string, start: number): number => {
 }
 
 const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<number> => {
-  const angleRegex = /<!--[\s\S]*?(?:-->|$)|<(?=\/?[a-z])/gi
+  const angleRegex = /<(?=\/?[a-z]|!--)/gi
   const realOpen = new Map<string, number>()
   const wordOpen = new Map<string, number[]>()
   const unclosed = new Set<number>()
@@ -291,8 +291,12 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
   let quotelessNameEnd = -1
 
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
-    if (match[0].length > 1) continue
     const offset = match.index
+    if (source.startsWith("<!--", offset)) {
+      const close = source.indexOf("-->", offset + 4)
+      angleRegex.lastIndex = close === -1 ? source.length : close + 3
+      continue
+    }
     const closing = source[offset + 1] === "/"
     const start = offset + (closing ? 2 : 1)
     const name = scanTagName(source, start, cursor)

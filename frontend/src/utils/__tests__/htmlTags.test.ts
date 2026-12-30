@@ -561,6 +561,11 @@ describe("attribute quotes, nested tag names, and comments", () => {
     ["List<B> <!-- </b>", "List&lt;B> <!-- </b>"],
     ['List<B> <div title="<!--"></b>', 'List<B> <div title="<!--"></b>'],
     ["List<B> <!-- </b> -->", "List&lt;B> <!-- </b> -->"],
+    ["List<B> <!--> </b>", "List&lt;B> <!--> </b>"],
+    ["List<B> <!---> </b>", "List&lt;B> <!---> </b>"],
+    ["List<B> <!----> </b>", "List<B> <!----> </b>"],
+    ["List<B> <!-- </b> --></b>", "List<B> <!-- </b> --></b>"],
+    ["List<B> <!-- x --> <b>y</b>", "List&lt;B> <!-- x --> <b>y</b>"],
   ])("handles %j accurately", (source, expected) => {
     expect(escapeTextAngles(source)).toBe(expected)
   })
