@@ -34,7 +34,7 @@ export function awaitUpload<T>(
       },
       (error: unknown) => {
         signal.removeEventListener("abort", onAbort)
-        if (!signal.aborted) reject(error)
+        reject(error)
       }
     )
   })
