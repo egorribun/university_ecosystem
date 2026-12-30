@@ -244,9 +244,6 @@ export async function purgeLegacyCaches() {
  * service-worker startup, including when another tab holds the database open.
  */
 export function purgeLegacyOfflineDatabase(): Promise<void> {
-  if (typeof indexedDB === "undefined" || typeof indexedDB.deleteDatabase !== "function") {
-    return Promise.resolve()
-  }
   return new Promise<void>((resolve) => {
     const finish = () => resolve()
     try {
