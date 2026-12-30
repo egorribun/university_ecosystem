@@ -47,7 +47,8 @@ _[Russian version](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Object storage on Kubernetes: the outbox worker gets the same `STORAGE_*` settings and S3 key files as the backend. An in-cluster MinIO (`backend.config.storageS3EndpointURL` names a single-label or release-namespace service) must carry the label `app.kubernetes.io/name=minio` and an explicit port in the URL; an external endpoint must use TCP 443.
 
 In Kubernetes, the chart delivers Secret values to the backend, both workers,
-migration Job, gateway, ws-hub, and file-processor as projected files. Each
+migration Job, partition-maintenance CronJob, gateway, ws-hub, file-processor,
+and (when enabled) the in-chart Temporal workloads as projected files. Each
 workload's `items` list exposes only the keys it consumes under
 `/run/secrets/<secret-name>/<key>`; mounts are read-only and files use mode
 `0440`. The workloads' `*_FILE` settings point to those paths. The backend's
@@ -112,17 +113,18 @@ of them except the files marked "Temporal only": those are needed with
 
 The secret files and the `.env` values that duplicate them must agree, because
 the Python services read the files while Compose hands the same values to
-PostgreSQL, Valkey, NATS, SpiceDB, SeaweedFS and the Go services as plain
-variables:
+Valkey, NATS, SpiceDB, Temporal, SeaweedFS, and some Go services as plain
+variables (PostgreSQL, HMAC, and ws-hub secrets read Compose file secrets while
+`.env` satisfies Compose interpolation):
 
 | File variable | Must equal |
 | --- | --- |
 | `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
-| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
+| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` (in the production stack, backend, notifications-worker, outbox-worker, migrations, gateway (also as `FILE_PROCESSING_CAPABILITY_SECRET_FILE`), and file-processor (as `FP_PROCESSING_CAPABILITY_SECRET_FILE`) read the `internal_hmac_secret` file; the `.env` entry is only for Compose interpolation and no container receives it) |
 | `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: one value in three places (both files and `.env`). The backend and ws-hub both read the two files as file secrets, so they cannot disagree with each other; the `.env` entry is only needed for Compose to render the stack and no container receives it. The generator writes one value to all three places; if you replace the files by hand, keep them equal to `.env` |
 | `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
 | `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
-| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
+| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` (`POSTGRES_PASSWORD` in `.env` is only for Compose interpolation of the base file — PostgreSQL containers read the `postgres_password` file — while `UE_SPICEDB_DB_PASSWORD` and `UE_TEMPORAL_DB_PASSWORD` are passed to SpiceDB and Temporal from `.env`) |
 | `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` | the passwords inside `DATABASE_URL_SOURCE_FILE`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE`, `MIGRATION_DATABASE_URL_SOURCE_FILE` |
 | `CACHE_REDIS_URL_SOURCE_FILE`, `RATE_LIMIT_STORAGE_URI_SOURCE_FILE` | `redis://:<REDIS_PASSWORD>@valkey:6379/0` and `/1` |
 | `REVOCATION_REDIS_URL_SOURCE_FILE` | `redis://:<REVOCATION_REDIS_PASSWORD>@revocation-valkey:6379/0` |
@@ -423,7 +425,7 @@ restore-drill check:
 
 ## Local Docker resource modes
 
-The ordinary `./start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
+The ordinary `.\start-docker.ps1` (and `-Build`/`-Rebuild`) remains the full
 production-like stand and starts every service from `docker-compose.full.yml`
 except Temporal and the file processor, which `-Temporal` adds.
 For a laptop or a resource-constrained Docker Desktop, opt in explicitly:
@@ -437,7 +439,8 @@ Core mode uses the same reviewed Compose file but scopes startup to the
 application and required dependencies: PostgreSQL, Valkey, NATS, SeaweedFS
 object storage, SpiceDB, backend, frontend, gateway, ws-hub, workers, and
 Caddy. Temporal and the file processor are not part of it (`-Core` and `-Temporal`
-exclude each other). It stops already-running Temporal and observability containers
+exclude each other). It stops already-running Temporal, `partition-maintenance`,
+`docker-log-proxy`, and observability containers
 (`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy,
 and their probe sidecars) without deleting images or named volumes,
 so switching back to the full mode is lossless. Health checks and Prometheus
@@ -1099,6 +1102,8 @@ deleted or hidden there.
   - `*_deleted_total` — total number of deleted records across all time.
   - `*_duration_seconds{_bucket,_sum,_count}` — execution time histogram.
 
+### Frontend build
+
 ```bash
 # example
 cd frontend
@@ -1378,7 +1383,7 @@ Operator steps:
 
 The containers of the Go services trust only the internal CA (`SSL_CERT_FILE` points at it). A service that must reach a public HTTPS endpoint, for example a Sentry DSN on the gateway, needs a bundle that also carries the public roots.
 
-Plaintext remains in two places and is not part of this decision: gateway and ws-hub to the backend (`http://backend:8000`, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) and the NATS, Redis and PostgreSQL connections. The development, test and live stacks (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) stay explicitly non-production and plaintext.
+Plaintext remains in two places and is not part of this decision: internal HTTP to the backend (`http://backend:8000` from gateway, ws-hub, frontend, and file-processor, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) and the NATS, Redis and PostgreSQL connections. The development, test and live stacks (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) stay explicitly non-production and plaintext.
 
 ### One source for the internal HMAC secret
 
@@ -1443,8 +1448,10 @@ Rate-limit code trusts forwarding headers only when the immediate peer and
 chain are configured. In Compose, GATEWAY_TRUSTED_PROXIES names the exact proxy
 addresses seen by Gateway, WS_HUB_TRUSTED_PROXIES names those seen by ws-hub,
 and backend TRUSTED_PROXIES comes from .env.docker. The full Compose stack has
-dynamically addressed shared networks, and scripts/live_stand.py does not
-discover proxy addresses. Do not trust the whole public bridge or another
+dynamically addressed shared networks (`scripts/live_stand.py` discovers and
+refreshes proxy peer addresses for an owned live stand; ordinary
+`start-docker.ps1` runs do not discover proxy addresses). Do not trust the whole
+public bridge or another
 broad private range. Supply values from the actual network layout and refresh
 them when addresses change. If an external load balancer sits before Caddy,
 configure Caddy to trust only that real upstream and verify the sanitized

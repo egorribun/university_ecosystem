@@ -46,7 +46,8 @@ _[Русская версия](DEPLOY.md) · [English version](DEPLOY.en.md)_
 - Объектное хранилище в Kubernetes: outbox worker получает те же настройки `STORAGE_*` и файлы S3-ключей, что и backend. MinIO внутри кластера (`backend.config.storageS3EndpointURL` называет сервис одним словом или в namespace релиза) должен иметь label `app.kubernetes.io/name=minio` и явный порт в URL; внешний endpoint должен использовать TCP 443.
 
 В Kubernetes chart передаёт значения Secret backend, обоим worker, migration Job,
-gateway, ws-hub и file-processor как projected files. Каждый workload получает
+partition-maintenance CronJob, gateway, ws-hub, file-processor и (когда включён)
+встроенному Temporal как projected files. Каждый workload получает
 только используемые им ключи в `items`; файлы доступны по пути
 `/run/secrets/<secret-name>/<key>` через read-only mount с режимом `0440`.
 Переменные `*_FILE` указывают на эти пути; `JWT_PRIVATE_KEY_PATH` backend также указывает на файл ключа в этом mount. Приложения читают настроенные файлы
@@ -98,7 +99,7 @@ Compose не отрендерит конфигурацию, пока не зад
 | `.secrets/jwt_rs256.pem` | Приватный ключ RS256, монтируется в backend; должен читаться под UID 10001 | публичный ключ ниже |
 | `.secrets/jwt_rs256.pub.pem` | Соответствующий публичный ключ, монтируется в file-processor (только Temporal) | PEM выше |
 | `.secrets/temporal_api_key` | Долгоживущий токен `default:write` для file-processor, подписанный PEM выше (`kid` `primary`, audience `temporal`); обновите до истечения срока (только Temporal) | PEM выше |
-| `profile.toml` in `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой (только Temporal) | PEM выше |
+| `profile.toml` в `.temporal-bootstrap/` | Админ-профиль Temporal с пятиминутным токеном `default:admin`; создаёт namespace `default` и читается только `temporal-namespace-init`. В секции `[profile.default.tls]` должно быть `disabled = false`: оверлей TLS отдаёт frontend по TLS, а профиль с отключённым TLS заставляет инициализатор завершиться ошибкой (только Temporal) | PEM выше |
 | `PUBLIC_HOSTNAME`, `ACME_EMAIL` | Имя хоста, которое обслуживает Caddy (без схемы и порта), и контактный адрес для сертификата (в домене должна быть точка). Оба обязательны: со значениями для разработки у Caddy нет пригодного сертификата | |
 | `FRONTEND_ORIGIN`, `FRONTEND_ORIGINS`, `TRUSTED_PROXIES` | Публичные origin и CIDR Caddy/gateway (по умолчанию три подсети сетей Compose) | |
 | `GATEWAY_TRUSTED_PROXIES`, `WS_HUB_TRUSTED_PROXIES` | Адрес Caddy в сети `public` (её подсеть, по умолчанию `10.210.12.0/24`), чтобы лимиты gateway и ws-hub видели реальные адреса клиентов | |
@@ -109,17 +110,19 @@ Compose не отрендерит конфигурацию, пока не зад
 | `SPICEDB_ENDPOINT`, `EVENT_FILE_SCANNER_HOST` | SpiceDB с TLS и доступный clamd; стенд их не поднимает | |
 
 Файлы секретов и дублирующие их значения `.env` должны совпадать: Python-сервисы
-читают файлы, а Compose передаёт те же значения PostgreSQL, Valkey, NATS, SpiceDB,
-SeaweedFS и Go-сервисам обычными переменными:
+читают файлы, а Compose передаёт те же значения Valkey, NATS, SpiceDB, Temporal,
+SeaweedFS и части Go-сервисов обычными переменными (секреты PostgreSQL, HMAC и
+ws-hub читаются из файловых секретов Compose, а `.env` удовлетворяет интерполяции
+Compose):
 
 | Переменная файла | Должна совпадать с |
 | --- | --- |
 | `SECRET_KEY_SOURCE_FILE` | `SECRET_KEY` |
-| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` |
+| `INTERNAL_HMAC_SECRET_SOURCE_FILE` | `INTERNAL_HMAC_SECRET` (в production-стеке backend, notifications-worker, outbox-worker, migrations, gateway (также как `FILE_PROCESSING_CAPABILITY_SECRET_FILE`) и file-processor (как `FP_PROCESSING_CAPABILITY_SECRET_FILE`) читают файл `internal_hmac_secret`; запись в `.env` нужна только для интерполяции Compose, ни один контейнер её не получает) |
 | `WS_HUB_INTERNAL_SECRET_SOURCE_FILE`, `INTERNAL_AUTH_TOKEN_SOURCE_FILE` | `WS_HUB_INTERNAL_SECRET`: одно значение в трёх местах (оба файла и `.env`). backend и ws-hub читают оба файла как файловые секреты, поэтому расходиться друг с другом не могут; запись в `.env` нужна, чтобы Compose отрисовал стенд, но ни один контейнер её не получает. Генератор записывает во все три места одно значение; если файлы заменить вручную, оставьте их равными `.env` |
 | `SPICEDB_PRESHARED_KEY_SOURCE_FILE` | `SPICEDB_PRESHARED_KEY` |
 | `NATS_AUTH_TOKEN_SOURCE_FILE` | `NATS_PASSWORD` |
-| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` |
+| `POSTGRES_PASSWORD_SOURCE_FILE`, `UE_SPICEDB_DB_PASSWORD_SOURCE_FILE`, `UE_TEMPORAL_DB_PASSWORD_SOURCE_FILE` | `POSTGRES_PASSWORD`, `UE_SPICEDB_DB_PASSWORD`, `UE_TEMPORAL_DB_PASSWORD` (`POSTGRES_PASSWORD` в `.env` нужна только для интерполяции базового файла — контейнеры PostgreSQL читают файл `postgres_password`, тогда как `UE_SPICEDB_DB_PASSWORD` и `UE_TEMPORAL_DB_PASSWORD` передаются SpiceDB и Temporal из `.env`) |
 | `UE_APP_DB_PASSWORD_SOURCE_FILE`, `UE_WORKER_DB_PASSWORD_SOURCE_FILE`, `UE_MIGRATOR_DB_PASSWORD_SOURCE_FILE` | пароли внутри `DATABASE_URL_SOURCE_FILE`, `NOTIFICATIONS_DATABASE_URL_SOURCE_FILE`, `MIGRATION_DATABASE_URL_SOURCE_FILE` |
 | `CACHE_REDIS_URL_SOURCE_FILE`, `RATE_LIMIT_STORAGE_URI_SOURCE_FILE` | `redis://:<REDIS_PASSWORD>@valkey:6379/0` и `/1` |
 | `REVOCATION_REDIS_URL_SOURCE_FILE` | `redis://:<REVOCATION_REDIS_PASSWORD>@revocation-valkey:6379/0` |
@@ -433,7 +436,8 @@ Core-режим использует тот же проверенный Compose-
 приложение и необходимые зависимости: PostgreSQL, Valkey, NATS, объектное
 хранилище SeaweedFS, SpiceDB, backend, frontend, gateway, ws-hub, workers и Caddy.
 Temporal и file-processor в него не входят (`-Core` и `-Temporal` исключают друг
-друга). Он останавливает уже работающие контейнеры Temporal и observability
+друга). Он останавливает уже работающие контейнеры Temporal,
+`partition-maintenance`, `docker-log-proxy` и observability
 (`redis-exporter`, Grafana, Prometheus, Tempo, Loki, Alloy
 и их probe-контейнеры) без удаления образов или именованных томов,
 поэтому возврат к полному режиму безопасен. Health-check и Prometheus target
@@ -498,8 +502,8 @@ Workflow проверяет эти права до мутаций и прину�
 5. Удаляйте предыдущий OTP-ключ не раньше истечения 10 минут, delivery KEK —
    только после опустошения outbox и DLQ для старого key ID, а trusted-device
    ключ — не раньше максимального срока trusted device (по умолчанию 30 дней).
-   После сужения колец повторите deploy с `rotate-mfa-keys=true`, rollout и
-   overlap smoke. Обычные deploy-запуски оставляют этот input выключенным и не
+   После сужения колец повторите reconciliation, rollout и overlap smoke.
+   Обычные deploy-запуски оставляют этот input выключенным и не
    требуют фиктивного изменения Secret.
 
 Не используйте фиктивную checksum-аннотацию Pod: ExternalSecret не раскрывает
@@ -1113,6 +1117,8 @@ Workflow проверяет эти права до мутаций и прину�
   - `*_deleted_total` — суммарное число удалённых записей за всё время.
   - `*_duration_seconds{_bucket,_sum,_count}` — гистограмма продолжительности выполнения.
 
+### Сборка фронтенда
+
 ```bash
 # пример
 cd frontend
@@ -1399,7 +1405,7 @@ File-processor принимает ровно два URI SAN клиента из 
 
 Контейнеры Go-сервисов доверяют только внутреннему CA (`SSL_CERT_FILE` указывает на него). Сервису, которому нужен публичный HTTPS-адрес (например, Sentry DSN на gateway), нужен набор, содержащий и публичные корневые сертификаты.
 
-Plaintext остаётся в двух местах, не входящих в это решение: gateway и ws-hub -> backend (`http://backend:8000`, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) и соединения NATS, Redis и PostgreSQL. Стеки разработки, тестов и live (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) остаются явно непроизводственными и без TLS.
+Plaintext остаётся в двух местах, не входящих в это решение: внутренний HTTP к backend (`http://backend:8000` от gateway, ws-hub, frontend и file-processor, [ADR-054](adr/ADR-054-mvp-docker-compose-deployment-target.md)) и соединения NATS, Redis и PostgreSQL. Стеки разработки, тестов и live (`docker-compose.full.yml`, `docker-compose.live.yml`, `docker-compose.test*.yml`, `start-docker.ps1`) остаются явно непроизводственными и без TLS.
 
 ### Один источник внутреннего HMAC-секрета
 
@@ -1464,8 +1470,9 @@ server {
 непосредственного peer и цепочки proxy. В Compose GATEWAY_TRUSTED_PROXIES
 задаёт точные адреса proxy, видимые Gateway, WS_HUB_TRUSTED_PROXIES — адреса,
 видимые ws-hub, а backend получает TRUSTED_PROXIES из .env.docker. Полный
-Compose-стек использует динамические адреса общих сетей, а
-scripts/live_stand.py не обнаруживает адреса proxy. Не доверяйте всей сети
+Compose-стек использует динамические адреса общих сетей (`scripts/live_stand.py`
+автоматически определяет и обновляет адреса proxy для owned live-стенда; обычный
+запуск `start-docker.ps1` адреса proxy не обнаруживает). Не доверяйте всей сети
 public или широкой private-сети. Задавайте адреса по фактической топологии и
 обновляйте настройки при их изменении. Если перед Caddy стоит внешний
 балансировщик, настройте доверие Caddy только к его реальным адресам и

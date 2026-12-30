@@ -63,7 +63,7 @@ read their credentials from mounted files, not from environment variables: Postg
 
 1. The v1.0.0 tag exists and the release images are published. Take the five image
    digests (`backend`, `frontend`, `gateway`, `ws-hub`, `file-processor`) from the
-   release manifest. The outbox worker reuses the backend image.
+   release manifest. The outbox worker and notifications worker reuse the backend image.
 2. Host tools at the pinned versions (`deploy/kind/pins.env`): kind v0.31.0, kubectl
    v1.36.4, Helm v4.2.4, plus `openssl`, `curl` and `sha256sum` (Git Bash has them).
    `preflight` stops until the pinned versions are on `PATH`. Download kind and

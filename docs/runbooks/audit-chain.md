@@ -88,7 +88,7 @@ then the chain stays reported.
 - The upgrade adds an empty table and an index; old chains are "not yet marked",
   which is not a fault. Run `mark` once afterwards, so they are protected without
   waiting for their next change.
-- An earlier release does not start on a database at revision `202612270030`
+- An earlier release does not start on a database at or past revision `202612270030`
   (outside development it requires its own migration head), so rolling back the
   application means downgrading the database, which drops the marks. Stop the
   application, save the marks, then downgrade with the images of the release you

@@ -245,7 +245,7 @@ second place. The Helm CronJob keeps its own schedule; both run at 02:00 and 14:
 
 Both are defined in `docker-compose.prod.yml`. They need one new secret file, the
 password of the backup login (`UE_BACKUP_DB_PASSWORD_SOURCE_FILE`; see the
-[deployment guide](../DEPLOY.md)), and no new image or package. `DB_BACKUP_TIMES`,
+[deployment guide](../DEPLOY.en.md)), and no new image or package. `DB_BACKUP_TIMES`,
 `DB_BACKUP_TIMEZONE` and `DB_BACKUP_KEEP` are optional and have defaults.
 
 In the commands below, `compose` stands for the production command:
@@ -441,7 +441,7 @@ Prometheus data. A stack that never ran them is not alerted.
 
 **The production command above does not start Prometheus.** Add
 `-f docker-compose.observability.yml` to it (the overlay needs
-`METRICS_BASIC_AUTH_PASSWORD`), or nothing evaluates the rules. A firing alert is
+`METRICS_BASIC_AUTH_PASSWORD` and `GRAFANA_ADMIN_PASSWORD`), or nothing evaluates the rules. A firing alert is
 visible in Prometheus (`http://127.0.0.1:9090/alerts`) and Grafana; it reaches a
 person by e-mail only with the overlay below.
 
