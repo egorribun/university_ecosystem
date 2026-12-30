@@ -892,6 +892,48 @@ describe("AdminUsersFeature behavioral contracts", () => {
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 
+  it("remounts TeacherLinksCard and clears its status when another tab rotates the session generation", async () => {
+    teacherLinksMockState.enabled = true
+    const generationKey = "ecosystem.session.generation.v1"
+    const previousGeneration = window.localStorage.getItem(generationKey)
+    const firstGeneration = JSON.stringify({ nonce: "gen-a", hash: null })
+    const secondGeneration = JSON.stringify({ nonce: "gen-b", hash: null })
+    window.localStorage.setItem(generationKey, firstGeneration)
+    acceptBrowserSessionGeneration()
+    try {
+      const { user } = renderFeature()
+      await screen.findByRole("table")
+
+      await user.click(screen.getByRole("button", { name: "Trigger teacher link" }))
+      expect(screen.getByRole("status")).toHaveTextContent("1 lesson linked")
+
+      await act(async () => {
+        window.localStorage.setItem(generationKey, secondGeneration)
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: generationKey,
+            oldValue: firstGeneration,
+            newValue: secondGeneration,
+          })
+        )
+        await Promise.resolve()
+      })
+
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    } finally {
+      cleanup()
+      if (previousGeneration === null) {
+        window.localStorage.removeItem(generationKey)
+      } else {
+        window.localStorage.setItem(generationKey, previousGeneration)
+      }
+      await act(async () => {
+        acceptBrowserSessionGeneration()
+        await Promise.resolve()
+      })
+    }
+  })
+
   it("clears the delete confirmation name when the acting admin changes", async () => {
     confirmDialogMockState.captureClosedMessage = true
     const { user, rerenderWithAuth } = renderFeature({
@@ -1051,7 +1093,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
       await user.click(within(dialog).getByRole("button", { name: "Delete" }))
       expect(apiDeleteMock).toHaveBeenCalledExactlyOnceWith("/users/u-student")
 
-      act(() => {
+      await act(async () => {
         window.localStorage.setItem(generationKey, secondGeneration)
         window.dispatchEvent(
           new StorageEvent("storage", {
@@ -1060,6 +1102,7 @@ describe("AdminUsersFeature behavioral contracts", () => {
             newValue: secondGeneration,
           })
         )
+        await Promise.resolve()
       })
       await act(async () => {
         pendingDelete.resolve(makeAxiosResponse({ success: true }))

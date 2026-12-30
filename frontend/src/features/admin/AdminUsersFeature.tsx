@@ -494,7 +494,7 @@ export function AdminUsersFeature() {
             </>
           )}
 
-          <TeacherLinksCard key={actingUserId ?? "none"} />
+          <TeacherLinksCard key={`${actingUserId ?? "none"}:${sessionIdentity}`} />
         </div>
       </div>
       <ConfirmDialog
