@@ -583,6 +583,7 @@ func TestJWKSRefresher(t *testing.T) {
 	defer cancel()
 
 	m.StartJWKSRefresher(ctx, server.URL, 50*time.Millisecond, slog.Default())
+	t.Cleanup(m.Wait)
 
 	time.Sleep(150 * time.Millisecond)
 

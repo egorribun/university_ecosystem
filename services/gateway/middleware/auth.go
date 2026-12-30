@@ -388,7 +388,6 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 // ---------------------------------------------------------------------------
 
 var (
-	jwksRefreshWG sync.WaitGroup
 	jwksRefreshes = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "gateway_jwks_refreshes_total",
 		Help: "Total JWKS fetch attempts",
@@ -470,10 +469,8 @@ func (m *JWTMiddleware) StartJWKSRefresher(ctx context.Context, endpoint string,
 		maxRetryInterval = interval
 	}
 
-	jwksRefreshWG.Add(1)
 	m.jwksWG.Add(1)
 	go func() {
-		defer jwksRefreshWG.Done()
 		defer m.jwksWG.Done()
 		var nextInterval time.Duration
 		var retryCount int

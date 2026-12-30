@@ -89,6 +89,7 @@ func TestStartJWKSRefresher_SuccessAndFailureAndCancel(t *testing.T) {
 	const interval = 50 * time.Millisecond
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	middleware.StartJWKSRefresher(ctx, srv.URL, interval, logger)
+	t.Cleanup(middleware.Wait)
 
 	require.Eventually(t, func() bool {
 		key := middleware.rsaPublicKey.Load()
@@ -149,7 +150,7 @@ func TestStartJWKSRefresherRetainsKeyAndCapsBackoffAfterRepeatedFailures(t *test
 		cancel()
 		stopped := make(chan struct{})
 		go func() {
-			jwksRefreshWG.Wait()
+			middleware.Wait()
 			close(stopped)
 		}()
 		select {

@@ -27,6 +27,7 @@ func TestStartJWKSRefresher_ZeroIntervalDoesNotBusyLoop(t *testing.T) {
 	defer cancel()
 
 	middleware.StartJWKSRefresher(ctx, server.URL, 0, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(middleware.Wait)
 	require.Eventually(t, func() bool { return requests.Load() >= 1 }, time.Second, time.Millisecond)
 	// A zero interval used to reset the timer immediately after the initial
 	// successful fetch, issuing unbounded requests until the parent was canceled.
