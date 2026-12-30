@@ -258,13 +258,6 @@ fn check_conflict_with_metadata(
     false
 }
 
-// Helper for conflict detection
-pub fn check_conflict_proto(a: &ScheduleItem, b: &ScheduleItem) -> bool {
-    let a_metadata = conflict_metadata(a);
-    let b_metadata = conflict_metadata(b);
-    check_conflict_with_metadata(&a_metadata, &b_metadata)
-}
-
 #[pyfunction(name = "detect_conflicts")]
 fn detect_conflicts_py(
     py: Python<'_>,
@@ -730,6 +723,14 @@ fn rust_ext(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(py_bindings::verify_audit_signature, m)?)?;
     m.add_function(wrap_pyfunction!(py_bindings::verify_event_chain, m)?)?;
     Ok(())
+}
+
+// Helper for conflict detection tests
+#[cfg(test)]
+fn check_conflict_proto(a: &ScheduleItem, b: &ScheduleItem) -> bool {
+    let a_metadata = conflict_metadata(a);
+    let b_metadata = conflict_metadata(b);
+    check_conflict_with_metadata(&a_metadata, &b_metadata)
 }
 
 // ---------------------------------------------------------------------------

@@ -34,8 +34,12 @@ fuzz_target!(|input: FuzzInput| {
     let first: rust_ext::ScheduleItem = input.first.into();
     let second: rust_ext::ScheduleItem = input.second.into();
     // Conflict detection must be symmetric and never panic on arbitrary items.
-    let forward = rust_ext::check_conflict_proto(&first, &second);
-    let reverse = rust_ext::check_conflict_proto(&second, &first);
+    let forward = !rust_ext::detect_conflicts(first.clone(), vec![second.clone()])
+        .expect("single-item detect_conflicts must not error")
+        .is_empty();
+    let reverse = !rust_ext::detect_conflicts(second.clone(), vec![first.clone()])
+        .expect("single-item detect_conflicts must not error")
+        .is_empty();
     assert_eq!(forward, reverse);
 
     let mut existing = Vec::with_capacity(1 + input.extra.len().min(64));
