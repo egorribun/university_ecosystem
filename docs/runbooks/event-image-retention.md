@@ -109,7 +109,8 @@ docker compose --profile prod -f docker-compose.yml -f docker-compose.go.yml -f 
 ```
 
 - The command first proves that row-level security does not filter the login and
-  that at least one event is visible. Otherwise it stops and changes nothing.
+  that at least one event is visible. Otherwise it stops, changes nothing, and
+  exits with code 2.
 - Without options it only reports the number, size and oldest upload, and prints
   a code made from the exact list. `--list` prints the keys.
 - `--delete` removes them after you type the reported number. Without a terminal

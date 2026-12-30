@@ -368,7 +368,7 @@ full-backend callers both use `reusable-helm-dependencies.yml` to resolve the
 locked Redis and NATS Helm archives once. The producer publishes regular files
 in a source-, run-, and attempt-bound artifact and returns its exact name to
 the reusable mutation workflow. Consumers select and validate that artifact
-before running `helm_dependency_build.py --skip-refresh`. The helper checks
+before running `scripts/ci/helm_dependency_build.py --skip-refresh`. The helper checks
 that both archives exist and are non-empty; the artifact manifest checks their
 SHA-256 inventory and source/run identity. A missing, symlinked, or modified
 archive must fail closed. The producer is the only step allowed to perform the

@@ -55,6 +55,8 @@ The "Audit chain" row and `audit-chain.yaml` query
 [metrics.go](../../services/ws-hub/pkg/hub/metrics.go) plus `go_goroutines`,
 `process_resident_memory_bytes` (exposed via `promhttp.Handler()` in
 [main.go](../../services/ws-hub/main.go)), and Prometheus `up`.
+In `ws-hub-dashboard.json`, those last three queries filter by `job="ws-hub"`,
+matching Compose Prometheus; Kubernetes scrapes may use a different `job` label.
 `ws-hub.yaml` contains factual alerts only (`WsHubDown` and
 `WsHubBroadcastDrops`); proposed latency, memory, and goroutine limits are
 documented in
