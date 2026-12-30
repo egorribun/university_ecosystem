@@ -237,6 +237,14 @@ describe("EventMarker", () => {
     expect(screen.queryByText(initialDate)).not.toBeInTheDocument()
   })
 
+  it("formats midnight as 00:15 rather than 24:15 in en-US", () => {
+    mocks.language = "en-US"
+    render(<EventMarker event={{ ...EVENT, startsAt: "2026-06-14T21:15:00Z" }} isPopupOpen />)
+
+    expect(screen.getByText(/00:15/)).toBeInTheDocument()
+    expect(screen.queryByText(/24:15/)).not.toBeInTheDocument()
+  })
+
   it("forwards popup closure to the owner", () => {
     const onPopupClose = vi.fn()
     render(<EventMarker {...baseProps} isPopupOpen onPopupClose={onPopupClose} />)
