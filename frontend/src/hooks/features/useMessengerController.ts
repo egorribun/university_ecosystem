@@ -425,7 +425,7 @@ export const useMessengerController = () => {
   const { user } = useAuth()
   const displayTimeZone = useCampusDisplayTimezone()
   const accountId = user?.id ?? null
-  const [, , currentBrowserSession] = useSessionIdentity()
+  const [sessionEpoch, sessionGeneration, currentBrowserSession] = useSessionIdentity()
   const sessionIsCurrent = currentBrowserSession === true
   // Names the person at the keyboard. The account id is a placeholder until
   // GET /users/me answers, so it cannot say whose unsent work this is.
@@ -608,7 +608,7 @@ export const useMessengerController = () => {
       chatPageAbortRef.current = null
       chatPageRequestRef.current = null
     }
-  }, [accountId, sessionIsCurrent])
+  }, [accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   useEffect(() => {
     // Snapshot the ref to a local variable so the cleanup closure references
@@ -634,7 +634,7 @@ export const useMessengerController = () => {
       olderHistoryAbortRef.current = null
       olderHistoryRequestRef.current = null
     }
-  }, [selectedChatId, accountId, sessionIsCurrent])
+  }, [selectedChatId, accountId, sessionEpoch, sessionGeneration, sessionIsCurrent])
 
   // --- Queries ---
 
