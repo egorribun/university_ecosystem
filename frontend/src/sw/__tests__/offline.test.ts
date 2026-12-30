@@ -15,6 +15,7 @@ import {
 } from "../offline"
 import { OTHER_SESSION_RECORD_TTL_MS } from "../replayPolicy"
 import { reportRecord } from "@/tests/helpers/offlineQueue"
+import { warn } from "../logger"
 
 vi.mock("../logger", () => ({
   warn: vi.fn(),
@@ -390,6 +391,10 @@ describe("Service Worker - Offline Storage & Sync", () => {
 
       expect(fetchMock).not.toHaveBeenCalled()
       expect(await readPendingReports()).toEqual([])
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "Dropped expired unbound offline record",
+        expect.objectContaining({ store: STORES.REPORT })
+      )
     })
 
     it("keeps a fresh unbound report during replay without sending it", async () => {
