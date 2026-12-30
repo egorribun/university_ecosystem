@@ -2,13 +2,13 @@
 import { Activity, useLayoutEffect, useRef, type PropsWithChildren } from "react"
 import { createInstance } from "i18next"
 import { I18nextProvider } from "react-i18next"
-import { act, render, renderHook, screen, waitFor } from "@testing-library/react"
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { fallbackLng, namespaces, resources, supportedLngs } from "@/i18n/config"
 import { defaultNS } from "@/i18n/metadata"
-import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
 
 const mocks = vi.hoisted(() => ({
@@ -137,6 +137,9 @@ describe("useEventCardLogic behavioral contracts", () => {
   })
 
   afterEach(() => {
+    cleanup()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+    acceptBrowserSessionGeneration()
     vi.useRealTimers()
     vi.restoreAllMocks()
   })
@@ -1023,6 +1026,92 @@ describe("useEventCardLogic behavioral contracts", () => {
     expect(result.current.snackbar).toBe("Couldn't delete the event")
     expect(result.current.loading).toBe(false)
     expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it("aborts an in-flight upload and clears conflict state on a same-owner session validity change", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    mocks.patch.mockRejectedValueOnce(editConflictError())
+    const props: LogicProps = { ...baseProps, version: "v1", created_by: adminUser.id }
+
+    const { result } = renderHook(() => useEventCardLogic(props), { wrapper: CampusWrapper })
+    act(() => {
+      result.current.setEditOpen(true)
+    })
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+    expect(result.current.editConflict.state).toEqual({ status: "refused", refused: "v1" })
+
+    act(() => {
+      result.current.setNewImage(new File(["img"], "cover.png", { type: "image/png" }))
+    })
+    let firstSave!: Promise<void>
+    act(() => {
+      firstSave = result.current.handleEdit()
+    })
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce())
+    const uploadConfig = mocks.post.mock.calls[0]?.[2] as { signal?: AbortSignal } | undefined
+    expect(uploadConfig?.signal?.aborted).toBe(false)
+
+    await act(async () => {
+      localStorage.setItem("ecosystem.session.generation.v1", "not-json")
+      window.dispatchEvent(new StorageEvent("storage", { key: "ecosystem.session.generation.v1" }))
+      await Promise.resolve()
+    })
+
+    expect(uploadConfig?.signal?.aborted).toBe(true)
+    expect(result.current.editConflict.state).toEqual({ status: "none" })
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
+
+    mocks.patch.mockResolvedValueOnce({ data: {} })
+    act(() => {
+      result.current.setNewImage(null)
+    })
+    await act(async () => {
+      await result.current.handleEdit()
+    })
+    expect(mocks.patch).toHaveBeenCalledTimes(2)
+
+    await act(async () => {
+      upload.resolve({ data: { url: "/media/stale.png" } })
+      await firstSave
+    })
+  })
+
+  it("clears the upload abort controller after an upload rejects before a later owner switch", async () => {
+    const upload = deferred<{ data: { url: string } }>()
+    mocks.post.mockReturnValueOnce(upload.promise)
+    const props: LogicProps = { ...baseProps, created_by: adminUser.id }
+
+    const { result, rerender } = renderHook(
+      (nextProps: LogicProps) => useEventCardLogic(nextProps),
+      { initialProps: props, wrapper: CampusWrapper }
+    )
+    act(() => {
+      result.current.setEditOpen(true)
+      result.current.setNewImage(new File(["img"], "broken.png", { type: "image/png" }))
+    })
+    let savePromise!: Promise<void>
+    act(() => {
+      savePromise = result.current.handleEdit()
+    })
+    await waitFor(() => expect(mocks.post).toHaveBeenCalledOnce())
+    const uploadConfig = mocks.post.mock.calls[0]?.[2] as { signal?: AbortSignal } | undefined
+    expect(uploadConfig?.signal?.aborted).toBe(false)
+
+    await act(async () => {
+      upload.reject(new Error("upload rejected"))
+      await savePromise
+    })
+    expect(result.current.imageLoading).toBe(false)
+    expect(result.current.loading).toBe(false)
+
+    mocks.user = secondAdminUser
+    rerender({ ...props })
+
+    expect(uploadConfig?.signal?.aborted).toBe(false)
   })
 })
 

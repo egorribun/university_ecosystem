@@ -7,6 +7,7 @@ import { useAuth } from "@/contexts/AuthContext"
 import { canManageEvent } from "@/features/events/permissions"
 import { useEventRegistration } from "@/hooks/useEventRegistration"
 import { useEditConflict } from "@/hooks/useEditConflict"
+import { useIsomorphicLayoutEffect } from "@/hooks/useIsomorphicLayoutEffect"
 import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 import type { Event, EventEditDraft } from "@/types/Event"
@@ -55,6 +56,8 @@ export function useEventCardLogic({
   const { user } = useAuth()
   const canManage = canManageEvent(user, created_by)
   const managerOwner = user ? user.id : null
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration, sessionCurrent])
   const campusTimezone = useCampusTimezone()
   const { t, i18n } = useTranslation(["events", "common"])
 
@@ -67,7 +70,7 @@ export function useEventCardLogic({
   const mountedRef = useRef(false)
   const activeSaveSessionRef = useRef<number | null>(null)
   const uploadAbortRef = useRef<AbortController | null>(null)
-  const prevOwnerRef = useRef({ canManage, managerOwner })
+  const prevOwnerRef = useRef({ canManage, managerOwner, sessionKey })
   const ownerVersionRef = useRef(0)
 
   useEffect(() => {
@@ -101,8 +104,6 @@ export function useEventCardLogic({
     setLoading(false)
     setImageLoading(false)
   }
-  const [sessionEpoch, sessionGeneration] = useSessionIdentity()
-  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration])
   const [sessionScope, setSessionScope] = useState(sessionKey)
   if (sessionScope !== sessionKey) {
     setSessionScope(sessionKey)
@@ -159,17 +160,23 @@ export function useEventCardLogic({
   const conflict = useEditConflict(loadLatest)
   const clearConflict = conflict.clear
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const prev = prevOwnerRef.current
-    if (prev.canManage === canManage && prev.managerOwner === managerOwner) return
-    prevOwnerRef.current = { canManage, managerOwner }
+    if (
+      prev.canManage === canManage &&
+      prev.managerOwner === managerOwner &&
+      prev.sessionKey === sessionKey
+    ) {
+      return
+    }
+    prevOwnerRef.current = { canManage, managerOwner, sessionKey }
     ownerVersionRef.current += 1
     editSessionRef.current += 1
     activeSaveSessionRef.current = null
     uploadAbortRef.current?.abort()
     uploadAbortRef.current = null
     clearConflict()
-  }, [canManage, managerOwner, clearConflict])
+  }, [canManage, managerOwner, sessionKey, clearConflict])
 
   const setEditOpenFresh = useCallback(
     (open: boolean) => {
@@ -282,10 +289,13 @@ export function useEventCardLogic({
             api.post<{ url: string }>(`/events/upload_image`, data, { signal })
           )
           let uploadedUrl = ""
-          await awaitUpload(uploadPromise, signal, (uploadRes) => {
-            uploadedUrl = uploadRes.data.url
-          })
-          if (uploadAbortRef.current === uploadController) uploadAbortRef.current = null
+          try {
+            await awaitUpload(uploadPromise, signal, (uploadRes) => {
+              uploadedUrl = uploadRes.data.url
+            })
+          } finally {
+            if (uploadAbortRef.current === uploadController) uploadAbortRef.current = null
+          }
           if (signal.aborted || !isSameOwner()) return
           imgUrl = uploadedUrl
           uploadedImageCache.set(image, uploadedUrl)
