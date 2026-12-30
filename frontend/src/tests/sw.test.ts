@@ -144,10 +144,6 @@ const createCacheStorageMock = (): CacheStorageMock => {
   }
 }
 
-type ServiceWorkerTestingApi = {
-  handleMediaRequest: (input: RequestInfo | URL, event?: Event) => Promise<Response>
-}
-
 type TestServiceWorkerScope = ServiceWorkerGlobalScope &
   typeof globalThis & {
     clients: {
@@ -206,14 +202,7 @@ const createServiceWorkerScope = () => {
 }
 
 const loadServiceWorker = async () => {
-  const testing = (
-    self as unknown as ServiceWorkerGlobalScope & {
-      __SW_TESTING__?: ServiceWorkerTestingApi
-    }
-  ).__SW_TESTING__
-  if (!testing) {
-    throw new Error("Service worker testing helpers were not registered")
-  }
+  const { handleMediaRequest } = await import("@/sw/media")
   const api = await import("@/sw/api")
   const scope = self as unknown as TestServiceWorkerScope
   vi.stubGlobal("MessageChannel", MessageChannel)
@@ -229,9 +218,8 @@ const loadServiceWorker = async () => {
       }) as unknown as WindowClient
   )
   return {
-    ...testing,
     handleMediaRequest: (input: RequestInfo | URL) =>
-      testing.handleMediaRequest(input, { clientId: "controlled" } as FetchEvent),
+      handleMediaRequest(input, { clientId: "controlled" } as FetchEvent),
   }
 }
 
@@ -257,10 +245,34 @@ beforeEach(async () => {
   listeners = created.listeners
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
-  await import("@/sw")
-  // Bootstrap starts asynchronously on import. Its testing API is installed
-  // only after legacy cache and database cleanup have finished.
-  await vi.waitFor(() => expect(created.scope.__SW_TESTING__).toBeDefined())
+  const cachesKeysSpy = vi.spyOn(created.scope.caches, "keys")
+  const originalDelete = globalThis.indexedDB.deleteDatabase.bind(globalThis.indexedDB)
+  let deleteSettled = false
+  const deleteDatabaseSpy = vi
+    .spyOn(globalThis.indexedDB, "deleteDatabase")
+    .mockImplementation((name: string) => {
+      const request = originalDelete(name)
+      const markSettled = () => {
+        deleteSettled = true
+      }
+      request.addEventListener("success", markSettled)
+      request.addEventListener("error", markSettled)
+      request.addEventListener("blocked", markSettled)
+      return request
+    })
+  try {
+    await import("@/sw")
+    // Bootstrap starts asynchronously on import; wait until the message
+    // listener is registered and legacy cache and database cleanup finish.
+    await vi.waitFor(() => {
+      expect(listeners.has("message")).toBe(true)
+      expect(cachesKeysSpy).toHaveBeenCalled()
+      expect(deleteSettled).toBe(true)
+    })
+  } finally {
+    cachesKeysSpy.mockRestore()
+    deleteDatabaseSpy.mockRestore()
+  }
 }, 30_000)
 
 afterEach(async () => {

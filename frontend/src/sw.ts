@@ -12,7 +12,7 @@ import {
   suspendSessionCaches,
 } from "./sw/api"
 import { error } from "./sw/logger"
-import { initMediaCaching, handleMediaRequest } from "./sw/media"
+import { initMediaCaching } from "./sw/media"
 import { initPrecaching } from "./sw/precaching"
 import { initPushHandlers } from "./sw/push"
 
@@ -31,11 +31,6 @@ async function bootstrap() {
     initMediaCaching()
     initPushHandlers()
     await Promise.all([purgeLegacyCaches(), purgeLegacyOfflineDatabase()])
-
-    // 3. Register testing helper
-    self.__SW_TESTING__ = {
-      handleMediaRequest,
-    }
   } catch (err) {
     error("SW bootstrap failed", err)
   }
