@@ -1829,6 +1829,7 @@ describe("legacy message edit and deletion reconciliation", () => {
   it.each([
     ["valid", "invalid", "previous"],
     ["invalid", "2026-08-25T12:00:00Z", "updated"],
+    ["invalid", "1969-12-31T23:59:59Z", "updated"],
   ])(
     "reconciles %s cached edit timestamps without allowing unreadable incoming edits",
     (existing, incoming, content) => {

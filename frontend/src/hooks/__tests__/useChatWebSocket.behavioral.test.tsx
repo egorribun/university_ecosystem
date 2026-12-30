@@ -1336,6 +1336,42 @@ describe("read receipts and edit timestamp ordering", () => {
     expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(0)
   })
 
+  it.each([
+    ["read_at is missing", null, "1969-12-31T23:59:59.000Z"],
+    ["last_message created_at is unreadable", "2026-12-01T12:00:00.123600Z", "not-a-timestamp"],
+  ] as const)(
+    "keeps unread_count on a self-echo read when %s",
+    async (_label, readAt, lastMessageCreatedAt) => {
+      const { socket, queryClient } = await connected({ currentUserId: "me" })
+      const latestMessage = makeMessage({
+        id: "peer-newer",
+        chat_id: "chat-1",
+        sender_id: "peer",
+        created_at: lastMessageCreatedAt,
+      })
+      queryClient.setQueryData<ChatsListResponse>(["chats"], {
+        items: [
+          makeChat({ id: "chat-1", chat_type: "dm", unread_count: 2, last_message: latestMessage }),
+        ],
+        has_more: false,
+        next_cursor: null,
+      })
+      queryClient.setQueryData(NOTIFICATIONS_QUERY_KEY, { items: [] })
+
+      act(() =>
+        socket.receive({
+          type: "read",
+          chat_id: "chat-1",
+          user_id: "me",
+          read_at: readAt,
+        })
+      )
+
+      expect(queryClient.getQueryData<ChatsListResponse>(["chats"])?.items[0]?.unread_count).toBe(2)
+      expect(queryClient.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    }
+  )
+
   it("orders message_edited frames by microseconds within the same millisecond", async () => {
     const { socket, queryClient } = await connected({ currentUserId: "me" })
     const initialMessage = makeMessage({
