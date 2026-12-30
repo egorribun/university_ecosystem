@@ -166,10 +166,8 @@ export function AddLessonDialog({
   const [lastAddDay, setLastAddDay] = useState<string | null>(addDay)
   if (addDay !== null && addDay !== lastAddDay) {
     setLastAddDay(addDay)
-    if (lastAddDay !== null) {
-      setAddFields(createEmptyAddFields(defaultLessonType))
-      setOpenedFields(null)
-    }
+    setAddFields(createEmptyAddFields(defaultLessonType))
+    setOpenedFields(null)
   }
 
   const [addingSessionId, setAddingSessionId] = useState<number | null>(null)

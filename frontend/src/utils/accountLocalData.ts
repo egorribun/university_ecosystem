@@ -104,7 +104,7 @@ export function prunePushTopicsStorage(keepOwner: string | null): boolean {
       localStorage.removeItem(PUSH_TOPICS_KEY)
       return true
     }
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    if (!parsed) {
       localStorage.removeItem(PUSH_TOPICS_KEY)
       return true
     }

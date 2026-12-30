@@ -22,7 +22,7 @@ interface EventDetailHeaderProps {
   speaker?: string
   isRegistered: boolean
   isEnded: boolean
-  /** Closes new registrations and tickets; defaults to `isEnded`. */
+  /** Closes new registrations and tickets before the event ends; ended events are always closed. */
   registrationClosed?: boolean
   isAdmin: boolean
   /** Shows edit/delete; true only when the backend allows changing this event. */
@@ -61,7 +61,7 @@ export function EventDetailHeader({
 }: EventDetailHeaderProps) {
   const { t, i18n } = useTranslation(["events", "common"])
   const timeZone = useCampusTimezone()
-  const isRegistrationClosed = registrationClosed ?? isEnded
+  const isRegistrationClosed = isEnded || registrationClosed
   const formatShortDateTime = (value: string) =>
     formatCampusDate(
       value,

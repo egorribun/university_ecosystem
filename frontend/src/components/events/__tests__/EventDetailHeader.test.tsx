@@ -232,6 +232,15 @@ describe("EventDetailHeader", () => {
     ).toBeInTheDocument()
   })
 
+  it("hides register when the event has ended even if registrationClosed is false", () => {
+    render(
+      <EventDetailHeader {...baseProps} isRegistered={false} isEnded registrationClosed={false} />
+    )
+    expect(
+      screen.queryByRole("button", { name: "events:card.actions.register" })
+    ).not.toBeInTheDocument()
+  })
+
   it("keeps flex-wrap on the action button container so buttons wrap at 320 px width", () => {
     render(
       <EventDetailHeader {...baseProps} isRegistered isAdmin canManage onTicketOpen={vi.fn()} />

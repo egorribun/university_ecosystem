@@ -1379,12 +1379,16 @@ describe("useProfileSync — synchronous bootstrap (useState initFn)", () => {
     })
     vi.spyOn(api, "get").mockResolvedValue({ data: testUser } as any)
 
-    await withExpectedConsole("warn", "Failed to remove etag cache", async () => {
-      const { result } = renderProfileSync({ signingKey: mockSigningKey })
+    try {
+      await withExpectedConsole("warn", "Failed to remove etag cache", async () => {
+        const { result } = renderProfileSync({ signingKey: mockSigningKey })
 
-      await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
-    })
-    expect(removeSpy).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+        await waitFor(() => expect(result.current.user?.id).toBe(testUser.id))
+      })
+      expect(removeSpy).toHaveBeenCalledWith(PROFILE_CACHE_STORAGE_KEY)
+    } finally {
+      removeSpy.mockRestore()
+    }
   })
 
   it("rejects envelopes with invalid metadata before signature verification", async () => {
