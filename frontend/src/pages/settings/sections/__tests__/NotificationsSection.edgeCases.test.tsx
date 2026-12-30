@@ -458,7 +458,10 @@ describe("NotificationsSection edge cases", () => {
 
       await waitFor(() => {
         expect(digestSpy).toHaveBeenCalled()
-        expect(warnSpy).toHaveBeenCalled()
+        expect(warnSpy).toHaveBeenCalledWith(
+          enNotifications.messages.detectFailed,
+          expect.any(Error)
+        )
         expect(result.current.topicsFetching).toBe(false)
       })
       expect(result.current.notificationsEnabled).toBe(true)
