@@ -229,8 +229,6 @@ async def find_unreferenced_event_images(
             limit=page_size,
             start_after=start_after,
         )
-        if not page:
-            break
         candidates.extend(_expired_uploads(page, cutoff))
         if len(page) < page_size:
             break
@@ -488,8 +486,6 @@ async def cleanup_abandoned_event_drafts(
             limit=_MAX_OBJECTS_PER_RUN,
             start_after=start_after,
         )
-        if not page:
-            break
         for stored in page:
             if not stored.key.startswith(EVENT_IMAGE_PREFIX):
                 continue

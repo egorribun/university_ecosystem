@@ -1055,6 +1055,44 @@ async def test_draft_cleanup_stops_at_empty_page_after_exact_page_multiple(
 
 
 @pytest.mark.asyncio
+async def test_draft_cleanup_ends_loop_after_one_full_page_and_empty_next_page(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    draft = await EventRepository(db_session).create(
+        _draft_data("Draft with one image", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+    draft_key = _event_key(draft.id)
+    other_key = _event_key(uuid.uuid4())
+    keys = sorted((draft_key, other_key))
+    calls: list[tuple[str, int, str | None]] = []
+
+    class _RecordingListBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            calls.append((prefix, limit, start_after))
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    backend = _RecordingListBackend(
+        [StoredObject(key, NOW - timedelta(hours=25)) for key in keys]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [draft_key]
+    assert calls == [(EVENT_IMAGE_PREFIX, 2, None), (EVENT_IMAGE_PREFIX, 2, keys[1])]
+
+
+@pytest.mark.asyncio
 async def test_draft_cleanup_ignores_foreign_and_non_canonical_listing_entries(
     db_session: AsyncSession,
 ) -> None:
