@@ -566,4 +566,22 @@ describe("OtpEntry", () => {
     expect(deferredInputs).toHaveLength(6)
     expect(deferredInputs.every((input) => !input.hasAttribute("autofocus"))).toBe(true)
   })
+
+  it("does not auto-submit the same code again when onSubmit identity changes without a loading render", () => {
+    const firstSubmit = vi.fn()
+    const secondSubmit = vi.fn()
+    const { rerender } = render(<OtpEntry onSubmit={firstSubmit} />)
+    const inputs = screen.getAllByRole("textbox")
+
+    fireEvent.paste(inputs[0]!, { clipboardData: { getData: () => "123456" } })
+    expect(firstSubmit).toHaveBeenCalledTimes(1)
+    expect(firstSubmit).toHaveBeenCalledWith("123456")
+
+    rerender(<OtpEntry onSubmit={secondSubmit} />)
+    expect(secondSubmit).not.toHaveBeenCalled()
+
+    fireEvent.change(inputs[5]!, { target: { value: "7" } })
+    expect(secondSubmit).toHaveBeenCalledTimes(1)
+    expect(secondSubmit).toHaveBeenCalledWith("123457")
+  })
 })

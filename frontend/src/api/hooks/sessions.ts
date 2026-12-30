@@ -49,6 +49,7 @@ import type { QueryClient, QueryFunctionContext } from "@tanstack/react-query"
 
 import api from "@/api/client"
 import type { ActiveSession } from "@/types/Session"
+import { defaultQueryRetryDelay, shouldRetryQuery } from "./queryRetry"
 
 /**
  * QueryKey for the active sessions list. Stable across SSR and browser
@@ -67,12 +68,6 @@ export type SessionsQueryKey = ReturnType<typeof sessionsQueryKey>
 /** Kept in sync with previous useSessionManagement defaults. */
 const QUERY_STALE_TIME_MS = 30_000
 const QUERY_GC_TIME_MS = 5 * 60_000
-
-/**
- * Exponential backoff for flaky mobile connections (mirrors
- * Schedule.ts + users.ts).
- */
-const retryDelay = (attempt: number) => Math.min(1_000 * 2 ** attempt, 10_000)
 
 /**
  * Pure factory for the `GET /auth/sessions` query.
@@ -94,8 +89,8 @@ export const sessionsQueryOptions = (userId: string) => ({
   staleTime: QUERY_STALE_TIME_MS,
   gcTime: QUERY_GC_TIME_MS,
   networkMode: "online" as const,
-  retry: 2,
-  retryDelay,
+  retry: shouldRetryQuery(2),
+  retryDelay: defaultQueryRetryDelay,
   // Active sessions contain sensitive session metadata (IPs, user agents, IDs);
   // never persist them into IndexedDB.
   meta: { persist: false },

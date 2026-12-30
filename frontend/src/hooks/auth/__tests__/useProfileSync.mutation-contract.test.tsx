@@ -1442,7 +1442,7 @@ describe("useProfileSync mutation contracts", () => {
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
 
     try {
-      const { result, unmount } = renderProfile(null, { value: testUser })
+      const { result, unmount } = renderProfile(signingKey, { value: testUser })
       await waitFor(() => expect(result.current.loading).toBe(false))
       warningSpy.mockClear()
       Object.defineProperty(globalThis, "localStorage", {
@@ -1505,7 +1505,7 @@ describe("useProfileSync mutation contracts", () => {
     const warningSpy = vi.spyOn(logger, "logWarning").mockImplementation(() => undefined)
 
     try {
-      const { result, unmount } = renderProfile(null, { value: testUser })
+      const { result, unmount } = renderProfile(signingKey, { value: testUser })
       await waitFor(() => expect(result.current.loading).toBe(false))
       warningSpy.mockClear()
       vi.stubGlobal("localStorage", undefined)
@@ -1517,7 +1517,7 @@ describe("useProfileSync mutation contracts", () => {
           })
         )
       })
-      // With no key or storage, the cache read resolves immediately. Awaiting
+      // With no storage, the cache read resolves immediately. Awaiting
       // act settles that result and its state update; polling cannot recover
       // from a listener that discarded the completed read.
       expect(result.current.user).toBeNull()

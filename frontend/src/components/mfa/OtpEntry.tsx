@@ -219,6 +219,7 @@ export const OtpEntry = ({
   useEffect(() => {
     attemptedRef.current ||= Boolean(loading)
     if (!attemptedRef.current && shouldAutoSubmitOtp(code, loading, localError, error)) {
+      attemptedRef.current = true
       void onSubmit(code)
     }
   }, [code, loading, onSubmit, localError, error])

@@ -1411,9 +1411,9 @@ export const useProfileSync = (
     let active = true
     const syncFromCache = async () => {
       const key = sessionSigningKeyRef.current
-      // Reading deletes an envelope this tab cannot verify. A tab that shows nobody
-      // and has no key, or whose session another tab replaced, must not judge it.
-      if ((key === null && userStateRef.current === null) || hasStaleBrowserSessionBinding()) return
+      // Reading cannot verify an envelope without a signing key, and a tab whose
+      // session another tab replaced must not judge shared storage.
+      if (key === null || hasStaleBrowserSessionBinding()) return
       const revision = profileRevisionRef.current
       const actionSequence = profileRevisionSequenceRef.current
       const sessionEpoch = getSessionEpoch()

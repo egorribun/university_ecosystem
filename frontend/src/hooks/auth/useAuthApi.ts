@@ -188,9 +188,9 @@ export const useAuthApi = (
 
         const { prefetchDashboardNews } = await import("@/hooks/useDashboardNews")
 
-        void prefetchDashboardStories(queryClient)
+        void prefetchDashboardStories(queryClient, language)
         void prefetchDashboardNews(queryClient, language)
-        void prefetchDashboardEvents(queryClient)
+        void prefetchDashboardEvents(queryClient, language)
 
         if (profileUser.group_id) {
           // Loaded on demand like the news warm-up: the events hooks are not

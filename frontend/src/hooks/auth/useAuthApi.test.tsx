@@ -718,9 +718,9 @@ describe("login → prefetchDashboardData branches", () => {
     })
 
     await waitFor(() => {
-      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchEventsListQuery).toHaveBeenCalledWith(
         expect.anything(),
         expect.objectContaining({ language: "en", is_active: true, limit: 20 })
@@ -740,9 +740,11 @@ describe("login → prefetchDashboardData branches", () => {
       await result.current.login("a@b.dev", "pw")
     })
 
-    await waitFor(() =>
+    await waitFor(() => {
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "ru")
       expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "ru")
-    )
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "ru")
+    })
   })
 
   it("uses English from the configured language when the resolved language is absent", async () => {
@@ -1850,9 +1852,9 @@ describe("submitMfaChallenge", () => {
     expect(useLogoutNoticeStore.getState().notice).toBeNull()
 
     await waitFor(() => {
-      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardStories).toHaveBeenCalledWith(expect.anything(), "en")
       expect(mocks.prefetchDashboardNews).toHaveBeenCalledWith(expect.anything(), "en")
-      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything())
+      expect(mocks.prefetchDashboardEvents).toHaveBeenCalledWith(expect.anything(), "en")
     })
     expect(mocks.prefetchEventsListQuery).not.toHaveBeenCalled()
   })

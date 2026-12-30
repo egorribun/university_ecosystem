@@ -138,6 +138,46 @@ describe("HTTP 429 retry budget with TanStack Query", () => {
     }
   })
 
+  it("limits total HTTP requests to at most 3 for sessionsQueryOptions on repeated 429 responses", async () => {
+    const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
+    const { default: api } = await import("@/api/client")
+    const { createQueryClient } = await import("@/app/queryClient")
+    const { sessionsQueryOptions } = await import("@/api/hooks/sessions")
+
+    const client = createQueryClient()
+    const originalAdapter = api.defaults.adapter
+    let requests = 0
+    api.defaults.adapter = async (config: InternalAxiosRequestConfig) => {
+      requests += 1
+      if (requests > 10) {
+        void client.cancelQueries()
+        throw new Error("unexpected retry loop")
+      }
+      throw new AxiosError("Too Many Requests", "ERR_BAD_REQUEST", config, undefined, {
+        status: 429,
+        statusText: "Too Many Requests",
+        headers: AxiosHeaders.from({ "retry-after": "0" }),
+        data: { detail: "slow down" },
+        config,
+      })
+    }
+
+    try {
+      const pending = client
+        .fetchQuery(sessionsQueryOptions("user-1"))
+        .catch((error: unknown) => error)
+      await vi.runAllTimersAsync()
+      const outcome = await pending
+
+      expect(isAxiosError(outcome)).toBe(true)
+      expect(isAxiosError(outcome) ? outcome.response?.status : undefined).toBe(429)
+      expect(requests).toBeLessThanOrEqual(3)
+    } finally {
+      client.clear()
+      api.defaults.adapter = originalAdapter
+    }
+  })
+
   it("limits total HTTP requests to at most 3 for default QueryClient options on repeated 429 responses", async () => {
     const { AxiosError, AxiosHeaders, isAxiosError } = await import("axios")
     const { default: api } = await import("@/api/client")
