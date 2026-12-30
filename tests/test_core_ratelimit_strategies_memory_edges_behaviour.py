@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import math
 import threading
 from collections.abc import Iterator
 from types import SimpleNamespace
@@ -94,53 +93,37 @@ async def test_distinct_shards_do_not_block_each_other_across_loops(
         allowed=True, remaining=0, retry_after=0
     )
 
-    barrier = threading.Barrier(2)
+    composed_a = compose_identifier("shards", key_a)
+    composed_b = compose_identifier("shards", key_b)
+    locked_keys: list[str] = []
+    real_shard_lock = memory._shard_lock
 
-    def gated_ceil(value: float) -> int:
-        barrier.wait(timeout=5.0)
-        return math.ceil(value)
+    def recording_shard_lock(lock_key: str) -> threading.Lock:
+        locked_keys.append(lock_key)
+        return real_shard_lock(lock_key)
 
-    monkeypatch.setattr(memory, "math", SimpleNamespace(ceil=gated_ceil))
+    monkeypatch.setattr(memory, "_shard_lock", recording_shard_lock)
 
-    results_a: list[RateLimitInfo] = []
     results_b: list[RateLimitInfo] = []
-    errors_a: list[threading.BrokenBarrierError] = []
-    errors_b: list[threading.BrokenBarrierError] = []
+    errors_b: list[Exception] = []
 
-    def run_check(
-        target_key: str,
-        out_results: list[RateLimitInfo],
-        out_errors: list[threading.BrokenBarrierError],
-    ) -> None:
-        completed = False
+    def run_check_b() -> None:
         try:
-            out_results.append(
-                asyncio.run(strategy.check(target_key, limit=1, window_seconds=60))
+            results_b.append(
+                asyncio.run(strategy.check(key_b, limit=1, window_seconds=60))
             )
-            completed = True
-        except threading.BrokenBarrierError as exc:
-            out_errors.append(exc)
-        finally:
-            if not completed:
-                barrier.abort()
+        except Exception as exc:
+            errors_b.append(exc)
 
-    thread_a = threading.Thread(target=run_check, args=(key_a, results_a, errors_a))
-    thread_b = threading.Thread(target=run_check, args=(key_b, results_b, errors_b))
-    started: list[threading.Thread] = []
-    try:
-        for thread in (thread_a, thread_b):
-            thread.start()
-            started.append(thread)
-    finally:
-        if len(started) < 2:
-            barrier.abort()
-        for thread in started:
-            thread.join(timeout=10.0)
+    thread_b = threading.Thread(target=run_check_b)
+    with real_shard_lock(composed_a):
+        thread_b.start()
+        thread_b.join(timeout=5.0)
 
-    expected = [RateLimitInfo(allowed=False, remaining=0, retry_after=60)]
-    assert not thread_a.is_alive()
+    expected = RateLimitInfo(allowed=False, remaining=0, retry_after=60)
     assert not thread_b.is_alive()
-    assert errors_a == []
     assert errors_b == []
-    assert results_a == expected
-    assert results_b == expected
+    assert results_b == [expected]
+    assert locked_keys == [composed_b]
+    assert await strategy.check(key_a, limit=1, window_seconds=60) == expected
+    assert locked_keys == [composed_b, composed_a]
