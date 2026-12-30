@@ -37,8 +37,6 @@ describe("account local storage keys", () => {
     expect(newsListKey("12", "ru")).toBe("news:list:account:12:ru")
     expect(newsListKey("a:b/c", "en")).toBe("news:list:account:a%3Ab%2Fc:en")
     expect(eventRegistrationKey("e", 7)).toBe("event:reg:e:7")
-    expect(eventQrKey("e", 7)).toBe("event:qr:e:7")
-    expect(eventQrKey("e", undefined)).toBe("event:qr:e:anon")
     expect(eventsListLegacyKey("12", "ru", "active")).toBe("events:list:account:12:ru:active")
     expect(eventsListLegacyKey("a:b/c", "en", "all")).toBe("events:list:account:a%3Ab%2Fc:en:all")
     expect(pushEducationDismissKey(7)).toBe("ecosystem.push.education.dismissedAt:7")

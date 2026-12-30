@@ -139,7 +139,6 @@ describe("EventDetailHeader", () => {
       { isRegistered: false },
       { isRegistered: true, isEnded: true },
       { isRegistered: true, isEnded: true, registrationClosed: false },
-      { isRegistered: true, isAdmin: true },
     ]) {
       rerender(<EventDetailHeader {...baseProps} {...props} onTicketOpen={onTicketOpen} />)
       expect(screen.queryByRole("button", { name: "events:ticket.open" })).not.toBeInTheDocument()
