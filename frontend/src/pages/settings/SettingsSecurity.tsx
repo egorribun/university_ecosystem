@@ -34,8 +34,6 @@ interface SettingsSecurityProps {
   openStepUpFor: (action: () => Promise<void>) => void
 }
 
-const ignoreOtpSubmit = () => undefined
-
 export function SettingsSecurity(props: SettingsSecurityProps) {
   const contentKey = useAccountContentKey({ perSession: true })
   return <SettingsSecurityContent key={contentKey} {...props} />
@@ -231,7 +229,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                     <SecurityOtpFieldset identityPending={identityPending}>
                       <OtpEntry
                         loading={totpBusy}
-                        onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmTotp}
+                        onSubmit={identityPending ? undefined : handleConfirmTotp}
                         error={totpError}
                         onErrorClear={clearTotpError}
                       />
@@ -296,7 +294,7 @@ function SettingsSecurityContent({ setSnackbar, openStepUpFor }: SettingsSecurit
                       loading={emailMfaBusy}
                       error={emailMfaError}
                       onErrorClear={clearEmailMfaError}
-                      onSubmit={identityPending ? ignoreOtpSubmit : handleConfirmEmailMfa}
+                      onSubmit={identityPending ? undefined : handleConfirmEmailMfa}
                     />
                   </SecurityOtpFieldset>
                   <div className="flex flex-wrap gap-2">

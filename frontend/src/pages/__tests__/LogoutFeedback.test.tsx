@@ -41,6 +41,7 @@ vi.mock("@/api/client", () => ({
 
 vi.mock("@/api/interceptors/etagCache", () => ({
   etagCache: { clear: vi.fn() },
+  responseCache: { clear: vi.fn() },
   incrementSessionEpoch: vi.fn(),
 }))
 

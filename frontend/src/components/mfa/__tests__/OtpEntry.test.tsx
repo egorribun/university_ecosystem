@@ -584,4 +584,20 @@ describe("OtpEntry", () => {
     expect(secondSubmit).toHaveBeenCalledTimes(1)
     expect(secondSubmit).toHaveBeenCalledWith("123457")
   })
+
+  it("keeps a complete code until it can be sent and then sends it once", async () => {
+    const onSubmit = vi.fn()
+    const { rerender } = render(<OtpEntry />)
+    fireEvent.paste(screen.getAllByRole("textbox")[0]!, {
+      clipboardData: { getData: () => "123456" },
+    })
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "mfa.otp.submit" }))
+    })
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument()
+
+    rerender(<OtpEntry onSubmit={onSubmit} />)
+    rerender(<OtpEntry onSubmit={(code) => onSubmit(code)} />)
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith("123456")
+  })
 })

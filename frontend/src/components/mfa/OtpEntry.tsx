@@ -22,7 +22,8 @@ type OtpEntryProps = {
   titleLevel?: 2 | 3
   initialFocus?: boolean
   onErrorClear?: () => void
-  onSubmit: (code: string) => Promise<void> | void
+  /** Leave out while a code cannot be sent yet; a complete code goes out as soon as it is given. */
+  onSubmit?: (code: string) => Promise<void> | void
 }
 
 /*
@@ -124,7 +125,7 @@ export const OtpEntry = ({
       return
     } else {
       setLocalError(null)
-      await onSubmit(code)
+      await onSubmit?.(code)
     }
   }, [code, loading, onSubmit, t])
 
@@ -218,7 +219,11 @@ export const OtpEntry = ({
 
   useEffect(() => {
     attemptedRef.current ||= Boolean(loading)
-    if (!attemptedRef.current && shouldAutoSubmitOtp(code, loading, localError, error)) {
+    if (
+      onSubmit &&
+      !attemptedRef.current &&
+      shouldAutoSubmitOtp(code, loading, localError, error)
+    ) {
       attemptedRef.current = true
       void onSubmit(code)
     }
