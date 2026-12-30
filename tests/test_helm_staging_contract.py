@@ -2173,7 +2173,7 @@ def test_ws_hub_env_uses_only_explicit_values_and_secret_files() -> None:
             expected_keys=connection_keys,
         )
     assert env["BACKEND_INTERNAL_URL"]["value"].endswith("-backend:8000")
-    assert env["JWKS_URL"]["value"].endswith("-backend:8000/.well-known/jwks.json")
+    assert "JWKS_URL" not in env
     for required in (
         "ALLOWED_ORIGINS",
         "TRUSTED_PROXIES",
@@ -3438,7 +3438,7 @@ def test_first_party_service_names_and_references_fit_dns_labels(
     assert env["gateway"]["FILE_PROCESSOR_ADDR"] == f"{names['file-processor']}:50051"
     assert env["file-processor"]["FP_JWKS_URL"] == jwks
     assert env["ws-hub"]["BACKEND_INTERNAL_URL"] == backend
-    assert env["ws-hub"]["JWKS_URL"] == jwks
+    assert "JWKS_URL" not in env["ws-hub"]
     if environment == "development":
         assert env["gateway"]["JWKS_ENDPOINT"] == jwks
     else:

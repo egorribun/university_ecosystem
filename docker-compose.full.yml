@@ -797,8 +797,7 @@ services:
       JWT_ISSUER: "${JWT_ISSUER:-university-ecosystem}"
       # enable RS256 verification via JWKS hot-reload.
       # Gateway polls backend's /.well-known/jwks.json every JWKS_REFRESH_INTERVAL
-      # seconds; atomic public-key swap on rotation. ws-hub already uses JWKS_URL
-      # default http://backend:8000/.well-known/jwks.json (no compose change needed).
+      # seconds; atomic public-key swap on rotation.
       JWKS_ENDPOINT: http://backend:8000/.well-known/jwks.json
       JWKS_REFRESH_INTERVAL: "60"
       INTERNAL_HMAC_SECRET: "${INTERNAL_HMAC_SECRET:?INTERNAL_HMAC_SECRET is required - run start-docker.ps1}"
