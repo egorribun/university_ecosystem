@@ -137,7 +137,7 @@ export function NotificationsSection({
                     <SwitchControl
                       checked={notificationsEnabled}
                       onChange={handleNotificationsToggle}
-                      disabled={pushBusy || pushInitializing || !confirmedUserId}
+                      disabled={pushBusy || !confirmedUserId}
                       aria-label={t("settings:notifications.toggles.notifications.aria")}
                     />
                     <span className="font-semibold text-text-primary">
@@ -195,7 +195,7 @@ export function NotificationsSection({
                     <SwitchControl
                       checked={topicState[topic]}
                       onChange={handleTopicToggle(topic)}
-                      disabled={pushBusy || pushInitializing || !topicsReady}
+                      disabled={pushBusy || !topicsReady}
                       aria-label={topicLabels[topic]}
                     />
                     <span className="text-text-primary">{topicLabels[topic]}</span>
