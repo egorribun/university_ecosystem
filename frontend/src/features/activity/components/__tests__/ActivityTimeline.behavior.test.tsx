@@ -132,6 +132,12 @@ describe("ActivityTimeline", () => {
     expect(headings()).toEqual([])
   })
 
+  it("does not treat a prefixed string ending in a date as a date-only entry", () => {
+    renderTimeline({ grades: gradeStats([{ date: "x2026-99-99", course: "Math", score: 4 }]) })
+
+    expect(headings()).toEqual(["on x2026-99-9"])
+  })
+
   it("explains an empty history under its title", () => {
     renderTimeline({ attendance: attendanceStats([]) })
 
