@@ -1141,6 +1141,12 @@ func TestRedactQueryAndTextHideRelativeURLsWithSchemeAndNestedVariants(t *testin
 			"next=1%3B" + inner,
 			"next=x_" + inner,
 			"a=1&foo%3D" + inner,
+			"next=100%" + inner,
+			"a=1&100%" + inner,
+			"next=100%https://" + user + ":" + pass + "@h",
+			"next=foo%3D100%" + inner,
+			"redirect=a%3D1%26100%25https%3A%2F%2F" + user + "%3A" + pass + "%40h%3Fcode%3D" + code,
+			"next=100%25" + inner,
 		}
 		for _, raw := range rawCases {
 			gotQuery := RedactQuery(raw)

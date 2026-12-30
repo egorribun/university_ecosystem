@@ -487,6 +487,10 @@ func redactQueryValue(value string, depth int) (string, bool) {
 			if sanitized, innerChanged := redactQueryValue(decoded, depth+1); innerChanged {
 				result, changed = escapePreservingRedacted(sanitized), true
 			}
+		} else if hasPercentBeforeScheme(hidden) {
+			if sanitized, innerChanged := redactSchemePrefix(hidden, strings.Index(hidden, "://"), depth); innerChanged {
+				result, changed = sanitized, true
+			}
 		}
 	} else {
 		result = redactPlainText(value)
