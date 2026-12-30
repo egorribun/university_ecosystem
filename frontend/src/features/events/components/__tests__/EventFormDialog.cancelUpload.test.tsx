@@ -92,7 +92,7 @@ import {
 import { CampusTimezoneProvider } from "@/contexts/CampusTimezoneContext"
 import { EventFormDialog } from "@/features/events/components/EventFormDialog"
 import { createI18nInstance } from "@/i18n/config"
-import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { User } from "@/types/User"
 
@@ -355,6 +355,8 @@ describe("EventFormDialog upload cancellation", () => {
 
   afterEach(() => {
     cleanup()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+    acceptBrowserSessionGeneration()
     mocks.dialogProps = undefined
     activeHistory?.destroy()
     activeHistory = undefined
@@ -1134,7 +1136,10 @@ describe("EventFormDialog upload cancellation", () => {
       })
     )
     await uploadStarted.promise
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
     controller.abort()
     pendingUpload.resolve("https://cdn.example/never.png")
 
@@ -1170,7 +1175,10 @@ describe("EventFormDialog upload cancellation", () => {
       })
     )
     await patchStarted.promise
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
     pendingPatch.reject(new Error("Patch failed after session change"))
 
     await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
@@ -1291,7 +1299,10 @@ describe("EventFormDialog upload cancellation", () => {
     await patchStarted.promise
     controller.abort()
     await probeStarted.promise
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
     pendingProbe.reject(notFoundError)
 
     await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
@@ -1340,7 +1351,10 @@ describe("EventFormDialog upload cancellation", () => {
     await patchStarted.promise
     controller.abort()
     await probeStarted.promise
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
     pendingProbe.resolve({ data: { id: "evt-session-probe-200" } })
 
     await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
@@ -1403,7 +1417,10 @@ describe("EventFormDialog upload cancellation", () => {
     await patchStarted.promise
     controller.abort()
     await probeStarted.promise
-    invalidateSessionEpoch()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
     pendingProbe.reject(serverError)
 
     await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
@@ -1412,5 +1429,233 @@ describe("EventFormDialog upload cancellation", () => {
     expect(mocks.deleteEvent).not.toHaveBeenCalled()
     expect(mocks.logError).not.toHaveBeenCalled()
     expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("throws EventUploadCancelledError without logging when the session changes during rollback delete failure", async () => {
+    const deleteStarted = createDeferred<void>()
+    const pendingDelete = createDeferred<unknown>()
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    controller.abort()
+    mocks.createEvent.mockResolvedValueOnce({ id: "evt-cancel-delete-session" })
+    mocks.deleteEvent.mockImplementationOnce(() => {
+      deleteStarted.resolve()
+      return pendingDelete.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: new File([PNG_BYTES], "cover.png", { type: "image/png" }),
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    await deleteStarted.promise
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+    pendingDelete.reject(new Error("delete failed after session change"))
+
+    await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it("cancels without deleting when the session changes before rollback delete module resolves", async () => {
+    const onSuccess = vi.fn()
+    const controller = new AbortController()
+    const createStarted = createDeferred<void>()
+    const created = createDeferred<{ id: string }>()
+    mocks.createEvent.mockImplementationOnce(() => {
+      createStarted.resolve()
+      return created.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    expect(onCreated).toBeDefined()
+
+    controller.abort()
+    const submitPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: new File([PNG_BYTES], "cover.png", { type: "image/png" }),
+        createdEventId: null,
+        signal: controller.signal,
+      })
+    )
+    const expectation = expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+    await createStarted.promise
+    created.resolve({ id: "evt-cancel-import-session" })
+    await Promise.resolve()
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+
+    await expectation
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+    expect(mocks.logError).not.toHaveBeenCalled()
+    expect(onSuccess).not.toHaveBeenCalled()
+  })
+
+  it.each(["resolve", "reject"] as const)(
+    "cancels retry publish when the session changes before patch %s settles",
+    async (outcome) => {
+      const patchStarted = createDeferred<void>()
+      const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+      const onSuccess = vi.fn()
+      mocks.apiPatch.mockImplementationOnce(() => {
+        patchStarted.resolve()
+        return pendingPatch.promise
+      })
+
+      await mountCreateDialog({ onSuccess })
+      const onCreated = mocks.dialogProps?.onCreated
+      expect(onCreated).toBeDefined()
+
+      const submitPromise = Promise.resolve(
+        onCreated?.(DIRECT_DRAFT, {
+          imageFile: null,
+          createdEventId: "evt-retry-session",
+        })
+      )
+      await patchStarted.promise
+      await act(async () => {
+        invalidateSessionEpoch()
+        await Promise.resolve()
+      })
+      if (outcome === "resolve") {
+        pendingPatch.resolve({ data: {} })
+      } else {
+        pendingPatch.reject(new Error("retry patch failed"))
+      }
+
+      await expect(submitPromise).rejects.toBeInstanceOf(EventUploadCancelledError)
+      expect(mocks.logError).not.toHaveBeenCalled()
+      expect(onSuccess).not.toHaveBeenCalled()
+    }
+  )
+
+  it("ignores discard probe and delete results after the session changes", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    const probeStarted = createDeferred<void>()
+    const pendingProbe = createDeferred<{ data: { id: string } }>()
+    const onSuccess = vi.fn()
+    mocks.apiPatch.mockImplementationOnce(() => {
+      patchStarted.resolve()
+      return pendingPatch.promise
+    })
+    mocks.apiGet.mockImplementationOnce(() => {
+      probeStarted.resolve()
+      return pendingProbe.promise
+    })
+
+    await mountCreateDialog({ onSuccess })
+    const onCreated = mocks.dialogProps?.onCreated
+    const onDiscard = mocks.dialogProps?.onDiscardCreatedEvent
+    expect(onCreated).toBeDefined()
+    expect(onDiscard).toBeDefined()
+
+    const retryPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: null,
+        createdEventId: "evt-discard-probe-session",
+      })
+    )
+    await patchStarted.promise
+    pendingPatch.reject(new Error("publish failed"))
+    await expect(retryPromise).rejects.toThrow("publish failed")
+
+    const discardPromise = Promise.resolve(onDiscard?.("evt-discard-probe-session"))
+    await probeStarted.promise
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+    pendingProbe.resolve({ data: { id: "evt-discard-probe-session" } })
+    await discardPromise
+
+    expect(onSuccess).not.toHaveBeenCalled()
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+  })
+
+  it("does not log discard delete failures after the session changes", async () => {
+    const deleteStarted = createDeferred<void>()
+    const pendingDelete = createDeferred<unknown>()
+    mocks.deleteEvent.mockImplementationOnce(() => {
+      deleteStarted.resolve()
+      return pendingDelete.promise
+    })
+
+    await mountCreateDialog()
+    const onDiscard = mocks.dialogProps?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+
+    const discardPromise = Promise.resolve(onDiscard?.("evt-discard-delete-session"))
+    await deleteStarted.promise
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+    pendingDelete.reject(new Error("discard delete failed"))
+    await discardPromise
+
+    expect(mocks.logError).not.toHaveBeenCalled()
+  })
+
+  it("does not delete a discarded event if the session changes before the delete module resolves", async () => {
+    await mountCreateDialog()
+    const onDiscard = mocks.dialogProps?.onDiscardCreatedEvent
+    expect(onDiscard).toBeDefined()
+
+    const discardPromise = Promise.resolve(onDiscard?.("evt-discard-import-session"))
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+    await discardPromise
+
+    expect(mocks.deleteEvent).not.toHaveBeenCalled()
+  })
+
+  it("clears tracked publish-attempted event ids when session validity changes", async () => {
+    const patchStarted = createDeferred<void>()
+    const pendingPatch = createDeferred<{ data: Record<string, never> }>()
+    mocks.apiPatch.mockImplementationOnce(() => {
+      patchStarted.resolve()
+      return pendingPatch.promise
+    })
+
+    await mountCreateDialog()
+    const onCreated = mocks.dialogProps?.onCreated
+    const onDiscard = mocks.dialogProps?.onDiscardCreatedEvent
+    expect(onCreated).toBeDefined()
+    expect(onDiscard).toBeDefined()
+
+    const retryPromise = Promise.resolve(
+      onCreated?.(DIRECT_DRAFT, {
+        imageFile: null,
+        createdEventId: "evt-clear-attempted",
+      })
+    )
+    await patchStarted.promise
+    pendingPatch.reject(new Error("publish failed"))
+    await expect(retryPromise).rejects.toThrow("publish failed")
+
+    await act(async () => {
+      invalidateSessionEpoch()
+      await Promise.resolve()
+    })
+
+    await onDiscard?.("evt-clear-attempted")
+
+    expect(mocks.apiGet).not.toHaveBeenCalled()
+    expect(mocks.deleteEvent).toHaveBeenCalledOnce()
   })
 })
