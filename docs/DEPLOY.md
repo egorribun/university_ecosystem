@@ -122,7 +122,7 @@ SeaweedFS и Go-сервисам обычными переменными:
 `TOKEN_HMAC_SECRET_SOURCE_FILE`, `IDEMPOTENCY_HMAC_SECRET_SOURCE_FILE`,
 `CSRF_HMAC_SECRET_SOURCE_FILE`, `MFA_TOTP_ENCRYPTION_KEYS_SOURCE_FILE`,
 `MFA_EMAIL_OTP_HMAC_KEYS_SOURCE_FILE`, `MFA_EMAIL_DELIVERY_KEKS_SOURCE_FILE`,
-`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`,
+`MFA_TRUSTED_DEVICE_HMAC_KEYS_SOURCE_FILE`, `UE_BACKUP_DB_PASSWORD_SOURCE_FILE`,
 `SMTP_PASSWORD_SOURCE_FILE` и `VAPID_PRIVATE_KEY_SOURCE_FILE`, который может быть
 пустым, пока Web Push выключен.
 
@@ -262,7 +262,15 @@ file-processor под 65532 и читают `internal_hmac_secret`, `ws_hub_inte
 `setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r
 "$S"/ue_app_db_password "$S"/ue_worker_db_password` и право выполнения (`x`) для
-этих UID на `"$S"` и каждый родительский каталог. Проверьте ключ под UID 10001 до
+этих UID на `"$S"` и каждый родительский каталог. С `--profile temporal` сервис
+`file-processor` (UID 65532) также читает `.secrets/jwt_rs256.pub.pem` и
+`.secrets/temporal_api_key`, а `temporal-namespace-init` (UID 1000) читает
+`.secrets/temporal_api_key` и `.temporal-bootstrap/profile.toml`; добавьте
+`setfacl -m u:65532:r .secrets/jwt_rs256.pub.pem .secrets/temporal_api_key`,
+`setfacl -m u:1000:r .secrets/temporal_api_key .temporal-bootstrap/profile.toml`,
+`setfacl -m u:65532:x .secrets` и
+`setfacl -m u:1000:x .secrets .temporal-bootstrap` (плюс право выполнения (`x`)
+на родительские каталоги). Проверьте ключ под UID 10001 до
 первого запуска (`test -r`): вне development нечитаемый `.secrets/jwt_rs256.pem`
 завершает старт ошибкой `RuntimeError` (`Failed to load JWT_PRIVATE_KEY_PATH`);
 в development backend пишет предупреждение и откатывается на `SECRET_KEY`.

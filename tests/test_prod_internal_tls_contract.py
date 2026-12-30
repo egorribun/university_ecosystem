@@ -837,3 +837,53 @@ def test_observability_keeps_tempo_on_its_tls_configuration(
     mounts = {volume["target"]: volume["source"] for volume in tempo["volumes"]}
     assert Path(mounts["/etc/tempo.yaml"]).name == "tempo-tls.yaml"
     assert mounts["/var/tempo"] == "tempo_data"
+
+
+@pytest.mark.parametrize("document", ["docs/DEPLOY.en.md", "docs/DEPLOY.md"])
+def test_deployment_guides_cover_all_prod_secret_files_and_temporal_acls(
+    document: str,
+) -> None:
+    prod_compose = (ROOT / PROD).read_text(encoding="utf-8")
+    secrets_start = prod_compose.index("\nsecrets:\n")
+    services_start = prod_compose.index("\nservices:\n", secrets_start)
+    secrets_block = prod_compose[secrets_start:services_start]
+    required_sources = set(
+        re.findall(r"\$\{([A-Z0-9_]+_SOURCE_FILE):\?", secrets_block)
+    )
+    assert len(required_sources) >= 25
+    assert "UE_BACKUP_DB_PASSWORD_SOURCE_FILE" in required_sources
+
+    text = (ROOT / document).read_text(encoding="utf-8")
+    bootstrap_fence = "```bash\nset -eu"
+    assert bootstrap_fence in text, document
+    overview, remainder = text.split(bootstrap_fence, 1)
+    missing_sources = sorted(name for name in required_sources if name not in overview)
+    assert not missing_sources, (
+        f"{document} omits secret source variables before the bootstrap script: "
+        f"{missing_sources}"
+    )
+
+    assert "\n```\n" in remainder, document
+    _, after_script = remainder.split("\n```\n", 1)
+    assert "\n### Tenant" in after_script, document
+    acl_section = after_script.split("\n### Tenant", 1)[0]
+    normalized_acl = " ".join(acl_section.split())
+
+    for target in (".secrets/jwt_rs256.pub.pem", ".secrets/temporal_api_key"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:65532:r\b[^`;&]*{re.escape(target)}",
+            normalized_acl,
+        ), f"{document} omits UID 65532 read ACL for {target}"
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:65532:x\b[^`;&]*\.secrets\b",
+        normalized_acl,
+    ) or re.search(
+        r"(?:execute\s*\(`x`\)|право\s+выполнения\s*\(`x`\))(?:(?!\.\s).)*\.secrets\b",
+        normalized_acl,
+    ), f"{document} omits execute ACL on .secrets for UID 65532"
+
+    for target in (".secrets/temporal_api_key", ".temporal-bootstrap/profile.toml"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:1000:r\b[^`;&]*{re.escape(target)}",
+            normalized_acl,
+        ), f"{document} omits UID 1000 read ACL for {target}"
