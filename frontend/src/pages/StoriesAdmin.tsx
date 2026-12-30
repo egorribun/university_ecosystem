@@ -79,11 +79,7 @@ function normalizeStoryDateInput(
   original?: string
 ): StoryDateValue {
   if (!timeZone || !value) return value
-  if (
-    original &&
-    Number.isFinite(Date.parse(original)) &&
-    value === formatEventDateInput(original, timeZone)
-  ) {
+  if (original && value === formatEventDateInput(original, timeZone)) {
     return original
   }
   const resolution = resolveCampusWallTime(value, timeZone)
