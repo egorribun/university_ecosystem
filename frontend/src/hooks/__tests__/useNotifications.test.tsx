@@ -962,7 +962,7 @@ describe("useNotifications — mutations invalidate the list", () => {
     expect(result.current.mutationFailures).toEqual([])
   })
 
-  it("keeps cache invalidation from an older same-target success and preserves the newer failure", async () => {
+  it("refreshes the list after an older success for the same item and drops the newer failure", async () => {
     let listRequests = 0
     let resolveRefetch!: (response: NotificationsListResult) => void
     const refetchGate = new Promise<NotificationsListResult>((resolve) => {
@@ -999,11 +999,8 @@ describe("useNotifications — mutations invalidate the list", () => {
     })
     await waitFor(() => expect(listRequests).toBe(2))
     await expect(olderAttempt).rejects.toThrow("no longer current")
-    expect(result.current.mutationFailures).toHaveLength(1)
-    expect(result.current.mutationFailures[0]).toMatchObject({
-      operation: "mark-read",
-      notificationId: "1",
-    })
+    // The item is read on the server, so the failed second attempt says nothing any more.
+    expect(result.current.mutationFailures).toHaveLength(0)
 
     await act(async () => {
       resolveRefetch(listResult([entry("1", { read: true })]))
