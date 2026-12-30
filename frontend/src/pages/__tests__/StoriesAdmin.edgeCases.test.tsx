@@ -671,12 +671,20 @@ describe("StoriesAdmin edge cases", () => {
       firstDelete.reject(new Error("delete temporarily rejected"))
     })
 
-    expect(within(card).getByRole("alert")).toHaveTextContent("delete temporarily rejected")
+    await waitFor(() => {
+      expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument()
+    })
+    const errorAlert = within(card).getByRole("alert")
+    expect(errorAlert).toBeVisible()
+    expect(errorAlert).toHaveTextContent("delete temporarily rejected")
     expect(cardDeleteButton).toBeEnabled()
     expect(cardDeleteButton).not.toHaveAttribute("aria-busy")
-    expect(confirmButton).toBeEnabled()
 
-    fireEvent.click(confirmButton)
+    fireEvent.click(cardDeleteButton)
+    const retryDialog = screen.getByRole("alertdialog", {
+      name: "Delete this story? This action cannot be undone.",
+    })
+    fireEvent.click(within(retryDialog).getByRole("button", { name: "Delete" }))
     expect(within(card).queryByRole("alert")).not.toBeInTheDocument()
     expect(cardDeleteButton).toBeDisabled()
 

@@ -386,7 +386,6 @@ function StoryAdminItem({
       await telemetryContext.run(() => deleteStory(story.id))
       if (!isCurrentSession()) return
       telemetryContext.run(onRefresh)
-      setShowDeleteConfirm(false)
     } catch (error: unknown) {
       if (isCurrentSession()) {
         setActionError(getErrorMessage(error, t("stories:errors.deleteFailed")))
@@ -394,6 +393,7 @@ function StoryAdminItem({
     } finally {
       itemActionRef.current = false
       setDeleting(false)
+      setShowDeleteConfirm(false)
     }
   }
 
