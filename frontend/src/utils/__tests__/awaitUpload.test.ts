@@ -38,6 +38,7 @@ describe("awaitUpload", () => {
 
   it("resolves cleanly without calling onValue when aborted before a late resolve", async () => {
     const controller = new AbortController()
+    const addSpy = vi.spyOn(controller.signal, "addEventListener")
     const deferred = createDeferred<string>()
     const onValue = vi.fn<(value: string) => void>()
 
@@ -51,6 +52,7 @@ describe("awaitUpload", () => {
     await Promise.resolve()
 
     expect(onValue).not.toHaveBeenCalled()
+    expect(addSpy).toHaveBeenCalledWith("abort", expect.any(Function), { once: true })
   })
 
   it("resolves cleanly without calling onValue when aborted before a late reject", async () => {

@@ -169,6 +169,10 @@ describe("ChatWindow scroll recovery after error and empty search states", () =>
     expect(screen.getByRole("alert")).toBeInTheDocument()
     expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([AT_END])
 
+    rerender(<ChatWindow messages={history} isError firstUnreadMessageId="m-1" />)
+
+    expect(virtualizerMocks.scrollToIndex.mock.calls).toEqual([AT_END])
+
     rerender(<ChatWindow messages={history} isError={false} firstUnreadMessageId="m-1" />)
 
     expect(screen.getByRole("separator", { name: "Unread messages" })).toBeInTheDocument()
