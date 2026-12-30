@@ -279,6 +279,19 @@ export function MapLibreMapComponent({
     popupTriggerRef.current = null
     setActivePopupId(null)
   }, [])
+  const closePopupFromControl = useCallback((id: string) => {
+    const trigger = popupTriggerRef.current
+    popupTriggerRef.current = null
+    setActivePopupId(null)
+    const activeEl = document.activeElement
+    const shouldRestore =
+      activeEl === null ||
+      activeEl === document.body ||
+      (activeEl instanceof Element && Boolean(activeEl.closest(".maplibregl-popup")))
+    if (shouldRestore && trigger?.id === id && trigger.element.isConnected) {
+      trigger.element.focus()
+    }
+  }, [])
   const [prevSelectedBuilding, setPrevSelectedBuilding] = useState(selectedBuilding)
   if (selectedBuilding !== prevSelectedBuilding) {
     setPrevSelectedBuilding(selectedBuilding)
@@ -344,6 +357,14 @@ export function MapLibreMapComponent({
     },
     [mapRef]
   )
+
+  useEffect(() => {
+    if (activePopupId === null) popupTriggerRef.current = null
+  }, [activePopupId])
+
+  useEffect(() => {
+    popupTriggerRef.current = null
+  }, [requestedPlace])
 
   useEffect(() => {
     panTo(buildings.find((b) => b.letter === selectedBuilding)?.geoCoords)
@@ -658,7 +679,7 @@ export function MapLibreMapComponent({
               if (suppressBuildingPopup) closePopup()
               else openPopup(`bldg-${building.letter}`)
             }}
-            onPopupClose={closePopup}
+            onPopupClose={() => closePopupFromControl(`bldg-${building.letter}`)}
             eventCount={eventCountByBuilding[building.letter] ?? 0}
             offset={markerOffsets.get(`building-${building.letter}`)}
           />
@@ -674,7 +695,7 @@ export function MapLibreMapComponent({
               openPopup(`poi-${poi.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={closePopup}
+            onPopupClose={() => closePopupFromControl(`poi-${poi.id}`)}
             offset={markerOffsets.get(`poi-${poi.id}`)}
           />
         ))}
@@ -689,7 +710,7 @@ export function MapLibreMapComponent({
               openPopup(`evt-${event.id}`)
               onDeselectBuilding()
             }}
-            onPopupClose={closePopup}
+            onPopupClose={() => closePopupFromControl(`evt-${event.id}`)}
             offset={markerOffsets.get(`event-${event.id}`)}
           />
         ))}
