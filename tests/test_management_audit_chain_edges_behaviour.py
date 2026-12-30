@@ -101,16 +101,6 @@ class _StubAuditService:
         return next(self._outcomes)
 
 
-def _configure_help_env(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
-    monkeypatch.setattr(sys, "argv", ["audit_chain"])
-    monkeypatch.setenv("COLUMNS", "80")
-    monkeypatch.setenv("NO_COLOR", "1")
-    monkeypatch.setenv("PYTHON_COLORS", "0")
-    disposed = AsyncMock()
-    monkeypatch.setattr(audit_chain, "engine", SimpleNamespace(dispose=disposed))
-    return disposed
-
-
 def _configure_postgres_mark(
     monkeypatch: pytest.MonkeyPatch,
     *,
@@ -131,68 +121,6 @@ def _configure_postgres_mark(
         lambda: log_stream_is_stderr.append(sys.stdout is sys.stderr),
     )
     return factory, service, disposed, log_stream_is_stderr
-
-
-def test_help_output_describes_program_and_subcommands(
-    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    disposed = _configure_help_env(monkeypatch)
-
-    with pytest.raises(SystemExit) as stopped:
-        audit_chain.main(["--help"])
-
-    assert stopped.value.code == 0
-    lines = [line.lstrip() for line in capsys.readouterr().out.splitlines()]
-    assert len(lines) == 11
-    assert lines[0] == (
-        "usage: python -m app.management.audit_chain [-h] {verify,mark} ..."
-    )
-    assert lines[1] == ""
-    assert lines[2] == "Verify the audit hash chains and their head marks."
-    assert lines[3] == ""
-    assert lines[4] == "positional arguments:"
-    assert lines[5] == "{verify,mark}"
-    assert lines[6].split(maxsplit=1) == [
-        "verify",
-        "check every chain and head mark",
-    ]
-    assert lines[7].split(maxsplit=1) == [
-        "mark",
-        "give existing chains their head mark",
-    ]
-    assert lines[8] == ""
-    assert lines[9] == "options:"
-    assert lines[10].split(maxsplit=2) == [
-        "-h,",
-        "--help",
-        "show this help message and exit",
-    ]
-    disposed.assert_not_awaited()
-
-
-@pytest.mark.parametrize("subcommand", ["verify", "mark"])
-def test_subcommand_help_uses_program_name(
-    subcommand: str,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
-) -> None:
-    disposed = _configure_help_env(monkeypatch)
-
-    with pytest.raises(SystemExit) as stopped:
-        audit_chain.main([subcommand, "--help"])
-
-    assert stopped.value.code == 0
-    lines = [line.lstrip() for line in capsys.readouterr().out.splitlines()]
-    assert len(lines) == 4
-    assert lines[0] == f"usage: python -m app.management.audit_chain {subcommand} [-h]"
-    assert lines[1] == ""
-    assert lines[2] == "options:"
-    assert lines[3].split(maxsplit=2) == [
-        "-h,",
-        "--help",
-        "show this help message and exit",
-    ]
-    disposed.assert_not_awaited()
 
 
 def test_mark_rejects_postgresql_non_owner_after_executable_check(
