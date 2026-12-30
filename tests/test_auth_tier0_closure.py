@@ -169,7 +169,6 @@ async def test_login_session_manager_uses_model_copy_for_mfa_user():
                 request,
                 MagicMock(),
                 MagicMock(),
-                MagicMock(),
                 mfa_completed=True,
                 method="totp",
             )

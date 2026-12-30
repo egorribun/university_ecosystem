@@ -357,7 +357,6 @@ async def test_email_otp_existing_challenge_api_translates_real_runtime_limit_to
                 ),
                 MagicMock(),
                 request,
-                MagicMock(),
                 login_service,
                 db_session,
             )

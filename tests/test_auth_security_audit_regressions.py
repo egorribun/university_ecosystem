@@ -50,7 +50,6 @@ async def test_email_ownership_verification_never_grants_mfa_freshness(verified_
             MfaVerifyIn(method="email_otp", challenge_token="a" * 32, code="123456"),
             Response(),
             request,
-            MagicMock(),
             service,
             db,
         )
@@ -365,7 +364,6 @@ async def test_real_email_verification_leaves_totp_only_account_step_up_required
             ),
             Response(),
             request,
-            MagicMock(),
             service,
             db_session,
         )
@@ -474,7 +472,7 @@ async def test_email_factor_enablement_rolls_back_and_can_retry_after_publish_fa
     ):
         with fail_publication, pytest.raises(OSError, match="unavailable"):
             await login_api.verify_mfa_challenge.__dishka_orig_func__(
-                payload, Response(), request, MagicMock(), service, db_session
+                payload, Response(), request, service, db_session
             )
 
         await db_session.refresh(test_user)
@@ -496,7 +494,7 @@ async def test_email_factor_enablement_rolls_back_and_can_retry_after_publish_fa
         )
 
         result = await login_api.verify_mfa_challenge.__dishka_orig_func__(
-            payload, Response(), request, MagicMock(), service, db_session
+            payload, Response(), request, service, db_session
         )
 
     await db_session.refresh(challenge)

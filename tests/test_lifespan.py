@@ -1647,7 +1647,7 @@ async def test_di_connect_timeout_yields_broker_and_lifespan_worker_reconnects()
             ),
             patch(
                 "app.core.config.settings",
-                SimpleNamespace(environment="production"),
+                SimpleNamespace(environment="production", app_process_role="api"),
             ),
         ):
             provided_broker = await asyncio.wait_for(
@@ -1735,7 +1735,7 @@ async def test_di_no_servers_error_yields_broker_for_worker_retry() -> None:
             ),
             patch(
                 "app.core.config.settings",
-                SimpleNamespace(environment="production"),
+                SimpleNamespace(environment="production", app_process_role="api"),
             ),
         ):
             provided = await asyncio.wait_for(provider.__anext__(), timeout=1)

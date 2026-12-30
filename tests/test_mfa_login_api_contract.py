@@ -56,7 +56,6 @@ async def test_login_json_pending_mfa_commits_digest_bound_challenges() -> None:
         ),
         MagicMock(),
         _request(),
-        MagicMock(),
         service,
         db,
     )
@@ -99,7 +98,6 @@ async def test_generic_verify_branches_finalize_login(method: str) -> None:
             ),
             MagicMock(),
             _request(),
-            MagicMock(),
             service,
             db,
         )
@@ -128,7 +126,6 @@ async def test_failed_verify_commits_attempt_counter_before_generic_error() -> N
                 ),
                 MagicMock(),
                 _request(),
-                MagicMock(),
                 AsyncMock(),
                 db,
             )
@@ -153,7 +150,6 @@ async def test_verify_preserves_challenge_rate_limit_status() -> None:
                 MfaVerifyIn(method="totp", challenge_token="a" * 32, code="000000"),
                 MagicMock(),
                 _request(),
-                MagicMock(),
                 AsyncMock(),
                 db,
             )
@@ -173,7 +169,6 @@ async def test_login_json_normalizes_missing_mfa_keys_to_503() -> None:
             ),
             MagicMock(),
             _request(),
-            MagicMock(),
             service,
             db,
         )

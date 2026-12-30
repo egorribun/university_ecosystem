@@ -863,7 +863,6 @@ async def test_login_boundaries_rollback_security_failures(
             await login_api.login.__dishka_orig_func__(
                 MagicMock(),
                 _api_request(),
-                MagicMock(),
                 service,
                 db,
                 False,
@@ -880,7 +879,6 @@ async def test_login_boundaries_rollback_security_failures(
                 ),
                 MagicMock(),
                 _api_request(),
-                MagicMock(),
                 service,
                 db,
             )
@@ -913,7 +911,6 @@ async def test_mfa_verify_requires_code_for_code_based_methods(method: str) -> N
             MagicMock(),
             request,
             MagicMock(),
-            MagicMock(),
             db,
         )
 
@@ -944,7 +941,6 @@ async def test_email_mfa_verify_maps_security_outage_to_503() -> None:
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -977,7 +973,6 @@ async def test_successful_mfa_challenge_rejects_deleted_user() -> None:
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1014,7 +1009,6 @@ async def test_trusted_device_issuance_failure_rolls_back_verified_challenge() -
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1047,7 +1041,6 @@ async def test_step_up_challenge_requires_active_session_at_completion() -> None
             ),
             MagicMock(),
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
@@ -1104,7 +1097,6 @@ async def test_email_mfa_enablement_revokes_sibling_sessions_before_commit() -> 
             ),
             MagicMock(),
             request,
-            MagicMock(),
             login_service,
             db,
         )
@@ -1850,7 +1842,6 @@ async def test_mfa_verify_rejects_unknown_method_before_challenge_lookup() -> No
             MagicMock(),
             _api_request(),
             MagicMock(),
-            MagicMock(),
             db,
         )
 
@@ -1894,7 +1885,6 @@ async def test_verified_login_sets_trusted_cookie_and_finalizes_session() -> Non
             ),
             response,
             _api_request(),
-            MagicMock(),
             login_service,
             db,
         )
