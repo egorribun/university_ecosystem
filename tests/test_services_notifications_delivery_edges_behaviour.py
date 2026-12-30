@@ -148,3 +148,44 @@ async def test_only_users_the_filter_allows_are_notified(
     assert created == 1
     rows = await db_session.execute(select(Notification.user_id))
     assert rows.scalars().all() == [active.id]
+
+
+@pytest.mark.asyncio
+async def test_outbox_event_metadata_records_active_tenant_only(
+    db_session: AsyncSession,
+    user_factory: Any,
+    push_configured: None,
+) -> None:
+    from app.core.tenant import tenant_id_ctx
+    from app.models.domain_events import StoredEvent
+
+    user = await user_factory()
+    tenant_id = str(uuid.uuid4())
+
+    token = tenant_id_ctx.set(tenant_id)
+    try:
+        await delivery.create_notifications_for_users(
+            db_session,
+            title="With tenant",
+            user_ids=[user.id],
+            push_via_outbox_only=True,
+        )
+    finally:
+        tenant_id_ctx.reset(token)
+
+    token = tenant_id_ctx.set("")
+    try:
+        await delivery.create_notifications_for_users(
+            db_session,
+            title="Without tenant",
+            user_ids=[user.id],
+            push_via_outbox_only=True,
+        )
+    finally:
+        tenant_id_ctx.reset(token)
+
+    events = list((await db_session.scalars(select(StoredEvent))).all())
+    assert len(events) == 2
+    assert sorted(event.metadata_ is not None for event in events) == [False, True]
+    with_tenant = next(event for event in events if event.metadata_ is not None)
+    assert with_tenant.metadata_ == {"tenant_id": tenant_id}
