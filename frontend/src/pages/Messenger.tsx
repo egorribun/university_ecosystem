@@ -11,8 +11,9 @@ import { MessengerFeature } from "@/features/messenger"
  * (h-full + overflow-hidden + mobile safe-area paddingBottom semantics inside
  * MessengerFeature) — incompatible with PageLayout's scrolling/max-width variants.
  *
- * Routes `messenger.tsx` (list) + `messenger.$chatId.tsx` (detail) both
- * lazy-import this file; `useMessengerController` reads `chatId` from URL
+ * Route `routes/_auth/messenger.tsx` lazy-imports this file and child route
+ * `routes/_auth/messenger.$chatId.tsx` inherits it (setting only
+ * `ssr: "data-only"`); `useMessengerController` reads `chatId` from URL
  * params so the same component renders for both routes.
  */
 export default function Messenger() {

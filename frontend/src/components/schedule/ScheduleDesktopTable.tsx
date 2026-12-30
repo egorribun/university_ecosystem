@@ -35,7 +35,7 @@ type ScheduleDesktopTableProps = Pick<
   getLessonTypeColor: (type?: string | null) => string
   getLessonTypeLabel: LessonTypeLabelResolver
   onDeleteLesson: (id: string) => void
-  /** Selected weekday index (0 = Monday, 5 = Saturday) */
+  /** Selected weekday index (0 = Monday, 6 = Sunday; grid displays 0–5) */
   selectedDayIdx?: number
   /** A hidden weekday that is shown for now, without changing the saved choice */
   revealedDayIdx?: number

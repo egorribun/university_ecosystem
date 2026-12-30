@@ -5,8 +5,8 @@
  * navigation) contexts. This helper resolves the user's language from the
  * appropriate source per environment:
  *
- *   SSR path: `globalThis.__ssrLangGetter__` (— wired in
- *     `src/server.ts` from `ue:language` HttpOnly cookie via AsyncLocalStorage).
+ *   SSR path: `globalThis.__ssrLangGetter__` (wired in
+ *     `src/server.ts` from the client-readable `ue:language` cookie via AsyncLocalStorage).
  *   - Client path: `ue:language` cookie, then `localStorage.getItem("ue:language")`
  *     (mirror of the cookie set by `src/contexts/LanguageContext.tsx`), then
  *     `window.__UE_SELECTED_LANG__`. Cookie and storage reads are guarded for

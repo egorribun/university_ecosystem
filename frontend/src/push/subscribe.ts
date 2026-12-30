@@ -261,7 +261,8 @@ export function setPushConsent(consented: boolean, options?: { explicit?: boolea
 }
 
 /**
- * Recovers push consent from browser state when localStorage was cleared.
+ * Recovers a missing push consent flag from browser state while the stored
+ * owner marker (`push:last_owner`) still matches the confirmed account.
  * If Notification.permission is 'granted' and the browser still has an active
  * push subscription, re-binds it to the confirmed account (without choosing
  * topics) and restores the consent flag only after the server accepted it.

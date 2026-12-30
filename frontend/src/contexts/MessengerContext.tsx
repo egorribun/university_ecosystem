@@ -110,8 +110,9 @@ export function MessengerProvider({ children }: { children: ReactNode }) {
 
   const socketState = useChatWebSocket({
     enabled: realtimeEnabled,
-    // For the hook's self-echo guard (drops the sender's own
-    // new_message/read echo that the room fan-out sends back).
+    // For the hook's self-echo handling (reconciles own new_message/read/
+    // reaction_changed echoes and drops own typing frames) and per-account
+    // replay checkpoints.
     currentUserId: user?.id,
     onAuthError: endExpiredSession,
     onRoomAccessRevoked: announceRoomRevocation,

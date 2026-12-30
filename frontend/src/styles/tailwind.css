@@ -150,10 +150,6 @@
 
   /* Easing */
   --ease-premium: var(--ease-premium);
-
-  /* Dashboard Specialized Gradients & Effects */
-
-  /* Dashboard Specialized Gradients & Effects are automatically discovered if they follow --dash-* pattern */
 }
 
 /* Map runtime motion tokens to Tailwind's named duration utility namespace. */

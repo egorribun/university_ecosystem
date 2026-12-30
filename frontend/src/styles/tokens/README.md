@@ -18,12 +18,12 @@ semantics.css      — semantic mappings: --bg-page, --text-primary, --primary-m
        ▼
 components.css     — global :root/.dark component tokens loaded via theme.css
        ▼
-scoped tokens      — feature-page tokens scoped to .{news,schedule,activity,map,dashboard,messenger}-theme
+scoped tokens      — feature-page tokens scoped to .{news,schedule,activity,map,messenger}-theme
                      (news.css, schedule.css, activity.css, map.css,
-                      dashboard.css, messenger.css)
+                      messenger.css)
 ```
 
-`events.css` holds styles with no custom properties. `admin.css` and `auth.css`
+`events.css` and `dashboard.css` hold styles with no custom properties. `admin.css` and `auth.css`
 are intentionally empty: those pages use the shared tokens and only keep their
 route style boundary.
 
@@ -92,7 +92,7 @@ themed page or responsive container a scoped value. The canonical example:
 ```css
 /* schedule.css → desktop week-grid baseline */
 .schedule-theme {
-  --sched-grid-col-min: 169px;
+  --sched-grid-col-min: 150px;
 }
 
 /* schedule.css → fluid column width inside a narrower container */
