@@ -11,15 +11,31 @@ esac
 # Double quotes are escaped according to PgBouncer auth_file syntax; passwords
 # travel only over stdin, never awk variables/argv or process environment.
 write_user() {
-    awk -v role="$1" '
-        NR == 1 { sub(/\r$/, ""); value = $0 }
-        NR > 1 || length($0) == 0 || /[[:cntrl:]]/ { invalid = 1 }
+    od -An -tx1 -v < "$2" | awk -v role="$1" '
+        {
+            for (i = 1; i <= NF; i++) {
+                b[++n] = $i
+            }
+        }
         END {
-            if (NR != 1 || invalid) exit 1
-            gsub(/"/, "\"\"", value)
+            if (n > 0 && b[n] == "0a") {
+                n--
+                if (n > 0 && b[n] == "0d") n--
+            }
+            if (n == 0) exit 1
+            for (i = 1; i <= n; i++) {
+                v = index("0123456789abcdef", substr(b[i], 1, 1)) - 1
+                w = index("0123456789abcdef", substr(b[i], 2, 1)) - 1
+                if (v < 0 || w < 0) exit 1
+                code = v * 16 + w
+                if (code < 32 || code == 127) exit 1
+                c = sprintf("%c", code)
+                if (c == "\"") c = "\"\""
+                value = value c
+            }
             printf "\"%s\" \"%s\"\n", role, value
         }
-    ' < "$2" || {
+    ' || {
         printf 'Invalid secret file for role %s\n' "$1" >&2
         exit 1
     }

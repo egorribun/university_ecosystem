@@ -93,8 +93,22 @@ def _extract_pgbouncer_write_user() -> str:
         (b"alpha\nbeta\n", 1, ""),
         (b"\r\n", 1, ""),
         (b"alpha\rbeta\n", 1, ""),
+        (b"alpha\r", 1, ""),
+        (b"", 1, ""),
+        (b"alpha\r\r\n", 1, ""),
+        (b'a"b\n', 0, '"ue_app" "a""b"\n'),
     ],
-    ids=["lf", "crlf", "multiline", "empty-crlf", "embedded-cr"],
+    ids=[
+        "lf",
+        "crlf",
+        "multiline",
+        "empty-crlf",
+        "embedded-cr",
+        "bare-cr",
+        "empty",
+        "double-cr",
+        "quoted",
+    ],
 )
 def test_pgbouncer_write_user_accepts_crlf_and_rejects_invalid_secret_safely(
     tmp_path: Path,
@@ -142,6 +156,6 @@ def test_pgbouncer_write_user_accepts_crlf_and_rejects_invalid_secret_safely(
         assert stderr == ""
     else:
         assert stdout == ""
-        assert stderr.strip() != ""
+        assert stderr.strip() == "Invalid secret file for role ue_app"
         for forbidden in ("alpha", "beta"):
             assert forbidden not in stderr
