@@ -36,8 +36,8 @@ dashboard and accessibility hints stay in sync across languages.
 
 ## Dashboard weather
 
-The dashboard weather chip uses new entries under `dashboard.weather` for both
-languages:
+The dashboard weather chip uses entries under `weather` in `dashboard.json`
+(`dashboard:weather.*`) for both languages:
 
 - `label` — short name for the widget, reused in aria-labels.
 - `tooltip` — compact summary shown on hover/focus (`Weather · Clear sky · +21°`).

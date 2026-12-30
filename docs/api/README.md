@@ -68,7 +68,7 @@ models.
 | WebSocket bootstrap | `POST /ws/ticket` issues a short-lived upgrade ticket; connect to `/ws/chat` on the same Caddy origin (`/ws` is the upstream path) |
 | Admin read routes | `GET /api/v1/admin/audit` |
 
-Only `/api/v1/admin/*` is mounted. Internal routes are excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md).
+Only `/api/v1/admin/*` is mounted. Internal routes are excluded with `include_in_schema=False`. The backend has no GraphQL endpoint; see [ADR-046](../adr/ADR-046-codebase-consolidation-audit.md). `GET /api/v1/auth/mfa/totp` is marked deprecated for removal; see [API versioning](../api_versioning.md#marked-for-removal-2026-12-29).
 
 ## Teacher accounts on lessons
 
