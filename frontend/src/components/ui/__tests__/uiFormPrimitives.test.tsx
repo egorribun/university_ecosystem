@@ -1,6 +1,6 @@
 import { LazyMotion, domAnimation } from "framer-motion"
 import { describe, expect, it, vi } from "vitest"
-import { fireEvent, render, screen } from "@testing-library/react"
+import { act, fireEvent, render, screen } from "@testing-library/react"
 
 import { Button } from "@/components/ui/Button"
 import { Card } from "@/components/ui/Card"
@@ -494,5 +494,27 @@ describe("Select", () => {
     expect(trigger).toBeDisabled()
     fireEvent.keyDown(trigger, { key: "ArrowDown" }) // disabled → returns
     expect(trigger).toHaveAttribute("aria-expanded", "false")
+  })
+
+  it("keeps aria-activedescendant absent on batched ArrowDown and ArrowUp with empty options", () => {
+    renderMotion(
+      <>
+        <span id="empty-label">empty</span>
+        <Select options={[]} id="empty-select" aria-labelledby="empty-label" />
+      </>
+    )
+    const trigger = screen.getByRole("combobox", { name: "empty" })
+    fireEvent.click(trigger)
+    expect(trigger).toHaveAttribute("aria-expanded", "true")
+    expect(trigger).not.toHaveAttribute("aria-activedescendant")
+
+    act(() => {
+      fireEvent.keyDown(trigger, { key: "ArrowDown" })
+      fireEvent.keyDown(trigger, { key: "ArrowDown" })
+    })
+    expect(trigger).not.toHaveAttribute("aria-activedescendant")
+
+    fireEvent.keyDown(trigger, { key: "ArrowUp" })
+    expect(trigger).not.toHaveAttribute("aria-activedescendant")
   })
 })
