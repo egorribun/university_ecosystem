@@ -1,7 +1,7 @@
 import { Suspense } from "react"
-import { act, render, screen } from "@testing-library/react"
+import { act, cleanup, render, screen } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 type AuthUserStub = { id?: string; role: string } | null
 
@@ -107,7 +107,7 @@ vi.mock("@/components/news/NewsCardView", () => ({
 }))
 
 import NewsCard from "@/components/news/NewsCard"
-import { invalidateSessionEpoch } from "@/stores/sessionEpoch"
+import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 
 const baseProps = {
   id: "news-1",
@@ -137,6 +137,12 @@ describe("NewsCard behavioral contracts", () => {
       },
     })
     mocks.deleteNews.mockReset().mockResolvedValue({ data: {} })
+  })
+
+  afterEach(() => {
+    cleanup()
+    localStorage.removeItem("ecosystem.session.generation.v1")
+    acceptBrowserSessionGeneration()
   })
 
   it("clears an open edit session when admin access is revoked so regaining admin does not reopen it", async () => {
@@ -341,44 +347,190 @@ describe("NewsCard behavioral contracts", () => {
     }
   )
 
-  it("resets loading when switching to a different admin while delete is pending", async () => {
+  it.each(["resolve", "reject"] as const)(
+    "resets loading and ignores a late delete %s when switching to a different admin in the same epoch",
+    async (outcome) => {
+      const user = userEvent.setup()
+      const onChange = vi.fn()
+      let resolveDelete!: (value: { data: Record<string, never> }) => void
+      let rejectDelete!: (reason?: unknown) => void
+      mocks.deleteNews.mockImplementationOnce(
+        () =>
+          new Promise<{ data: Record<string, never> }>((resolve, reject) => {
+            resolveDelete = resolve
+            rejectDelete = reject
+          })
+      )
+      mocks.user = { id: "admin-1", role: "admin" }
+      render(
+        <Suspense fallback={null}>
+          <NewsCard {...baseProps} onChange={onChange} />
+        </Suspense>
+      )
+
+      await user.click(await screen.findByRole("button", { name: "Open delete" }))
+      await user.click(screen.getByRole("button", { name: "Confirm delete" }))
+      expect(mocks.deleteNews).toHaveBeenCalledWith("/news/news-1")
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+      act(() => {
+        mocks.user = { id: "admin-2", role: "admin" }
+      })
+
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+      expect(screen.queryByRole("dialog", { name: "Delete article" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolveDelete({ data: {} })
+        } else {
+          rejectDelete(new Error("delete failed"))
+        }
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+
+      expect(onChange).not.toHaveBeenCalled()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+    }
+  )
+
+  it.each(["resolve", "reject"] as const)(
+    "aborts and ignores an in-flight edit source %s when the same admin session validity changes",
+    async (outcome) => {
+      const user = userEvent.setup()
+      const newsResponse = {
+        status: 200,
+        data: {
+          id: "news-1",
+          title: "Original title",
+          content: "Original content.",
+          title_en: "Campus announcement",
+          content_en: "Library hours are extended this week.",
+          image_url: "/news.png",
+        },
+      }
+      let capturedSignal: AbortSignal | undefined
+      let resolveFetch!: (value: typeof newsResponse) => void
+      let rejectFetch!: (reason?: unknown) => void
+      mocks.fetchNewsItem.mockImplementationOnce(
+        (_id: string, options?: { signal?: AbortSignal }) => {
+          capturedSignal = options?.signal
+          return new Promise<typeof newsResponse>((resolve, reject) => {
+            resolveFetch = resolve
+            rejectFetch = reject
+          })
+        }
+      )
+      mocks.user = { id: "admin-1", role: "admin" }
+      render(
+        <Suspense fallback={null}>
+          <NewsCard {...baseProps} />
+        </Suspense>
+      )
+
+      await user.click(await screen.findByRole("button", { name: "Open edit" }))
+      expect(capturedSignal?.aborted).toBe(false)
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+      await act(async () => {
+        localStorage.setItem("ecosystem.session.generation.v1", "not-json")
+        window.dispatchEvent(
+          new StorageEvent("storage", { key: "ecosystem.session.generation.v1" })
+        )
+        await Promise.resolve()
+      })
+
+      expect(capturedSignal?.aborted).toBe(true)
+      expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+
+      await act(async () => {
+        if (outcome === "resolve") {
+          resolveFetch(newsResponse)
+        } else {
+          rejectFetch(new Error("fetch failed"))
+        }
+        for (let i = 0; i < 6; i += 1) await Promise.resolve()
+      })
+
+      expect(screen.queryByRole("dialog", { name: "Edit article" })).not.toBeInTheDocument()
+      expect(screen.queryByRole("status")).not.toBeInTheDocument()
+    }
+  )
+
+  it("ignores a late edit source response when the session epoch advances without aborting", async () => {
     const user = userEvent.setup()
-    const onChange = vi.fn()
-    let resolveDelete!: (value: { data: Record<string, never> }) => void
-    mocks.deleteNews.mockImplementationOnce(
+    const newsResponse = {
+      status: 200,
+      data: {
+        id: "news-1",
+        title: "Original title",
+        content: "Original content.",
+        title_en: "Campus announcement",
+        content_en: "Library hours are extended this week.",
+        image_url: "/news.png",
+      },
+    }
+    let resolveFetch!: (value: typeof newsResponse) => void
+    mocks.fetchNewsItem.mockImplementationOnce(
       () =>
-        new Promise<{ data: Record<string, never> }>((resolve) => {
-          resolveDelete = resolve
+        new Promise<typeof newsResponse>((resolve) => {
+          resolveFetch = resolve
         })
     )
     mocks.user = { id: "admin-1", role: "admin" }
     render(
       <Suspense fallback={null}>
-        <NewsCard {...baseProps} onChange={onChange} />
+        <NewsCard {...baseProps} />
       </Suspense>
     )
 
-    await user.click(await screen.findByRole("button", { name: "Open delete" }))
-    await user.click(screen.getByRole("button", { name: "Confirm delete" }))
-    expect(mocks.deleteNews).toHaveBeenCalledWith("/news/news-1")
+    await user.click(await screen.findByRole("button", { name: "Open edit" }))
     expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
 
     act(() => {
       invalidateSessionEpoch()
-      mocks.user = { id: "admin-2", role: "admin" }
     })
 
-    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
-    expect(screen.queryByRole("dialog", { name: "Delete article" })).not.toBeInTheDocument()
-    expect(screen.queryByRole("status")).not.toBeInTheDocument()
-
     await act(async () => {
-      resolveDelete({ data: {} })
+      resolveFetch(newsResponse)
       for (let i = 0; i < 6; i += 1) await Promise.resolve()
     })
 
-    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.queryByRole("dialog", { name: "Edit article" })).not.toBeInTheDocument()
     expect(screen.queryByRole("status")).not.toBeInTheDocument()
-    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "false")
+  })
+
+  it("ignores a late edit source rejection when switching to a different admin in the same epoch", async () => {
+    const user = userEvent.setup()
+    let rejectFetch!: (reason?: unknown) => void
+    mocks.fetchNewsItem.mockImplementationOnce(
+      () =>
+        new Promise((_resolve, reject) => {
+          rejectFetch = reject
+        })
+    )
+    mocks.user = { id: "admin-1", role: "admin" }
+    render(
+      <Suspense fallback={null}>
+        <NewsCard {...baseProps} />
+      </Suspense>
+    )
+
+    await user.click(await screen.findByRole("button", { name: "Open edit" }))
+    expect(screen.getByRole("article")).toHaveAttribute("data-loading", "true")
+
+    act(() => {
+      mocks.user = { id: "admin-2", role: "admin" }
+    })
+
+    await act(async () => {
+      rejectFetch(new Error("source fetch failed"))
+      for (let i = 0; i < 6; i += 1) await Promise.resolve()
+    })
+
+    expect(screen.queryByRole("dialog", { name: "Edit article" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("status")).not.toBeInTheDocument()
   })
 })

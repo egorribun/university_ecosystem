@@ -21,6 +21,7 @@ import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
 import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 export interface NewsEditData {
@@ -87,6 +88,9 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
   onSuccess,
 }) => {
   const { t } = useTranslation(["news", "common"])
+  const [sessionEpoch, sessionGeneration, sessionCurrent] = useSessionIdentity()
+  const sessionKey = JSON.stringify([sessionEpoch, sessionGeneration, sessionCurrent])
+  const prevSessionKeyRef = useRef(sessionKey)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
   const [imageLoading, setImageLoading] = useState(false)
   const imageInputRef = useRef<HTMLInputElement>(null)
@@ -182,8 +186,18 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
       openSessionRef.current += 1
       submittingRef.current = false
       cancelUpload()
+      setImageLoading(false)
     }
   }, [open, initialData, reset, cancelUpload, clearConflict])
+
+  useEffect(() => {
+    if (prevSessionKeyRef.current === sessionKey) return
+    prevSessionKeyRef.current = sessionKey
+    openSessionRef.current += 1
+    submittingRef.current = false
+    cancelUpload()
+    setImageLoading(false)
+  }, [sessionKey, cancelUpload])
 
   useEffect(
     () => () => {
