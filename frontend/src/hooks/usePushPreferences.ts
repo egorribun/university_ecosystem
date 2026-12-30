@@ -548,7 +548,6 @@ export function usePushPreferences(options?: UsePushPreferencesOptions) {
     topicWriteTailRef.current = Promise.resolve()
     droppedEndpointRef.current = undefined
     minTopicsUpdateCountRef.current = 0
-    confirmedTopicStateRef.current = { ...DEFAULT_NOTIFICATION_TOPICS }
     setTopicWriteCount(0)
     setOptimisticEnabled(null)
     setPushBusy(false)
