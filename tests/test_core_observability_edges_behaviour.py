@@ -58,6 +58,8 @@ def _base_otel_settings(**extra: object) -> SimpleNamespace:
         "enable_otel": True,
         "enable_otel_metrics": False,
         "enable_otel_logs": False,
+        "enable_metrics_endpoint": False,
+        "backend_metrics_port": 0,
         "otel_exporter_otlp_endpoint": "",
         "otel_exporter_otlp_headers": "",
         "otel_trace_sampler_ratio": 0.5,

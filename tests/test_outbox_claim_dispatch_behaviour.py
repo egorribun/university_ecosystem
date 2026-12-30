@@ -62,6 +62,7 @@ class _FakeOutboxSettings:
     outbox_poll_interval_seconds: float
     outbox_batch_size: int
     outbox_max_retries: int
+    outbox_worker_metrics_port: int = 0
 
 
 @dataclass(frozen=True)

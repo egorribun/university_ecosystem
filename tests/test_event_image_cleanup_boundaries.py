@@ -77,6 +77,7 @@ async def test_cleanup_preserves_existing_bypass_rls_and_forwards_retention(
 
     found = MagicMock()
     found.__aiter__.return_value = []
+    found.close = AsyncMock()
 
     async def _search(*_args: object, **_kwargs: object) -> MagicMock:
         observed.append((get_current_tenant(), get_bypass_rls()))

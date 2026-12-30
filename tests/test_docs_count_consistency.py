@@ -53,7 +53,7 @@ def _has_current_baseline_count(document: str) -> bool:
 
 
 def test_secrets_baseline_count_matches_the_workspace_file() -> None:
-    assert _baseline_identities() == 232
+    assert _baseline_identities() == 230
 
 
 def test_disposition_policy_count_matches_the_workspace_file() -> None:

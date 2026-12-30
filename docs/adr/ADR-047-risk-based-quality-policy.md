@@ -4558,6 +4558,19 @@ gets weaker: no threshold, tier 0 rule, required context or disposition changes.
 The newest layer of `tests/test_verify_secrets_baseline.py` restores the exact
 predecessor bytes of this record.
 
+### Two unused sign-up texts left the baseline
+
+Two texts of `frontend/src/i18n/locales/en/auth.json` that no page shows any more
+were removed, so the detect-secrets hook dropped their entries: 232 to 230
+identities. No identity was added and no policy record belonged to them. The
+digests of the reviewed Semgrep companions and the sixteen policy records that
+hold them are rebound one to one under the 2026-12-22 approval for v1.1; reason,
+category, approval date and expiry are unchanged. The newest layer of
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files and of both ledgers. The inventory is 230 baseline identities,
+524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This record is
+not scanner, hosted-check or release evidence.
+
 ### Own-account export and deletion removed: three companion rebinds
 
 The owner removed the self-service data export and account deletion. Deleting

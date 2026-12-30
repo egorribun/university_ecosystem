@@ -95360,8 +95360,8 @@ _YEAREND_PINS = {
             " 36 4c 1d e6 78 51 48 71 4b f9 31 11 16 da c6 6c"
         ),
         bytes.fromhex(
-            "01 f3 c7 5d 68 ee a2 d0 cb cb e7 4b 5f 5c b1 05"
-            " db 04 0c 64 7e 0d c8 30 2f a8 03 ac 4d c3 ff 17"
+            "03 f7 75 6f 7a 5e 5e 3b b3 35 fa 14 b0 a1 d0 97"
+            " df 07 52 c3 bd 47 08 e8 d9 34 f5 a7 ac 36 c9 37"
         ),
     ),
     "app/core/observability.py": (
@@ -95550,8 +95550,8 @@ _YEAREND_PINS = {
             " cf 4f f9 4a 66 9e f7 0e 37 89 25 67 73 bc 13 49"
         ),
         bytes.fromhex(
-            "cc 0c cc b2 e9 df 0d ae 48 5e 9a d2 c4 08 95 db"
-            " 07 a7 e1 85 db d7 57 7a e0 e6 d6 48 9c 1c a7 a7"
+            "bf ee 11 13 02 db 57 01 6d 8d 31 41 d6 d3 dd 61"
+            " 9e 79 00 ba d8 5b c9 a5 9a c6 b7 4d 32 80 1d 2d"
         ),
     ),
     "frontend/package.json": (
@@ -96603,12 +96603,12 @@ _YEAREND_HUNKS = {
         " 12 4e 1e 83 71 6c c0 47 70 b0 aa 1d 91 a2 b6 73 29 96 e4 72 f1 17 09 16 f1 c0"
     ),
     "docs/adr/ADR-047-risk-based-quality-policy.md": bytes.fromhex(
-        "78 da 1d ca 41 0a c3 20 10 00 c0 af 2c 5e bc 18 4b 48 43 68 6f 7d 87 08 11 b3 26 52"
-        " eb 8a bb 39 f4 f7 0d bd 0e e3 dc 34 4e b3 99 8c 53 2b cb b7 e0 c0 3d 82 66 2c 49 83"
-        " 3e 2b 87 84 43 ae 25 57 d4 70 88 34 7e de 6e 89 aa b0 dd 89 f6 82 a1 65 b6 91 3e ab"
-        " 85 17 1c 44 6f 90 23 88 32 2a 86 5a 49 20 57 96 50 ca a5 08 29 17 c1 0e 2c d4 f8 0f"
-        " 7c 25 03 4c 50 09 3a 36 ea d7 67 68 9d b6 33 e2 66 95 f7 c6 dd e7 65 31 e3 c3 38 ef"
-        " fd 0f 41 5d 3b 35"
+        "78 da 25 8e 31 0e 83 30 0c 00 bf 62 b1 b0 04 28 a2 54 a2 5b df 11 21 11 81 03 51 53"
+        " 3b 8a cd d0 df 37 6d c7 3b dd 70 d6 0e fd 30 9a c1 d8 6a 11 7d 47 6c 24 af 50 0b 46"
+        " 5f 43 7d 92 38 8f 4d a0 18 08 6b 38 54 93 dc bb ce 33 a9 b4 3b f3 1e d1 a5 20 ed ca"
+        " af a5 85 07 1c cc 4f d0 c3 69 65 aa d5 11 b1 42 20 51 17 63 b1 08 3e 44 c5 0c a2 9c"
+        " e4 27 a4 44 06 84 81 18 32 26 ce a5 17 48 99 b7 73 c5 ad ad e6 d9 d8 eb 78 bb 98 be"
+        " 0c fe 61 2a 30 7d 61 fe 00 55 2d 3e 57"
     ),
     "frontend/package.json": bytes.fromhex(
         "78 da a5 59 4d 6f db 38 10 fd 2b 46 0e 3d 85 6e 92 a2 dd 45 80 ec 61 81 1e 16 7b 59"
