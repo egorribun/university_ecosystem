@@ -516,6 +516,11 @@ describe("useScheduleData (factory integration)", () => {
     expect(result.current.selectedGroup).toBeNull()
     expect(result.current.isLoading).toBe(false)
     expect(apiGetMock).not.toHaveBeenCalled()
+
+    // Someone who is not signed in reads a chosen group and changes nothing in it.
+    act(() => result.current.setSelectedGroup("group-public"))
+    expect(result.current.selectedGroup).toBe("group-public")
+    expect(result.current.captureScheduleReceipt()).toBeUndefined()
   })
 
   it("preserves a schedule query error after initial group selection", async () => {

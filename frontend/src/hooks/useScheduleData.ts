@@ -409,12 +409,9 @@ export function useScheduleData() {
   const captureScheduleReceipt = useCallback(():
     Pick<ScheduleUpdateReceipt, "isCurrent" | "invalidate"> | undefined => {
     if (!scheduleGroupKey || !scheduleKey) return undefined
-    if (isHydrated && localEpoch !== getSessionEpoch()) return undefined
-    const ownsSession = !isHydrated
-      ? () => true
-      : anonymous
-        ? () => localEpoch === getSessionEpoch()
-        : captureSessionEpoch()
+    // Only a signed-in person edits lessons, and never before hydration.
+    if (!isHydrated || anonymous || localEpoch !== getSessionEpoch()) return undefined
+    const ownsSession = captureSessionEpoch()
     const scope = scheduleQueryScope
     const revision = scope?.revision()
     if (!isCurrentScheduleIdentity(isHydrated, anonymous, confirmedOwner)) return undefined

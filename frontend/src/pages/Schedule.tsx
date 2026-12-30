@@ -479,9 +479,7 @@ function ScheduleContent({ settingsReady }: { settingsReady: boolean }) {
   }
 
   const pendingDeleteLesson = pendingDeleteId
-    ? (rawSchedule.find((lesson) => lesson.id === pendingDeleteId) ??
-      schedule.find((lesson) => lesson.id === pendingDeleteId) ??
-      null)
+    ? (rawSchedule.find((lesson) => lesson.id === pendingDeleteId) ?? null)
     : null
   const pendingDeleteTimeRange = pendingDeleteLesson
     ? [getTimeStr(pendingDeleteLesson), getEndTimeStr(pendingDeleteLesson)]
