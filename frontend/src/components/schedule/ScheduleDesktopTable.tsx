@@ -52,7 +52,7 @@ export const ScheduleDesktopTable = memo(function ScheduleDesktopTable({
   rawSchedule,
   refresh,
   isOnline,
-  hasSelectedGroup = false,
+  hasSelectedGroup,
   getLessonTypeColor,
   getLessonTypeLabel,
   onDeleteLesson,
