@@ -270,16 +270,20 @@ export function MapLibreMapComponent({
   /** Single active popup — only one marker popup open at a time. */
   const [activePopupId, setActivePopupId] = useState<string | null>(null)
   const popupTriggerRef = useRef<{ id: string; element: HTMLElement } | null>(null)
+  const pendingEscapeFocusRef = useRef<{ id: string; element: HTMLElement } | null>(null)
   const openPopup = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
     popupTriggerRef.current =
       document.activeElement instanceof HTMLElement ? { id, element: document.activeElement } : null
     setActivePopupId(id)
   }, [])
   const closePopup = useCallback(() => {
+    pendingEscapeFocusRef.current = null
     popupTriggerRef.current = null
     setActivePopupId(null)
   }, [])
   const closePopupFromControl = useCallback((id: string) => {
+    pendingEscapeFocusRef.current = null
     const trigger = popupTriggerRef.current
     popupTriggerRef.current = null
     setActivePopupId(null)
@@ -360,10 +364,18 @@ export function MapLibreMapComponent({
 
   useEffect(() => {
     popupTriggerRef.current = null
+    pendingEscapeFocusRef.current = null
   }, [requestedPlace])
 
   useEffect(() => {
-    if (activePopupId === null) popupTriggerRef.current = null
+    if (activePopupId === null) {
+      popupTriggerRef.current = null
+      const pending = pendingEscapeFocusRef.current
+      pendingEscapeFocusRef.current = null
+      if (pending && pending.element.isConnected) {
+        pending.element.focus()
+      }
+    }
   }, [activePopupId])
 
   useEffect(() => {
@@ -397,9 +409,13 @@ export function MapLibreMapComponent({
         popupTriggerRef.current = null
         setActivePopupId(null)
       }
-      if (fromPopup && trigger?.id === activePopupId && trigger.element.isConnected) {
-        popupTriggerRef.current = null
-        trigger.element.focus()
+      if (fromPopup && trigger?.id === activePopupId) {
+        if (isBuildingPopup) {
+          pendingEscapeFocusRef.current = trigger
+        } else if (trigger.element.isConnected) {
+          popupTriggerRef.current = null
+          trigger.element.focus()
+        }
       }
     }
     const handleWindow = (e: KeyboardEvent) => {
