@@ -17,16 +17,6 @@ on:
         required: false
         type: string
         default: "24.24.0"
-      run-pip-audit:
-        description: "Run pip-audit for Python dependencies"
-        required: false
-        type: boolean
-        default: true
-      run-npm-audit:
-        description: "Run npm audit for Node.js dependencies"
-        required: false
-        type: boolean
-        default: true
 
 jobs:
   # Scanner configuration, ignore lists and release-quality policies are
@@ -174,7 +164,6 @@ jobs:
   pip-audit:
     name: Python Dependency Audit
     needs: policy-integrity
-    if: ${{ inputs.run-pip-audit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -347,7 +336,6 @@ jobs:
   npm-audit:
     name: Node.js Dependency Audit
     needs: policy-integrity
-    if: ${{ inputs.run-npm-audit }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     defaults:

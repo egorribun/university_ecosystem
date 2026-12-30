@@ -178,9 +178,6 @@ FORCE_ASK_COMMAND_PATTERNS = [
     ),
 ]
 
-# Backward-compatible alias for tests referencing ASK_COMMAND_PATTERNS
-ASK_COMMAND_PATTERNS = FORCE_ASK_COMMAND_PATTERNS
-
 # Sensitive files that should not be directly overwritten with arbitrary data
 CRITICAL_PROTECTED_FILES = {
     ".secrets/jwt_rs256.pem",

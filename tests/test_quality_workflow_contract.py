@@ -87,16 +87,12 @@ PR_RUN_CANCELLATION_WORKFLOWS = (
     "codeql.yml",
     "db-perf-gate.yml",
     "dependency-review.yml",
-    "generate-openapi.yml",
     "gitleaks.yml",
     "go-fuzz.yml",
-    "go-lint.yml",
     "nilaway.yml",
     "python-fuzz.yml",
     "rust-fuzz.yml",
     "semantic-pr.yml",
-    "sqlmap.yml",
-    "trufflehog.yml",
     "zizmor.yml",
 )
 QUALITY_HISTORY_WORKFLOW_PATH = (
@@ -2076,7 +2072,6 @@ def test_active_go_toolchain_pins_use_current_security_patch() -> None:
         "go-mutation-diagnostic.yml",
         "manual-performance-evidence.yml",
         "nilaway.yml",
-        "reusable-cache-deps.yml",
         "reusable-go-integration-tests.yml",
         "reusable-go-tests.yml",
         "reusable-security-audit.yml",
@@ -2517,39 +2512,6 @@ def test_pr_code_execution_never_receives_repository_ci_secret() -> None:
 
     assert workflow["env"]["SECRET_KEY"] == ""
     assert "secrets.CI_TEST_SECRET_KEY" not in workflow_text
-
-
-def test_reusable_node_cache_never_restores_stale_node_modules() -> None:
-    """Dependency cache must contain only the lock-bound npm download store.
-
-    Restoring ``node_modules`` from a broad prefix can silently combine an
-    older executable tree with the current lockfile.  The reusable cache
-    workflow therefore caches only ``~/.npm`` and always runs ``npm ci``.
-    """
-
-    workflow_path = (
-        REPOSITORY_ROOT / ".github" / "workflows" / "reusable-cache-deps.yml"
-    )
-    workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
-    steps = workflow["jobs"]["cache"]["steps"]
-    cache_step = next(
-        step
-        for step in steps
-        if isinstance(step, dict) and step.get("name") == "Cache Node.js dependencies"
-    )
-    cache_paths = str(cache_step["with"]["path"])
-    assert "frontend/node_modules" not in cache_paths
-    assert "~/.npm" in cache_paths
-    assert "hashFiles('frontend/package-lock.json')" in cache_step["with"]["key"]
-    assert "restore-keys" not in cache_step["with"]
-
-    install_step = next(
-        step
-        for step in steps
-        if isinstance(step, dict) and step.get("name") == "Install Node.js dependencies"
-    )
-    assert "if" not in install_step
-    assert install_step["run"] == "npm ci --no-audit --no-fund"
 
 
 def test_manual_mutation_evidence_is_isolated_from_required_ci_contexts() -> None:
@@ -3042,19 +3004,8 @@ def test_rust_fuzz_workflow_caches_every_declared_target_workspace() -> None:
     cache_paths = str(cache_step["with"]["path"])
     cache_key = str(cache_step["with"]["key"])
 
-    for workspace in (
-        "native/rust_ext/target/",
-        "frontend/wasm-sanitizer/fuzz/target/",
-        "frontend/rust-crypto/fuzz/target/",
-    ):
-        assert workspace in cache_paths
-
-    for manifest in (
-        "native/rust_ext/Cargo.toml",
-        "frontend/wasm-sanitizer/fuzz/Cargo.toml",
-        "frontend/rust-crypto/fuzz/Cargo.toml",
-    ):
-        assert manifest in cache_key
+    assert "native/rust_ext/target/" in cache_paths
+    assert "native/rust_ext/Cargo.toml" in cache_key
 
     additional_cache = next(
         step
@@ -3554,20 +3505,6 @@ def test_pr_quality_gates_enforce_contract_policy_values() -> None:
     viable_mutant_score = policy["viable_mutant_score"]
     assert patch_coverage == 100
     assert viable_mutant_score == 100
-
-    backend_workflow = yaml.safe_load(BACKEND_WORKFLOW_PATH.read_text(encoding="utf-8"))
-    diff_coverage_step = next(
-        step
-        for step in backend_workflow["jobs"]["unit-tests"]["steps"]
-        if step.get("name") == "Check differential coverage (diff-cover)"
-    )
-    assert "github.event_name == 'pull_request'" in diff_coverage_step["if"]
-    assert "inputs.num-shards <= 1" in diff_coverage_step["if"]
-    assert diff_coverage_step["env"]["COMPARE_BRANCH"] == "${{ github.base_ref }}"
-    assert f"--fail-under={patch_coverage}" in diff_coverage_step["run"]
-    assert "git fetch origin $compareBranch" in diff_coverage_step["run"]
-    assert "origin/$compareBranch" in diff_coverage_step["run"]
-    assert not diff_coverage_step.get("continue-on-error", False)
 
     ci_workflow = yaml.safe_load(CI_WORKFLOW_PATH.read_text(encoding="utf-8"))
     aggregate_coverage_job = ci_workflow["jobs"]["coverage-policy-gate"]

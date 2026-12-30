@@ -262,8 +262,7 @@ ignore = [
 "alembic/**/*.py" = ["I001", "E402"]
 "app/main.py" = ["E402"]
 # Suppress pre-existing false positives on field
-# names containing "password"/"auth" that trigger S104/S105 heuristics.
-"app/core/config/notifications.py" = ["S104"]  # metrics host 0.0.0.0
+# names containing "password"/"auth" that trigger S105 heuristics.
 "app/core/config/security.py" = ["S105"]  # audit_log_secret dev default
 "app/core/config/mixins/mfa_settings.py" = ["S105"]  # password_hibp_api_url
 "app/core/config/mixins/rate_limit_settings.py" = ["S105"]  # rate_limit names

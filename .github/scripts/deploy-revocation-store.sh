@@ -65,8 +65,8 @@ for name in "${required[@]}"; do
 done
 
 if [[ ! "$HELM_RELEASE_NAME" =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?$ || \
-      "${#HELM_RELEASE_NAME}" -gt 36 ]]; then
-  echo "HELM_RELEASE_NAME must be a DNS-1123 label of at most 36 characters." >&2
+      "${#HELM_RELEASE_NAME}" -gt 25 ]]; then
+  echo "HELM_RELEASE_NAME must be a DNS-1123 label of at most 25 characters." >&2
   exit 1
 fi
 if [[ ! "$REVOCATION_REDIS_IMAGE_DIGEST" =~ ^sha256:[0-9a-f]{64}$ || \

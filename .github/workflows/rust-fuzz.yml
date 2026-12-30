@@ -68,9 +68,7 @@ jobs:
             ~/.cargo/git/db/
             native/rust_ext/target/
             native/rust_ext/fuzz/target/
-            frontend/wasm-sanitizer/fuzz/target/
-            frontend/rust-crypto/fuzz/target/
-          key: ${{ runner.os }}-cargo-fuzz-${{ hashFiles('native/rust_ext/Cargo.toml', 'native/rust_ext/Cargo.lock', 'native/rust_ext/fuzz/Cargo.toml', 'native/rust_ext/fuzz/Cargo.lock', 'frontend/wasm-sanitizer/Cargo.toml', 'frontend/wasm-sanitizer/fuzz/Cargo.toml', 'frontend/wasm-sanitizer/fuzz/Cargo.lock', 'frontend/rust-crypto/Cargo.toml', 'frontend/rust-crypto/fuzz/Cargo.toml', 'frontend/rust-crypto/fuzz/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-fuzz-${{ hashFiles('native/rust_ext/Cargo.toml', 'native/rust_ext/Cargo.lock', 'native/rust_ext/fuzz/Cargo.toml', 'native/rust_ext/fuzz/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-fuzz-
 

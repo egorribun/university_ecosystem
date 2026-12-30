@@ -5,8 +5,7 @@
   "description": "Root management for University Ecosystem",
   "scripts": {
     "release": "semantic-release",
-    "test:release-toolchain": "npm --prefix tools/npm-cli-shim test && node --test scripts/tests/*.test.mjs && npm --version",
-    "test:semantic-release-micromatch-compat": "node --test tools/semantic-release-micromatch-compat/compat.test.cjs"
+    "test:release-toolchain": "npm --prefix tools/npm-cli-shim test && node --test scripts/tests/*.test.mjs && npm --version"
   },
   "devDependencies": {
     "@semantic-release/changelog": "^7.0.0",
@@ -23,7 +22,6 @@
       "undici": "^6.29.1"
     },
     "js-yaml": "^4.3.2",
-    "minimatch": "^10.2.4",
     "micromatch": "$micromatch",
     "npm": "$runner-npm-cli-bridge",
     "tinyglobby": {

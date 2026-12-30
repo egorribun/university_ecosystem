@@ -147,7 +147,7 @@ def main() -> int:
     parser.add_argument("--build-run-id", type=int, required=True)
     parser.add_argument("--build-run-attempt", type=int, required=True)
     parser.add_argument("--quality-run-id", type=int, required=True)
-    parser.add_argument("--github-output", type=Path, required=True)
+    parser.add_argument("--github-output", type=Path)
     args = parser.parse_args()
     try:
         manifest_bytes = args.manifest.read_bytes()
@@ -165,10 +165,11 @@ def main() -> int:
         )
     except (OSError, json.JSONDecodeError, ValueError) as error:
         parser.error(str(error))
-    with args.github_output.open("a", encoding="utf-8", newline="\n") as output:
-        for name in sorted(outputs):
-            output.write(f"{name}={outputs[name]}\n")
-        output.write(f"manifest-sha256={manifest_sha256}\n")
+    if args.github_output is not None:
+        with args.github_output.open("a", encoding="utf-8", newline="\n") as output:
+            for name in sorted(outputs):
+                output.write(f"{name}={outputs[name]}\n")
+            output.write(f"manifest-sha256={manifest_sha256}\n")
     return 0
 
 

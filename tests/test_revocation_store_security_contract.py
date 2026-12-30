@@ -1090,3 +1090,15 @@ def test_revocation_store_override_limits_keep_all_rendered_names_within_k8s_lim
     with pytest.raises(subprocess.CalledProcessError) as over_release_no_schema:
         _render()
     assert over_release_no_schema.value.returncode != 0
+
+
+def test_deploy_script_release_name_limit_matches_the_chart() -> None:
+    schema = json.loads(
+        (ROOT / "charts" / "revocation-store" / "values.schema.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    limit = schema["properties"]["applicationReleaseName"]["maxLength"]
+    script = DEPLOY_SCRIPT.read_text(encoding="utf-8")
+
+    assert f'"${{#HELM_RELEASE_NAME}}" -gt {limit} ]]' in script

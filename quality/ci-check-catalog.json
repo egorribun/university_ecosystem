@@ -3455,7 +3455,7 @@
       "events": [
         {
           "event": "workflow_call",
-          "guard": "{\"inputs\":{\"build_args\":{\"description\":\"Newline-separated list of build arguments\",\"required\":false,\"type\":\"string\"},\"canonical_frontend\":{\"default\":false,\"description\":\"Build the canonical frontend image for the release source\",\"required\":false,\"type\":\"boolean\"},\"context\":{\"default\":\".\",\"description\":\"Docker build context\",\"required\":false,\"type\":\"string\"},\"file\":{\"description\":\"Path to Dockerfile\",\"required\":true,\"type\":\"string\"},\"image_name\":{\"description\":\"Subject name for the image (e.g., backend)\",\"required\":true,\"type\":\"string\"},\"source-sha\":{\"description\":\"Exact validated commit SHA to check out and build\",\"required\":true,\"type\":\"string\"},\"tags\":{\"description\":\"Newline-separated list of tags to push\",\"required\":true,\"type\":\"string\"},\"target\":{\"description\":\"Target stage in multi-stage build\",\"required\":false,\"type\":\"string\"}},\"outputs\":{\"digest\":{\"description\":\"The pushed image digest\",\"value\":\"${{ jobs.build.outputs.digest }}\"},\"reference\":{\"description\":\"The final immutable image reference\",\"value\":\"${{ jobs.build.outputs.reference }}\"}}}"
+          "guard": "{\"inputs\":{\"canonical_frontend\":{\"default\":false,\"description\":\"Build the canonical frontend image for the release source\",\"required\":false,\"type\":\"boolean\"},\"context\":{\"default\":\".\",\"description\":\"Docker build context\",\"required\":false,\"type\":\"string\"},\"file\":{\"description\":\"Path to Dockerfile\",\"required\":true,\"type\":\"string\"},\"image_name\":{\"description\":\"Subject name for the image (e.g., backend)\",\"required\":true,\"type\":\"string\"},\"source-sha\":{\"description\":\"Exact validated commit SHA to check out and build\",\"required\":true,\"type\":\"string\"},\"tags\":{\"description\":\"Newline-separated list of tags to push\",\"required\":true,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -3474,34 +3474,6 @@
               "provenance": "run_id_attempt"
             }
           ],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/reusable-cache-deps.yml",
-      "name": "Cache Dependencies",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"go-version\":{\"default\":\"1.27.5\",\"description\":\"Go version\",\"required\":false,\"type\":\"string\"},\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version\",\"required\":false,\"type\":\"string\"}},\"outputs\":{\"node-cache-hit\":{\"description\":\"Whether Node.js cache was hit\",\"value\":\"${{ jobs.cache.outputs.node-cache-hit }}\"},\"python-cache-hit\":{\"description\":\"Whether Python cache was hit\",\"value\":\"${{ jobs.cache.outputs.python-cache-hit }}\"}}}"
-        }
-      ],
-      "jobs": {
-        "cache": {
-          "profile": "internal",
-          "check_name_template": "Warm Dependency Caches",
-          "expected_timeout_minutes": 20,
-          "expected_duration_seconds": 1200,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
           "retry_policy": {
             "mode": "none",
             "first_failure_preserved": true,
@@ -3602,7 +3574,7 @@
       "events": [
         {
           "event": "workflow_call",
-          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version to use\",\"required\":false,\"type\":\"string\"},\"run-e2e\":{\"default\":false,\"description\":\"Run Playwright E2E tests\",\"required\":false,\"type\":\"boolean\"},\"run-lighthouse\":{\"default\":false,\"description\":\"Run Lighthouse audits\",\"required\":false,\"type\":\"boolean\"},\"wasm-artifact-digest\":{\"default\":\"\",\"description\":\"Optional same-run WASM artifact archive digest\",\"required\":false,\"type\":\"string\"},\"wasm-artifact-id\":{\"default\":\"\",\"description\":\"Optional same-run server-issued WASM artifact id\",\"required\":false,\"type\":\"string\"},\"wasm-artifact-name\":{\"default\":\"\",\"description\":\"Optional same-run WASM artifact name\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\"frontend\",\"description\":\"Frontend directory\",\"required\":false,\"type\":\"string\"}},\"outputs\":{\"bundle-artifact-digest\":{\"description\":\"SHA-256 digest of the production frontend-dist archive\",\"value\":\"${{ jobs.build.outputs.bundle-artifact-digest }}\"},\"bundle-artifact-id\":{\"description\":\"GitHub artifact ID of the production frontend-dist archive\",\"value\":\"${{ jobs.build.outputs.bundle-artifact-id }}\"}}}"
+          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version to use\",\"required\":false,\"type\":\"string\"},\"run-lighthouse\":{\"default\":false,\"description\":\"Run Lighthouse audits\",\"required\":false,\"type\":\"boolean\"},\"wasm-artifact-digest\":{\"default\":\"\",\"description\":\"Optional same-run WASM artifact archive digest\",\"required\":false,\"type\":\"string\"},\"wasm-artifact-id\":{\"default\":\"\",\"description\":\"Optional same-run server-issued WASM artifact id\",\"required\":false,\"type\":\"string\"},\"wasm-artifact-name\":{\"default\":\"\",\"description\":\"Optional same-run WASM artifact name\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\"frontend\",\"description\":\"Frontend directory\",\"required\":false,\"type\":\"string\"}},\"outputs\":{\"bundle-artifact-digest\":{\"description\":\"SHA-256 digest of the production frontend-dist archive\",\"value\":\"${{ jobs.build.outputs.bundle-artifact-digest }}\"},\"bundle-artifact-id\":{\"description\":\"GitHub artifact ID of the production frontend-dist archive\",\"value\":\"${{ jobs.build.outputs.bundle-artifact-id }}\"}}}"
         }
       ],
       "jobs": {
@@ -3888,7 +3860,7 @@
       "events": [
         {
           "event": "workflow_call",
-          "guard": "{\"inputs\":{\"coverage-canonical-path\":{\"description\":\"Repository-relative path used after artifact download\",\"required\":true,\"type\":\"string\"},\"coverage-component\":{\"description\":\"Canonical quality-contract component for this report\",\"required\":true,\"type\":\"string\"},\"coverage-threshold\":{\"default\":80,\"description\":\"Minimum Go test coverage percentage\",\"required\":false,\"type\":\"number\"},\"go-version\":{\"default\":\"1.27.5\",\"description\":\"Go version to use\",\"required\":false,\"type\":\"string\"},\"run-mutation-diagnostic\":{\"default\":false,\"description\":\"Run the bounded advisory mutation diagnostic (scheduled/manual only)\",\"required\":false,\"type\":\"boolean\"},\"service-directory\":{\"description\":\"Service directory to test (e.g., services/gateway)\",\"required\":true,\"type\":\"string\"}}}"
+          "guard": "{\"inputs\":{\"coverage-canonical-path\":{\"description\":\"Repository-relative path used after artifact download\",\"required\":true,\"type\":\"string\"},\"coverage-component\":{\"description\":\"Canonical quality-contract component for this report\",\"required\":true,\"type\":\"string\"},\"coverage-threshold\":{\"default\":100,\"description\":\"Minimum Go test coverage percentage\",\"required\":false,\"type\":\"number\"},\"go-version\":{\"default\":\"1.27.5\",\"description\":\"Go version to use\",\"required\":false,\"type\":\"string\"},\"run-mutation-diagnostic\":{\"default\":false,\"description\":\"Run the bounded advisory mutation diagnostic (scheduled/manual only)\",\"required\":false,\"type\":\"boolean\"},\"service-directory\":{\"description\":\"Service directory to test (e.g., services/gateway)\",\"required\":true,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -4015,7 +3987,7 @@
       "events": [
         {
           "event": "workflow_call",
-          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24.24.0\",\"description\":\"Node.js version for npm audit\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version for pip-audit\",\"required\":false,\"type\":\"string\"},\"run-npm-audit\":{\"default\":true,\"description\":\"Run npm audit for Node.js dependencies\",\"required\":false,\"type\":\"boolean\"},\"run-pip-audit\":{\"default\":true,\"description\":\"Run pip-audit for Python dependencies\",\"required\":false,\"type\":\"boolean\"}}}"
+          "guard": "{\"inputs\":{\"node-version\":{\"default\":\"24.24.0\",\"description\":\"Node.js version for npm audit\",\"required\":false,\"type\":\"string\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version for pip-audit\",\"required\":false,\"type\":\"string\"}}}"
         }
       ],
       "jobs": {
@@ -4039,7 +4011,7 @@
           "check_name_template": "Python Dependency Audit",
           "expected_timeout_minutes": 20,
           "expected_duration_seconds": 1200,
-          "guard": "${{ inputs.run-pip-audit }}",
+          "guard": "workflow trigger",
           "needs": [
             "policy-integrity"
           ],
@@ -4056,7 +4028,7 @@
           "check_name_template": "Node.js Dependency Audit",
           "expected_timeout_minutes": 25,
           "expected_duration_seconds": 1800,
-          "guard": "${{ inputs.run-npm-audit }}",
+          "guard": "workflow trigger",
           "needs": [
             "policy-integrity"
           ],
@@ -4143,62 +4115,6 @@
           "needs": [
             "policy-integrity"
           ],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/reusable-setup-node.yml",
-      "name": "Setup Node.js",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"install-deps\":{\"default\":true,\"description\":\"Run npm ci to install dependencies\",\"required\":false,\"type\":\"boolean\"},\"node-version\":{\"default\":\"24\",\"description\":\"Node.js version to install\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\"frontend\",\"description\":\"Working directory for npm install\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "setup": {
-          "profile": "internal",
-          "check_name_template": "setup",
-          "expected_timeout_minutes": 15,
-          "expected_duration_seconds": 900,
-          "guard": "workflow trigger",
-          "needs": [],
-          "artifacts": [],
-          "retry_policy": {
-            "mode": "none",
-            "first_failure_preserved": true,
-            "classifier": "not_applicable",
-            "review_required": false
-          }
-        }
-      }
-    },
-    {
-      "path": ".github/workflows/reusable-setup-python.yml",
-      "name": "Setup Python",
-      "owner": "@egorribun",
-      "events": [
-        {
-          "event": "workflow_call",
-          "guard": "{\"inputs\":{\"install-dev-deps\":{\"default\":false,\"description\":\"Install development dependencies\",\"required\":false,\"type\":\"boolean\"},\"python-version\":{\"default\":\"3.14\",\"description\":\"Python version to install\",\"required\":false,\"type\":\"string\"},\"working-directory\":{\"default\":\".\",\"description\":\"Working directory for pip install\",\"required\":false,\"type\":\"string\"}}}"
-        }
-      ],
-      "jobs": {
-        "setup": {
-          "profile": "internal",
-          "check_name_template": "setup",
-          "expected_timeout_minutes": 15,
-          "expected_duration_seconds": 900,
-          "guard": "workflow trigger",
-          "needs": [],
           "artifacts": [],
           "retry_policy": {
             "mode": "none",

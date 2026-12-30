@@ -109,7 +109,6 @@ jobs:
           output_path = required_env("GITHUB_OUTPUT")
           with open(output_path, "a", encoding="utf-8") as output:
               output.write(f"artifact_name={artifact_name}\n")
-              output.write(f"artifact_prefix={artifact_prefix}\n")
               output.write(f"workflow_path={workflow_path}\n")
           PY
 
