@@ -33,7 +33,7 @@ const CASCADE_KEY = "dash-cascade-done"
 
 function getSessionStorage(): Storage | null {
   try {
-    return typeof sessionStorage === "undefined" ? null : sessionStorage
+    return sessionStorage
   } catch {
     return null
   }
@@ -226,16 +226,12 @@ export default function Dashboard() {
   )
   const newsQuery = useDashboardNews(language)
   const eventsQuery = useDashboardEvents()
-  const scheduleData = scheduleQuery.data ?? []
   // Offline nothing will arrive: the cards say so themselves, so they must not
   // stay under their placeholders.
   const isOnline = useOnlineStatus()
   const scheduleLoaded =
     !isOnline ||
-    !(
-      scheduleQuery.isLoading ||
-      (shouldLoadSchedule && scheduleQuery.isPlaceholderData && scheduleData.length === 0)
-    )
+    !(scheduleQuery.isLoading || (shouldLoadSchedule && scheduleQuery.isPlaceholderData))
   const newsLoaded = !isOnline || !newsQuery.isPending
   const eventsLoaded = !isOnline || !eventsQuery.isPending
 
