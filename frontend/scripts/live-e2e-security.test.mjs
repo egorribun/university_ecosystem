@@ -901,10 +901,7 @@ test("live Playwright collection has a closed source inventory", async (t) => {
     const declarations = new Set()
     const reviewed = new Set()
     const auditCaseSources = new Set()
-    const expectedAuditCaseSources = new Set([
-      "tests/e2e/sw-offline-replay.spec.ts",
-      "tests/e2e/rate-limit-ux.spec.ts",
-    ])
+    const expectedAuditCaseSources = new Set(["tests/e2e/rate-limit-ux.spec.ts"])
     for (const line of inventory[1].trimEnd().split("\n")) {
       const entry = line.match(/^ {4}"(tests\/[^"]+)",$/u)
       requireCollection(entry !== null)

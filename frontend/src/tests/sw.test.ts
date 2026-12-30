@@ -144,10 +144,6 @@ const createCacheStorageMock = (): CacheStorageMock => {
   }
 }
 
-type ServiceWorkerTestingApi = {
-  handleMediaRequest: (input: RequestInfo | URL, event?: Event) => Promise<Response>
-}
-
 type TestServiceWorkerScope = ServiceWorkerGlobalScope &
   typeof globalThis & {
     clients: {
@@ -206,14 +202,7 @@ const createServiceWorkerScope = () => {
 }
 
 const loadServiceWorker = async () => {
-  const testing = (
-    self as unknown as ServiceWorkerGlobalScope & {
-      __SW_TESTING__?: ServiceWorkerTestingApi
-    }
-  ).__SW_TESTING__
-  if (!testing) {
-    throw new Error("Service worker testing helpers were not registered")
-  }
+  const { handleMediaRequest } = await import("@/sw/media")
   const api = await import("@/sw/api")
   const scope = self as unknown as TestServiceWorkerScope
   vi.stubGlobal("MessageChannel", MessageChannel)
@@ -229,9 +218,8 @@ const loadServiceWorker = async () => {
       }) as unknown as WindowClient
   )
   return {
-    ...testing,
     handleMediaRequest: (input: RequestInfo | URL) =>
-      testing.handleMediaRequest(input, { clientId: "controlled" } as FetchEvent),
+      handleMediaRequest(input, { clientId: "controlled" } as FetchEvent),
   }
 }
 
@@ -257,10 +245,31 @@ beforeEach(async () => {
   listeners = created.listeners
   vi.stubGlobal("self", created.scope)
   vi.stubGlobal("caches", created.scope.caches)
+  const pendingStartup: Promise<unknown>[] = []
+  vi.doMock("@/sw/api", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("@/sw/api")>()
+    return {
+      ...actual,
+      purgeLegacyCaches: () => {
+        const result = actual.purgeLegacyCaches()
+        pendingStartup.push(result)
+        return result
+      },
+      purgeLegacyOfflineDatabase: () => {
+        const result = actual.purgeLegacyOfflineDatabase()
+        pendingStartup.push(result)
+        return result
+      },
+    }
+  })
   await import("@/sw")
-  // Bootstrap starts asynchronously on import. Its testing API is installed
-  // only after legacy cache and database cleanup have finished.
-  await vi.waitFor(() => expect(created.scope.__SW_TESTING__).toBeDefined())
+  // Bootstrap starts asynchronously on import; wait until the message
+  // listener is registered and both legacy cleanup tasks have settled.
+  await vi.waitFor(() => {
+    expect(listeners.has("message")).toBe(true)
+    expect(pendingStartup).toHaveLength(2)
+  })
+  await Promise.all(pendingStartup)
 }, 30_000)
 
 afterEach(async () => {
@@ -268,6 +277,7 @@ afterEach(async () => {
     await Promise.all(pendingEvents)
     if (eventErrors.length) throw new AggregateError(eventErrors, "Service worker event failed")
   } finally {
+    vi.doUnmock("@/sw/api")
     vi.restoreAllMocks()
     vi.clearAllMocks()
     vi.unstubAllGlobals()

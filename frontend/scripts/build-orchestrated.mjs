@@ -567,9 +567,8 @@ async function step4_swBundle() {
   // the browser parses sw.js as a classic script. An ESM output with any
   // `export` statement would fail with `SyntaxError: Unexpected token 'export'`
   // ("ServiceWorker script evaluation failed").
-  // Switching to IIFE makes esbuild drop any `export` statement while
-  // `bootstrap()` wires `handleMediaRequest` directly onto
-  // `self.__SW_TESTING__`.
+  // Switching to IIFE makes esbuild drop any `export` statement so the worker
+  // parses cleanly as a classic script.
   // minify on; sourcemap off (matches Vite's "hidden" mode for prod — no
   // sourceMappingURL comment in JS).
   //

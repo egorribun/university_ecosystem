@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   setSessionHash: vi.fn(),
   error: vi.fn(),
   initMediaCaching: vi.fn(),
-  handleMediaRequest: vi.fn(),
   initPrecaching: vi.fn(),
   initPushHandlers: vi.fn(),
 }))
@@ -26,10 +25,7 @@ vi.mock("../sw/api", () => ({
   setSessionHash: mocks.setSessionHash,
 }))
 vi.mock("../sw/logger", () => ({ error: mocks.error }))
-vi.mock("../sw/media", () => ({
-  initMediaCaching: mocks.initMediaCaching,
-  handleMediaRequest: mocks.handleMediaRequest,
-}))
+vi.mock("../sw/media", () => ({ initMediaCaching: mocks.initMediaCaching }))
 vi.mock("../sw/precaching", () => ({ initPrecaching: mocks.initPrecaching }))
 vi.mock("../sw/push", () => ({ initPushHandlers: mocks.initPushHandlers }))
 
@@ -39,7 +35,6 @@ type FakeScope = {
   addEventListener: ReturnType<typeof vi.fn>
   skipWaiting: ReturnType<typeof vi.fn>
   location: URL
-  __SW_TESTING__?: unknown
 }
 
 const createScope = () => {
@@ -107,7 +102,7 @@ describe("service-worker entrypoint", () => {
     expect(listeners.has("sync")).toBe(false)
   })
 
-  it("bootstraps modules and exposes only the media testing helper", async () => {
+  it("bootstraps service-worker modules and purges legacy storage", async () => {
     await loadServiceWorker()
 
     expect(mocks.clientsClaim).toHaveBeenCalledOnce()
@@ -118,19 +113,15 @@ describe("service-worker entrypoint", () => {
     expect(mocks.purgeLegacyCaches).toHaveBeenCalledOnce()
     expect(mocks.purgeLegacyOfflineDatabase).toHaveBeenCalledOnce()
     expect(mocks.initPushHandlers).toHaveBeenCalledOnce()
-    expect(scope.__SW_TESTING__).toStrictEqual({
-      handleMediaRequest: mocks.handleMediaRequest,
-    })
   })
 
-  it("reports bootstrap failures without registering incomplete helpers", async () => {
+  it("reports bootstrap failures", async () => {
     const failure = new Error("indexeddb unavailable")
     mocks.purgeLegacyCaches.mockRejectedValue(failure)
 
     await import("../sw")
 
     await vi.waitFor(() => expect(mocks.error).toHaveBeenCalledWith("SW bootstrap failed", failure))
-    expect(scope.__SW_TESTING__).toBeUndefined()
   })
 
   it("rejects malformed and untraceable messages before dispatch", async () => {

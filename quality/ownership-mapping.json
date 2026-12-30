@@ -165,7 +165,6 @@
     "services/ws-hub/internal/contract/cache_invalidation_provider_test.go",
     "frontend/src/push/__tests__/topicsPersistence.test.ts",
     "frontend/src/routes/__tests__/routeComponents.test.tsx",
-    "frontend/src/sw/__tests__/sw_offline.test.ts",
     "frontend/src/tests/components/EventDetail.helpers.test.ts",
     "frontend/src/tests/components/MessengerVisuals.test.tsx",
     "frontend/src/tests/hookMigrationRegression.test.ts",

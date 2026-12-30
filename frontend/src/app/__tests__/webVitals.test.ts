@@ -96,7 +96,7 @@ describe("webVitals", () => {
       expect(fn).toHaveBeenCalledOnce()
     }
     const reporter = vi.mocked(onCLS).mock.calls[0]![0]
-    reporter(sampleMetric({ label: "main" }) as never)
+    reporter(sampleMetric() as never)
     expect(sendBeacon).toHaveBeenCalledWith("https://metrics.test/v", expect.any(Blob))
   })
 
@@ -112,7 +112,7 @@ describe("webVitals", () => {
     }
   )
 
-  it("serializes labelled metrics with the exact beacon payload contract", () => {
+  it("serializes metrics with the exact beacon payload contract", () => {
     const sendBeacon = vi.fn(() => true)
     class TestBlob {
       constructor(
@@ -125,25 +125,19 @@ describe("webVitals", () => {
     initWebVitals(enabledEnv({ VITE_WEB_VITALS_ENDPOINT: "https://metrics.test/v" }))
 
     const reporter = vi.mocked(onCLS).mock.calls[0]![0]
-    reporter(sampleMetric({ label: "dashboard" }) as never)
+    reporter(sampleMetric() as never)
     const beaconCalls = sendBeacon.mock.calls as unknown as Array<[string, TestBlob]>
-    const labelledBlob = beaconCalls[0]?.[1]
-    expect(labelledBlob).toBeDefined()
-    expect(labelledBlob!.options).toEqual({ type: "application/json" })
-    expect(JSON.parse(labelledBlob!.parts[0]!)).toEqual({
+    const blob = beaconCalls[0]?.[1]
+    expect(blob).toBeDefined()
+    expect(blob!.options).toEqual({ type: "application/json" })
+    expect(JSON.parse(blob!.parts[0]!)).toEqual({
       name: "CLS",
       value: 0.1,
       delta: 0.1,
       id: "v1-123",
       rating: "good",
       navigationType: "navigate",
-      label: "dashboard",
     })
-
-    reporter(sampleMetric({ label: 42 }) as never)
-    const unlabelledBlob = beaconCalls[1]?.[1]
-    expect(unlabelledBlob).toBeDefined()
-    expect(JSON.parse(unlabelledBlob!.parts[0]!)).not.toHaveProperty("label")
   })
 
   it("falls back once with the same payload when sendBeacon rejects the metric", () => {
@@ -161,7 +155,6 @@ describe("webVitals", () => {
       ...sampleMetric(),
       name: "LCP" as const,
       value: 2400,
-      label: "dashboard",
       navigationId: 0,
     }
     reporter(metric)
@@ -179,7 +172,6 @@ describe("webVitals", () => {
         id: "v1-123",
         rating: "good",
         navigationType: "navigate",
-        label: "dashboard",
       }),
       keepalive: true,
       credentials: "omit",
@@ -487,7 +479,5 @@ describe("webVitals", () => {
       })
     )
     expect(metric.id).toMatch(/^APP_TTI-\d+$/)
-    expect(metric).not.toHaveProperty("label")
-    expect(createCustomMetric("EMPTY_LABEL", 1, [0, 0], "")).toHaveProperty("label", "")
   })
 })

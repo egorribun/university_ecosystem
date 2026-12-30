@@ -4371,10 +4371,7 @@ def test_live_playwright_failure_source_allowlist_matches_tracked_full_suite(
         if path.startswith("frontend/tests/e2e-live/")
         and path.endswith(".live.spec.ts")
     )
-    audit_sources = (
-        "tests/e2e/sw-offline-replay.spec.ts",
-        "tests/e2e/rate-limit-ux.spec.ts",
-    )
+    audit_sources = ("tests/e2e/rate-limit-ux.spec.ts",)
     declared_sources = (*tracked_sources, *audit_sources)
     expected_sources = {source: source for source in declared_sources}
     expected_sources.update(
@@ -16365,10 +16362,7 @@ def test_live_forgot_sink_literal_domains_match_validation_guards() -> None:
 
 
 def test_live_e2e_selection_rejects_non_live_specs_for_live_runner() -> None:
-    non_live_specs = (
-        "tests/e2e/sw-offline-replay.spec.ts",
-        "tests/e2e/rate-limit-ux.spec.ts",
-    )
+    non_live_specs = ("tests/e2e/rate-limit-ux.spec.ts",)
     declared = live_stand._PLAYWRIGHT_FAILURE_DECLARATION_SOURCES
 
     assert set(non_live_specs) <= set(declared)
