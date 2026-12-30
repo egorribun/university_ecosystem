@@ -487,7 +487,6 @@ test("Node production CSP defaults match the shared policy contract", async () =
     assert.deepEqual(trustedTypes?.split(" "), [
       "trusted-types",
       "app",
-      "dompurify-news",
       "goog#html",
       "'allow-duplicates'",
     ])

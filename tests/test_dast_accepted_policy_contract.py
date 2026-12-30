@@ -24,7 +24,7 @@ FRONTEND_SOURCE = ROOT / "frontend" / "src"
 MARKER_MODULE = FRONTEND_SOURCE / "utils" / "apiSubmittedForm.ts"
 NODE_CSP = ROOT / "frontend" / "scripts" / "server-csp.mjs"
 FORM_TAG = re.compile(r"<form\b(?P<attributes>[^>]*)>", re.DOTALL)
-APPROVED_STYLE_SRC = "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com"
+APPROVED_STYLE_SRC = "style-src 'self' 'unsafe-inline'"
 SHARED_CSP_CONTRACT = ROOT / "quality" / "frontend-csp-defaults.json"
 # ZAP 10055-4 fix: no wildcard or scheme-only image source and no third-party
 # image origin.
@@ -94,7 +94,8 @@ def test_node_policy_keeps_the_accepted_style_src() -> None:
         f"{APPROVED_STYLE_SRC} 'unsafe-eval'",
         f"{APPROVED_STYLE_SRC}.attacker.invalid",
         "style-src 'self' 'unsafe-inline' *",
-        "style-src * 'unsafe-inline' https://fonts.googleapis.com",
+        "style-src * 'unsafe-inline'",
+        "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
     ],
 )
 def test_accepted_filter_does_not_cover_a_wider_style_src(directive: str) -> None:

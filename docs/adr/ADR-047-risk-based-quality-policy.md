@@ -3133,8 +3133,9 @@ and framer-motion write inline styles, and removing them is not MVP scope.
 At start, the scan hook (`scripts/quality/zap_origin_evidence.py`) installs one
 global ZAP alert filter. The filter lowers alert reference 10055-6 from medium to
 low, and only when the evidence header keeps the exact directive
-`style-src 'self' 'unsafe-inline' https://fonts.googleapis.com`. A hook that
-cannot install the filter stops the scan, so no report is produced.
+`style-src 'self' 'unsafe-inline'`. A hook that cannot install the filter stops
+the scan, so no report is produced. Until 2026-12-30 the directive also named
+`https://fonts.googleapis.com`; the site loads no font from there.
 
 - **Scope.** Only sub-alert 10055-6 with that directive. A wider `style-src`
   and every other 10055 sub-alert, including the `img-src` wildcard (10055-4),
