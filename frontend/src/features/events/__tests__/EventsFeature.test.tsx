@@ -137,6 +137,7 @@ vi.mock("@/hooks/useEventsKeyboardNav", () => ({
 vi.mock("@tanstack/react-router", () => ({
   useSearch: () => routerState.search,
   useNavigate: () => routerState.navigate,
+  useRouter: () => ({ history: { block: vi.fn(() => vi.fn()) } }),
 }))
 
 vi.mock("@/api/hooks/events", () => ({
@@ -161,7 +162,6 @@ vi.mock("@/components/events/EventCard/EventCard", () => ({
     <article aria-label={title}>{id}</article>
   ),
 }))
-vi.mock("../components/EventFormDialog", () => ({ EventFormDialog: () => null }))
 vi.mock("../components/EventsShortcutsOverlay", () => ({ EventsShortcutsOverlay: () => null }))
 type EventsListModule = typeof import("../components/EventsList")
 
@@ -178,13 +178,19 @@ vi.mock("../components/EventsList", async (importOriginal) => {
 
 import enCommon from "@/i18n/locales/en/common.json"
 import enEvents from "@/i18n/locales/en/events.json"
+import enNews from "@/i18n/locales/en/news.json"
 import enSchedule from "@/i18n/locales/en/schedule.json"
 import { acceptBrowserSessionGeneration, invalidateSessionEpoch } from "@/stores/sessionEpoch"
 import { createLazyI18n } from "@/tests/helpers/lazyI18n"
 import { EventsFeature } from "../EventsFeature"
 
 function render(ui: ReactElement) {
-  const i18n = createLazyI18n({ events: enEvents, common: enCommon, schedule: enSchedule })
+  const i18n = createLazyI18n({
+    events: enEvents,
+    common: enCommon,
+    schedule: enSchedule,
+    news: enNews,
+  })
   return rtlRender(ui, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <I18nextProvider i18n={i18n}>{children}</I18nextProvider>
@@ -944,5 +950,57 @@ describe("EventsFeature My Events pagination, scope resets, and error guards", (
     expect(queryCalls.mine.at(-1)?.[0]).toMatchObject({ cursor: null })
     expect(screen.getByRole("button", { name: enCommon.pagination.firstPage })).toBeDisabled()
     expect(screen.getByRole("button", { name: enCommon.pagination.prevPage })).toBeDisabled()
+  })
+})
+
+describe("EventsFeature create dialog lifecycle", () => {
+  it("closes the create dialog and discards its draft when switching from admin to student", () => {
+    authState.user = { id: "admin-1", role: "admin" }
+    const { rerender } = render(<EventsFeature />)
+
+    fireEvent.click(screen.getByRole("button", { name: enEvents.actions.openCreate }))
+    const dialog = screen.getByRole("dialog", { name: enEvents.dialogs.create.title })
+    const titleInput = within(dialog).getByLabelText(/^Title \(English\)/u)
+    fireEvent.change(titleInput, { target: { value: "Admin draft event" } })
+    expect(titleInput).toHaveValue("Admin draft event")
+
+    authState.user = { id: "student-1", role: "student" }
+    rerender(<EventsFeature />)
+    expect(
+      screen.queryByRole("dialog", { name: enEvents.dialogs.create.title })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Admin draft event")).not.toBeInTheDocument()
+
+    authState.user = { id: "admin-1", role: "admin" }
+    rerender(<EventsFeature />)
+    expect(
+      screen.queryByRole("dialog", { name: enEvents.dialogs.create.title })
+    ).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enEvents.actions.openCreate }))
+    const reopenedDialog = screen.getByRole("dialog", { name: enEvents.dialogs.create.title })
+    expect(within(reopenedDialog).getByLabelText(/^Title \(English\)/u)).toHaveValue("")
+  })
+
+  it("closes the create dialog and discards its draft when switching from teacher to another admin", () => {
+    authState.user = { id: "teacher-1", role: "teacher" }
+    const { rerender } = render(<EventsFeature />)
+
+    fireEvent.click(screen.getByRole("button", { name: enEvents.actions.openCreate }))
+    const dialog = screen.getByRole("dialog", { name: enEvents.dialogs.create.title })
+    const titleInput = within(dialog).getByLabelText(/^Title \(English\)/u)
+    fireEvent.change(titleInput, { target: { value: "Teacher draft event" } })
+    expect(titleInput).toHaveValue("Teacher draft event")
+
+    authState.user = { id: "admin-2", role: "admin" }
+    rerender(<EventsFeature />)
+    expect(
+      screen.queryByRole("dialog", { name: enEvents.dialogs.create.title })
+    ).not.toBeInTheDocument()
+    expect(screen.queryByDisplayValue("Teacher draft event")).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole("button", { name: enEvents.actions.openCreate }))
+    const reopenedDialog = screen.getByRole("dialog", { name: enEvents.dialogs.create.title })
+    expect(within(reopenedDialog).getByLabelText(/^Title \(English\)/u)).toHaveValue("")
   })
 })
