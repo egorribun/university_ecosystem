@@ -2,7 +2,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 
 import {
   bookmarksKey,
+  chatReplayCheckpointKey,
   clearAccountLocalStorage,
+  clearAccountSessionStorage,
   clearRetiredLocalStorage,
   eventRegistrationKey,
   eventsListLegacyKey,
@@ -15,6 +17,7 @@ import {
 afterEach(() => {
   vi.restoreAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
 const seed = (owner: string) => {
@@ -479,5 +482,58 @@ describe("isStaleLessonNoteKey", () => {
   it("ignores keys that are not lesson notes", () => {
     expect(isStaleLessonNoteKey("reactQuery:v2:A", null)).toBe(false)
     expect(isStaleLessonNoteKey(7, null)).toBe(false)
+  })
+})
+
+describe("clearAccountSessionStorage", () => {
+  it("encodes the owner segment in chatReplayCheckpointKey", () => {
+    expect(chatReplayCheckpointKey("a:b/c")).toBe("university.chat.replay.v2:a%3Ab%2Fc")
+  })
+
+  it("clears all checkpoint keys and returns true when keepOwner is null while leaving unrelated keys intact", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
+    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[]}')
+    sessionStorage.setItem("unrelated-key", "keep")
+
+    expect(clearAccountSessionStorage(null)).toBe(true)
+
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-a"))).toBeNull()
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-b"))).toBeNull()
+    expect(sessionStorage.getItem("unrelated-key")).toBe("keep")
+  })
+
+  it("keeps only keepOwner's key and returns true when stale keys exist, then false when nothing is stale", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[["c1",1,"t1"]]}')
+    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[["c2",2,"t2"]]}')
+    sessionStorage.setItem("unrelated-key", "keep")
+
+    expect(clearAccountSessionStorage("user-b")).toBe(true)
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-a"))).toBeNull()
+    expect(sessionStorage.getItem(chatReplayCheckpointKey("user-b"))).toBe(
+      '{"entries":[["c2",2,"t2"]]}'
+    )
+    expect(sessionStorage.getItem("unrelated-key")).toBe("keep")
+
+    expect(clearAccountSessionStorage("user-b")).toBe(false)
+  })
+
+  it("ignores a slot that reads as null and still clears the other checkpoint keys", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
+    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[]}')
+    const realKey = Storage.prototype.key
+    vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => null)
+    vi.spyOn(Storage.prototype, "key").mockImplementation(realKey)
+
+    expect(clearAccountSessionStorage(null)).toBe(true)
+    expect(sessionStorage.length).toBe(1)
+  })
+
+  it("returns false without throwing when sessionStorage throws", () => {
+    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
+    vi.spyOn(Storage.prototype, "key").mockImplementation(() => {
+      throw new DOMException("blocked", "SecurityError")
+    })
+
+    expect(clearAccountSessionStorage(null)).toBe(false)
   })
 })

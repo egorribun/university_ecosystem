@@ -57,6 +57,12 @@ export const eventRegistrationKey = (eventId: string, userId: number | string) =
 // idb-keyval (retired lesson notes; prefix retained so sign-out still wipes older entries)
 const LESSON_NOTE_PREFIX = "schedule:notes:"
 
+// sessionStorage
+const CHAT_REPLAY_CHECKPOINT_PREFIX = "university.chat.replay.v2:"
+
+export const chatReplayCheckpointKey = (owner: string) =>
+  `${CHAT_REPLAY_CHECKPOINT_PREFIX}${encodeURIComponent(owner)}`
+
 type LocalFamily = {
   prefix: string
   /** Whether `key` belongs to `owner`, the account that stays. */
@@ -159,6 +165,31 @@ export function clearAccountLocalStorage(keepOwner: string | null, keepKey?: str
     return stale.length > 0 || prunedTopics
   } catch {
     // Storage is blocked: there is nothing stored to clear.
+    return false
+  }
+}
+
+/**
+ * Deletes every account's chat replay checkpoints from sessionStorage except
+ * `keepOwner`'s. Returns whether anything was found to delete.
+ * Idempotent, and a blocked or absent storage is a no-op.
+ */
+export function clearAccountSessionStorage(keepOwner: string | null): boolean {
+  try {
+    const keepKey = keepOwner === null ? null : chatReplayCheckpointKey(keepOwner)
+    const stale: string[] = []
+    const keys = Array.from({ length: sessionStorage.length }, (_, index) =>
+      sessionStorage.key(index)
+    )
+    for (const key of keys) {
+      if (key !== null && key.startsWith(CHAT_REPLAY_CHECKPOINT_PREFIX) && key !== keepKey) {
+        stale.push(key)
+      }
+    }
+    for (const key of stale) sessionStorage.removeItem(key)
+    return stale.length > 0
+  } catch {
+    // Storage is blocked or unavailable: there is nothing stored to clear.
     return false
   }
 }
