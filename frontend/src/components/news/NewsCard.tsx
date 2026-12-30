@@ -64,6 +64,7 @@ const NewsCardComponent: FC<NewsCardProps> = ({
 }) => {
   const { user } = useAuth()
   const isAdmin = user?.role === "admin"
+  const adminOwner = user?.role === "admin" ? (user.id ?? null) : null
   const { t } = useTranslation(["news", "common"])
   const { language } = useLanguage()
 
@@ -85,17 +86,23 @@ const NewsCardComponent: FC<NewsCardProps> = ({
     [title, content, title_en, content_en, image_url, version]
   )
 
-  // Another article or language, and unmounting, end the source request.
+  // Another article, language, or admin account, and unmounting, end the source request.
   useEffect(
     () => () => {
       editSourceRequestRef.current?.abort()
     },
-    [id, language]
+    [adminOwner, id, isAdmin, language]
   )
 
+  const prevAdminRef = useRef({ isAdmin, adminOwner })
   useEffect(() => {
-    if (!isAdmin && editSession) setEditSession(null)
-  }, [editSession, isAdmin])
+    const prev = prevAdminRef.current
+    prevAdminRef.current = { isAdmin, adminOwner }
+    if (prev.isAdmin === isAdmin && prev.adminOwner === adminOwner) return
+    setEditSession(null)
+    setConfirmDeleteOpen(false)
+    setError("")
+  }, [adminOwner, isAdmin])
 
   // Feed cards show counts only; the comment list is requested on the detail page.
   const { interactions, toggleLikeAsync } = useNewsInteraction(id, {
@@ -143,15 +150,20 @@ const NewsCardComponent: FC<NewsCardProps> = ({
   const sanitizedPreview = useNewsPreviewText(localizedContent)
 
   const handleDelete = useCallback(async () => {
+    const ownsSession = captureSessionEpoch()
     setLoading(true)
     try {
       await api.delete(`/news/${id}`)
+      if (!ownsSession()) return
       onChange?.()
     } catch (_e) {
+      if (!ownsSession()) return
       setError(t("common:errors.generic"))
     } finally {
-      setLoading(false)
-      setConfirmDeleteOpen(false)
+      if (ownsSession()) {
+        setLoading(false)
+        setConfirmDeleteOpen(false)
+      }
     }
   }, [id, onChange, t])
 

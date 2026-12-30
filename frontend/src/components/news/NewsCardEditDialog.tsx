@@ -21,6 +21,7 @@ import { blocksSaving, useEditConflict } from "@/hooks/useEditConflict"
 import { ifMatch, isEditConflict } from "@/utils/editConflict"
 import { cn } from "@/utils/cn"
 import { awaitUpload, createUploadedImageCache } from "@/utils/awaitUpload"
+import { captureSessionEpoch } from "@/stores/sessionEpoch"
 
 export interface NewsEditData {
   title: string
@@ -231,6 +232,8 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
     session: number
   ) => {
     if (openSessionRef.current !== session) return
+    const ownsSession = captureSessionEpoch()
+    const isStale = () => openSessionRef.current !== session || !ownsSession()
     setSubmissionError(null)
     try {
       let imgUrl = opened.image_url
@@ -260,15 +263,15 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
               }
             )
           } catch (error) {
-            if (openSessionRef.current !== session) return
+            if (isStale()) return
             setSubmissionError("upload")
             logError(error)
             return
           } finally {
             if (uploadAbortRef.current === controller) uploadAbortRef.current = null
-            setImageLoading(false)
+            if (ownsSession()) setImageLoading(false)
           }
-          if (controller.signal.aborted) return
+          if (controller.signal.aborted || isStale()) return
           uploadedImageCache.set(image, imgUrl)
         }
       }
@@ -288,13 +291,13 @@ export const NewsCardEditDialog: FC<NewsCardEditDialogProps> = ({
           api.patch(`/news/${id}`, payload, { headers: ifMatch(opened.version) })
         )
       } catch (error) {
-        if (openSessionRef.current !== session) return
+        if (isStale()) return
         if (isEditConflict(error)) conflict.report(opened.version)
         else setSubmissionError(textProcessingError(error, t) ? "text" : "save")
         logError(error)
         return
       }
-      if (openSessionRef.current !== session) return
+      if (isStale()) return
       telemetryContext.run(() => onSuccess?.())
       onClose()
     } catch (e) {
