@@ -560,7 +560,7 @@ Every file-processor setting in `bindConfigEnvironment` binds only
 | `SSR_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain accepted by `ssr-proxy`. | Required (no default) |
 | `SSR_SPIFFE_ID` | Workload SPIFFE ID presented by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
 | `SSR_BACKEND_SPIFFE_ID` | Backend peer SPIFFE ID authorized by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
-| `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
+| `FP_JWT_SECRET` | file-processor JWT verification secret; startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
