@@ -218,7 +218,8 @@ export function EventEditDialog({
       pendingSaveAction.kind === "saveAnyway" &&
       validation.valid &&
       !saving &&
-      conflict?.state.status === "shown"
+      conflict?.state.status === "shown" &&
+      conflict.state.latest === pendingSaveAction.latest
     ) {
       conflict.onSaveAnyway(pendingSaveAction.latest, startUpload())
     }

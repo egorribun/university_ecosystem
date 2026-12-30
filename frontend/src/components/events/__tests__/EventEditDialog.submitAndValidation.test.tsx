@@ -330,6 +330,51 @@ describe("EventEditDialog submission and missing-date validation", () => {
     expect(onSave).not.toHaveBeenCalled()
   })
 
+  it("does not overwrite save if the conflict latest changes before the check ends", async () => {
+    const onSave = vi.fn()
+    const onSaveAnyway = vi.fn()
+    const shownConflict: EventEditConflict = {
+      state: {
+        status: "shown",
+        latest: { ...baseDraft, version: "v2", image_url: "" },
+      },
+      onShow: vi.fn(),
+      onUseLatest: vi.fn(),
+      onSaveAnyway,
+    }
+    const nextConflict: EventEditConflict = {
+      ...shownConflict,
+      state: {
+        status: "shown",
+        latest: { ...baseDraft, version: "v3", image_url: "" },
+      },
+    }
+    const view = render(
+      <StatefulConflictDialog initialDraft={baseDraft} conflict={shownConflict} onSave={onSave} />
+    )
+
+    const fileInput = document.querySelector<HTMLInputElement>('input[type="file"]')
+    if (!fileInput) throw new Error("Expected image file input")
+    const cancelButton = screen.getByRole("button", { name: "Cancel" })
+    const deferred = makeDeferredImage("replaced-conflict.png")
+
+    fireEvent.change(fileInput, { target: { files: [deferred.file] } })
+    fireEvent.click(screen.getByRole("button", { name: "Save my changes anyway" }))
+    expect(cancelButton).toBeDisabled()
+
+    view.rerender(
+      <StatefulConflictDialog initialDraft={baseDraft} conflict={nextConflict} onSave={onSave} />
+    )
+    await act(async () => {
+      deferred.resolveBuffer(PNG_BYTES.buffer.slice(0))
+      await deferred.pending
+    })
+
+    await waitFor(() => expect(cancelButton).toBeEnabled())
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
   it("overwrites save once a pending image check resolves while valid and shown", async () => {
     const onSave = vi.fn()
     const onSaveAnyway = vi.fn()
