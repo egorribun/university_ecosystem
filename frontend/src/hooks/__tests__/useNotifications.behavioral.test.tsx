@@ -1319,6 +1319,177 @@ describe("useNotifications — cross-tab sync, stale failure pruning, and markRe
     expect(bc.openCount(syncChannel)).toBe(0)
   })
 
+  it("logs a warning when invalidating notifications from a cross-tab sync message rejects", async () => {
+    installBroadcastChannel()
+    const syncError = new Error("sync invalidate failed")
+    const clientA = createQueryClient()
+    const clientB = createQueryClient()
+
+    const tabA = renderHook(() => useNotifications(), { wrapper: createWrapper(clientA) })
+    const tabB = renderHook(() => useNotifications(), { wrapper: createWrapper(clientB) })
+    await waitFor(() => expect(tabA.result.current.isLoading).toBe(false))
+    await waitFor(() => expect(tabB.result.current.isLoading).toBe(false))
+
+    vi.spyOn(clientB, "invalidateQueries").mockRejectedValueOnce(syncError)
+
+    await act(async () => {
+      await tabA.result.current.markRead("1")
+    })
+
+    await waitFor(() => {
+      expect(logWarning).toHaveBeenCalledTimes(1)
+      expect(logWarning).toHaveBeenCalledWith(expect.any(String), syncError)
+    })
+  })
+
+  it("completes mutations and refetches when BroadcastChannel is unavailable", async () => {
+    vi.stubGlobal("BroadcastChannel", undefined)
+    const client = createQueryClient()
+
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+    const initialFetchCalls = api.fetchNotificationsList.mock.calls.length
+    const initialUpdateCount = client.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount ?? 0
+
+    await act(async () => {
+      await result.current.markRead("1")
+    })
+
+    expect(api.markNotificationRead).toHaveBeenCalledTimes(1)
+    expect(api.markNotificationRead).toHaveBeenCalledWith("1")
+    await waitFor(() => {
+      expect(api.fetchNotificationsList).toHaveBeenCalledTimes(initialFetchCalls + 1)
+      expect(client.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount).toBe(
+        initialUpdateCount + 1
+      )
+    })
+  })
+
+  it("rebinds the cross-tab sync listener to the new QueryClient when it changes", async () => {
+    installBroadcastChannel()
+    const senderClient = createQueryClient()
+    const clientA = createQueryClient()
+    const clientB = createQueryClient()
+
+    function ReceiverProbe() {
+      useNotifications()
+      return null
+    }
+
+    const sender = renderHook(() => useNotifications(), { wrapper: createWrapper(senderClient) })
+    const receiver = render(
+      <QueryClientProvider client={clientA}>
+        <ReceiverProbe />
+      </QueryClientProvider>
+    )
+
+    await waitFor(() => expect(sender.result.current.isLoading).toBe(false))
+    await waitFor(() => {
+      expect(clientA.getQueryState(NOTIFICATIONS_QUERY_KEY)?.status).toBe("success")
+    })
+
+    receiver.rerender(
+      <QueryClientProvider client={clientB}>
+        <ReceiverProbe />
+      </QueryClientProvider>
+    )
+
+    clientB.setQueryData(NOTIFICATIONS_QUERY_KEY, {
+      pages: [
+        {
+          items: [makeEntry("b-1")],
+          unread: 1,
+          hasMore: false,
+          nextCursor: null,
+        },
+      ],
+      pageParams: [undefined],
+    })
+    const clientAUpdatesBefore =
+      clientA.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount ?? 0
+
+    await act(async () => {
+      await sender.result.current.markRead("1")
+    })
+
+    await waitFor(() => {
+      expect(clientB.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(true)
+    })
+    expect(clientA.getQueryState(NOTIFICATIONS_QUERY_KEY)?.isInvalidated).toBe(false)
+    expect(clientA.getQueryState(NOTIFICATIONS_QUERY_KEY)?.dataUpdateCount).toBe(
+      clientAUpdatesBefore
+    )
+  })
+
+  it("retains a mark-read failure when the loaded list changes during an in-flight refetch", async () => {
+    const unloadedId = "11111111-2222-3333-4444-555555555555"
+    const pendingRefetch = deferred<NotificationsListResult>()
+    api.fetchNotificationsList
+      .mockResolvedValueOnce(makeListResult([makeEntry("1")]))
+      .mockImplementationOnce(() => pendingRefetch.promise)
+    api.markNotificationRead.mockRejectedValueOnce(new Error("mark-read failed"))
+
+    const client = createQueryClient()
+    const { result } = renderHook(() => useNotifications(), { wrapper: createWrapper(client) })
+    await waitFor(() => expect(result.current.isLoading).toBe(false))
+
+    await act(async () => {
+      await result.current.markRead(unloadedId).catch(() => undefined)
+    })
+    await waitFor(() =>
+      expect(
+        result.current.mutationFailures.map((failure) =>
+          failure.operation === "mark-read" ? failure.notificationId : failure.operation
+        )
+      ).toEqual([unloadedId])
+    )
+
+    act(() => {
+      void result.current.refetch()
+    })
+    await waitFor(() => expect(result.current.isRefetching).toBe(true))
+
+    type CachedNotificationPages = {
+      pages: Array<{
+        items: NotificationEntry[]
+        unread: number
+        hasMore: boolean
+        nextCursor: string | null
+      }>
+      pageParams: Array<string | undefined>
+    }
+    act(() => {
+      client.setQueryData<CachedNotificationPages>(NOTIFICATIONS_QUERY_KEY, {
+        pages: [
+          {
+            items: [makeEntry("1"), makeEntry("2")],
+            unread: 2,
+            hasMore: false,
+            nextCursor: null,
+          },
+        ],
+        pageParams: [undefined],
+      })
+    })
+    await waitFor(() => expect(result.current.data.map((item) => item.id)).toEqual(["1", "2"]))
+    expect(result.current.isRefetching).toBe(true)
+    expect(
+      result.current.mutationFailures.map((failure) =>
+        failure.operation === "mark-read" ? failure.notificationId : failure.operation
+      )
+    ).toEqual([unloadedId])
+
+    act(() => {
+      pendingRefetch.resolve(makeListResult([makeEntry(unloadedId, { read: false })]))
+    })
+    await waitFor(() => expect(result.current.isRefetching).toBe(false))
+    expect(
+      result.current.mutationFailures.map((failure) =>
+        failure.operation === "mark-read" ? failure.notificationId : failure.operation
+      )
+    ).toEqual([unloadedId])
+  })
+
   it("prunes a mark-read failure once a fresh notification list load no longer contains that notification id", async () => {
     const staleId = "11111111-2222-3333-4444-555555555555"
     const keptId = "22222222-3333-4444-5555-666666666666"
