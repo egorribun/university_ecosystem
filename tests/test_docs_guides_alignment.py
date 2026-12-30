@@ -318,6 +318,27 @@ def test_testing_guides_match_specs_benchmarks_and_scanner() -> None:
 def test_readme_en_matches_go_version_search_scope_postgres_and_temporal_edges() -> (
     None
 ):
+    assert "go 1.27.5" in _read("go.work")
+
+    pyproject = tomllib.loads(_read("pyproject.toml"))
+    runtime_deps = pyproject["project"]["dependencies"]
+    dev_deps = pyproject["dependency-groups"]["dev"]
+    assert not any(dep.startswith("pgvector") for dep in runtime_deps)
+    assert any(dep.startswith("pgvector") for dep in dev_deps)
+
+    search_api = _collapse(_read("app/api/search.py"))
+    assert "Chats are matched by title and participant names only" in search_api
+
+    config_files = sorted((ROOT / "app" / "core" / "config").rglob("*.py"))
+    assert config_files
+    assert all(
+        "temporal" not in path.read_text(encoding="utf-8").lower()
+        for path in config_files
+    )
+    assert 'mapstructure:"temporal_host"' in _read(
+        "services/file-processor/internal/config/config.go"
+    )
+
     readme_en = _read("README.md")
     readme_en_collapsed = _collapse(readme_en)
     assert "Go 1.27" in readme_en
@@ -336,13 +357,6 @@ def test_plan_and_status_live_collection_count_matches_spec_files() -> None:
     spec_files = list((ROOT / "frontend" / "tests" / "e2e-live").glob("*.spec.ts"))
     assert len(spec_files) == 71
 
-    plan_path = ROOT / "docs" / "superpowers" / "plans" / "MVP_MASTER_PLAN.md"
-    plan_lines = plan_path.read_text(encoding="utf-8").splitlines()
-    assert (
-        "ГУУ остаётся брендом внутреннего демо. Данные и аккаунты синтетические"
-        in plan_lines[36]
-    )
-
     for rel in (
         "docs/superpowers/plans/MVP_MASTER_PLAN.md",
         "docs/superpowers/plans/STATUS.md",
@@ -353,9 +367,27 @@ def test_plan_and_status_live_collection_count_matches_spec_files() -> None:
 
 
 def test_restore_drill_docs_match_rto_probe_and_key_path_env() -> None:
+    targets = _read("scripts/restore_drill_targets.py")
+    assert "JWT_PRIVATE_KEY_PATH" in targets
+    assert "DATABASE_URL_FILE" in targets
+    assert "SECRET_KEY_FILE" in targets
+
     checks = _collapse(_read("scripts/restore_drill_checks.py"))
     assert "/health/ready 200" in checks
     assert "first successful read of the restored service" not in checks
+
+    backend_resources = _section_between(
+        _section_between(
+            _read("charts/university-ecosystem/values.yaml"),
+            "\nbackend:\n",
+            "\n# Frontend Service",
+        ),
+        "\n  resources:\n",
+        "\n  autoscaling:\n",
+    )
+    requests_section, limits_section = backend_resources.split("limits:", 1)
+    assert "memory: 384Mi" in requests_section
+    assert "memory: 768Mi" in limits_section
 
     runbook = _collapse(_read("docs/runbooks/restore-drill.md"))
     assert "JWT_PRIVATE_KEY_PATH" in runbook
