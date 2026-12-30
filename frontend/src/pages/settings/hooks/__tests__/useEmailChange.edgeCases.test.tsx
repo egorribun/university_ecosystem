@@ -9,6 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import enAuth from "@/i18n/locales/en/auth.json"
 import enSettings from "@/i18n/locales/en/settings.json"
+import ruAuth from "@/i18n/locales/ru/auth.json"
+import ruSettings from "@/i18n/locales/ru/settings.json"
 import { rotateBrowserSession } from "@/stores/sessionEpoch"
 import type { User } from "@/types/User"
 
@@ -363,6 +365,36 @@ describe("useEmailChange edge cases", () => {
     })
 
     expect(result.current.emailError).toBe(shown)
+  })
+
+  it("words a rejected address in the new language after switching locales", async () => {
+    mocks.post.mockRejectedValueOnce(
+      createHttpError(422, [
+        { msg: "value is not a valid email address: An email address must have an @-sign." },
+      ])
+    )
+    const syncI18n = createSyncI18n(
+      {
+        en: { settings: enSettings, auth: enAuth },
+        ru: { settings: ruSettings, auth: ruAuth },
+      },
+      { language: "en", ns: ["settings", "auth"], defaultNS: "settings" }
+    )
+    const { wrapper } = createHookWrapper(syncI18n)
+    const { result } = renderHook(() => useEmailChange({ setSnackbar: vi.fn() }), { wrapper })
+
+    await act(async () => {
+      await syncI18n.changeLanguage("ru")
+    })
+    act(() => {
+      result.current.setEmailValue("next@example.test")
+      result.current.setEmailPassword("current-example-pass")
+    })
+    await act(async () => {
+      await result.current.handleEmailSubmit()
+    })
+
+    expect(result.current.emailError).toBe(ruAuth.validation.emailInvalid)
   })
 
   it("ignores primitive entries inside Axios validation detail arrays", async () => {
