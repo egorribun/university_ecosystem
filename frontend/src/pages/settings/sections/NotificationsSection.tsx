@@ -72,7 +72,6 @@ export function NotificationsSection({
     (_: ChangeEvent<HTMLInputElement>, checked: boolean) => {
       if (
         pushBusy ||
-        pushInitializing ||
         !confirmedUserId ||
         getConfirmedUserId(useAuthStore.getState()) !== confirmedUserId
       )
@@ -80,7 +79,7 @@ export function NotificationsSection({
       if (checked) void enableNotifications()
       else void disableNotifications()
     },
-    [confirmedUserId, disableNotifications, enableNotifications, pushBusy, pushInitializing]
+    [confirmedUserId, disableNotifications, enableNotifications, pushBusy]
   )
 
   const permissionDenied = notificationPermission === "denied"

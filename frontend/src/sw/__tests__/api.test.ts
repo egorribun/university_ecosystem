@@ -5,7 +5,7 @@
  * plugins) and the browser `caches` API, everything is mocked via vi.mock /
  * vitest.stubGlobal so no actual service worker is required.
  *
- * The exported pure functions (setSessionHash, getSessionHash, isOnline,
+ * The exported pure functions (setSessionHash, getSessionHash,
  * clearSessionCaches) are exercised directly.  The route-matching predicates
  * from initApiCaching are captured via the registerRoute mock and exercised
  * in isolation — this validates the *routing decisions* without needing a
@@ -189,22 +189,6 @@ describe("setSessionHash / getSessionHash", () => {
     mod.setSessionHash("xyz")
     mod.setSessionHash(null)
     expect(mod.getSessionHash()).toBeNull()
-  })
-})
-
-// =============================================================================
-// 2. isOnline
-// =============================================================================
-
-describe("isOnline", () => {
-  it("returns true when navigator.onLine is true", () => {
-    vi.stubGlobal("navigator", { onLine: true })
-    expect(mod.isOnline()).toBe(true)
-  })
-
-  it("returns false when navigator.onLine is false", () => {
-    vi.stubGlobal("navigator", { onLine: false })
-    expect(mod.isOnline()).toBe(false)
   })
 })
 

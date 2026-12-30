@@ -196,7 +196,7 @@ describe("Schedule contracts", () => {
     await user.click(within(panel).getByRole("button", { name: enSchedule.toolbar.export }))
     expect(screen.getByRole("menuitem", { name: enSchedule.export.googleCalendar })).toBeDisabled()
     await user.keyboard("{Escape}")
-    await user.click(within(panel).getByRole("button", { name: enSchedule.buttons.close }))
+    await user.click(within(panel).getByRole("button", { name: enCommon.buttons.close }))
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument())
 
     await user.click(screen.getByRole("button", { name: "June 24, 2026" }))

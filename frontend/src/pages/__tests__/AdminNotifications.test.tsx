@@ -42,7 +42,6 @@ const authValue = {
   submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
   requireMfa: vi.fn().mockResolvedValue(null),
   endExpiredSession: vi.fn(),
-  resetEtagCache: vi.fn(),
   authOperation: false,
 }
 

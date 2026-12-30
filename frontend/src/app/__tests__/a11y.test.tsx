@@ -109,7 +109,6 @@ async function renderForA11y(Component: ComponentType, route = "/dashboard") {
     submitMfaChallenge: vi.fn().mockResolvedValue(undefined),
     requireMfa: vi.fn().mockResolvedValue(null),
     endExpiredSession: vi.fn(),
-    resetEtagCache: vi.fn(),
     authOperation: false,
   }
 

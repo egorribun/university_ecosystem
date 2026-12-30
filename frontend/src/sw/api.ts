@@ -265,10 +265,6 @@ export function getSessionCacheScope() {
   return currentSessionScope
 }
 
-export function isOnline(): boolean {
-  return navigator.onLine
-}
-
 export function allowsStorage(response: Response): boolean {
   return (
     response.status === 200 &&
