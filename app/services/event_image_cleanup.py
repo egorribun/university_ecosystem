@@ -61,7 +61,12 @@ if TYPE_CHECKING:
     from sqlalchemy.sql.elements import ColumnElement
 
     from app.core.protocols import AsyncDatabaseSession as AsyncSession
-    from app.services.storage import S3Storage, StaticFSStorage, StoredObject
+    from app.services.storage import (
+        QuarantineStorageBackend,
+        S3Storage,
+        StaticFSStorage,
+        StoredObject,
+    )
 
 logger = get_logger(__name__)
 
@@ -203,7 +208,7 @@ async def why_references_cannot_be_trusted(db: AsyncSession) -> str | None:
 
 async def find_unreferenced_event_images(
     db: AsyncSession,
-    storage: S3Storage | StaticFSStorage,
+    storage: S3Storage | StaticFSStorage | QuarantineStorageBackend,
     *,
     cutoff: datetime,
     limit: int,
@@ -213,12 +218,36 @@ async def find_unreferenced_event_images(
     The answer is only as complete as the session: check
     :func:`why_references_cannot_be_trusted` before deleting anything.
     """
-    candidates = _expired_uploads(
-        await storage.list_objects(EVENT_IMAGE_PREFIX, limit=limit), cutoff
-    )
-    if not candidates:
+    if limit <= 0:
         return []
-    return await _without_references(db, candidates)
+    page_size = min(limit, _MAX_OBJECTS_PER_RUN)
+    unmentioned: list[StoredObject] = []
+    expired_chunk: list[StoredObject] = []
+    start_after: str | None = None
+    while len(unmentioned) < limit:
+        page = await storage.list_objects(
+            EVENT_IMAGE_PREFIX,
+            limit=page_size,
+            start_after=start_after,
+        )
+        if not page:
+            break
+        expired_chunk.extend(_expired_uploads(page, cutoff))
+        if len(expired_chunk) >= page_size:
+            unmentioned.extend(
+                (await _without_references(db, expired_chunk))[
+                    : limit - len(unmentioned)
+                ]
+            )
+            expired_chunk.clear()
+        if len(page) < page_size:
+            break
+        start_after = page[-1].key
+    if expired_chunk:
+        unmentioned.extend(
+            (await _without_references(db, expired_chunk))[: limit - len(unmentioned)]
+        )
+    return unmentioned
 
 
 async def _any_table_contains(db: AsyncSession, needle: str) -> bool:
@@ -368,27 +397,24 @@ async def cleanup_orphan_event_images(
     window = retention or timedelta(hours=settings.event_image_orphan_retention_hours)
     cutoff = now - window
 
-    candidates = _expired_uploads(
-        await storage.list_objects(EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN),
-        cutoff,
+    unmentioned = await find_unreferenced_event_images(
+        db,
+        storage,
+        cutoff=cutoff,
+        limit=_MAX_OBJECTS_PER_RUN,
     )
-    if not candidates:
+    if not unmentioned:
         return 0
 
     reason = await why_references_cannot_be_trusted(db)
-    # Read the references only after listing, so an image attached while the
-    # listing ran is seen as referenced. A session that does not see everything
-    # still proves that what it does see is used.
-    unmentioned = await _without_references(db, candidates)
     if reason is not None:
-        if unmentioned:
-            _METRICS.errors_total.inc()
-            logger.warning(
-                "event_image_cleanup_refused",
-                reason=reason,
-                candidates=len(unmentioned),
-                command=_RECLAIM_COMMAND,
-            )
+        _METRICS.errors_total.inc()
+        logger.warning(
+            "event_image_cleanup_refused",
+            reason=reason,
+            candidates=len(unmentioned),
+            command=_RECLAIM_COMMAND,
+        )
         return 0
 
     deleted = 0
@@ -462,18 +488,36 @@ async def cleanup_abandoned_event_drafts(
     storage = backend or _get_storage_backend()
     # Close the read transaction before external storage listing.
     await db.rollback()
-    listed = await storage.list_objects(EVENT_IMAGE_PREFIX, limit=_MAX_OBJECTS_PER_RUN)
+    target_draft_ids = set(candidate_ids)
     listed_by_event: dict[uuid.UUID, list[str]] = {}
-    for stored in listed:
-        if not stored.key.startswith(EVENT_IMAGE_PREFIX):
-            continue
-        match = _EVENT_IMAGE_OWNER_RE.fullmatch(
-            stored.key.removeprefix(EVENT_IMAGE_PREFIX)
+    matched_images = 0
+    start_after: str | None = None
+    while matched_images < _MAX_OBJECTS_PER_RUN:
+        page = await storage.list_objects(
+            EVENT_IMAGE_PREFIX,
+            limit=_MAX_OBJECTS_PER_RUN,
+            start_after=start_after,
         )
-        if match is None:
-            continue
-        owner_id = uuid.UUID(match.group(1))
-        listed_by_event.setdefault(owner_id, []).append(stored.key)
+        if not page:
+            break
+        for stored in page:
+            if not stored.key.startswith(EVENT_IMAGE_PREFIX):
+                continue
+            match = _EVENT_IMAGE_OWNER_RE.fullmatch(
+                stored.key.removeprefix(EVENT_IMAGE_PREFIX)
+            )
+            if match is None:
+                continue
+            owner_id = uuid.UUID(match.group(1))
+            if owner_id not in target_draft_ids:
+                continue
+            listed_by_event.setdefault(owner_id, []).append(stored.key)
+            matched_images += 1
+            if matched_images >= _MAX_OBJECTS_PER_RUN:
+                break
+        if len(page) < _MAX_OBJECTS_PER_RUN:
+            break
+        start_after = page[-1].key
 
     deleted = 0
     for index, draft_id in enumerate(candidate_ids):

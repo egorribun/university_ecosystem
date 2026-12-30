@@ -43,10 +43,17 @@ class _Backend:
         self.deleted: list[str] = []
         self.listed: list[tuple[str, int]] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         _validate_listing_prefix(prefix)
         self.listed.append((prefix, limit))
-        return [obj for obj in self.objects if obj.key.startswith(prefix)][:limit]
+        return [
+            obj
+            for obj in self.objects
+            if obj.key.startswith(prefix)
+            and (start_after is None or obj.key > start_after)
+        ][:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)
@@ -869,9 +876,13 @@ async def test_abandoned_draft_closes_db_transaction_before_storage_io(
     delete_file_in_tx: list[bool] = []
 
     class _TxRecordingBackend(_Backend):
-        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
             list_objects_in_tx.append(db_session.in_transaction())
-            return await super().list_objects(prefix, limit=limit)
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
 
         async def delete_file(self, target_url: str) -> None:
             delete_file_in_tx.append(db_session.in_transaction())
@@ -957,3 +968,121 @@ async def test_abandoned_draft_is_absent_from_session_identity_map_after_delete(
 
     assert deleted == 1
     assert await db_session.get(Event, draft.id) is None
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_reaches_draft_image_behind_five_thousand_live_ones(
+    db_session: AsyncSession,
+) -> None:
+    draft = await EventRepository(db_session).create(
+        _draft_data("Old draft", NOW - timedelta(hours=25))
+    )
+    draft_key = _event_key(draft.id)
+    await db_session.commit()
+
+    live_keys = [
+        f"{EVENT_IMAGE_PREFIX}event_00000000-0000-7000-8000-{i:012x}_{i:032x}.jpg"
+        for i in range(1, 5006)
+    ]
+    objects = sorted(
+        [
+            *(StoredObject(key, NOW - timedelta(days=2)) for key in live_keys),
+            StoredObject(draft_key, NOW - timedelta(minutes=10)),
+        ],
+        key=lambda obj: obj.key,
+    )
+    assert objects[-1].key == draft_key
+
+    backend = _Backend(objects)
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert backend.deleted == [draft_key]
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_respects_matched_image_cap(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    draft = await EventRepository(db_session).create(
+        _draft_data("Draft with three images", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+    keys = sorted(_event_key(draft.id) for _ in range(3))
+    backend = _Backend([StoredObject(key, NOW - timedelta(hours=25)) for key in keys])
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert len(backend.deleted) == 2
+    assert len(backend.listed) == 1
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_stops_at_empty_page_after_exact_page_multiple(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    await EventRepository(db_session).create(
+        _draft_data("Draft without images", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+    other_keys = sorted((_event_key(uuid.uuid4()), _event_key(uuid.uuid4())))
+    backend = _Backend(
+        [StoredObject(key, NOW - timedelta(hours=25)) for key in other_keys]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert backend.deleted == []
+    assert len(backend.listed) == 2
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_ignores_foreign_and_non_canonical_listing_entries(
+    db_session: AsyncSession,
+) -> None:
+    await EventRepository(db_session).create(
+        _draft_data("Draft with unrelated listing entries", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+
+    class _RawListBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            return [
+                obj
+                for obj in self.objects
+                if start_after is None or obj.key > start_after
+            ][:limit]
+
+    backend = _RawListBackend(
+        [
+            StoredObject("other/not_event.jpg", NOW - timedelta(days=2)),
+            StoredObject(f"{EVENT_IMAGE_PREFIX}notes.txt", NOW - timedelta(days=2)),
+        ]
+    )
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert backend.deleted == []

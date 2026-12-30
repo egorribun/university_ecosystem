@@ -91,6 +91,13 @@ def _validate_listing_prefix(prefix: str) -> str:
     return prefix
 
 
+def _validate_listing_start_after(start_after: str | None) -> str | None:
+    """Reject control characters in a listing start position."""
+    if start_after is not None and _has_control_chars(start_after):
+        raise ValueError("Listing start_after must not contain control characters")
+    return start_after
+
+
 @runtime_checkable
 class StorageBackend(Protocol):
     """Protocol implemented by storage backends."""
@@ -126,7 +133,9 @@ class QuarantineStorageBackend(StorageBackend, Protocol):
     ) -> QuarantineStoragePage:
         """List at most ``limit`` regular objects under ``quarantine/``."""
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         """List up to ``limit`` objects directly under ``prefix``."""
 
     async def delete_quarantine_key(self, key: str) -> bool:
@@ -363,30 +372,36 @@ class StaticFSStorage(StorageBackend):
         next_cursor = self._encode_quarantine_cursor(stack) if stack else None
         return QuarantineStoragePage(tuple(objects), next_cursor)
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
-        """List regular files directly under ``prefix``, without following links."""
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
+        """List regular files directly under ``prefix``, sorted by key, without following links."""
         directory = self._resolve_validated_path(
             self._normalize_relative_path(_validate_listing_prefix(prefix))
         )
+        _validate_listing_start_after(start_after)
 
         def scan() -> list[StoredObject]:
-            if not directory.is_dir():
+            if limit <= 0 or not directory.is_dir():
                 return []
-            found: list[StoredObject] = []
             with os.scandir(directory) as entries:
-                for entry in entries:
-                    if len(found) >= limit:
-                        break
-                    if not entry.is_file(follow_symlinks=False):
-                        continue
-                    status = entry.stat(follow_symlinks=False)
-                    found.append(
-                        StoredObject(
-                            f"{prefix}{entry.name}",
-                            datetime.fromtimestamp(status.st_mtime, UTC),
-                            status.st_size,
-                        )
+                regular = [
+                    entry
+                    for entry in entries
+                    if entry.is_file(follow_symlinks=False)
+                    and (start_after is None or f"{prefix}{entry.name}" > start_after)
+                ]
+            regular.sort(key=lambda entry: entry.name)
+            found: list[StoredObject] = []
+            for entry in regular[:limit]:
+                status = entry.stat(follow_symlinks=False)
+                found.append(
+                    StoredObject(
+                        f"{prefix}{entry.name}",
+                        datetime.fromtimestamp(status.st_mtime, UTC),
+                        status.st_size,
                     )
+                )
             return found
 
         return await asyncio.to_thread(scan)
@@ -972,9 +987,12 @@ class S3Storage(StorageBackend):
             raise RuntimeError("S3 omitted its quarantine continuation token")
         return QuarantineStoragePage(tuple(objects), next_cursor)
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         """List up to ``limit`` objects directly under ``prefix``, page by page."""
         _validate_listing_prefix(prefix)
+        _validate_listing_start_after(start_after)
         found: list[StoredObject] = []
         token: str | None = None
         while len(found) < limit:
@@ -985,6 +1003,8 @@ class S3Storage(StorageBackend):
             }
             if token is not None:
                 args["ContinuationToken"] = token
+            elif start_after is not None:
+                args["StartAfter"] = start_after
             async with asyncio.timeout(_S3_READ_TIMEOUT):
                 async with self._build_aioboto3_client() as s3:
                     response = await s3.list_objects_v2(**args)

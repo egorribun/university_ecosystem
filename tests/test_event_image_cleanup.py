@@ -42,9 +42,16 @@ class _Backend:
         self.deleted: list[str] = []
         self.listed: list[tuple[str, int]] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         self.listed.append((prefix, limit))
-        return self.objects
+        if limit <= 0:
+            return []
+        items = self.objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)
@@ -897,3 +904,81 @@ async def test_cleanup_event_images_task_runs_orphan_cleanup_when_draft_cleanup_
     assert any(
         entry.get("event") == "abandoned_event_draft_cleanup_failed" for entry in events
     )
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_reaches_old_images_behind_five_thousand_live_ones(
+    db_session,
+) -> None:
+    def _numbered_key(index: int) -> str:
+        return (
+            f"{EVENT_IMAGE_PREFIX}event_00000000-0000-7000-8000-{index:012x}"
+            f"_{index:032x}.jpg"
+        )
+
+    live_keys = [_numbered_key(i) for i in range(1, 5006)]
+    orphan_1 = _numbered_key(5006)
+    orphan_2 = _numbered_key(5007)
+    db_session.add(_event(None))
+    db_session.add_all(
+        News(title="Live refs", content=" ".join(live_keys[start : start + 500]))
+        for start in range(0, len(live_keys), 500)
+    )
+    await db_session.commit()
+
+    backend = _Backend(
+        [StoredObject(key, OLD) for key in (*live_keys, orphan_1, orphan_2)]
+    )
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 2
+    assert backend.deleted == [orphan_1, orphan_2]
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_zero_limit_returns_empty_without_listing() -> None:
+    db = MagicMock()
+    backend = _Backend([StoredObject(_key(), OLD)])
+
+    result = await find_unreferenced_event_images(db, backend, cutoff=NOW, limit=0)
+
+    assert result == []
+    assert backend.listed == []
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_respects_per_run_cap(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 3)
+    db_session.add(_event(None))
+    await db_session.commit()
+    keys = sorted(_key() for _ in range(5))
+    backend = _Backend([StoredObject(key, OLD) for key in keys])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 3
+    assert len(backend.listed) == 1
+
+
+@pytest.mark.asyncio
+async def test_orphan_cleanup_stops_at_empty_page_after_exact_page_multiple(
+    db_session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    keys = sorted((_key(), _key()))
+    db_session.add_all([_event(f"/api/v1/img/{key}") for key in keys])
+    await db_session.commit()
+    backend = _Backend([StoredObject(key, OLD) for key in keys])
+
+    deleted = await cleanup_orphan_event_images(
+        db=db_session, backend=backend, now=NOW, retention=timedelta(hours=24)
+    )
+
+    assert deleted == 0
+    assert len(backend.listed) == 2

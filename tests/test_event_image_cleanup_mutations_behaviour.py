@@ -49,9 +49,16 @@ class _Backend:
         self.deleted: list[str] = []
         self.listed: list[tuple[str, int]] = []
 
-    async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+    async def list_objects(
+        self, prefix: str, *, limit: int, start_after: str | None = None
+    ) -> list[StoredObject]:
         self.listed.append((prefix, limit))
-        return self.objects
+        if limit <= 0:
+            return []
+        items = self.objects
+        if start_after is not None:
+            items = [obj for obj in items if obj.key > start_after]
+        return items[:limit]
 
     async def delete_file(self, file_url: str) -> None:
         self.deleted.append(file_url)
@@ -371,9 +378,13 @@ async def test_time_budget_counts_time_spent_listing_objects(
     key = _key_with_part("1" * 32)
 
     class _SlowListBackend(_Backend):
-        async def list_objects(self, prefix: str, *, limit: int) -> list[StoredObject]:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
             clock[0] = 115.01
-            return await super().list_objects(prefix, limit=limit)
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
 
     db_session.add(_event(None))
     await db_session.commit()
