@@ -1340,15 +1340,6 @@ async def test_verify_chains_default_batch_size_pages_at_one_thousand(
     assert report.head_faults == {AuditHeadFault.INVALID_SIGNATURE: 1001}
     assert pages == [1000, 1]
 
-    pages.clear()
-    valid, failed_id, error = await signer.verify_chain_integrity(db_session)
-    assert (valid, failed_id, error) == (
-        False,
-        None,
-        "order/id-0000: the signature of the head mark does not verify",
-    )
-    assert pages == [1000, 1]
-
 
 async def test_verify_chains_filters_to_requested_type_and_id(
     db_session: AsyncSession,
@@ -1374,6 +1365,15 @@ async def test_verify_chains_filters_to_requested_type_and_id(
     assert report.head_faults == {}
     assert report.unmarked == 0
     assert report.behind == 0
+
+    invoice_report = await signer.verify_chains(
+        db_session, aggregate_type="invoice", aggregate_id="id-1"
+    )
+    assert invoice_report.is_valid is False
+    assert invoice_report.broken_chains == 1
+    assert len(invoice_report.chain_failures) == 1
+    assert invoice_report.chain_failures[0][0] == str(broken_invoice_id)
+    assert bool(invoice_report.chain_failures[0][1])
 
 
 async def test_verify_chains_does_not_mark_unflagged_zero_sequence_head_outdated(
@@ -1465,33 +1465,7 @@ async def test_verify_chains_clamps_non_positive_batch_size_to_one_page_row(
     assert pages == [1, 1, 0]
 
 
-async def test_verify_chain_integrity_filters_to_requested_type_and_id(
-    db_session: AsyncSession,
-) -> None:
-    signer = _p3_signer()
-    await _p3_write(signer, db_session, chain=("order", "id-1"))
-    (broken_invoice,) = await _p3_write(signer, db_session, chain=("invoice", "id-1"))
-    (broken_sibling,) = await _p3_write(signer, db_session, chain=("order", "id-2"))
-    broken_invoice_id = broken_invoice.id
-    broken_sibling_id = broken_sibling.id
-    await _p3_tamper_payload(db_session, broken_invoice_id)
-    await _p3_tamper_payload(db_session, broken_sibling_id)
-
-    assert await signer.verify_chain_integrity(db_session, "order", "id-1") == (
-        True,
-        None,
-        None,
-    )
-    valid, failed_id, message = await signer.verify_chain_integrity(
-        db_session, "invoice", "id-1"
-    )
-    assert valid is False
-    assert failed_id == str(broken_invoice_id)
-    assert isinstance(message, str)
-    assert bool(message)
-
-
-async def test_verify_chain_integrity_forwards_batch_size_and_first_head_problem(
+async def test_verify_chains_respects_positive_batch_size_and_reports_head_problems(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     signer = _p3_signer()
@@ -1509,18 +1483,16 @@ async def test_verify_chain_integrity_forwards_batch_size_and_first_head_problem
     await db_session.flush()
     pages = _p3_record_head_pages(db_session, monkeypatch)
 
-    valid, failed_id, message = await signer.verify_chain_integrity(
+    report = await signer.verify_chains(
         db_session, aggregate_type="order", batch_size=1
     )
 
     assert pages == [1, 1, 0]
-    assert (valid, failed_id, message) == (
-        False,
-        None,
-        "order/a: the chain no longer holds record 1 of its head mark "
-        "(newest record: none): records were removed, or the database was "
-        "restored only in part",
-    )
+    assert report.is_valid is False
+    assert report.head_faults == {AuditHeadFault.SHORTENED: 2}
+    assert len(report.head_problems) == 2
+    assert report.head_problems[0].chain == ("order", "a")
+    assert report.head_problems[0].fault is AuditHeadFault.SHORTENED
 
 
 async def test_mark_chain_isolates_chain_and_writes_only_newest_record(
