@@ -737,9 +737,7 @@ Workflow проверяет эти права до мутаций и прину�
   чтобы все партиции получили `ix_notification_deliveries_delivered_at`,
   `ix_notification_deliveries_notification_id`,
   `ix_notification_deliveries_notif_channel` и `ix_notifications_user_id`), а
-  затем заново строит двенадцать удалённых индексов concurrently. Если это
-  построение прервалось, перед повторным downgrade удалите индекс, который
-  PostgreSQL пометил как `INVALID`: `IF NOT EXISTS` оставил бы его.
+  затем заново строит двенадцать удалённых индексов concurrently.
 - Ревизия `202612290005` добавляет индекс по
   `notification_deliveries.notification_created_at`. Каждая партиция получает
   свой индекс concurrently (чтение и запись продолжаются; ожидание блокировки

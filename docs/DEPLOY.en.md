@@ -727,9 +727,7 @@ reconciliation proof, and an explicit rollout applies the new values.
   `ix_notification_deliveries_delivered_at`,
   `ix_notification_deliveries_notification_id`,
   `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`),
-  then rebuilds the twelve dropped indexes concurrently. If that rebuild is
-  interrupted, drop the index PostgreSQL marked `INVALID` before you run the
-  downgrade again: `IF NOT EXISTS` would keep it.
+  then rebuilds the twelve dropped indexes concurrently.
 - Revision `202612290005` adds an index on
   `notification_deliveries.notification_created_at`. Each partition gets its own
   index concurrently (reads and writes continue; lock waits fail after 10
