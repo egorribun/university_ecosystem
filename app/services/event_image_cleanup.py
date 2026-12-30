@@ -14,6 +14,7 @@ at all is visible. The one exception is a draft that was never published: see
 
 from __future__ import annotations
 
+import asyncio
 import re
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -24,6 +25,7 @@ from time import monotonic
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit
 
+import anyio
 from sqlalchemy import (
     JSON,
     Enum,
@@ -225,15 +227,29 @@ async def find_unreferenced_event_images(
     candidates: list[StoredObject] = []
     start_after: str | None = None
     while True:
-        if deadline is not None and monotonic() >= deadline:
-            break
-        page = await storage.list_objects(
-            EVENT_IMAGE_PREFIX,
-            limit=page_size,
-            start_after=start_after,
-        )
+        if deadline is not None:
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                break
+            try:
+                async with asyncio.timeout(remaining):
+                    page = await storage.list_objects(
+                        EVENT_IMAGE_PREFIX,
+                        limit=page_size,
+                        start_after=start_after,
+                    )
+            except TimeoutError:
+                break
+        else:
+            page = await storage.list_objects(
+                EVENT_IMAGE_PREFIX,
+                limit=page_size,
+                start_after=start_after,
+            )
         candidates.extend(_expired_uploads(page, cutoff))
-        if len(page) < page_size:
+        if len(page) < page_size or (
+            start_after is not None and page[-1].key <= start_after
+        ):
             break
         start_after = page[-1].key
     if not candidates:
@@ -274,7 +290,8 @@ async def _referenced_needles(db: AsyncSession, needles: set[str]) -> set[str]:
                 if len(batch_found) == len(batch):
                     break
         finally:
-            await values.close()
+            with anyio.CancelScope(shield=True):
+                await values.close()
         found.update(batch_found)
     return found
 
@@ -362,10 +379,14 @@ async def _without_references(
     query = select(references.c.reference).distinct()
     mentioned: set[str] = set()
     values = await db.stream_scalars(query.execution_options(yield_per=_LOAD_BATCH))
-    async for value in values:
-        mentioned.update(
-            listed.intersection(match[:32] for match in _REFERENCE.findall(value))
-        )
+    try:
+        async for value in values:
+            mentioned.update(
+                listed.intersection(match[:32] for match in _REFERENCE.findall(value))
+            )
+    finally:
+        with anyio.CancelScope(shield=True):
+            await values.close()
     return [
         stored
         for stored, part in zip(candidates, wanted, strict=True)
@@ -513,17 +534,26 @@ async def cleanup_abandoned_event_drafts(
     matched_images = 0
     start_after: str | None = None
     while matched_images < _MAX_OBJECTS_PER_RUN:
-        if monotonic() - started > _DRAFT_NEW_BATCHES_WITHIN_S:
+        remaining = _DRAFT_NEW_BATCHES_WITHIN_S - (monotonic() - started)
+        if remaining <= 0:
             logger.warning(
                 "abandoned_event_draft_listing_out_of_time",
                 remaining=len(candidate_ids),
             )
             break
-        page = await storage.list_objects(
-            EVENT_IMAGE_PREFIX,
-            limit=_MAX_OBJECTS_PER_RUN,
-            start_after=start_after,
-        )
+        try:
+            async with asyncio.timeout(remaining):
+                page = await storage.list_objects(
+                    EVENT_IMAGE_PREFIX,
+                    limit=_MAX_OBJECTS_PER_RUN,
+                    start_after=start_after,
+                )
+        except TimeoutError:
+            logger.warning(
+                "abandoned_event_draft_listing_out_of_time",
+                remaining=len(candidate_ids),
+            )
+            break
         for stored in page:
             if not stored.key.startswith(EVENT_IMAGE_PREFIX):
                 continue
@@ -539,7 +569,9 @@ async def cleanup_abandoned_event_drafts(
             matched_images += 1
             if matched_images >= _MAX_OBJECTS_PER_RUN:
                 break
-        if len(page) < _MAX_OBJECTS_PER_RUN:
+        if len(page) < _MAX_OBJECTS_PER_RUN or (
+            start_after is not None and page[-1].key <= start_after
+        ):
             break
         start_after = page[-1].key
 

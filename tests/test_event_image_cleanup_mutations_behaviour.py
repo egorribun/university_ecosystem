@@ -71,6 +71,9 @@ class _NoValues:
     async def __anext__(self) -> str:
         raise StopAsyncIteration
 
+    async def close(self) -> None:
+        pass
+
 
 def _errors_total() -> float:
     metric = get_periodic_task_metrics("event_image_cleanup")

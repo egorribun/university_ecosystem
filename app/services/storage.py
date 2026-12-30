@@ -377,23 +377,25 @@ class StaticFSStorage(StorageBackend):
         def scan() -> list[StoredObject]:
             if limit <= 0 or not directory.is_dir():
                 return []
+            found: list[StoredObject] = []
             with os.scandir(directory) as entries:
-                regular = [
+                regular = (
                     entry
                     for entry in entries
                     if entry.is_file(follow_symlinks=False)
                     and (start_after is None or f"{prefix}{entry.name}" > start_after)
-                ]
-            found: list[StoredObject] = []
-            for entry in heapq.nsmallest(limit, regular, key=lambda entry: entry.name):
-                status = entry.stat(follow_symlinks=False)
-                found.append(
-                    StoredObject(
-                        f"{prefix}{entry.name}",
-                        datetime.fromtimestamp(status.st_mtime, UTC),
-                        status.st_size,
-                    )
                 )
+                for entry in heapq.nsmallest(
+                    limit, regular, key=lambda entry: entry.name
+                ):
+                    status = entry.stat(follow_symlinks=False)
+                    found.append(
+                        StoredObject(
+                            f"{prefix}{entry.name}",
+                            datetime.fromtimestamp(status.st_mtime, UTC),
+                            status.st_size,
+                        )
+                    )
             return found
 
         return await asyncio.to_thread(scan)

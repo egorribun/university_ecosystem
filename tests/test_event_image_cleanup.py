@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 import tracemalloc
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,6 +27,9 @@ from app.services.event_image_cleanup import (
 from app.services.storage import StoredObject
 from tests.fixtures.database.database import create_sqlite_schema
 from tests.helpers.log_events import captured_log_events
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncScalarResult
 
 NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(hours=30)
@@ -74,6 +77,9 @@ class _NoValues:
 
     async def __anext__(self) -> str:
         raise StopAsyncIteration
+
+    async def close(self) -> None:
+        pass
 
 
 def _visible_session(search: AsyncMock) -> MagicMock:
@@ -727,6 +733,26 @@ def _unnest(array: str) -> str:
     return array[::-1]
 
 
+class _RecordedScalars:
+    """Async scalar result wrapper that records yielded values and forwards close."""
+
+    def __init__(self, found: AsyncScalarResult[str], loaded: list[str]) -> None:
+        self._found = found
+        self._iterator = found.__aiter__()
+        self._loaded = loaded
+
+    def __aiter__(self) -> _RecordedScalars:
+        return self
+
+    async def __anext__(self) -> str:
+        value = await self._iterator.__anext__()
+        self._loaded.append(value)
+        return value
+
+    async def close(self) -> None:
+        await self._found.close()
+
+
 class _SqliteAsPostgresql:
     """Runs the PostgreSQL form of the search and records what it loads."""
 
@@ -737,15 +763,9 @@ class _SqliteAsPostgresql:
     def get_bind(self) -> SimpleNamespace:
         return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
 
-    async def stream_scalars(self, statement: sa.Executable) -> AsyncIterator[str]:
+    async def stream_scalars(self, statement: sa.Executable) -> _RecordedScalars:
         found = await self._db.stream_scalars(statement)
-
-        async def recorded() -> AsyncIterator[str]:
-            async for value in found:
-                self.loaded.append(value)
-                yield value
-
-        return recorded()
+        return _RecordedScalars(found, self.loaded)
 
 
 @pytest.mark.asyncio
