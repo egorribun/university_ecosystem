@@ -243,8 +243,6 @@ class User(Base, EventEmitterMixin, UUID7PrimaryKeyMixin):
     )
 
     def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-
         preferences_data = kwargs.pop("preferences", None)
         profile_data = kwargs.pop("profile", None) or kwargs.pop("profile_detail", None)
         education_data = kwargs.pop("education_path", None)
@@ -419,10 +417,6 @@ class InviteCode(Base, UUID7PrimaryKeyMixin):
         server_default=func.now(),
         index=True,
     )
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
 
     def __repr__(self) -> str:
         return f"<InviteCode(id={self.id}, code='{self.code}', used={self.is_used})>"

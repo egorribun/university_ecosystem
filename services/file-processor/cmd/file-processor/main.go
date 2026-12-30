@@ -185,8 +185,8 @@ func logCloseError(ctx context.Context, logger *slog.Logger, msg string, closeFn
 }
 
 func loadRSAPublicKey(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*rsa.PublicKey, error) {
-	publicKeyPEM := cfg.RSAPublicKeyPEM
-	if publicKeyPEM == "" && cfg.RSAPublicKeyFile != "" {
+	publicKeyPEM := ""
+	if cfg.RSAPublicKeyFile != "" {
 		keyBytes, err := os.ReadFile(cfg.RSAPublicKeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("read RSA public key file: %w", err)
@@ -706,7 +706,7 @@ func runServers(ctx context.Context, grpcSrv *grpc.Server, healthSrv *health.Ser
 func parseRSAPublicKey(pemStr string) (*rsa.PublicKey, error) {
 	block, _ := pem.Decode([]byte(pemStr))
 	if block == nil {
-		return nil, fmt.Errorf("no PEM block found in RSA_PUBLIC_KEY_PEM")
+		return nil, fmt.Errorf("no PEM block found in the RSA public key")
 	}
 	pub, err := x509.ParsePKIXPublicKey(block.Bytes)
 	if err != nil {
@@ -714,7 +714,7 @@ func parseRSAPublicKey(pemStr string) (*rsa.PublicKey, error) {
 	}
 	rsaPub, ok := pub.(*rsa.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("RSA_PUBLIC_KEY_PEM is not an RSA key (got %T)", pub)
+		return nil, fmt.Errorf("the RSA public key is not an RSA key (got %T)", pub)
 	}
 	if err := validateRSAPublicKey(rsaPub); err != nil {
 		return nil, fmt.Errorf("invalid RSA public key: %w", err)

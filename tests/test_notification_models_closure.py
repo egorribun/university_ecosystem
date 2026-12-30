@@ -10,26 +10,23 @@ from app.models.notifications import (
 )
 
 
-def test_notification_models_accept_system_managed_assignment_flag():
+def test_notification_models_keep_their_values_and_name_themselves():
     created_at = datetime.now(UTC)
     notification = Notification(
         user_id=uuid4(),
         title="Title",
         created_at=created_at,
-        _allow_system_managed_assignment=True,
     )
     delivery = NotificationDelivery(
         notification_id=uuid4(),
         notification_created_at=created_at,
         attempted_at=created_at,
-        _allow_system_managed_assignment=True,
     )
     subscription = PushSubscription(
         user_id=uuid4(),
         endpoint="https://push.example.test/subscription",
         p256dh="p256dh",
         auth="auth",
-        _allow_system_managed_assignment=True,
     )
 
     assert notification.title == "Title"

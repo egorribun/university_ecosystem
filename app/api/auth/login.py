@@ -5,7 +5,6 @@ from typing import Any
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
     APIRouter,
-    BackgroundTasks,
     Depends,
     Form,
     HTTPException,
@@ -130,7 +129,6 @@ def _session_ended_error(request: Request) -> HTTPException:
 async def login(
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
     trust_device: bool = Form(False),
@@ -142,7 +140,6 @@ async def login(
             password=form_data.password,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             trust_device=trust_device,
         )
     except MfaOtpRejected as exc:
@@ -187,7 +184,6 @@ async def login_json(
     payload: LoginIn,
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
 ) -> TokenWithProfile | PendingMfaResponse:
@@ -197,7 +193,6 @@ async def login_json(
             password=payload.password,
             request=request,
             response=response,
-            bg_tasks=bg_tasks,
             trust_device=payload.trust_device,
         )
     except MfaOtpRejected as exc:
@@ -242,7 +237,6 @@ async def verify_mfa_challenge(
     payload: MfaVerifyIn,
     response: Response,
     request: Request,
-    bg_tasks: BackgroundTasks,
     login_service: FromDishka[LoginService],
     db: FromDishka[AsyncDatabaseSession],
 ) -> TokenWithProfile:
@@ -440,7 +434,6 @@ async def verify_mfa_challenge(
         user=user,
         request=request,
         response=response,
-        bg_tasks=bg_tasks,
         mfa_completed=True,
         method=payload.method,
     )

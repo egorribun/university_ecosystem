@@ -30,7 +30,6 @@ def _entry(user_id, kind, url, dedupe_key):
         type=kind,
         url=url,
         dedupe_key=dedupe_key,
-        _allow_system_managed_assignment=True,
     )
 
 

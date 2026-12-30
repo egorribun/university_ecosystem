@@ -98,7 +98,6 @@ func TestValidate_ExpiredJWT_Returns401(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)), // past
 		},
 		UserID:   "user-expired",
-		Role:     "student",
 		IsActive: true,
 	}
 	expiredToken := createValidToken(testSecret, expiredClaims)
@@ -154,7 +153,6 @@ func TestValidate_ExpiredJWT_BodyIsJSON(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(-1 * time.Hour)),
 		},
 		UserID:   "user-exp-2",
-		Role:     "student",
 		IsActive: true,
 	}
 	token := createValidToken(testSecret, expiredClaims)

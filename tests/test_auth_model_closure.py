@@ -25,16 +25,6 @@ def test_session_signing_key_is_urlsafe_and_random():
     token.assert_called_once_with(32)
 
 
-def test_system_managed_assignment_flag_is_removed_by_model_constructors():
-    failed = FailedLoginAttempt(
-        _allow_system_managed_assignment=True,
-        email="user@example.com",
-        ip_address="127.0.0.1",
-    )
-
-    assert failed.email == "user@example.com"
-
-
 def test_auth_timestamps_declare_orm_and_server_defaults():
     timestamp_columns = (
         (ActiveSession, "created_at"),

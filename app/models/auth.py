@@ -297,10 +297,6 @@ class FailedLoginAttempt(Base, UUID7PrimaryKeyMixin, UserFK):
         index=True,
     )
 
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", False)
-        super().__init__(**kwargs)
-
     __table_args__ = (
         Index(
             "ix_failed_login_attempts_email_attempted_at",

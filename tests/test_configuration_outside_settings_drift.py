@@ -336,7 +336,7 @@ def test_go_environment_scan_finds_known_service_reads() -> None:
     assert {
         "GATEWAY_PORT",
         "WS_HUB_PORT",
-        "FP_JWT_SECRET",
+        "FP_MINIO_ACCESS_KEY",
         "NATS_STREAM_CHAT",
         "SSR_PROXY_LISTEN_ADDR",
     } <= set(reads)

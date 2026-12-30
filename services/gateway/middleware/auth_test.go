@@ -232,12 +232,10 @@ func TestValidate_AcceptsValidTokenAndSetsContext(t *testing.T) {
 	middleware := newUnrevokedJWTMiddleware(t)
 
 	var capturedUserID interface{}
-	var capturedRole interface{}
 
 	router := gin.New()
 	router.GET("/test", middleware.Validate(), func(c *gin.Context) {
 		capturedUserID, _ = c.Get("user_id")
-		capturedRole, _ = c.Get("user_role")
 		c.Status(http.StatusOK)
 	})
 
@@ -248,7 +246,6 @@ func TestValidate_AcceptsValidTokenAndSetsContext(t *testing.T) {
 			ID:        "valid-context-jti",
 		},
 		UserID:   "user-456",
-		Role:     "admin",
 		IsActive: true,
 	}
 	token := createValidToken(testSecret, claims)
@@ -261,7 +258,6 @@ func TestValidate_AcceptsValidTokenAndSetsContext(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, recorder.Code)
 	assert.Equal(t, "user-456", capturedUserID)
-	assert.Equal(t, "admin", capturedRole)
 }
 
 func TestOptional_AllowsRequestWithoutToken(t *testing.T) {
@@ -587,6 +583,7 @@ func TestJWKSRefresher(t *testing.T) {
 	defer cancel()
 
 	m.StartJWKSRefresher(ctx, server.URL, 50*time.Millisecond, slog.Default())
+	t.Cleanup(m.Wait)
 
 	time.Sleep(150 * time.Millisecond)
 
@@ -643,7 +640,6 @@ func TestValidate_TenantSpoofingDefense(t *testing.T) {
 				ID:        "session-valid-tenant",
 			},
 			UserID:   "user-legit",
-			Role:     "student",
 			IsActive: true,
 			TenantID: "tenant-legit-from-claims",
 		}
@@ -668,7 +664,6 @@ func TestValidate_TenantSpoofingDefense(t *testing.T) {
 				ID:        "session-empty-tenant",
 			},
 			UserID:   "user-no-tenant",
-			Role:     "student",
 			IsActive: true,
 			TenantID: "",
 		}

@@ -70,6 +70,7 @@ func TestJWKSRefresher_FailuresAndRetries(t *testing.T) {
 
 	// Start refresher with very short interval (20ms) so it retries fast.
 	m.StartJWKSRefresher(ctx, server.URL, 20*time.Millisecond, slog.Default())
+	t.Cleanup(m.Wait)
 
 	// Wait for the background worker to fail the first time and succeed on the second/third attempt
 	require.Eventually(t, func() bool {
@@ -131,6 +132,7 @@ func TestJWKSRefresher_KeyRotation(t *testing.T) {
 	defer cancel()
 
 	m.StartJWKSRefresher(ctx, server.URL, 20*time.Millisecond, slog.Default())
+	t.Cleanup(m.Wait)
 
 	// Wait for key 1 to load
 	require.Eventually(t, func() bool {

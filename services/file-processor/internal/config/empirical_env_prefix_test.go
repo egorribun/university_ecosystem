@@ -22,7 +22,6 @@ func TestEmpirical_FP_EnvPrefixEnforcement(t *testing.T) {
 		t.Setenv("FP_GRPC_PORT", "")
 		t.Setenv("FP_MINIO_BUCKET", "")
 		t.Setenv("FP_JWT_SECRET", "")
-		t.Setenv("FP_RSA_PUBLIC_KEY_PEM", "")
 		t.Setenv("FP_RSA_PUBLIC_KEY_FILE", "")
 		t.Setenv("FP_MINIO_ACCESS_KEY", "minioadmin")
 		t.Setenv("FP_MINIO_SECRET_KEY", "minioadmin")
@@ -67,7 +66,6 @@ func TestEmpirical_FP_EnvPrefixEnforcement(t *testing.T) {
 			"FP_GRPC_PORT",
 			"FP_MINIO_BUCKET",
 			"FP_JWT_SECRET",
-			"FP_RSA_PUBLIC_KEY_PEM",
 			"FP_RSA_PUBLIC_KEY_FILE",
 			"FP_JWKS_URL",
 			"FP_ENVIRONMENT",

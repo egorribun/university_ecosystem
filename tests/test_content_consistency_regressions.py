@@ -20,6 +20,7 @@ from app.services import attendance_tokens, event_handlers
 from app.services.event_service import EventService
 from app.services.news_service import NewsService
 from app.workers import outbox
+from tests.helpers.issued_token import read_issued_token
 
 
 @pytest.fixture
@@ -140,9 +141,7 @@ async def test_detail_repairs_frozen_attendance_and_persists_values(
     )
     if secret:
         assert persisted.qr_secret == secret
-    assert (
-        attendance_tokens.verify_token(detail.my_qr_token, persisted).user_id == user.id
-    )
+    assert read_issued_token(detail.my_qr_token, persisted).user_id == user.id
 
 
 @pytest.mark.asyncio

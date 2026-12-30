@@ -23,7 +23,6 @@ func issuerTestClaims(issuer, jti string) Claims {
 			ID:        jti,
 		},
 		UserID:   "issuer-test-user",
-		Role:     "student",
 		IsActive: true,
 	}
 }

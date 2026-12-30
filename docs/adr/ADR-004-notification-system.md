@@ -126,4 +126,4 @@ The historical design above is retained as context. In the current codebase:
   outbox and `NotificationDeliveryOnce`.
 - The four `NotificationRepository` methods listed above (`get_for_user()`,
   `count_unread()`, `mark_as_read()`, and `get_by_dedupe_key()`) are superseded
-  and have been removed from `app/repositories/notification_repository.py`.
+  and the repository class itself has been removed.

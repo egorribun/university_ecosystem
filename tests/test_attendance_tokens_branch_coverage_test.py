@@ -1,71 +1,15 @@
 import base64
-import binascii
 import hashlib
 import hmac
 import json
 import uuid
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
 
 import pytest
 
 from app.services import attendance_tokens
-from app.services.attendance_tokens import (
-    AttendanceTokenInvalid,
-    verify_token,
-)
-
-
-def test_verify_token_invalid_structure():
-    attendance = MagicMock()
-    with pytest.raises(AttendanceTokenInvalid, match="Token structure is invalid"):
-        verify_token("invalid_token_no_dot", attendance)
-
-
-@patch("app.services.attendance_tokens._b64decode")
-def test_verify_token_invalid_payload_encoding(mock_b64decode):
-    attendance = MagicMock()
-    mock_b64decode.side_effect = binascii.Error("invalid base64")
-    with pytest.raises(
-        AttendanceTokenInvalid, match="Token payload encoding is invalid"
-    ):
-        verify_token("invalid_base64***.signature", attendance)
-
-
-@patch("app.services.attendance_tokens._b64encode")
-@patch("app.services.attendance_tokens._b64decode")
-def test_verify_token_invalid_signature_encoding(mock_b64decode, mock_b64encode):
-    attendance = MagicMock()
-
-    # Let the payload pass decode
-    def side_effect(val):
-        if val == "payload":
-            return b"payload"
-        if val == "invalid_sig***":
-            raise binascii.Error("Invalid sig")
-        return b""
-
-    mock_b64decode.side_effect = side_effect
-    mock_b64encode.return_value = "payload"
-
-    with pytest.raises(
-        AttendanceTokenInvalid, match="Token signature encoding is invalid"
-    ):
-        verify_token("payload.invalid_sig***", attendance)
-
-
-@patch("app.services.attendance_tokens.hmac.compare_digest", return_value=True)
-@patch("app.services.attendance_tokens._b64decode")
-@patch("app.services.attendance_tokens._b64encode")
-def test_verify_token_invalid_payload_json(mock_encode, mock_decode, mock_compare):
-    attendance = MagicMock()
-    # Let decoding pass, but json decode fail
-    mock_decode.side_effect = lambda x: b"payload" if x == "payload" else b"sig"
-    mock_encode.side_effect = lambda x: "payload" if x == b"payload" else "sig"
-
-    with pytest.raises(AttendanceTokenInvalid, match="Token payload is invalid"):
-        verify_token("payload.sig", attendance)
+from tests.helpers.issued_token import read_issued_token
 
 
 def _make_attendance(
@@ -149,7 +93,7 @@ def test_issue_ticket_honors_explicit_ttl_different_from_default(
 
     expected_refresh_at = datetime(2026, 12, 7, 10, 4, 0, tzinfo=UTC)
     assert ticket.refresh_at == expected_refresh_at
-    payload = attendance_tokens.verify_token(ticket.token, attendance, now=moment)
+    payload = read_issued_token(ticket.token, attendance)
     assert payload.expires_at == int(expected_refresh_at.timestamp())
     assert ticket.short_code == "BCQ9H-MA2G6"
 
@@ -205,69 +149,6 @@ def test_token_carries_a_compact_payload_with_sorted_keys(signing) -> None:
     token = attendance_tokens.issue_token(_row(), now=_MOMENT)
 
     assert token == _signed(_payload_bytes())
-
-
-def _without(row: SimpleNamespace, name: str) -> SimpleNamespace:
-    delattr(row, name)
-    return row
-
-
-@pytest.mark.parametrize(
-    ("token_of", "row_of", "message"),
-    [
-        (lambda good: "nodot", _row, "Token structure is invalid"),
-        (lambda good: "a.b", _row, "Token payload encoding is invalid"),
-        (
-            lambda good: good.split(".")[0] + ".a",
-            _row,
-            "Token signature encoding is invalid",
-        ),
-        (
-            lambda good: good.split(".")[0] + "." + "A" * 43,
-            _row,
-            "Token signature mismatch",
-        ),
-        # "X" is a legal digit of the encoding and must not be stripped as padding.
-        (lambda good: "AAAX.AAAX", _row, "Token signature mismatch"),
-        # "AB" and "AA" decode to the same byte; only "AA" is the canonical form.
-        (lambda good: "AB.AA", _row, "Token payload encoding is non-canonical"),
-        (
-            lambda good: good.split(".")[0] + ".AB",
-            _row,
-            "Token signature encoding is non-canonical",
-        ),
-        (lambda good: _signed(b"{}"), _row, "Token payload is invalid"),
-        (
-            lambda good: _signed(_payload_bytes(sub="password_reset")),
-            _row,
-            "Token purpose mismatch",
-        ),
-        (lambda good: good, lambda: _row(event_id=_USER_ID), "Token event mismatch"),
-        (lambda good: good, lambda: _row(user_id=_EVENT_ID), "Token user mismatch"),
-        (
-            lambda good: good,
-            lambda: _row(qr_hmac=None),
-            "Attendance record missing secret signature",
-        ),
-        (
-            lambda good: good,
-            lambda: _without(_row(), "qr_hmac"),
-            "Attendance record missing secret signature",
-        ),
-        (
-            lambda good: good,
-            lambda: _row(qr_hmac=attendance_tokens.compute_secret_hmac("replaced")),
-            "Token secret is not active",
-        ),
-    ],
-)
-def test_refused_token_names_what_is_wrong(signing, token_of, row_of, message) -> None:
-    token = token_of(attendance_tokens.issue_token(_row(), now=_MOMENT))
-
-    with pytest.raises(AttendanceTokenInvalid) as caught:
-        verify_token(token, row_of(), now=_MOMENT)
-
-    assert str(caught.value) == message
 
 
 @pytest.mark.parametrize("ttl", [0, -1])

@@ -164,7 +164,6 @@ async def test_mark_chat_notifications_read_only_touches_this_chat_and_user(
             type=kind,
             url=url,
             read=read,
-            _allow_system_managed_assignment=True,
         )
 
     here = f"/messenger/{dto.id}"

@@ -13,7 +13,7 @@ from app.auth.constants import (
     CHALLENGE_TYPE_TOTP_VERIFY,
     MFA_METHOD_TOTP,
 )
-from app.auth.mfa.totp import _ct_verify_totp
+from app.auth.mfa.totp import _ct_match_totp_timecode
 
 pytestmark = pytest.mark.asyncio(loop_scope="session")
 
@@ -649,7 +649,7 @@ async def test_base64_and_totp_edge_cases(db_session):
     assert decoded == b"any carnal pleasure."
 
     # TOTP length mismatch
-    assert _ct_verify_totp("JBSWY3DPEHPK3PXP", "123") is False
+    assert _ct_match_totp_timecode("JBSWY3DPEHPK3PXP", "123") is None
 
 
 async def test_enrollment_secret_none(db_session, user_factory):
@@ -726,9 +726,9 @@ async def test_refresh_preferences_disable_required(db_session, user_factory):
 
 async def test_totp_invalid_digits_length():
     # 12345 (5 digits) is invalid length
-    assert _ct_verify_totp("JBSWY3DPEHPK3PXP", "12345") is False
+    assert _ct_match_totp_timecode("JBSWY3DPEHPK3PXP", "12345") is None
     # 1234567 (7 digits) is invalid length
-    assert _ct_verify_totp("JBSWY3DPEHPK3PXP", "1234567") is False
+    assert _ct_match_totp_timecode("JBSWY3DPEHPK3PXP", "1234567") is None
 
 
 async def test_start_totp_enrollment_limit_reached(db_session, user_factory):

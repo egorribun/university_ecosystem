@@ -340,7 +340,6 @@ and are not part of this inventory.
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `MFA_DEFAULT_METHOD` | MFA default method. Defined in `app/core/config/mixins/mfa_settings.py`. | Unset |
 | `MFA_TOTP_ATTEMPT_HOURLY_LIMIT` | MFA TOTP attempt hourly limit. Defined in `app/core/config/mixins/mfa_settings.py`. | `15` |
 | `MFA_TOTP_ATTEMPT_LIMIT` | MFA TOTP attempt limit. Defined in `app/core/config/mixins/mfa_settings.py`. | `5` |
 | `MFA_TOTP_INITIAL_SKEW_WINDOWS` | MFA TOTP initial skew windows. Defined in `app/core/config/mixins/mfa_settings.py`. | `1` |
@@ -561,7 +560,7 @@ Every file-processor setting in `bindConfigEnvironment` binds only
 | `SSR_SPIFFE_TRUST_DOMAIN` | SPIFFE trust domain accepted by `ssr-proxy`. | Required (no default) |
 | `SSR_SPIFFE_ID` | Workload SPIFFE ID presented by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
 | `SSR_BACKEND_SPIFFE_ID` | Backend peer SPIFFE ID authorized by `ssr-proxy` within `SSR_SPIFFE_TRUST_DOMAIN`. | Required (no default) |
-| `FP_JWT_SECRET` | file-processor JWT verification secret (`_FILE` supported); startup requires this, an RSA public key or a JWKS URL. | Unset |
+| `FP_JWT_SECRET` | file-processor JWT verification secret; startup requires this, an RSA public key or a JWKS URL. | Unset |
 | `FP_MINIO_ACCESS_KEY` | file-processor MinIO access key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_MINIO_SECRET_KEY` | file-processor MinIO secret key (`_FILE` supported); startup requires a nonempty value, and staging and production reject the bundled development value `minioadmin`. | Bundled development credential in `configureViper` |
 | `FP_PROCESSING_CAPABILITY_SECRET` | file-processor secret that verifies processing capabilities (`_FILE` supported); validated in staging and production. | Unset |
@@ -580,7 +579,6 @@ Every file-processor setting in `bindConfigEnvironment` binds only
 | `FP_JWKS_URL` | Backend JWKS endpoint. HTTPS is required when internal HTTP mTLS is enabled. | Unset |
 | `FP_JWKS_REFRESH_INTERVAL` | JWKS refresh interval in seconds; nonpositive values fall back to the default. | `300` |
 | `FP_JWT_ACTIVE_KID` | Key identifier for the static PEM fallback. | `primary` |
-| `FP_RSA_PUBLIC_KEY_PEM` | Inline RSA public key for JWT verification. | Unset |
 | `FP_RSA_PUBLIC_KEY_FILE` | Path to an RSA public key for JWT verification. | Unset |
 | `FP_ENVIRONMENT` | Runtime mode: development, test, testing, staging or production. | `development` |
 | `FP_OTLP_ENDPOINT` | OpenTelemetry collector gRPC endpoint. | `tempo:4317` |

@@ -89,7 +89,6 @@ async def test_monster_coverage_run():
         mfa_required=False,
         role=models.UserRole.STUDENT,
         profile=models.UserProfile(full_name="Test User"),
-        _allow_system_managed_assignment=True,
     )
 
     mock_user_service = AsyncMock()
@@ -165,7 +164,7 @@ async def test_monster_coverage_run():
             return_value=user,
         ),
     ):
-        from fastapi import BackgroundTasks, Request, Response
+        from fastapi import Request, Response
 
         mock_request = MagicMock(spec=Request)
         mock_request.headers = {}
@@ -177,7 +176,6 @@ async def test_monster_coverage_run():
             password="p",
             request=mock_request,
             response=login_response,
-            bg_tasks=BackgroundTasks(),
         )
         assert login_result.access_token is None
         assert login_result.token_type == "bearer"

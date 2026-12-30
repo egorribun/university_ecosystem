@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
-from fastapi import BackgroundTasks, Request, Response
+from fastapi import Request, Response
 
 import app.core.config
 from app.auth.fingerprint import SessionFingerprint, extract_fingerprint
@@ -41,7 +41,6 @@ class LoginSessionManager:
         user: User | UserAuthDTO | UserDTO,
         request: Request,
         response: Response,
-        bg_tasks: BackgroundTasks,
         db_session: Any,
         mfa_completed: bool = False,
         method: str = "password",

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
 
-from fastapi import BackgroundTasks, Response
+from fastapi import Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.requests import Request
 
@@ -102,7 +102,6 @@ async def test_finalize_login_with_dto_and_mfa_sets_last_verified_timestamp(
         dto,
         request,
         response,
-        BackgroundTasks(),
         db_session,
         mfa_completed=True,
         method="totp",

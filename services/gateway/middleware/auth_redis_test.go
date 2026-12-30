@@ -171,7 +171,6 @@ func revocableClaims(jti string) Claims {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(1 * time.Hour)),
 		},
 		UserID:   "user-1",
-		Role:     "student",
 		IsActive: true,
 	}
 }

@@ -264,12 +264,11 @@ var verifySessionFunc = func(
 // Email removed from claims. Including email in the
 // JWT body means it is base64-decoded by every proxy, CDN edge, and log aggregator
 // that handles the token — a GDPR Article 25 (Privacy by Design) violation.
-// The gateway only needs UserID, Role and IsActive for routing; if email is
+// The gateway only needs UserID and IsActive for routing; if email is
 // required in a handler, fetch it from the user-service cache via UserID.
 type Claims struct {
 	jwt.RegisteredClaims
 	UserID   string `json:"sub"`
-	Role     string `json:"role,omitempty"`
 	IsActive bool   `json:"is_active,omitempty"`
 	TenantID string `json:"tenant_id,omitempty"`
 }
@@ -316,25 +315,6 @@ func rsaKeySetsEqual(left, right rsaKeySet) bool {
 		}
 	}
 	return true
-}
-
-// NewJWTMiddlewareWithConfig creates a new JWT middleware with custom L1 cache settings.
-// The default issuer matches the backend's local JWT_ISSUER setting.
-// rsaPublicKeyPEM is optional; when non-empty, RS256 tokens are accepted using
-// the given PEM-encoded RSA public key alongside HS256 tokens.
-func NewJWTMiddlewareWithConfig(secret, rsaPublicKeyPEM string, redisClient *redis.Client, config L1CacheConfig, audiences ...string) *JWTMiddleware {
-	audience := DefaultJWTAudience
-	if len(audiences) > 1 {
-		panic("gateway: at most one JWT audience may be configured")
-	}
-	if len(audiences) == 1 {
-		audience = strings.TrimSpace(audiences[0])
-		if audience == "" {
-			panic("gateway: JWT audience must not be blank")
-		}
-	}
-
-	return NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM, redisClient, config, audience, DefaultJWTIssuer)
 }
 
 // isJWTIssuerStripWhitespace matches the fixed whitespace set used by Python str.strip.
@@ -408,7 +388,6 @@ func NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM string, redisCl
 // ---------------------------------------------------------------------------
 
 var (
-	jwksRefreshWG sync.WaitGroup
 	jwksRefreshes = prometheus.NewCounter(prometheus.CounterOpts{
 		Name: "gateway_jwks_refreshes_total",
 		Help: "Total JWKS fetch attempts",
@@ -490,10 +469,8 @@ func (m *JWTMiddleware) StartJWKSRefresher(ctx context.Context, endpoint string,
 		maxRetryInterval = interval
 	}
 
-	jwksRefreshWG.Add(1)
 	m.jwksWG.Add(1)
 	go func() {
-		defer jwksRefreshWG.Done()
 		defer m.jwksWG.Done()
 		var nextInterval time.Duration
 		var retryCount int
@@ -1326,7 +1303,6 @@ func (m *JWTMiddleware) Validate() gin.HandlerFunc { //nolint:gocognit,cyclop //
 		// its operator-configured organization; the backend enforces that binding.
 		tenantID := claims.TenantID
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)
@@ -1430,7 +1406,6 @@ func (m *JWTMiddleware) Optional() gin.HandlerFunc { //nolint:gocognit,cyclop //
 			tenantID = claims.TenantID
 		}
 		c.Set("user_id", claims.UserID)
-		c.Set("user_role", claims.Role)
 		c.Set("session_id", claims.ID)
 		c.Set("tenant_id", tenantID)
 		c.Set("claims", claims)

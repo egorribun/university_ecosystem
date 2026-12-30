@@ -40,7 +40,7 @@ func TestSecretFileReaderAcceptsProjectedSecretSymlinks(t *testing.T) {
 func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 	secretEnvs := []string{
 		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
-		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
+		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	}
 	for _, name := range secretEnvs {
 		clearFPSecretFileEnv(t, name)
@@ -50,7 +50,6 @@ func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 		"FP_MINIO_ACCESS_KEY_FILE":             "access-value",
 		"FP_MINIO_SECRET_KEY_FILE":             "storage-value",
 		"FP_PROCESSING_CAPABILITY_SECRET_FILE": strings.Repeat("c", 40),
-		"FP_JWT_SECRET_FILE":                   "jwt-value",
 		"FP_REVOCATION_REDIS_URL_FILE":         " \tredis://file-revocation:6379/0 \n",
 	}
 	for envName, value := range values {
@@ -65,7 +64,6 @@ func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 		"FP_MINIO_ACCESS_KEY":             "compose-value",
 		"FP_MINIO_SECRET_KEY":             "compose-fallback",
 		"FP_PROCESSING_CAPABILITY_SECRET": "compose-test-value",
-		"FP_JWT_SECRET":                   "compose-jwt-value",
 		"FP_REVOCATION_REDIS_URL":         "redis://compose:6379/0",
 	} {
 		t.Setenv(envName, value)
@@ -81,7 +79,7 @@ func TestApplySecretFileOverridesUseFilesAndRejectInvalidInput(t *testing.T) {
 	for key, expected := range map[string]string{
 		"minio_access_key": "access-value",
 		"minio_secret_key": "storage-value", "processing_capability_secret": strings.Repeat("c", 40),
-		"jwt_secret": "jwt-value", "revocation_redis_url": "redis://file-revocation:6379/0",
+		"revocation_redis_url": "redis://file-revocation:6379/0",
 	} {
 		if actual := viper.GetString(key); actual != expected {
 			t.Errorf("%s file value was not applied", key)
@@ -131,7 +129,7 @@ func TestReadSecretFileRejectsNonRegularOversizedEmptyAndInvalidText(t *testing.
 func TestApplySecretFileOverridesRejectsMultilineAndPreservesComposeEnvironment(t *testing.T) {
 	for _, name := range []string{
 		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
-		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
+		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	} {
 		clearFPSecretFileEnv(t, name)
 	}
@@ -193,7 +191,7 @@ func TestOpenSecretFileRejectsMissingPath(t *testing.T) {
 func TestLoadReturnsConfiguredSecretFileErrorWithoutEnvironmentFallback(t *testing.T) {
 	for _, name := range []string{
 		"FP_MINIO_ACCESS_KEY_FILE", "FP_MINIO_SECRET_KEY_FILE",
-		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_JWT_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
+		"FP_PROCESSING_CAPABILITY_SECRET_FILE", "FP_REVOCATION_REDIS_URL_FILE",
 	} {
 		clearFPSecretFileEnv(t, name)
 	}

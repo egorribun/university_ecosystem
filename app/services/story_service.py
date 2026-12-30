@@ -93,8 +93,8 @@ class StoryService:
         self,
         locale: str | None = None,
         *,
-        offset: int = 0,
-        limit: int = 100,
+        offset: int,
+        limit: int,
     ) -> list[schemas.StoryOut]:
         rows = await self.repo.get_all_for_admin(offset=offset, limit=limit)
         return [self.serialize_story(item, locale) for item in rows]

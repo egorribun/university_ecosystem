@@ -92,10 +92,6 @@ class Notification(Base, UUID7PrimaryKeyMixin):
         lazy="noload",
     )
 
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
-
     def __repr__(self) -> str:
         return (
             f"<Notification(id={self.id}, user_id={self.user_id}, "
@@ -174,10 +170,6 @@ class NotificationDelivery(Base, UUID7PrimaryKeyMixin):
         return (
             f"<NotificationDelivery(channel='{self.channel}', status='{self.status}')>"
         )
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
 
 
 class NotificationDeliveryOnce(Base, UUID7PrimaryKeyMixin):
@@ -283,10 +275,6 @@ class PushSubscription(Base, UUID7PrimaryKeyMixin, UserFK):
             f"<PushSubscription(id={self.id}, user_id={self.user_id}, "
             f"endpoint='{self.endpoint[:20]}...')>"
         )
-
-    def __init__(self, **kwargs: Any) -> None:
-        kwargs.pop("_allow_system_managed_assignment", None)
-        super().__init__(**kwargs)
 
 
 class UserPushTopic(Base):

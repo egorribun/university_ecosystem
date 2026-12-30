@@ -138,7 +138,7 @@ func TestJWKSRotationWindowAcceptsBothKeysAndRetiresRemovedKey(t *testing.T) {
 		cancel()
 		finished := make(chan struct{})
 		go func() {
-			jwksRefreshWG.Wait()
+			middleware.Wait()
 			close(finished)
 		}()
 		select {
@@ -395,7 +395,7 @@ func TestJWKSBootstrapPEMRemainsBoundedAfterInitialFetchFailure(t *testing.T) {
 	middleware.StartJWKSRefresher(ctx, server.URL, maxJWKSRefreshInterval+time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	workerFinished := make(chan struct{})
 	go func() {
-		jwksRefreshWG.Wait()
+		middleware.Wait()
 		close(workerFinished)
 	}()
 	t.Cleanup(func() {

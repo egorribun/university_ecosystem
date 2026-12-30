@@ -73,7 +73,6 @@ func freshClaims(jti string) Claims {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		},
 		UserID:   "user-edge",
-		Role:     "student",
 		IsActive: true,
 	}
 }
@@ -260,7 +259,6 @@ func TestOptional_RejectsOverageIssuedToken(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
 		},
 		UserID:   "user-edge",
-		Role:     "student",
 		IsActive: true,
 		TenantID: "tenant-edge",
 	}

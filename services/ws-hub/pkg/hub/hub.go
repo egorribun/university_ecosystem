@@ -34,9 +34,8 @@ import (
 
 // MessageReplayMetadata carries optional sequencing data for replayable messages.
 type MessageReplayMetadata struct {
-	Seq         uint64 `json:"seq,omitempty"`
-	ResumeToken string `json:"resume_token,omitempty"`
-	Stream      string `json:"-"`
+	Seq    uint64 `json:"seq,omitempty"`
+	Stream string `json:"-"`
 }
 
 // Message represents a WebSocket message.

@@ -42,9 +42,7 @@ async def test_update_user_profile_decomposed_fields():
     notifications = MagicMock()
     service = user_services(mock_uow, audit, notifications)
 
-    user = models.User(
-        id=1, email="test@example.com", _allow_system_managed_assignment=True
-    )
+    user = models.User(id=1, email="test@example.com")
     repo.get.return_value = user
 
     update_data = schemas.UserProfileUpdate(

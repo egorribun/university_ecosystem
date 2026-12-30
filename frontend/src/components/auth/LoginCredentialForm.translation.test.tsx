@@ -8,7 +8,6 @@ import { LoginCredentialForm } from "./LoginCredentialForm"
 
 const translation = vi.hoisted(() => {
   const t = vi.fn((key: string, options?: Record<string, unknown>) => {
-    if (key === "auth:actions.holdReveal") return undefined
     if (key === "auth:actions.showPassword") {
       return undefined
     }

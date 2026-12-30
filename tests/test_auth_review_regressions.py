@@ -132,7 +132,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
 ) -> None:
     import asyncio
 
-    from fastapi import BackgroundTasks, HTTPException, Response
+    from fastapi import HTTPException, Response
 
     from app.auth.schemas import PendingMfaResponse
     from app.auth.security import get_password_hash
@@ -251,9 +251,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
         current.jti, test_user.id, None, stale_mfa, session_id=current.id, mfa_epoch=0
     )
     pending_login = asyncio.create_task(
-        login.perform_login(
-            test_user.email, old_password, request, Response(), BackgroundTasks()
-        )
+        login.perform_login(test_user.email, old_password, request, Response())
     )
     await asyncio.wait_for(credentials_verified.wait(), timeout=5)
     auth = AuthService(MagicMock(), AuthRepository(db_session), repo, uow.sessions, uow)
@@ -280,7 +278,7 @@ async def test_login_paused_after_old_password_validation_cannot_mint_after_chan
 
     # A fresh validation using the new password can still create a session.
     result = await login.perform_login(
-        test_user.email, new_password, request, Response(), BackgroundTasks()
+        test_user.email, new_password, request, Response()
     )
     assert isinstance(result, TokenWithProfile)
     assert result.user.id == test_user.id

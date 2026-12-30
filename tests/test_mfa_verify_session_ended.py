@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from fastapi import BackgroundTasks, HTTPException, Response
+from fastapi import HTTPException, Response
 from sqlalchemy import select
 from starlette.requests import Request
 
@@ -96,7 +96,6 @@ async def _verify(db_session, login_service, token: str, *, language: str = "en"
             MfaVerifyIn(method="email_otp", challenge_token=token, code=_CODE),
             Response(),
             _request(language),
-            BackgroundTasks(),
             login_service,
             db_session,
         )
@@ -208,7 +207,6 @@ async def test_authenticator_step_up_after_the_session_ended(
             ),
             Response(),
             _request(),
-            BackgroundTasks(),
             login_service,
             db_session,
         )
@@ -314,7 +312,6 @@ async def test_expired_authenticator_challenge(
             MfaVerifyIn(method="totp", challenge_token=token, code="000000"),
             Response(),
             _request(),
-            BackgroundTasks(),
             login_service,
             db_session,
         )

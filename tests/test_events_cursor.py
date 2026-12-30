@@ -12,6 +12,7 @@ import pytest
 
 from app.services import attendance_tokens
 from app.services import event_service as service
+from tests.helpers.issued_token import read_issued_token
 
 _ORDER = "starts_at_asc"
 _USER_ID = uuid.UUID("00000000-0000-0000-0000-000000000123")
@@ -413,7 +414,7 @@ async def test_feed_issues_a_check_in_token_for_the_callers_registration():
 
     registered, other = page.items
     assert registered.is_registered is True
-    attendance_tokens.verify_token(registered.my_qr_token, attendance)
+    read_issued_token(registered.my_qr_token, attendance)
     assert other.is_registered is False
     assert other.my_qr_token is None
 

@@ -71,6 +71,7 @@ func TestStartJWKSRefresher_RejectsHS256BeforeFirstSuccessfulFetch(t *testing.T)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	m.StartJWKSRefresher(ctx, server.URL, time.Hour, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	t.Cleanup(m.Wait)
 
 	tok := &jwt.Token{
 		Method: jwt.SigningMethodHS256,
@@ -92,7 +93,6 @@ func TestValidate_InactiveUserAccount(t *testing.T) {
 			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour)),
 		},
 		UserID:   "user-inactive",
-		Role:     "student",
 		IsActive: false, // inactive user
 	}
 
@@ -176,6 +176,7 @@ func TestStartJWKSRefresher_FailuresAndRetries(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	m.StartJWKSRefresher(ctx, srv.URL, 10*time.Millisecond, logger)
+	t.Cleanup(m.Wait)
 
 	require.Eventually(t, func() bool {
 		return m.rsaPublicKey.Load() != nil

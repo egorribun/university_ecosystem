@@ -89,6 +89,7 @@ func TestStartJWKSRefresher_SuccessAndFailureAndCancel(t *testing.T) {
 	const interval = 50 * time.Millisecond
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	middleware.StartJWKSRefresher(ctx, srv.URL, interval, logger)
+	t.Cleanup(middleware.Wait)
 
 	require.Eventually(t, func() bool {
 		key := middleware.rsaPublicKey.Load()
@@ -149,7 +150,7 @@ func TestStartJWKSRefresherRetainsKeyAndCapsBackoffAfterRepeatedFailures(t *test
 		cancel()
 		stopped := make(chan struct{})
 		go func() {
-			jwksRefreshWG.Wait()
+			middleware.Wait()
 			close(stopped)
 		}()
 		select {
@@ -260,15 +261,6 @@ func TestSecureRandomFloat64_EntropyFailureUsesBoundedFallback(t *testing.T) {
 	assert.Equal(t, 0.5, secureRandomFloat64())
 }
 
-func TestNewJWTMiddlewareWithConfig_RejectsAmbiguousAudiences(t *testing.T) {
-	assert.PanicsWithValue(t, "gateway: at most one JWT audience may be configured", func() {
-		NewJWTMiddlewareWithConfig("secret", "", nil, DefaultL1CacheConfig(), "api", "other")
-	})
-	assert.PanicsWithValue(t, "gateway: JWT audience must not be blank", func() {
-		NewJWTMiddlewareWithConfig("secret", "", nil, DefaultL1CacheConfig(), "  ")
-	})
-}
-
 func TestListenForRevocations_PurgesThenStopsDuringBackoff(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	t.Cleanup(func() { require.NoError(t, rdb.Close()) })
@@ -370,7 +362,6 @@ func TestOptional_DowngradeAndServiceUnavailable(t *testing.T) {
 	// Create token signed with HS256 (Downgrade attempt against RSA configuration)
 	claims := Claims{
 		UserID: "student1",
-		Role:   "student",
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    DefaultJWTIssuer,
 			Audience:  jwt.ClaimStrings{DefaultJWTAudience},

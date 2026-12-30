@@ -161,7 +161,6 @@ async def test_soft_delete_removes_every_recipient_entry_of_this_tenant_only(
                 type="event.reminder",
                 url=f"/messenger/{chat_id}",
                 dedupe_key=chat_message_dedupe_key(first_id),
-                _allow_system_managed_assignment=True,
             )
         )
         await db_session.commit()
@@ -174,7 +173,6 @@ async def test_soft_delete_removes_every_recipient_entry_of_this_tenant_only(
                 type="chat.message",
                 url=f"/messenger/{chat_id}",
                 dedupe_key=chat_message_dedupe_key(first_id),
-                _allow_system_managed_assignment=True,
             )
         )
         await db_session.commit()
