@@ -232,9 +232,7 @@ const pushTopicsSchema = v.object({
 })
 
 export async function fetchPushTopics(signal?: AbortSignal): Promise<PushTopicsResponse> {
-  const { data } = await getPushTopicsApiV1PushTopicsGet(
-    signal ? { signal, throwOnError: true } : { throwOnError: true }
-  )
+  const { data } = await getPushTopicsApiV1PushTopicsGet({ signal, throwOnError: true })
   const parsed = ensureValidResponse(pushTopicsSchema, data, "GET /api/v1/push/topics")
   return {
     allowed: parsed.allowed,
