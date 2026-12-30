@@ -293,7 +293,7 @@ function StoryAdminItem({
   const statusVariant = storyStatus === "unpublished" ? "outline" : "solid"
 
   const handleTimeSave = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     setActionError(null)
     const dates = resolveStoryDates(publishedAt, expiresAt, timeZone, {
       startsAt: story.published_at,
@@ -326,7 +326,7 @@ function StoryAdminItem({
   }
 
   const handleCoverUpdate = async (selectedCover: File) => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -357,7 +357,7 @@ function StoryAdminItem({
   }
 
   const handleUnpublish = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -377,7 +377,7 @@ function StoryAdminItem({
   }
 
   const executeDelete = async () => {
-    if (itemActionRef.current) return
+    if (itemActionRef.current || !isCurrentSession()) return
     itemActionRef.current = true
     const telemetryContext = captureActiveTelemetryContext()
     setActionError(null)
@@ -821,7 +821,8 @@ function StoriesAdminSession({
   }
 
   const handleSubmit = async () => {
-    if (submittingRef.current) return
+    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
+    if (submittingRef.current || !isCurrentSession()) return
     setFormError(null)
     setFormSuccess(null)
     const titleRu = formState.titleRu.trim()
@@ -836,7 +837,6 @@ function StoriesAdminSession({
       return
     }
     const telemetryContext = captureActiveTelemetryContext()
-    const isCurrentSession = () => sessionSnapshot === getSessionIdentitySnapshot()
     submittingRef.current = true
     setSubmitting(true)
     try {
