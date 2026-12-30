@@ -270,7 +270,9 @@ def test_json_record_carries_the_shared_fields(
 
 
 def test_environment_defaults_to_production(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr("app.core.config.settings", SimpleNamespace())
+    monkeypatch.setattr(
+        "app.core.config.settings", SimpleNamespace(app_process_role="api")
+    )
 
     with configured() as out:
         fresh_logger().info("ready")

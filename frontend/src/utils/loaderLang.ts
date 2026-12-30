@@ -6,7 +6,7 @@
  * appropriate source per environment:
  *
  *   SSR path: `globalThis.__ssrLangGetter__` (— wired in
- *     `src/server.ts` from `ue:language` HttpOnly cookie via AsyncLocalStorage).
+ *     `src/server.ts` from `ue:language` cookie via AsyncLocalStorage).
  *   - Client path: `ue:language` cookie, then `localStorage.getItem("ue:language")`
  *     (mirror of the cookie set by `src/contexts/LanguageContext.tsx`), then
  *     `window.__UE_SELECTED_LANG__`. Cookie and storage reads are guarded for
@@ -25,7 +25,6 @@ const DEFAULT_LANG: ResolvedLang = "ru"
 const COOKIE_LANG_PATTERN = /(?:^|;\s*)ue:language=(ru|en)(?:;|$)/
 
 const readCookieLang = (): ResolvedLang | null => {
-  if (typeof document === "undefined") return null
   try {
     const match = document.cookie.match(COOKIE_LANG_PATTERN)
     if (!match) return null

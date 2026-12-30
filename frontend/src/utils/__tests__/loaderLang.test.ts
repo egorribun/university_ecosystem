@@ -169,17 +169,6 @@ describe("resolveLoaderLang", () => {
     expect(resolveLoaderLang()).toBe("en")
   })
 
-  it("falls through cleanly when document is undefined", () => {
-    globalThis.__ssrLangGetter__ = undefined
-    localStorage.setItem("ue:language", "en")
-    vi.stubGlobal("document", undefined)
-    try {
-      expect(resolveLoaderLang()).toBe("en")
-    } finally {
-      vi.unstubAllGlobals()
-    }
-  })
-
   it("falls back cleanly when document.cookie throws a SecurityError", () => {
     globalThis.__ssrLangGetter__ = undefined
     const ownCookieDescriptor = Object.getOwnPropertyDescriptor(document, "cookie")

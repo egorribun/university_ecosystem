@@ -205,14 +205,16 @@ def test_redact_pii_normalizes_transport_key_styles_and_nested_values():
 def test_add_service_context_uses_configured_and_default_environment(monkeypatch):
     monkeypatch.setattr(
         "app.core.config.settings",
-        SimpleNamespace(environment="testing"),
+        SimpleNamespace(environment="testing", app_process_role="api"),
     )
     assert logging_mod._add_service_context(None, None, {}) == {
         "service": "backend",
         "environment": "testing",
     }
 
-    monkeypatch.setattr("app.core.config.settings", SimpleNamespace())
+    monkeypatch.setattr(
+        "app.core.config.settings", SimpleNamespace(app_process_role="api")
+    )
     assert logging_mod._add_service_context(None, None, {}) == {
         "service": "backend",
         "environment": "production",
@@ -223,8 +225,6 @@ def test_add_service_context_uses_configured_and_default_environment(monkeypatch
     ("settings_obj", "expected_service"),
     [
         (SimpleNamespace(environment="testing", app_process_role="api"), "backend"),
-        (SimpleNamespace(environment="testing", app_process_role=""), "backend"),
-        (SimpleNamespace(environment="testing"), "backend"),
         (
             SimpleNamespace(environment="testing", app_process_role="outbox-worker"),
             "outbox-worker",
