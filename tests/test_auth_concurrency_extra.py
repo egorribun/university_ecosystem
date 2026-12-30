@@ -503,11 +503,11 @@ class TestTotpEdgeCases:
         assert "user" in uri
         assert "example.com" in uri
 
-    def test_ct_verify_totp(self):
-        from app.auth.mfa.totp import _ct_verify_totp
+    def test_ct_match_totp_wrong_code(self):
+        from app.auth.mfa.totp import _ct_match_totp_timecode
 
-        # Constant-time verify — should return False for wrong code
-        assert _ct_verify_totp("JBSWY3DPEHPK3PXP", "000000") is False
+        # A wrong code matches no window
+        assert _ct_match_totp_timecode("JBSWY3DPEHPK3PXP", "000000") is None
 
 
 # ===========================================================================

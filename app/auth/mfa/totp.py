@@ -81,20 +81,14 @@ def build_totp_uri(secret: str, *, account_name: str, issuer: str | None = None)
     )
 
 
-def _ct_verify_totp(secret: str, code: str, *, valid_window: int | None = None) -> bool:
-    """P0-W5-02: Constant-time TOTP verification.
-
-    Checks the current window plus ±``valid_window`` windows without
-    short-circuiting on a match, eliminating the timing oracle that lets
-    attackers distinguish which enrollment slot or window matched.
-    """
-    return _ct_match_totp_timecode(secret, code, valid_window=valid_window) is not None
-
-
 def _ct_match_totp_timecode(
     secret: str, code: str, *, valid_window: int | None = None
 ) -> int | None:
-    """Return the matching RFC 6238 counter after evaluating every skew window."""
+    """Return the matching RFC 6238 counter after evaluating every skew window.
+
+    Every window of ±``valid_window`` is compared, without stopping at a match,
+    so timing does not tell which enrollment slot or window matched.
+    """
     window = _default_totp_valid_window() if valid_window is None else valid_window
     normalized = "".join(ch for ch in code if "0" <= ch <= "9")
     if len(normalized) != _TOTP_DIGITS:

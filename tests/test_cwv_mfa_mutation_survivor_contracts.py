@@ -21,7 +21,6 @@ from app.auth.constants import MFA_METHOD_EMAIL_OTP, MFA_METHOD_TOTP
 from app.auth.mfa import email_otp as email_otp_module
 from app.auth.mfa import lifecycle as lifecycle_module
 from app.auth.mfa.email_otp import MfaSecurityUnavailable
-from app.auth.mfa.totp import _ct_verify_totp
 from app.core import observability
 
 NOW = datetime(2026, 8, 25, 12, 0, tzinfo=UTC)
@@ -185,10 +184,3 @@ def test_otel_shutdown_uses_the_real_provider_for_legacy_fallback() -> None:
     provider.shutdown.assert_has_calls(
         [call(timeout_millis=1200), call()],
     )
-
-
-def test_ct_verify_totp_forwards_none_valid_window() -> None:
-    with patch("app.auth.mfa.totp._ct_match_totp_timecode", return_value=123) as match:
-        assert _ct_verify_totp("secret", "123456") is True
-
-    match.assert_called_once_with("secret", "123456", valid_window=None)

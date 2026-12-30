@@ -31,7 +31,7 @@ from app.auth.mfa.lifecycle import (
     record_mfa_success,
 )
 from app.auth.mfa.totp import (
-    _ct_verify_totp,
+    _ct_match_totp_timecode,
 )
 from app.auth.mfa.totp import (
     verify_totp_for_user as _verify_totp_for_user_runtime,
@@ -147,8 +147,8 @@ async def test_trusted_device_extra_coverage(db_session: AsyncSession, user_fact
     ) is None
 
 
-def test_ct_verify_totp_length():
-    assert _ct_verify_totp("some-secret", "12345") is False
+def test_ct_match_totp_length():
+    assert _ct_match_totp_timecode("some-secret", "12345") is None
 
 
 @pytest.mark.asyncio

@@ -20,7 +20,6 @@ from app.api.auth import login as login_api
 from app.api.auth import mfa as mfa_api
 from app.auth.constants import MFA_METHOD_EMAIL_OTP
 from app.auth.mfa import email_otp as email_otp_module
-from app.auth.mfa import totp
 from app.auth.mfa.email_otp import EmailOtpService, MfaDeliveryError, MfaOtpRejected
 from app.core import observability
 from app.core.events import DurableEventDeferred
@@ -499,10 +498,3 @@ async def test_email_mfa_enablement_increments_zero_epoch_once() -> None:
     assert user.mfa_epoch == 1
     assert user.mfa_required is True
     assert user.mfa_default_method == MFA_METHOD_EMAIL_OTP
-
-
-def test_ct_verify_totp_forwards_the_explicit_valid_window() -> None:
-    with patch.object(totp, "_ct_match_totp_timecode", return_value=123) as match:
-        assert totp._ct_verify_totp("secret", "123456", valid_window=2) is True
-
-    match.assert_called_once_with("secret", "123456", valid_window=2)
