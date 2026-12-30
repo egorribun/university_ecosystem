@@ -826,3 +826,183 @@ func TestMixedEncodedSearchWithEncodedAmpInWrapperURLsIsRedacted(t *testing.T) {
 		})
 	}
 }
+
+func TestQueryValuesWithMixedDelimitersAndPlainTextPIIAreRedacted(t *testing.T) {
+	emailUser := "jo" + "hn"
+	emailHost := "example.com"
+	bearerVal := "abcde" + "fghijklmnop"
+	cases := []struct {
+		name      string
+		rawQuery  string
+		checkText bool
+		forbidden []string
+	}{
+		{
+			name:      "encoded_email_and_encoded_equals",
+			rawQuery:  "v=" + emailUser + "%40" + emailHost + "%3D1",
+			checkText: true,
+			forbidden: []string{emailUser, emailHost},
+		},
+		{
+			name:      "encoded_email_and_raw_equals",
+			rawQuery:  "v=" + emailUser + "%40" + emailHost + "=1",
+			checkText: true,
+			forbidden: []string{emailUser, emailHost},
+		},
+		{
+			name:      "bearer_with_plus_separator",
+			rawQuery:  "msg=Bearer+" + bearerVal,
+			checkText: true,
+			forbidden: []string{bearerVal},
+		},
+		{
+			name:      "encoded_email_before_embedded_url",
+			rawQuery:  "m=" + emailUser + "%40" + emailHost + "+see://x",
+			checkText: true,
+			forbidden: []string{emailUser, emailHost},
+		},
+		{
+			name:      "encoded_question_plus_encoded_email",
+			rawQuery:  "m=why%3F+" + emailUser + "%40" + emailHost,
+			checkText: true,
+			forbidden: []string{emailUser, emailHost},
+		},
+		{
+			name:      "raw_email_and_raw_equals_query",
+			rawQuery:  "v=" + emailUser + "@" + emailHost + "=1",
+			checkText: false,
+			forbidden: []string{emailUser, emailHost},
+		},
+		{
+			name:      "malformed_percent_escape_with_email",
+			rawQuery:  "v=100%ZZ+" + emailUser + "@" + emailHost + "=1",
+			checkText: true,
+			forbidden: []string{emailUser, emailHost},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.checkText {
+				fullURL := "https://example.test/p?" + tc.rawQuery
+				gotText := redactString(fullURL)
+				assertNotContains(t, gotText, tc.forbidden...)
+			}
+			gotQuery := RedactQuery(tc.rawQuery)
+			assertNotContains(t, gotQuery, tc.forbidden...)
+		})
+	}
+	t.Run("malformed_percent_escape_without_pii", func(t *testing.T) {
+		rawQuery := "v=100%ZZ+safe=1"
+		fullURL := "https://example.test/p?" + rawQuery
+		if got := RedactQuery(rawQuery); got != rawQuery {
+			t.Fatalf("RedactQuery(%q) = %q, want %q", rawQuery, got, rawQuery)
+		}
+		if got := redactString(fullURL); got != fullURL {
+			t.Fatalf("redactString(%q) = %q, want %q", fullURL, got, fullURL)
+		}
+	})
+}
+
+func TestEncodedSpacesInURLPathAndFragmentSecretsAreRedacted(t *testing.T) {
+	bearerVal := "abcde" + "fghijklmnop"
+	tokenVal := "dyn" + "tok" + "901234"
+	phoneMid := "234"
+	phoneEnd := "5678"
+	phoneEncoded := "555%20" + phoneMid + "%20" + phoneEnd
+	phoneSpaced := "555 " + phoneMid + " " + phoneEnd
+
+	cases := []struct {
+		name      string
+		input     string
+		forbidden []string
+	}{
+		{
+			name:      "fragment_nested_url_bearer",
+			input:     "http://h/path#next=https://inner.test/x?v=Bearer%20" + bearerVal,
+			forbidden: []string{bearerVal},
+		},
+		{
+			name:      "path_nested_url_bearer",
+			input:     "http://h/next=https://inner.test/x?v=Bearer%20" + bearerVal,
+			forbidden: []string{bearerVal},
+		},
+		{
+			name:      "fragment_nested_url_token",
+			input:     "http://h/path#next=https://inner.test/x?v=token%20=%20" + tokenVal,
+			forbidden: []string{tokenVal},
+		},
+		{
+			name:      "fragment_nested_url_phone",
+			input:     "http://h/path#next=https://inner.test/x?v=" + phoneEncoded,
+			forbidden: []string{phoneMid, phoneEnd, phoneEncoded, phoneSpaced},
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assertNotContains(t, redactString(tc.input), tc.forbidden...)
+		})
+	}
+}
+
+func TestQuerySeparatorPayloadCombinationsNeverLeak(t *testing.T) {
+	emailUser := "al" + "ex"
+	emailHost := "sample.invalid"
+	phone := "555" + "-234-" + "5678"
+	bearerVal := "dyn" + "bearer" + "901234"
+	tokenVal := "dyn" + "tok" + "901234"
+
+	payloads := []struct {
+		name      string
+		value     string
+		forbidden []string
+	}{
+		{name: "email_raw", value: emailUser + "@" + emailHost, forbidden: []string{emailUser, emailHost}},
+		{name: "email_encoded", value: emailUser + "%40" + emailHost, forbidden: []string{emailUser, emailHost}},
+		{name: "phone", value: phone, forbidden: []string{phone}},
+		{name: "bearer", value: "Bearer+" + bearerVal, forbidden: []string{bearerVal}},
+		{name: "token", value: "token=" + tokenVal, forbidden: []string{tokenVal}},
+	}
+	separators := []struct {
+		name string
+		raw  string
+	}{
+		{name: "eq", raw: "="},
+		{name: "pct_eq", raw: "%3D"},
+		{name: "qmark", raw: "?"},
+		{name: "pct_qmark", raw: "%3F"},
+		{name: "plus", raw: "+"},
+		{name: "scheme", raw: "://"},
+		{name: "pct_at", raw: "%40"},
+		{name: "semi", raw: ";"},
+	}
+	shapes := []string{"prefix", "suffix"}
+
+	for _, payload := range payloads {
+		for _, sep := range separators {
+			for _, shape := range shapes {
+				var rawQuery string
+				switch {
+				case sep.raw == "://" && shape == "prefix":
+					rawQuery = "v=see://x/" + payload.value
+				case sep.raw == "://":
+					rawQuery = "v=" + payload.value + "+see://x"
+				case sep.raw == ";" && shape == "prefix":
+					rawQuery = "v=pre;" + payload.value
+				case sep.raw == ";":
+					rawQuery = "v=" + payload.value + ";end=1"
+				case shape == "prefix":
+					rawQuery = "v=pre" + sep.raw + payload.value
+				default:
+					rawQuery = "v=" + payload.value + sep.raw + "end"
+				}
+				t.Run(payload.name+"/"+sep.name+"/"+shape, func(t *testing.T) {
+					fullURL := "https://example.test/p?" + rawQuery
+					assertNotContains(t, redactString(fullURL), payload.forbidden...)
+					assertNotContains(t, RedactQuery(rawQuery), payload.forbidden...)
+				})
+			}
+		}
+	}
+}
