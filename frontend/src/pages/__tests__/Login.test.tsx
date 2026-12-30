@@ -232,6 +232,7 @@ describe("Login page", () => {
         "secret123"
       )
       const box = screen.getByRole("checkbox", { name: tAuth("actions.rememberEmail") })
+      expect((box as HTMLInputElement).checked).toBe(Boolean(saved))
       if ((box as HTMLInputElement).checked !== remember) await user.click(box)
       await user.click(screen.getByRole("button", { name: tAuth("actions.signIn") }))
 
