@@ -30,26 +30,11 @@ on:
         description: "Newline-separated list of tags to push"
         required: true
         type: string
-      build_args:
-        description: "Newline-separated list of build arguments"
-        required: false
-        type: string
       canonical_frontend:
         description: "Build the canonical frontend image for the release source"
         required: false
         default: false
         type: boolean
-      target:
-        description: "Target stage in multi-stage build"
-        required: false
-        type: string
-    outputs:
-      digest:
-        description: "The pushed image digest"
-        value: ${{ jobs.build.outputs.digest }}
-      reference:
-        description: "The final immutable image reference"
-        value: ${{ jobs.build.outputs.reference }}
 
 jobs:
   build:
@@ -64,9 +49,6 @@ jobs:
       packages: write
       id-token: write # Required for keyless cosign and OIDC attestation
       attestations: write # Required for SLSA build provenance
-    outputs:
-      digest: ${{ steps.publish.outputs.digest }}
-      reference: ${{ steps.references.outputs.subject_name }}@${{ steps.publish.outputs.digest }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -155,10 +137,8 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ inputs.source-sha }}
           build-args: |
-            ${{ inputs.build_args }}
             ${{ inputs.canonical_frontend && format('VITE_APP_RELEASE={0}', inputs.source-sha) || '' }}
             ${{ inputs.canonical_frontend && 'VITE_ENABLE_WEB_VITALS=false' || '' }}
-          target: ${{ inputs.target }}
           # Keep each image's BuildKit cache isolated while allowing repeat
           # builds of that image to reuse layers.  The required image_name is
           # the canonical producer matrix value, so this scope is deterministic
