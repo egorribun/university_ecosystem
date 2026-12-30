@@ -249,6 +249,115 @@ async def test_draft_with_attendance_is_kept(
 
 
 @pytest.mark.asyncio
+async def test_attended_drafts_do_not_starve_newer_abandoned_drafts(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_DRAFTS_PER_RUN", 2)
+    attendee = await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    older_time = NOW - timedelta(hours=48)
+    newer_time = NOW - timedelta(hours=25)
+
+    older_first = await repo.create(_draft_data("Older attended 1", older_time))
+    older_second = await repo.create(_draft_data("Older attended 2", older_time))
+    newer = await repo.create(_draft_data("Newer abandoned", newer_time))
+    older_key_first = _event_key(older_first.id)
+    older_key_second = _event_key(older_second.id)
+    newer_key = _event_key(newer.id)
+
+    db_session.add_all(
+        [
+            EventAttendance(
+                event_id=older_first.id,
+                user_id=attendee.id,
+                qr_secret=uuid.uuid4().hex,
+                qr_hmac=uuid.uuid4().hex,
+            ),
+            EventAttendance(
+                event_id=older_second.id,
+                user_id=attendee.id,
+                qr_secret=uuid.uuid4().hex,
+                qr_hmac=uuid.uuid4().hex,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    backend = _Backend(
+        [
+            StoredObject(older_key_first, older_time),
+            StoredObject(older_key_second, older_time),
+            StoredObject(newer_key, newer_time),
+        ]
+    )
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert await _event_ids(db_session) == {older_first.id, older_second.id}
+    assert backend.deleted == [newer_key]
+
+
+@pytest.mark.asyncio
+async def test_draft_with_concurrent_attendance_inserted_before_lock_is_kept(
+    db_session: AsyncSession, user_factory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    attendee = await user_factory(is_active=True)
+    repo = EventRepository(db_session)
+    old_time = NOW - timedelta(hours=25)
+    draft = await repo.create(_draft_data("Attended mid-run", old_time))
+    draft_id = draft.id
+    attendee_id = attendee.id
+    key = _event_key(draft_id)
+    await db_session.commit()
+
+    real_scalar = db_session.scalar
+    race_triggered = False
+
+    async def _wrapped_scalar(stmt, *args, **kwargs):
+        nonlocal race_triggered
+        if not race_triggered and getattr(stmt, "_for_update_arg", None) is not None:
+            race_triggered = True
+            db_session.add(
+                EventAttendance(
+                    event_id=draft_id,
+                    user_id=attendee_id,
+                    qr_secret=uuid.uuid4().hex,
+                    qr_hmac=uuid.uuid4().hex,
+                )
+            )
+            await db_session.commit()
+        return await real_scalar(stmt, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", _wrapped_scalar)
+    backend = _Backend([StoredObject(key, old_time)])
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=backend,
+        now=NOW,
+    )
+
+    assert race_triggered is True
+    assert deleted == 0
+    assert backend.deleted == []
+    assert await _event_ids(db_session) == {draft_id}
+    remaining_attendance = (
+        (
+            await db_session.execute(
+                sa.select(EventAttendance).where(EventAttendance.event_id == draft_id)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    assert len(remaining_attendance) == 1
+
+
+@pytest.mark.asyncio
 async def test_a_cross_tenant_reference_keeps_a_draft_picture(
     db_session: AsyncSession, user_factory
 ) -> None:

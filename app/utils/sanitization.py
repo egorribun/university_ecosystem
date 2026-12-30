@@ -123,6 +123,8 @@ _ATTRIBUTE = re.compile(
 _VALUE_END = re.compile(r"[\t\n\f\r >]")
 # What closes a tag after its last attribute.
 _TAG_END = re.compile(r"[\t\n\f\r /]*>")
+# What closes an HTML comment once its opening marker is read.
+_COMMENT_END = re.compile(r"--!?>")
 # A blank line ends a paragraph: what seems to be one tag across it is prose.
 _BLANK_LINE = re.compile(r"\n[\t\f\r ]*\n")
 # Another "<", typed or already a reference, as no real tag has outside quotes.
@@ -287,10 +289,16 @@ def _advance_past_comments(
         if comment_start >= offset:
             comment_search = comment_start
             break
-        close_idx = source.find("-->", comment_start + 4)
-        if close_idx == -1:
-            return len(source), len(source)
-        word_tag_end = close_idx + 3
+        body_start = comment_start + 4
+        if source.startswith(">", body_start):
+            word_tag_end = body_start + 1
+        elif source.startswith("->", body_start):
+            word_tag_end = body_start + 2
+        else:
+            end_match = _COMMENT_END.search(source, body_start)
+            if end_match is None:
+                return len(source), len(source)
+            word_tag_end = end_match.end()
         comment_search = word_tag_end
     return word_tag_end, comment_search
 
