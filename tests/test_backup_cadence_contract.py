@@ -181,8 +181,24 @@ async def _run_script(command: list[str], env: dict[str, str]) -> tuple[int, str
             "postgresql://db.internal/app?user=ue_backup",
             "",
         ),
+        (
+            "postgresql://db.internal:5432?user=ue_backup@tenant",
+            "postgresql://db.internal:5432?user=ue_backup@tenant",
+            "",
+        ),
+        (
+            "postgresql://db.internal:5432?application_name=ops@backup",
+            "postgresql://db.internal:5432?application_name=ops@backup",
+            "",
+        ),
     ],
-    ids=["password", "user-only", "no-userinfo"],
+    ids=[
+        "password",
+        "user-only",
+        "no-userinfo",
+        "query-user-at",
+        "query-appname-at",
+    ],
 )
 def test_rendered_dump_keeps_the_password_out_of_the_process_arguments(
     url: str, argument: str, password: str, tmp_path: Path

@@ -212,6 +212,7 @@ async def find_unreferenced_event_images(
     *,
     cutoff: datetime,
     limit: int,
+    deadline: float | None = None,
 ) -> list[StoredObject]:
     """Event uploads not newer than ``cutoff`` whose name nothing mentions.
 
@@ -220,10 +221,12 @@ async def find_unreferenced_event_images(
     """
     if limit <= 0:
         return []
-    page_size = min(limit, _MAX_OBJECTS_PER_RUN)
+    page_size = _MAX_OBJECTS_PER_RUN
     candidates: list[StoredObject] = []
     start_after: str | None = None
     while True:
+        if deadline is not None and monotonic() >= deadline:
+            break
         page = await storage.list_objects(
             EVENT_IMAGE_PREFIX,
             limit=page_size,
@@ -236,6 +239,44 @@ async def find_unreferenced_event_images(
     if not candidates:
         return []
     return (await _without_references(db, candidates))[:limit]
+
+
+async def _referenced_needles(db: AsyncSession, needles: set[str]) -> set[str]:
+    """Return lower-case ``needles`` found in any searchable column of any table."""
+    wanted = sorted({needle.lower() for needle in needles if needle})
+    if not wanted:
+        return set()
+    dialect = db.get_bind().dialect.name
+    tables = _reference_tables(dialect)
+    batch_size = max(1, min(100, 10_000 // max(1, len(tables))))
+    found: set[str] = set()
+    for offset in range(0, len(wanted), batch_size):
+        batch = wanted[offset : offset + batch_size]
+        selects = []
+        for table, columns in tables:
+            text = _row_text(columns)
+            selects.append(
+                select(text.label("reference"))
+                .select_from(table)
+                .where(
+                    or_(*(text.contains(needle, autoescape=True) for needle in batch))
+                )
+            )
+        query = union_all(*selects)
+        batch_found: set[str] = set()
+        values = await db.stream_scalars(query.execution_options(yield_per=_LOAD_BATCH))
+        try:
+            async for value in values:
+                row_value = value or ""
+                for needle in batch:
+                    if needle not in batch_found and needle in row_value:
+                        batch_found.add(needle)
+                if len(batch_found) == len(batch):
+                    break
+        finally:
+            await values.close()
+        found.update(batch_found)
+    return found
 
 
 async def _any_table_contains(db: AsyncSession, needle: str) -> bool:
@@ -280,16 +321,6 @@ def _file_url_reference_needle(file_url: str, storage: object) -> str:
     if token_match is not None:
         return token_match.group(1)
     return basename
-
-
-async def _is_file_url_referenced(
-    db: AsyncSession, file_url: str, storage: object
-) -> bool:
-    """Return True when ``file_url`` is empty or referenced anywhere in the database."""
-    needle = _file_url_reference_needle(file_url, storage)
-    if not needle:
-        return True
-    return await _any_table_contains(db, needle)
 
 
 def _expired_uploads(
@@ -390,6 +421,7 @@ async def cleanup_orphan_event_images(
         storage,
         cutoff=cutoff,
         limit=_MAX_OBJECTS_PER_RUN,
+        deadline=started + _NEW_BATCHES_WITHIN_S,
     )
     if not unmentioned:
         return 0
@@ -481,6 +513,12 @@ async def cleanup_abandoned_event_drafts(
     matched_images = 0
     start_after: str | None = None
     while matched_images < _MAX_OBJECTS_PER_RUN:
+        if monotonic() - started > _DRAFT_NEW_BATCHES_WITHIN_S:
+            logger.warning(
+                "abandoned_event_draft_listing_out_of_time",
+                remaining=len(candidate_ids),
+            )
+            break
         page = await storage.list_objects(
             EVENT_IMAGE_PREFIX,
             limit=_MAX_OBJECTS_PER_RUN,
@@ -586,31 +624,38 @@ async def cleanup_abandoned_event_drafts(
             db.expunge(locked)
         deleted += 1
 
-        for key in draft_keys:
-            referenced = await is_referenced(db, key)
+        if draft_keys or file_urls:
+            key_needles = {key: _random_part(key).lower() for key in draft_keys}
+            url_needles = {
+                file_url: _file_url_reference_needle(file_url, storage).lower()
+                for file_url in file_urls
+            }
+            referenced = await _referenced_needles(
+                db, set(key_needles.values()) | set(url_needles.values())
+            )
             await db.rollback()
-            if not referenced:
-                try:
-                    await storage.delete_file(key)
-                except (OSError, ValueError) as exc:  # RZ-22-01
-                    logger.warning(
-                        "abandoned_event_draft_image_delete_failed",
-                        event_id=str(draft_id),
-                        error_type=type(exc).__name__,
-                    )
+            for key in draft_keys:
+                if key_needles[key] not in referenced:
+                    try:
+                        await storage.delete_file(key)
+                    except (OSError, ValueError) as exc:  # RZ-22-01
+                        logger.warning(
+                            "abandoned_event_draft_image_delete_failed",
+                            event_id=str(draft_id),
+                            error_type=type(exc).__name__,
+                        )
 
-        for file_url in file_urls:
-            referenced = await _is_file_url_referenced(db, file_url, storage)
-            await db.rollback()
-            if not referenced:
-                try:
-                    await storage.delete_file(file_url)
-                except (OSError, ValueError) as exc:  # RZ-22-01
-                    logger.warning(
-                        "abandoned_event_draft_file_delete_failed",
-                        event_id=str(draft_id),
-                        error_type=type(exc).__name__,
-                    )
+            for file_url in file_urls:
+                needle = url_needles[file_url]
+                if needle and needle not in referenced:
+                    try:
+                        await storage.delete_file(file_url)
+                    except (OSError, ValueError) as exc:  # RZ-22-01
+                        logger.warning(
+                            "abandoned_event_draft_file_delete_failed",
+                            event_id=str(draft_id),
+                            error_type=type(exc).__name__,
+                        )
 
     if deleted > 0:
         logger.info("abandoned_event_drafts_removed", count=deleted)

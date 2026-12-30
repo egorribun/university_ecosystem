@@ -253,7 +253,7 @@ func redactTextDepth(value string, depth int) (string, bool) {
 	previous := 0
 	for _, match := range matches {
 		redacted.WriteString(redactPlainText(value[previous:match[0]]))
-		token, _ := redactURLTokenDepth(value[match[0]:match[1]], depth, false)
+		token, _ := redactURLTokenDepth(value[match[0]:match[1]], depth)
 		redacted.WriteString(token)
 		previous = match[1]
 	}
@@ -270,11 +270,11 @@ func redactPlainText(value string) string {
 }
 
 func redactURLToken(token string) string {
-	redacted, _ := redactURLTokenDepth(token, 0, false)
+	redacted, _ := redactURLTokenDepth(token, 0)
 	return redacted
 }
 
-func redactURLTokenDepth(token string, depth int, deferSearch bool) (string, bool) {
+func redactURLTokenDepth(token string, depth int) (string, bool) {
 	trimmed, suffix := trimURLSuffix(token)
 	parsed, err := url.Parse(trimmed)
 	if err != nil {
@@ -298,9 +298,9 @@ func redactURLTokenDepth(token string, depth int, deferSearch bool) (string, boo
 	var rawQuery string
 	var queryChanged bool
 	if _, queryErr := url.ParseQuery(parsed.RawQuery); queryErr == nil {
-		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, depth == 0, deferSearch, deferSearch)
+		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, depth == 0)
 	} else {
-		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, false, deferSearch, deferSearch)
+		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, false)
 	}
 	if queryChanged {
 		changed = true
@@ -313,7 +313,7 @@ func redactURLTokenDepth(token string, depth int, deferSearch bool) (string, boo
 	// useful diagnostics.
 	path, _ := redactTextDepth(parsed.Path, depth+1)
 	path = redactPlainTextPreservingRedacted(path)
-	fragment, _ := redactTextDepth(parsed.Fragment, depth+1)
+	fragment, _ := redactQueryValue(parsed.Fragment, depth)
 	fragment = redactPlainTextPreservingRedacted(fragment)
 	changed = changed || path != parsed.Path || fragment != parsed.Fragment
 	if !changed {
@@ -356,11 +356,11 @@ func RedactQuery(raw string) string {
 }
 
 func redactRawQuery(raw string) string {
-	redacted, _ := redactRawQueryCore(raw, 0, false, false, false)
+	redacted, _ := redactRawQueryCore(raw, 0, false)
 	return HideEncodedSearchText(redacted)
 }
 
-func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, deferAfter bool) (string, bool) {
+func redactRawQueryCore(raw string, depth int, encodeTopLevel bool) (string, bool) {
 	if raw == "" {
 		return raw, false
 	}
@@ -373,16 +373,18 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, defer
 			end++
 		}
 		part := raw[index:end]
-		deferThis := deferFirst || (index > 0 && deferAfter)
-		key, value, hasValue := strings.Cut(part, "=")
-		if hasValue {
+		if schemeIdx := strings.Index(part, "://"); schemeIdx >= 0 && !strings.ContainsAny(part[:schemeIdx], "?#=") {
+			sanitized, valueChanged := redactQueryValue(part, depth)
+			if valueChanged {
+				changed = true
+			}
+			redacted.WriteString(sanitized)
+		} else if key, value, hasValue := strings.Cut(part, "="); hasValue {
 			redacted.WriteString(key)
 			redacted.WriteByte('=')
-			sensitive, searchText := classifyQueryKey(key)
+			sensitive, _ := classifyQueryKey(key)
 			if sensitive {
-				if depth > 0 && searchText && deferThis {
-					// Defer nested search text redaction to HideEncodedSearchText
-					// so percent-encoding casing and delimiter boundaries stay intact.
+				if depth > 0 && !encodeTopLevel && value == redactedValue {
 					redacted.WriteString(value)
 				} else {
 					changed = true
@@ -393,14 +395,14 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, defer
 					}
 				}
 			} else {
-				sanitized, valueChanged := redactQueryValue(value, depth, deferThis, deferAfter)
+				sanitized, valueChanged := redactQueryValue(value, depth)
 				if valueChanged {
 					changed = true
 				}
 				redacted.WriteString(sanitized)
 			}
 		} else {
-			sanitized, valueChanged := redactQueryValue(part, depth, deferThis, deferAfter)
+			sanitized, valueChanged := redactQueryValue(part, depth)
 			if valueChanged {
 				changed = true
 			}
@@ -414,24 +416,30 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, defer
 	return redacted.String(), changed
 }
 
-func redactQueryValue(value string, depth int, deferFirst, deferAfter bool) (string, bool) {
+func redactQueryValue(value string, depth int) (string, bool) {
+	if value == "" {
+		return "", false
+	}
 	if depth > maxNestedURLDepth {
 		return redactedValue, true
 	}
 	var result string
 	var changed bool
-	if strings.Contains(value, "://") {
+	if schemeIdx := strings.Index(value, "://"); schemeIdx >= 0 && !strings.ContainsAny(value[:schemeIdx], "?#=") {
 		result, changed = redactTextDepth(value, depth+1)
-	} else if strings.Contains(value, "?") {
-		result, changed = redactURLTokenDepth(value, depth+1, deferFirst)
+	} else if delimIdx := strings.IndexAny(value, "?#"); delimIdx >= 0 && (strings.HasPrefix(value, "/") || !strings.Contains(value[:delimIdx], "=")) {
+		result, changed = redactURLTokenDepth(value, depth+1)
 	} else if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) {
-		result, changed = redactRawQueryCore(value, depth+1, false, deferFirst, deferAfter)
+		result, changed = redactRawQueryCore(value, depth+1, false)
 	} else if strings.Contains(value, "%") {
-		result = value
-		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value {
-			nextDeferFirst := deferFirst || strings.Contains(decoded, "?")
-			nextDeferAfter := deferAfter || strings.ContainsAny(decoded, "?&")
-			if sanitized, innerChanged := redactQueryValue(decoded, depth+1, nextDeferFirst, nextDeferAfter); innerChanged {
+		hidden := HideEncodedSearchText(value)
+		result, changed = hidden, hidden != value
+		decoded, err := url.QueryUnescape(hidden)
+		if err != nil {
+			decoded = tolerantQueryUnescape(hidden)
+		}
+		if decoded != hidden {
+			if sanitized, innerChanged := redactQueryValue(decoded, depth+1); innerChanged {
 				result, changed = escapePreservingRedacted(sanitized), true
 			}
 		}
@@ -461,6 +469,47 @@ func redactPlainTextPreservingRedacted(value string) string {
 	const placeholder = ";\x00"
 	replaced := strings.ReplaceAll(value, redactedValue, placeholder)
 	return strings.ReplaceAll(redactPlainText(replaced), placeholder, redactedValue)
+}
+
+func tolerantQueryUnescape(value string) string {
+	var decoded strings.Builder
+	decoded.Grow(len(value))
+	for i := 0; i < len(value); {
+		switch value[i] {
+		case '+':
+			decoded.WriteByte(' ')
+			i++
+		case '%':
+			if i+2 < len(value) {
+				if hi, ok := fromHexDigit(value[i+1]); ok {
+					if lo, ok := fromHexDigit(value[i+2]); ok {
+						decoded.WriteByte((hi << 4) | lo)
+						i += 3
+						continue
+					}
+				}
+			}
+			decoded.WriteByte('%')
+			i++
+		default:
+			decoded.WriteByte(value[i])
+			i++
+		}
+	}
+	return decoded.String()
+}
+
+func fromHexDigit(b byte) (byte, bool) {
+	switch {
+	case '0' <= b && b <= '9':
+		return b - '0', true
+	case 'a' <= b && b <= 'f':
+		return b - 'a' + 10, true
+	case 'A' <= b && b <= 'F':
+		return b - 'A' + 10, true
+	default:
+		return 0, false
+	}
 }
 
 func escapePreservingRedacted(value string) string {

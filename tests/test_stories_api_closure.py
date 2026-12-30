@@ -81,7 +81,7 @@ async def test_upload_story_cover_scans_and_saves_file():
     ):
         result = await stories.upload_story_cover(
             file=upload,
-            request=MagicMock(),
+            request=MagicMock(is_disconnected=AsyncMock(return_value=False)),
             user=SimpleNamespace(id=uuid4(), role="admin"),
         )
 
@@ -94,6 +94,33 @@ async def test_upload_story_cover_scans_and_saves_file():
     assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
     assert callable(scan.await_args.kwargs["quarantine_handler"])
     save.assert_awaited_once_with(upload, "story_covers", "stories", locale="en")
+
+
+@pytest.mark.asyncio
+async def test_upload_story_cover_returns_499_when_client_disconnects() -> None:
+    png_bytes = valid_png_bytes()
+    upload = UploadFile(
+        filename="cover.png",
+        file=io.BytesIO(png_bytes),
+        size=len(png_bytes),
+        headers=Headers({"content-type": "image/png"}),
+    )
+
+    with (
+        patch.object(stories, "resolve_locale", return_value="en"),
+        patch.object(stories, "scan_for_malware", new=AsyncMock()),
+        patch.object(stories, "save_upload", new=AsyncMock()) as save,
+        pytest.raises(HTTPException) as exc,
+    ):
+        await stories.upload_story_cover(
+            file=upload,
+            request=MagicMock(is_disconnected=AsyncMock(return_value=True)),
+            user=SimpleNamespace(id=uuid4(), role="admin"),
+        )
+
+    assert exc.value.status_code == 499
+    assert exc.value.detail == "Client disconnected"
+    save.assert_not_awaited()
 
 
 _STORIES_BOUNDARY = "stories-upload-boundary"

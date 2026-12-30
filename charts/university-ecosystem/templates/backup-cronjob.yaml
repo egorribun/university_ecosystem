@@ -53,7 +53,7 @@ spec:
                   # The URL is split where libpq splits it.
                   url=$DATABASE_URL
                   authority=${url#*://}
-                  userinfo=${authority%%[@/]*}
+                  userinfo=${authority%%[@/?]*}
                   if [[ $url == *://* && $userinfo == *:* && ${authority:${#userinfo}:1} == @ ]]; then
                     encoded=${userinfo#*:}
                     encoded=${encoded//\\/\\\\}

@@ -281,8 +281,10 @@ const rawTextEnd = (source: string, name: string, start: number): number => {
   return close === -1 ? source.length : close + 1
 }
 
+const COMMENT_END = /--!?>/g
+
 const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<number> => {
-  const angleRegex = /<!--[\s\S]*?(?:-->|$)|<(?=\/?[a-z])/gi
+  const angleRegex = /<!--|<(?=\/?[a-z])/gi
   const realOpen = new Map<string, number>()
   const wordOpen = new Map<string, number[]>()
   const unclosed = new Set<number>()
@@ -291,7 +293,19 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
   let quotelessNameEnd = -1
 
   for (let match = angleRegex.exec(source); match !== null; match = angleRegex.exec(source)) {
-    if (match[0].length > 1) continue
+    if (match[0].length > 1) {
+      const bodyStart = match.index + 4
+      if (source.startsWith(">", bodyStart)) {
+        angleRegex.lastIndex = bodyStart + 1
+      } else if (source.startsWith("->", bodyStart)) {
+        angleRegex.lastIndex = bodyStart + 2
+      } else {
+        COMMENT_END.lastIndex = bodyStart
+        const close = COMMENT_END.exec(source)
+        angleRegex.lastIndex = close ? COMMENT_END.lastIndex : source.length
+      }
+      continue
+    }
     const offset = match.index
     const closing = source[offset + 1] === "/"
     const start = offset + (closing ? 2 : 1)
@@ -302,7 +316,7 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
     if (OTHER_ELEMENTS.has(name)) {
       if (!closing) {
         const read = readAttributes(source, cursor.nameEnd, state)
-        if (read.ended && !read.angled) {
+        if (read.ended) {
           angleRegex.lastIndex = RAW_TEXT_ELEMENTS.has(name)
             ? rawTextEnd(source, name, read.end)
             : read.end

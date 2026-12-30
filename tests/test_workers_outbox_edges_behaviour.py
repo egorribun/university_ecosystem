@@ -50,6 +50,8 @@ class _FakeOutboxSettings:
     outbox_poll_interval_seconds: float
     outbox_batch_size: int
     outbox_max_retries: int
+    outbox_worker_metrics_port: int | None = None
+    outbox_worker_metrics_host: str = "127.0.0.1"
 
 
 class _RecordingSession:
@@ -374,3 +376,77 @@ async def test_main_closes_broker_and_cleans_markers_when_worker_fails(
     assert not pid_path.exists()
     assert not heartbeat_path.exists()
     assert module_events == []
+
+
+@pytest.mark.asyncio
+async def test_main_closes_broker_and_cleans_markers_when_monitor_stop_fails(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    runtime_dir = tmp_path / "monitor-crash-runtime"
+    pid_path = runtime_dir / "worker.pid"
+    heartbeat_path = runtime_dir / "worker.heartbeat"
+    closed_calls: list[str] = []
+
+    class _ImmediateWorker:
+        def __init__(self, *, heartbeat_path: Path | None, **kwargs: object) -> None:
+            del kwargs
+            self.heartbeat_path = heartbeat_path
+
+        async def run_forever(self) -> None:
+            if self.heartbeat_path is not None:
+                self.heartbeat_path.write_text("active-beat", encoding="ascii")
+
+        async def stop(self) -> None:
+            return None
+
+    async def noop_async(*args: object, **kwargs: object) -> None:
+        del args, kwargs
+
+    async def record_close() -> None:
+        closed_calls.append("close")
+
+    async def stop_now(stop_event: asyncio.Event) -> None:
+        stop_event.set()
+
+    async def failing_monitor_stop() -> None:
+        raise RuntimeError("monitor stop failed")
+
+    async def start_monitor(*args: object, **kwargs: object):
+        del args, kwargs
+        return failing_monitor_stop
+
+    monkeypatch.setattr(outbox, "configure_logging", lambda: None)
+    monkeypatch.setattr(outbox, "OutboxWorker", _ImmediateWorker)
+    monkeypatch.setattr(outbox, "_wait_for_signals", stop_now)
+    monkeypatch.setattr(
+        "app.core.config.settings",
+        _FakeOutboxSettings(
+            outbox_poll_interval_seconds=1.0,
+            outbox_batch_size=2,
+            outbox_max_retries=3,
+            outbox_worker_metrics_port=9105,
+        ),
+    )
+    monkeypatch.setattr("app.core.database.init_database", lambda: None)
+    monkeypatch.setattr("app.core.database.wait_db", noop_async)
+    monkeypatch.setattr("app.core.events.register_event_listeners", noop_async)
+    monkeypatch.setattr(
+        "app.services.event_handlers.configure_event_handlers", lambda: None
+    )
+    monkeypatch.setattr("app.core.nats_broker.broker.connect", noop_async)
+    monkeypatch.setattr("app.core.nats_broker.broker.close", record_close)
+    monkeypatch.setattr(
+        "app.core.observability.create_metrics_app", lambda **kwargs: object()
+    )
+    monkeypatch.setattr(
+        "app.core.observability.start_worker_monitoring_server", start_monitor
+    )
+    monkeypatch.setenv("OUTBOX_WORKER_RUNTIME_DIR", str(runtime_dir))
+
+    with pytest.raises(RuntimeError, match="monitor stop failed"):
+        await outbox.main()
+
+    assert closed_calls == ["close"]
+    assert not pid_path.exists()
+    assert not heartbeat_path.exists()

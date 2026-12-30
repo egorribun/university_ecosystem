@@ -536,7 +536,9 @@ class EventService:
         locale: str | None = None,
     ) -> EventDTO:
         if data.starts_at >= data.ends_at:
-            raise ValueError(translate("validation.events.end_after_start"))
+            raise ValueError(
+                translate("validation.events.end_after_start", locale=locale)
+            )
 
         obj_data = data.model_dump()
         obj_data["created_by"] = user_id
@@ -584,7 +586,9 @@ class EventService:
                 new_start = updates.get("starts_at", event.starts_at)
                 new_end = updates.get("ends_at", event.ends_at)
                 if new_start >= new_end:
-                    raise ValueError(translate("validation.events.end_after_start"))
+                    raise ValueError(
+                        translate("validation.events.end_after_start", locale=locale)
+                    )
 
             if locale is None:
                 updated_event = await self.repo.update(event_id, updates)

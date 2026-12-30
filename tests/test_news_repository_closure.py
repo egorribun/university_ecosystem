@@ -145,6 +145,28 @@ async def test_get_interactions_with_comments_and_user_like():
 
 
 @pytest.mark.asyncio
+async def test_get_interactions_limit_zero_skips_comments_query():
+    repo, db = _repo()
+    likes = MagicMock()
+    likes.scalar.return_value = 2
+    total = MagicMock()
+    total.scalar.return_value = 5
+    liked = MagicMock()
+    liked.scalar.return_value = uuid.uuid4()
+    db.execute.side_effect = [likes, total, liked]
+
+    result = await repo.get_interactions(uuid.uuid4(), uuid.uuid4(), limit=0, offset=0)
+
+    assert result.likes_count == 2
+    assert result.comments_count == 5
+    assert result.comments == []
+    assert result.is_liked is True
+    assert db.execute.await_count == 3
+    for call in db.execute.await_args_list:
+        assert "news_comments JOIN" not in str(call.args[0])
+
+
+@pytest.mark.asyncio
 async def test_claim_news_media_asset_preserves_an_existing_other_news_claim():
     repo, db = _repo()
     owner_id = uuid.uuid4()

@@ -466,6 +466,17 @@ def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabl
     gateway_policy = _policy(resources, "gateway")
     for rule in gateway_policy["spec"].get("ingress") or []:
         assert all(port.get("port") != 9102 for port in rule.get("ports") or [])
+    gateway_annotations = _deployment(resources, "gateway")["spec"]["template"][
+        "metadata"
+    ].get("annotations", {})
+    assert not any(key.startswith("prometheus.io/") for key in gateway_annotations)
+
+    default_gateway_annotations = _deployment(_render("development"), "gateway")[
+        "spec"
+    ]["template"]["metadata"].get("annotations", {})
+    assert default_gateway_annotations.get("prometheus.io/scrape") == "true"
+    assert default_gateway_annotations.get("prometheus.io/port") == "9102"
+    assert default_gateway_annotations.get("prometheus.io/path") == "/metrics"
 
     file_processor_policy = _policy(resources, "file-processor")
     for rule in file_processor_policy["spec"].get("ingress") or []:

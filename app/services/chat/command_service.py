@@ -1245,7 +1245,7 @@ class ChatMaintenanceService:
             # they go with it, in the same transaction.
             await self.repository.delete_message_notifications(chat_id, [message_id])
             attachment_urls = await self.repository.delete_message_attachments(
-                message_id, chat_id=chat_id
+                message_id, chat_id=chat_id, user_id=user.id
             )
             stage_attachment_cleanup_events(self.repository, chat_id, attachment_urls)
 
@@ -1476,6 +1476,7 @@ class ChatMaintenanceService:
                         str(new_user_id),
                         str(chat_id),
                         evict_room=False,
+                        raise_on_failure=True,
                     )
             except (
                 ConnectionError,
@@ -1488,12 +1489,12 @@ class ChatMaintenanceService:
                 NoServersError,
                 StaleConnectionError,
             ):
-                logger.warning("chat_add_participant_hub_invalidation_deferred")
+                logger.warning("chat_add_participant_hub_invalidation_failed")
             except RuntimeError as error:
                 # The broker uses this exact error when JetStream is unavailable.
                 if str(error) != "NATS JetStream not available":
                     raise
-                logger.warning("chat_add_participant_hub_invalidation_deferred")
+                logger.warning("chat_add_participant_hub_invalidation_failed")
 
     async def remove_participant(
         self,

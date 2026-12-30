@@ -220,7 +220,9 @@ async def test_find_unreferenced_forwards_limit_and_returns_empty() -> None:
     )
 
     assert result == []
-    assert backend.listed == [(EVENT_IMAGE_PREFIX, 7)]
+    assert backend.listed == [
+        (EVENT_IMAGE_PREFIX, event_image_cleanup._MAX_OBJECTS_PER_RUN)
+    ]
     db.stream_scalars.assert_not_awaited()
 
 

@@ -373,7 +373,7 @@ def _text_angles(source: str) -> dict[int, bool]:
                 and offset >= word_tag_end
             ):
                 read = _read_attributes(source, name_end, seen, value_ends)
-                if read.ended and not read.angled:
+                if read.ended:
                     word_tag_end = (
                         _raw_text_end(source, name, read.end)
                         if name in _RAW_TEXT_ELEMENTS

@@ -157,10 +157,10 @@ def _normalize_sql(statement: object) -> str:
 
 
 class _FakeResult:
-    def __init__(self, rows: list[tuple[str]]) -> None:
+    def __init__(self, rows: list[tuple[str, ...]]) -> None:
         self._rows = rows
 
-    def fetchall(self) -> list[tuple[str]]:
+    def fetchall(self) -> list[tuple[str, ...]]:
         return self._rows
 
 
@@ -173,6 +173,10 @@ class _FakeBind:
     ) -> _FakeResult:
         sql = _normalize_sql(statement)
         self._fake_op.events.append(("bind_execute", sql))
+        if "pg_inherits" in sql:
+            params = args[0] if args and isinstance(args[0], dict) else {}
+            index_name = params.get("index_name", "")
+            return _FakeResult(list(self._fake_op.leaf_rows.get(str(index_name), [])))
         return _FakeResult(list(self._fake_op.invalid_rows))
 
 
@@ -193,9 +197,11 @@ class _FakeOp:
     def __init__(
         self,
         invalid_rows: list[tuple[str]] | None = None,
+        leaf_rows: dict[str, list[tuple[str, str]]] | None = None,
         fail_on: str | None = None,
     ) -> None:
         self.invalid_rows: list[tuple[str]] = invalid_rows or []
+        self.leaf_rows: dict[str, list[tuple[str, str]]] = leaf_rows or {}
         self.fail_on = fail_on
         self.events: list[tuple[str, str]] = []
         self._bind = _FakeBind(self)
@@ -321,6 +327,7 @@ def test_downgrade_restores_table_columns_fks_then_indexes_concurrently(
         stmt: _find_index(phase1, lambda candidate, target=stmt: candidate == target)
         for stmt in RESTORED_COLUMNS
     }
+    assert all(idx > user_stats_idx for idx in column_indices.values())
 
     fk_indices: dict[str, int] = {}
     for fk_name, table_name, fk_clause in RESTORED_FKS:
@@ -336,69 +343,44 @@ def test_downgrade_restores_table_columns_fks_then_indexes_concurrently(
         assert f"ADD CONSTRAINT {fk_name} {fk_clause}" in fk_sql
         fk_indices[fk_name] = fk_idx
 
-    index_indices = {
-        name: _find_index(phase1, lambda stmt, target=ddl: stmt == target)
-        for name, ddl in RESTORED_INDEXES.items()
-    }
+    phase1_creates = [stmt for stmt in phase1 if stmt.startswith("CREATE INDEX")]
+    assert len(phase1_creates) == 4
+    assert all("ON ONLY" in stmt for stmt in phase1_creates)
     for name in (
-        "ix_notification_deliveries_delivered_at",
-        *(index_name for index_name, _, _ in PARTITIONED_DROPPED_INDEXES),
+        "ix_messages_forwarded_from_message_id",
+        "ix_invite_codes_used_by_user_id",
     ):
-        assert "ON ONLY" not in phase1[index_indices[name]]
-    assert not any(
-        stmt.startswith("CREATE INDEX") and "ON ONLY" in stmt for stmt in phase1
-    )
-
-    assert user_stats_idx < fk_indices["user_stats_user_id_fkey"]
-    assert (
-        column_indices[RESTORED_COLUMNS[1]]
-        < fk_indices["messages_forwarded_from_chat_id_fkey"]
-    )
-    assert (
-        column_indices[RESTORED_COLUMNS[2]]
-        < fk_indices["messages_forwarded_from_message_id_fkey"]
-    )
-    assert (
-        column_indices[RESTORED_COLUMNS[2]]
-        < index_indices["ix_messages_forwarded_from_message_id"]
-    )
-    assert (
-        column_indices[RESTORED_COLUMNS[3]]
-        < fk_indices["fk_invite_codes_used_by_user_id"]
-    )
-    assert (
-        column_indices[RESTORED_COLUMNS[3]]
-        < index_indices["ix_invite_codes_used_by_user_id"]
-    )
-    assert (
-        column_indices[RESTORED_COLUMNS[4]]
-        < index_indices["ix_notification_deliveries_delivered_at"]
-    )
-
+        assert not any(name in stmt for stmt in phase1_creates)
     assert autocommit_events[:2] == [
         ("execute", "SET lock_timeout = '10s'"),
         ("execute", "SET statement_timeout = '15min'"),
     ]
-    query_kind, query_sql = autocommit_events[2]
-    assert query_kind == "bind_execute"
-    assert "pg_catalog.pg_index" in query_sql
-    assert "NOT i.indisvalid" in query_sql
-    assert "public" in query_sql
-    for name, _, _ in DROPPED_INDEXES:
-        assert name in query_sql
-    assert not any("DROP INDEX CONCURRENTLY" in sql for _, sql in autocommit_events)
-    assert autocommit_events[3:] == [
-        *(
-            (
-                "execute",
-                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
-                f"ON public.{table} USING btree ({cols})",
-            )
-            for name, table, cols in DROPPED_INDEXES
-        ),
+    assert autocommit_events[-2:] == [
         ("execute", "SET lock_timeout = DEFAULT"),
         ("execute", "SET statement_timeout = DEFAULT"),
     ]
+    assert not any(
+        sql.startswith("DROP INDEX CONCURRENTLY")
+        for kind, sql in autocommit_events
+        if kind == "execute"
+    )
+    assert any(
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_messages_forwarded_from_message_id "
+        "ON public.messages USING btree (forwarded_from_message_id)" == sql
+        for kind, sql in autocommit_events
+        if kind == "execute"
+    )
+    assert any(
+        "CREATE INDEX CONCURRENTLY IF NOT EXISTS ix_invite_codes_used_by_user_id "
+        "ON public.invite_codes USING btree (used_by_user_id)" == sql
+        for kind, sql in autocommit_events
+        if kind == "execute"
+    )
+    assert any(
+        "pg_inherits" in sql
+        for kind, sql in autocommit_events
+        if kind == "bind_execute"
+    )
 
 
 @pytest.mark.parametrize(
@@ -442,7 +424,11 @@ def test_downgrade_drops_only_invalid_concurrent_indexes_before_rebuild(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     migration = _migration()
-    invalid_names = ("ix_events_starts_at", "ix_grades_student_id")
+    invalid_names = (
+        "ix_events_starts_at",
+        "ix_grades_student_id",
+        "ix_messages_forwarded_from_message_id",
+    )
     fake_op = _FakeOp(invalid_rows=[(name,) for name in invalid_names])
     monkeypatch.setattr(migration, "op", fake_op)
 
@@ -467,25 +453,62 @@ def test_downgrade_drops_only_invalid_concurrent_indexes_before_rebuild(
     assert "pg_catalog.pg_index" in query_sql
     assert "indisvalid" in query_sql
     assert "public" in query_sql
-    for name, _, _ in DROPPED_INDEXES:
+    for name, _ in migration._DOWNGRADE_CONCURRENT_INDEXES:
         assert name in query_sql
 
-    ddl_events = autocommit_events[3:-2]
+    ddl_events = [event for event in autocommit_events[3:-2] if event[0] == "execute"]
     invalid_set = set(invalid_names)
     expected_ddl: list[tuple[str, str]] = []
-    for name, table, cols in DROPPED_INDEXES:
+    for name, target in migration._DOWNGRADE_CONCURRENT_INDEXES:
         if name in invalid_set:
             expected_ddl.append(
                 ("execute", f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
             )
         expected_ddl.append(
-            (
-                "execute",
-                f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} "
-                f"ON public.{table} USING btree ({cols})",
-            )
+            ("execute", f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}")
         )
     assert ddl_events == expected_ddl
+
+
+def test_downgrade_attaches_short_and_long_partition_leaves_concurrently(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    migration = _migration()
+    long_leaf = "notification_deliveries_" + "2026_05_" + ("x" * 40)
+    fake_op = _FakeOp(
+        leaf_rows={
+            "ix_notification_deliveries_delivered_at": [
+                ("public", "notification_deliveries_2026_05"),
+                ("public", long_leaf),
+            ],
+            "ix_notifications_user_id": [("public", "notifications_2026_05")],
+        }
+    )
+    monkeypatch.setattr(migration, "op", fake_op)
+
+    migration.downgrade()
+
+    sqls = [sql for kind, sql in fake_op.events if kind == "execute"]
+    assert any(
+        'ATTACH PARTITION "public"."ix_notification_deliveries_2026_05_delivered_at"'
+        in sql
+        for sql in sqls
+    )
+    assert any(
+        'ATTACH PARTITION "public"."ix_notifications_2026_05_user_id"' in sql
+        for sql in sqls
+    )
+    long_attaches = [
+        sql
+        for sql in sqls
+        if sql.startswith(
+            "ALTER INDEX public.ix_notification_deliveries_delivered_at ATTACH PARTITION"
+        )
+        and "2026_05_delivered_at" not in sql
+    ]
+    assert len(long_attaches) == 1
+    attached_name = long_attaches[0].split(".")[-1].strip('"')
+    assert len(attached_name.encode("utf-8")) <= 63
 
 
 @pytest.mark.parametrize("dialect_name", ["postgresql", "sqlite"])
@@ -607,3 +630,5 @@ def test_sqlite_database_fixture_omits_duplicate_notif_channel_index() -> None:
         ROOT / "tests" / "fixtures" / "database" / "database.py"
     ).read_text(encoding="utf-8")
     assert "ix_notification_deliveries_notif_channel" not in fixture_source
+    assert "ix_events_starts_at_is_active" in fixture_source
+    assert 'for idx in ("starts_at", ' not in fixture_source

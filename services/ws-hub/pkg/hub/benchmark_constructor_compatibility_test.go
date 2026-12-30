@@ -1,12 +1,15 @@
 package hub
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // Compile and execute the same constructor expression as the immutable
@@ -56,4 +59,18 @@ func TestTrackTestHubRejectsMultipleConstructorErrors(t *testing.T) {
 	})
 	_, tracked := testHubs.Load(h)
 	require.False(t, tracked)
+}
+
+func TestMessageToRemainsCompatibleAndOffWire(t *testing.T) {
+	h := &Hub{}
+	msg := &Message{To: "client-50", Type: "ping"}
+	require.Nil(t, h.collectRecipients(msg, trace.SpanFromContext(context.Background())))
+
+	encoded, err := json.Marshal(msg)
+	require.NoError(t, err)
+	require.NotContains(t, string(encoded), `"to"`)
+
+	var decoded Message
+	require.NoError(t, json.Unmarshal([]byte(`{"to":"client-50","type":"ping"}`), &decoded))
+	require.Empty(t, decoded.To)
 }

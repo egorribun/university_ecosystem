@@ -313,3 +313,56 @@ def test_testing_guides_match_specs_benchmarks_and_scanner() -> None:
         "`coverage`, `dist`, and `node_modules` are also omitted during traversal"
         in i18n_gate
     )
+
+
+def test_readme_en_matches_go_version_search_scope_postgres_and_temporal_edges() -> (
+    None
+):
+    readme_en = _read("README.md")
+    readme_en_collapsed = _collapse(readme_en)
+    assert "Go 1.27" in readme_en
+    assert "Go-1.27" in readme_en
+    assert "Go 1.26" not in readme_en
+    assert "Go-1.26" not in readme_en
+    assert "chat search by title and participants" in readme_en_collapsed
+    assert "news, events and chats" not in readme_en_collapsed
+    assert "PostgreSQL 17 + pgvector" not in readme_en
+    assert "PostgreSQL 17, pgvector" not in readme_en
+    assert "FileProc --> Temporal" in readme_en
+    assert "Backend --> Temporal" not in readme_en
+
+
+def test_plan_and_status_live_collection_count_matches_spec_files() -> None:
+    spec_files = list((ROOT / "frontend" / "tests" / "e2e-live").glob("*.spec.ts"))
+    assert len(spec_files) == 71
+
+    plan_path = ROOT / "docs" / "superpowers" / "plans" / "MVP_MASTER_PLAN.md"
+    plan_lines = plan_path.read_text(encoding="utf-8").splitlines()
+    assert (
+        "ГУУ остаётся брендом внутреннего демо. Данные и аккаунты синтетические"
+        in plan_lines[36]
+    )
+
+    for rel in (
+        "docs/superpowers/plans/MVP_MASTER_PLAN.md",
+        "docs/superpowers/plans/STATUS.md",
+    ):
+        document = _read(rel)
+        assert "268 тестов в 71 файле" in document
+        assert "276 тестов в 72 файлах" not in document
+
+
+def test_restore_drill_docs_match_rto_probe_and_key_path_env() -> None:
+    checks = _collapse(_read("scripts/restore_drill_checks.py"))
+    assert "/health/ready 200" in checks
+    assert "first successful read of the restored service" not in checks
+
+    runbook = _collapse(_read("docs/runbooks/restore-drill.md"))
+    assert "JWT_PRIVATE_KEY_PATH" in runbook
+    assert "DATABASE_URL_FILE" in runbook
+    assert "SECRET_KEY_FILE" in runbook
+    assert "referenced by `*_FILE` environment" not in runbook
+
+    compose_full = _collapse(_read("docker-compose.full.yml"))
+    assert "768M matches the Kubernetes memory limit" in compose_full
+    assert "768M matches the Kubernetes memory request." not in compose_full

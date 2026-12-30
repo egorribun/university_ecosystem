@@ -65,7 +65,6 @@ def test_chat_provider():
         ChatMessageDispatcher,
     )
     from app.services.chat.creation_service import ChatCreationService
-    from app.services.chat.notification_service import ChatNotificationService
     from app.services.chat.query_service import ChatQueryService
 
     provider = ChatProvider()
@@ -74,16 +73,14 @@ def test_chat_provider():
     attachments = MagicMock()
     cache = MagicMock()
 
+    assert not hasattr(ChatProvider, "chat_ws_notification_service")
     attachment_service = provider.chat_attachment_service()
-    notification_service = provider.chat_ws_notification_service(db)
     query_service = provider.chat_query_service(uow)
     dispatcher = provider.chat_message_dispatcher(uow, attachments)
     maintenance = provider.chat_maintenance_service(uow, attachments)
     creation = provider.chat_creation_service(uow, db, cache)
 
     assert isinstance(attachment_service, ChatAttachmentService)
-    assert isinstance(notification_service, ChatNotificationService)
-    assert notification_service.session is db
     assert isinstance(query_service, ChatQueryService)
     assert query_service.session is uow.session
     assert query_service.repository is uow.chats

@@ -123,8 +123,13 @@ func (h *Hub) isAtCapacity() bool {
 }
 
 func (h *Hub) checkPreTicketAdmission(setupCtx context.Context, w http.ResponseWriter, r *http.Request, cfg *config.Config) (string, int, bool) {
-	// refuse admission until the room-revocation replay has drained. This
-	// runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
+	// refuse admission while shutting down or until room-revocation replay has drained.
+	// This runs before the upgrade ticket is consumed, so a refused client keeps its ticket.
+	if h.stopped.Load() {
+		h.logWarn(setupCtx, "WebSocket connection refused: hub is shutting down")
+		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)
+		return "", 0, false
+	}
 	if h.AdmissionClosed() {
 		h.logWarn(setupCtx, "WebSocket connection refused: room revocation replay is still draining")
 		http.Error(w, "Service Unavailable", http.StatusServiceUnavailable)

@@ -100,8 +100,8 @@ bucket or a database name. Nothing outside the run is ever used.
   ephemeral application keys) are generated per run. Container secrets reach
   containers only through the process environment, role passwords reach `psql`
   only via environment variables, and ephemeral application keys reach the
-  backend only via private `0600` files referenced by `*_FILE` environment
-  variables — never via command-line arguments, logs, or reports. All secrets
+  backend only via private `0600` files referenced by file-path environment
+  variables (`DATABASE_URL_FILE`, `SECRET_KEY_FILE`, `JWT_PRIVATE_KEY_PATH`) — never via command-line arguments, logs, or reports. All secrets
   are redacted from output and reports.
 
 ## Preparation

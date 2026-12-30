@@ -688,5 +688,34 @@ class EventRepository(BaseRepository[Event, EventDTO, dict[str, Any], dict[str, 
         result = await self.db.execute(stmt)
         return list(reversed(result.scalars().all()))
 
+    async def find_event_files_by_filename(
+        self,
+        event_id: uuid.UUID | str | int,
+        filename: str,
+        *,
+        limit: int = 10,
+    ) -> list[models.EventFile]:
+        """Fetch up to ``limit`` event files whose URL path matches ``filename``."""
+        event_id = self._cast_id(event_id)
+        suffixes = [f"/event_files/event_{event_id}/{filename}"]
+        if filename.startswith(f"event_{event_id}_"):
+            suffixes.append(f"/event_files/{filename}")
+        conditions = [
+            models.EventFile.file_url.like(
+                f"%{suffix.replace('!', '!!').replace('%', '!%').replace('_', '!_')}{trailing}",
+                escape="!",
+            )
+            for suffix in suffixes
+            for trailing in ("", "?%", "#%")
+        ]
+        stmt = (
+            select(models.EventFile)
+            .where(models.EventFile.event_id == event_id, or_(*conditions))
+            .order_by(models.EventFile.id)
+            .limit(limit)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.scalars().all())
+
 
 __all__ = ["EventRepository"]

@@ -553,6 +553,11 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
             )
         """
         )
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS "
+            "ix_notification_deliveries_notification_created_at ON "
+            "notification_deliveries(notification_created_at)"
+        )
 
         # Events table
         await conn.exec_driver_sql(
@@ -583,7 +588,11 @@ async def create_sqlite_schema(engine: AsyncEngine) -> None:
             )
         """
         )
-        for idx in ("starts_at", "ends_at", "event_type", "created_at", "is_active"):
+        await conn.exec_driver_sql(
+            "CREATE INDEX IF NOT EXISTS ix_events_starts_at_is_active ON "
+            "events(starts_at, is_active)"
+        )
+        for idx in ("ends_at", "event_type", "created_at", "is_active"):
             await conn.exec_driver_sql(
                 f"CREATE INDEX IF NOT EXISTS ix_events_{idx} ON events({idx})"
             )

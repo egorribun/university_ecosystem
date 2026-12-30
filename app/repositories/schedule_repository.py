@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import uuid
 from collections.abc import Sequence
 from typing import Any
@@ -51,7 +52,9 @@ class ScheduleRepository(
 
     # Safety cap: a group cannot realistically have more schedule items than this.
     _MAX_ITEMS_PER_GROUP: int = 500
-    _TEACHER_WHITESPACE: str = " \t\n\r\v\f\u00a0"
+    _TEACHER_WHITESPACE: str = "".join(
+        chr(cp) for cp in range(sys.maxunicode + 1) if chr(cp).isspace()
+    )
 
     async def lock_schedule_mutations(self) -> None:
         """Serialize schedule conflict checks and writes for the active transaction.

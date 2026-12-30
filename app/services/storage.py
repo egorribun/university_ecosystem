@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import heapq
 import json
 import os
 import re
@@ -383,9 +384,8 @@ class StaticFSStorage(StorageBackend):
                     if entry.is_file(follow_symlinks=False)
                     and (start_after is None or f"{prefix}{entry.name}" > start_after)
                 ]
-            regular.sort(key=lambda entry: entry.name)
             found: list[StoredObject] = []
-            for entry in regular[:limit]:
+            for entry in heapq.nsmallest(limit, regular, key=lambda entry: entry.name):
                 status = entry.stat(follow_symlinks=False)
                 found.append(
                     StoredObject(

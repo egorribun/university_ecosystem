@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import tempfile
 import time
@@ -997,11 +998,12 @@ async def main() -> None:
             await asyncio.wait([worker_task], timeout=_SHUTDOWN_DRAIN_SECONDS)
             worker_task.cancel()
     finally:
-        if monitor_stop is not None:
-            await monitor_stop()
-        await nats_broker.close()
-        pid_path.unlink(missing_ok=True)
-        heartbeat_path.unlink(missing_ok=True)
+        async with contextlib.AsyncExitStack() as cleanup_stack:
+            cleanup_stack.callback(heartbeat_path.unlink, missing_ok=True)
+            cleanup_stack.callback(pid_path.unlink, missing_ok=True)
+            cleanup_stack.push_async_callback(nats_broker.close)
+            if monitor_stop is not None:
+                cleanup_stack.push_async_callback(monitor_stop)
 
     logger.info("Outbox worker stopped")
 

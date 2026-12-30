@@ -9,6 +9,7 @@ from fastapi import (
     Depends,
     File,
     Header,
+    HTTPException,
     Query,
     Request,
     Response,
@@ -221,6 +222,11 @@ async def upload_story_cover(
             prefix="stories",
         ),
     )
+    if await request.is_disconnected():
+        raise HTTPException(
+            status_code=499,
+            detail="Client disconnected",
+        )
     url = await save_upload(file, "story_covers", "stories", locale=locale)
     return {"url": url}
 
