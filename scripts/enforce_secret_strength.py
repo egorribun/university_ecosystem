@@ -22,7 +22,7 @@ TARGET_FILES = [
 
 SENSITIVE_SUFFIXES = ("PASSWORD", "SECRET", "TOKEN", "KEY")
 SECRET_KEY_PATTERN = re.compile(
-    r"^(?:-\s+)?['\"]?(?P<key>[A-Z0-9_]+)\s*=\s*(?P<value>.*)$"
+    r"^(?:-\s+)?['\"]?(?P<key>[A-Z0-9_]+)\s*=(?P<value>.*)$"
 )
 YAML_ENV_PATTERN = re.compile(r"^[ \t-]*([A-Z0-9_]+)\s*:\s*(.+)$")
 YAML_UNSET_VALUES = frozenset({"!reset null", "!reset ~", "null", "~"})
@@ -109,10 +109,10 @@ def _is_weak(
     value: str,
     *,
     allow_placeholders: bool = False,
-    _is_default: bool = False,
+    strip_leading_comment: bool = True,
 ) -> bool:
     stripped = (
-        _strip_inline_comment(value.strip(), strip_leading=not _is_default)
+        _strip_inline_comment(value, strip_leading=strip_leading_comment)
         .strip()
         .strip("\"'")
         .strip()
@@ -123,9 +123,9 @@ def _is_weak(
     default = _extract_expansion_default(stripped)
     if default is not None:
         return _is_weak(
-            default,
+            default.lstrip(),
             allow_placeholders=allow_placeholders,
-            _is_default=True,
+            strip_leading_comment=False,
         )
     # Ignore variable expansion like ${VAR} or $VAR as their real
     # strength is checked where they are defined.
@@ -181,7 +181,11 @@ def _check_lines(path: Path) -> list[str]:
             key = match.group("key")
             if key.endswith(SENSITIVE_SUFFIXES):
                 value = match.group("value")
-                if _is_weak(value, allow_placeholders=allow_placeholders):
+                if _is_weak(
+                    value,
+                    allow_placeholders=allow_placeholders,
+                    strip_leading_comment=False,
+                ):
                     weak.append(f"{path}:{key} uses a weak value")
             continue
 

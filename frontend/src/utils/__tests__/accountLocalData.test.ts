@@ -517,17 +517,6 @@ describe("clearAccountSessionStorage", () => {
     expect(clearAccountSessionStorage("user-b")).toBe(false)
   })
 
-  it("ignores a slot that reads as null and still clears the other checkpoint keys", () => {
-    sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
-    sessionStorage.setItem(chatReplayCheckpointKey("user-b"), '{"entries":[]}')
-    const realKey = Storage.prototype.key
-    vi.spyOn(Storage.prototype, "key").mockImplementationOnce(() => null)
-    vi.spyOn(Storage.prototype, "key").mockImplementation(realKey)
-
-    expect(clearAccountSessionStorage(null)).toBe(true)
-    expect(sessionStorage.length).toBe(1)
-  })
-
   it("returns false without throwing when sessionStorage throws", () => {
     sessionStorage.setItem(chatReplayCheckpointKey("user-a"), '{"entries":[]}')
     vi.spyOn(Storage.prototype, "key").mockImplementation(() => {

@@ -236,6 +236,12 @@ func redactText(value string) string {
 }
 
 func redactTextDepth(value string, depth int) (string, bool) {
+	if value == "" {
+		return "", false
+	}
+	if depth > maxNestedURLDepth {
+		return redactedValue, true
+	}
 	matches := embeddedURLPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
 		redacted := redactPlainText(value)
@@ -306,7 +312,9 @@ func redactURLTokenDepth(token string, depth int, deferSearch bool) (string, boo
 	// the `user@host` delimiter as an email and erase the host from otherwise
 	// useful diagnostics.
 	path, _ := redactTextDepth(parsed.Path, depth+1)
+	path = redactPlainTextPreservingRedacted(path)
 	fragment, _ := redactTextDepth(parsed.Fragment, depth+1)
+	fragment = redactPlainTextPreservingRedacted(fragment)
 	changed = changed || path != parsed.Path || fragment != parsed.Fragment
 	if !changed {
 		return token, false
@@ -391,14 +399,12 @@ func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, defer
 				}
 				redacted.WriteString(sanitized)
 			}
-		} else if strings.Contains(part, "%") {
+		} else {
 			sanitized, valueChanged := redactQueryValue(part, depth, deferThis, deferAfter)
 			if valueChanged {
 				changed = true
 			}
 			redacted.WriteString(sanitized)
-		} else {
-			redacted.WriteString(part)
 		}
 		if end < len(raw) {
 			redacted.WriteByte(raw[end])
@@ -412,27 +418,49 @@ func redactQueryValue(value string, depth int, deferFirst, deferAfter bool) (str
 	if depth > maxNestedURLDepth {
 		return redactedValue, true
 	}
+	var result string
+	var changed bool
 	if strings.Contains(value, "://") {
-		return redactTextDepth(value, depth+1)
-	}
-	if strings.Contains(value, "?") {
-		return redactURLTokenDepth(value, depth+1, deferFirst)
-	}
-	if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) {
-		return redactRawQueryCore(value, depth+1, false, deferFirst, deferAfter)
-	}
-	if strings.Contains(value, "%") {
+		result, changed = redactTextDepth(value, depth+1)
+	} else if strings.Contains(value, "?") {
+		result, changed = redactURLTokenDepth(value, depth+1, deferFirst)
+	} else if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) {
+		result, changed = redactRawQueryCore(value, depth+1, false, deferFirst, deferAfter)
+	} else if strings.Contains(value, "%") {
+		result = value
 		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value {
 			nextDeferFirst := deferFirst || strings.Contains(decoded, "?")
 			nextDeferAfter := deferAfter || strings.ContainsAny(decoded, "?&")
-			if sanitized, changed := redactQueryValue(decoded, depth+1, nextDeferFirst, nextDeferAfter); changed {
-				return escapePreservingRedacted(sanitized), true
+			if sanitized, innerChanged := redactQueryValue(decoded, depth+1, nextDeferFirst, nextDeferAfter); innerChanged {
+				result, changed = escapePreservingRedacted(sanitized), true
 			}
-			return value, false
 		}
+	} else {
+		result = redactPlainText(value)
+		changed = result != value
 	}
-	redacted := redactPlainText(value)
-	return redacted, redacted != value
+	if decoded, err := url.QueryUnescape(result); err == nil {
+		if plain := redactPlainTextPreservingRedacted(decoded); plain != decoded {
+			if decoded != result {
+				return escapePreservingRedacted(plain), true
+			}
+			return plain, true
+		}
+	} else if plain := redactPlainTextPreservingRedacted(result); plain != result {
+		return plain, true
+	}
+	return result, changed
+}
+
+func redactPlainTextPreservingRedacted(value string) string {
+	if !strings.Contains(value, redactedValue) {
+		return redactPlainText(value)
+	}
+	// Substitute literal redaction markers with a pattern delimiter so
+	// token=<marker> is not re-matched by plain-text credential patterns.
+	const placeholder = ";\x00"
+	replaced := strings.ReplaceAll(value, redactedValue, placeholder)
+	return strings.ReplaceAll(redactPlainText(replaced), placeholder, redactedValue)
 }
 
 func escapePreservingRedacted(value string) string {
