@@ -827,6 +827,7 @@ func initTracer(ctx context.Context, cfg *config.Config, logger *slog.Logger) (*
 			semconv.ServiceNameKey.String("file-processor"),
 			attribute.String("environment", cfg.Environment),
 		),
+		resource.WithFromEnv(),
 	)
 	if err != nil {
 		return nil, errors.Join(err, exporter.Shutdown(ctx))
