@@ -349,7 +349,7 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(save()).toBeDisabled()
   })
 
-  it("ignores a late edit conflict from a save discarded before reopening", async () => {
+  it("reports a late edit conflict as a failed save once the form was opened again", async () => {
     const user = userEvent.setup()
     let rejectStaleSave: (error: unknown) => void = () => undefined
     let staleSave: Promise<{ data: Record<string, unknown> }> = Promise.resolve({ data: {} })
@@ -405,7 +405,7 @@ describe("NewsDetailEditDialog - somebody else saved first", () => {
     expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
-    expect(onError).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith("news:notifications.savedError")
   })
 })
 
@@ -541,7 +541,7 @@ describe("NewsDetailEditDialog - cache preservation after save", () => {
 describe("NewsDetailEditDialog - discarded saves and session changes", () => {
   const save = () => screen.getByRole("button", { name: "common:buttons.save" })
 
-  it("ignores a late non-conflict failure from a save discarded before reopening", async () => {
+  it("reports a late failure of a save once the form was opened again", async () => {
     const user = userEvent.setup()
     let rejectStaleSave: (error: unknown) => void = () => undefined
     let staleSave: Promise<{ data: Record<string, unknown> }> = Promise.resolve({ data: {} })
@@ -598,7 +598,7 @@ describe("NewsDetailEditDialog - discarded saves and session changes", () => {
     expect(screen.getByDisplayValue("Fresh title")).toBeInTheDocument()
     expect(screen.queryByRole("alert")).not.toBeInTheDocument()
     expect(save()).toBeEnabled()
-    expect(onError).not.toHaveBeenCalled()
+    expect(onError).toHaveBeenCalledWith("news:notifications.savedError")
     expect(onClose).not.toHaveBeenCalled()
   })
 

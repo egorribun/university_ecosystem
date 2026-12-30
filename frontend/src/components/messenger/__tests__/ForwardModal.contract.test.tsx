@@ -75,6 +75,8 @@ describe("ForwardModal contracts", () => {
     expect(mocks.focusTrap).toHaveBeenCalledWith({
       active: true,
       onDeactivate: onClose,
+      onPause: expect.any(Function),
+      onUnpause: expect.any(Function),
       initialFocus: false,
       escapeDeactivates: false,
       returnFocus: true,

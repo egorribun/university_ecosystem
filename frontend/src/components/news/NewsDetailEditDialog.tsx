@@ -330,8 +330,9 @@ export function NewsDetailEditDialog({
       // A form left and opened again meanwhile stays open with what it holds now.
       if (openingRef.current === opening) handleClose()
     } catch (error) {
-      if (!isCurrent()) return
-      if (isEditConflict(error)) {
+      if (!ownsSession()) return
+      // A form opened again meanwhile holds another version than the refused one.
+      if (isEditConflict(error) && openingRef.current === opening) {
         dirtyRef.current = true
         conflict.report(values.version)
       } else onError(textProcessingError(error, t) ?? t("news:notifications.savedError"))
