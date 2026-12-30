@@ -36,7 +36,6 @@ import {
   markSessionEnded,
   markSignedOut,
 } from "@/stores/logoutNoticeStore"
-import { captureOfflineSession, discardOfflineSession } from "@/api/offlineSession"
 import { incrementSessionEpoch } from "@/api/interceptors/etagCache"
 
 type TokenWithProfileResponse = {
@@ -322,7 +321,6 @@ export const useAuthApi = (
 
   const endSession = useCallback(
     async (request: LogoutRequest): Promise<boolean> => {
-      const endingOfflineSession = captureOfflineSession()
       const endingAccount = user?.id ?? null
       const transition = beginAuthTransition("logout")
       if (transition.status === "denied") {
@@ -340,9 +338,6 @@ export const useAuthApi = (
       const ownsOutcome = () => ownsSession() || (serverSignedOut && transition.isCleared())
       let requestFailed = false
       try {
-        // Owner decision 2026-12-27 (replaces 2026-11-24): sign-out discards what the session
-        // left in the offline queue, without a notice.
-        if (endingOfflineSession) await discardOfflineSession(endingOfflineSession)
         if (user) {
           // Detach this browser from the account on the server while the session
           // is still valid; the confirmed sign-out then removes the browser
@@ -390,7 +385,7 @@ export const useAuthApi = (
       // Another tab's sign-in or sign-out replaced this transition's browser
       // session, so its cookies may belong to another account. The account this
       // sign-out set out to end may still be on screen here: it leaves locally.
-      const keepsEndingAccount = endingAccount !== null && shownAccountRef.current === endingAccount
+      const keepsEndingAccount = shownAccountRef.current === endingAccount
       logWarning(
         keepsEndingAccount
           ? "Logout lost its browser session; this tab signs its account out locally"

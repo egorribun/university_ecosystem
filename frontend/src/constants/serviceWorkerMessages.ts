@@ -5,7 +5,6 @@ export const SERVICE_WORKER_MESSAGE_TYPES = {
   SET_API_SESSION_CACHE_KEY: "SET_API_SESSION_CACHE_KEY",
   CLEAR_API_CACHE: "CLEAR_API_CACHE",
   SUSPEND_API_CACHE: "SUSPEND_API_CACHE",
-  PROCESS_OFFLINE_QUEUES: "PROCESS_OFFLINE_QUEUES",
 } as const
 
 /** Only the pre-handler CSRF rejection carries this first-party marker. */
@@ -39,5 +38,4 @@ export type ApiCacheControlMessage =
 export type ServiceWorkerMessage =
   | { type: typeof SERVICE_WORKER_MESSAGE_TYPES.SKIP_WAITING }
   | { type: typeof SERVICE_WORKER_MESSAGE_TYPES.PROCESS_NOTIFICATION_CLICK_QUEUE }
-  | { type: typeof SERVICE_WORKER_MESSAGE_TYPES.PROCESS_OFFLINE_QUEUES }
   | ApiCacheControlMessage

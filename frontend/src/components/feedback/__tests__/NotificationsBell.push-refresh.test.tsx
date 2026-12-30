@@ -22,12 +22,6 @@ vi.mock("@/api/notifications", async (importOriginal) => ({
   checkSchedule: checkScheduleMock,
 }))
 
-vi.mock("@/sw/offline", () => ({
-  sanitizeReportPayload: vi.fn((value: unknown) => value),
-  storePendingNavigation: vi.fn(),
-  storePendingReport: vi.fn(),
-}))
-
 vi.mock("framer-motion", async () =>
   (await import("@/tests/helpers/framerMotionMock")).framerMotionMock()
 )

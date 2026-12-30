@@ -18,11 +18,6 @@ interface Window {
 // Service Worker Globals
 interface ServiceWorkerGlobalScope {
   __SW_TESTING__?: {
-    storePendingNavigation: unknown
-    storePendingReport: unknown
-    readPendingNavigations: unknown
-    readPendingReports: unknown
-    processAllQueues: unknown
     handleMediaRequest: unknown
   }
 }

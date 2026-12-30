@@ -31,7 +31,6 @@ import { createElement, type PropsWithChildren } from "react"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { server } from "@/tests/mocks/server"
-import { NOTIFICATION_INTERACTIONS_DB_VERSION } from "@/constants/notificationInteractionsDb"
 import type { User } from "@/types/User"
 import { useAuthStore } from "@/stores/useAuthStore"
 import type { UserState } from "@/types/Auth"
@@ -52,7 +51,7 @@ const EXISTING_COMMENT_AUTHOR_ID = "22222222-2222-4222-8222-222222222222"
 const PUBLIC_COMMENT_AUTHOR_ID = "33333333-3333-4333-8333-333333333333"
 const STORE = "pending-reports"
 const DB_NAME = "notification-interactions"
-const DB_VERSION = NOTIFICATION_INTERACTIONS_DB_VERSION
+const DB_VERSION = 5
 
 const commentFixtureId = (sequence: number) =>
   `00000000-0000-4000-8000-${sequence.toString(16).padStart(12, "0")}`
@@ -257,7 +256,7 @@ function setupServer(opts: {
 
 type QueueEntry = { url: string; payload: unknown; method: string; timestamp: number }
 
-/** Creates the stores exactly as the service worker's upgrade does (src/sw/offline.ts). */
+/** Creates the legacy offline-queue stores matching the retired schema version 5. */
 function createWorkerStores(db: IDBDatabase) {
   db.createObjectStore("pending-navigations", { keyPath: "id", autoIncrement: true })
   db.createObjectStore(STORE, { keyPath: "id", autoIncrement: true }).createIndex(

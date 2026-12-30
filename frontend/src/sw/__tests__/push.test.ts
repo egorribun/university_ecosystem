@@ -1,7 +1,6 @@
 type _MockedModuleType1 = typeof import("@/push/notification-helpers")
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest"
 import { initPushHandlers } from "../push"
-import { sanitizeReportPayload, storePendingNavigation, storePendingReport } from "../offline"
 import {
   buildNotificationDetails,
   parsePushEventData,
@@ -48,32 +47,11 @@ type WorkerFakes = {
 
 const workerFakes = () => self as unknown as WorkerFakes
 
-const WINDOW_CSRF = "csrf-push"
-const WINDOW_SESSION = "session-push"
-
-/** A controlled window answering the replay-credential request, as the app's responder does. */
-function answeringWindow(
-  answer: unknown = { csrfToken: WINDOW_CSRF, sessionNonce: WINDOW_SESSION }
-) {
-  return {
-    postMessage: vi.fn((_message: unknown, transfer: MessagePort[]) => {
-      transfer[0]?.postMessage(answer)
-    }),
-  }
-}
-
 const notificationDetails = (title: string, body: string, data: NotificationData) => ({
   title,
   options: { body, data },
   data,
 })
-
-// Mock offline storage helpers
-vi.mock("../offline", () => ({
-  sanitizeReportPayload: vi.fn((val) => val),
-  storePendingNavigation: vi.fn(),
-  storePendingReport: vi.fn(),
-}))
 
 describe("Service Worker - Push Notifications", () => {
   const eventListeners: Record<string, Function> = {}
@@ -910,7 +888,7 @@ describe("Service Worker - Push Notifications", () => {
       expect(eventListeners.notificationclick).toBeDefined()
     })
 
-    it("opens the root without queuing or reporting when a notification has no data", async () => {
+    it("opens the root without calling fetch when a notification has no data", async () => {
       ;((self as any).clients.matchAll as any).mockResolvedValue([])
       ;((self as any).clients.openWindow as any).mockResolvedValue({})
       const fetchMock = vi.fn()
@@ -933,8 +911,6 @@ describe("Service Worker - Push Notifications", () => {
         `${location.origin}/`
       )
       expect(fetchMock).not.toHaveBeenCalled()
-      expect(storePendingNavigation).not.toHaveBeenCalled()
-      expect(storePendingReport).not.toHaveBeenCalled()
     })
 
     it("closes the notification and focuses existing window if found", async () => {
@@ -961,13 +937,14 @@ describe("Service Worker - Push Notifications", () => {
       expect((self as any).clients.openWindow).not.toHaveBeenCalled()
     })
 
-    it("opens a new window and reports clicks when online", async () => {
-      ;((self as any).clients.matchAll as any).mockResolvedValue([answeringWindow()])
+    it("opens the URL without calling fetch when legacy report fields exist", async () => {
       const origin = window.location.origin
-      const mockClient = { url: `${origin}/mock-url` }
-      ;((self as any).clients.openWindow as any).mockResolvedValue(mockClient)
-
-      const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+      const { clients } = self as unknown as {
+        clients: { matchAll: Mock; openWindow: Mock }
+      }
+      clients.matchAll.mockResolvedValue([])
+      clients.openWindow.mockResolvedValue({ url: `${origin}/mock-url` })
+      const fetchMock = vi.fn()
       vi.stubGlobal("fetch", fetchMock)
 
       const mockEvent = {
@@ -980,21 +957,50 @@ describe("Service Worker - Push Notifications", () => {
             reportPayload: { ref: "email" },
           },
         },
-        waitUntil: vi.fn((promise) => promise),
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
       }
 
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
+      eventListeners.notificationclick?.(mockEvent)
+      await mockEvent.waitUntil.mock.calls[0]?.[0]
 
-      expect((self as any).clients.openWindow).toHaveBeenCalledWith(`${origin}/mock-url`)
-      expect(fetchMock).toHaveBeenCalledWith(`${origin}/api/report-click`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": WINDOW_CSRF },
-        body: JSON.stringify({ ref: "email", notificationId: "123" }),
-        keepalive: true,
-      })
-      expect(storePendingNavigation).not.toHaveBeenCalled()
-      expect(storePendingReport).not.toHaveBeenCalled()
+      expect(mockEvent.notification.close).toHaveBeenCalledOnce()
+      expect(clients.openWindow).toHaveBeenCalledExactlyOnceWith(`${origin}/mock-url`)
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it("focuses an open window without calling fetch when legacy report fields exist", async () => {
+      const origin = window.location.origin
+      const { clients } = self as unknown as {
+        clients: { matchAll: Mock; openWindow: Mock }
+      }
+      const mockClient = {
+        url: `${origin}/mock-url`,
+        focus: vi.fn(),
+      }
+      clients.matchAll.mockResolvedValue([mockClient])
+      const fetchMock = vi.fn()
+      vi.stubGlobal("fetch", fetchMock)
+
+      const mockEvent = {
+        notification: {
+          close: vi.fn(),
+          data: {
+            url: "/mock-url",
+            reportUrl: "/api/report-click",
+            notificationId: "456",
+            reportPayload: { ref: "push" },
+          },
+        },
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
+      }
+
+      eventListeners.notificationclick?.(mockEvent)
+      await mockEvent.waitUntil.mock.calls[0]?.[0]
+
+      expect(mockEvent.notification.close).toHaveBeenCalledOnce()
+      expect(mockClient.focus).toHaveBeenCalledOnce()
+      expect(clients.openWindow).not.toHaveBeenCalled()
+      expect(fetchMock).not.toHaveBeenCalled()
     })
 
     it("opens a window after ignoring non-matching clients", async () => {
@@ -1021,409 +1027,28 @@ describe("Service Worker - Push Notifications", () => {
       )
     })
 
-    it.each([
-      { navigationSucceeds: false, expectQueuedNavigation: true },
-      { navigationSucceeds: true, expectQueuedNavigation: false },
-    ])(
-      "queues a failed online report when navigation success is $navigationSucceeds",
-      async ({ navigationSucceeds, expectQueuedNavigation }) => {
-        vi.mocked(storePendingNavigation).mockClear()
-        vi.mocked(storePendingReport).mockClear()
-        ;((self as any).clients.matchAll as any).mockResolvedValue([answeringWindow()])
-        ;((self as any).clients.openWindow as any).mockResolvedValue(
-          navigationSucceeds ? { url: `${window.location.origin}/mock-url` } : null
-        )
-        vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline during report")))
-
-        const mockEvent = {
-          notification: {
-            close: vi.fn(),
-            data: {
-              url: "/mock-url",
-              reportUrl: "/api/report-click",
-              notificationId: "without-payload",
-            },
-          },
-          waitUntil: vi.fn((promise) => promise),
-        }
-
-        await (eventListeners.notificationclick as any)(mockEvent)
-        await (mockEvent.waitUntil.mock.results[0] as any).value
-
-        expect(sanitizeReportPayload).toHaveBeenCalledWith({})
-        expect(storePendingReport).toHaveBeenCalledWith({
-          url: `${window.location.origin}/mock-url`,
-          reportUrl: `${window.location.origin}/api/report-click`,
-          timestamp: expect.any(Number),
-          payload: { notificationId: "without-payload" },
-          sessionNonce: WINDOW_SESSION,
-        })
-        if (expectQueuedNavigation) {
-          expect(storePendingNavigation).toHaveBeenCalled()
-        } else {
-          expect(storePendingNavigation).not.toHaveBeenCalled()
-        }
+    it("resolves cleanly when clients.matchAll or clients.openWindow throws", async () => {
+      const { clients } = self as unknown as {
+        clients: { matchAll: Mock; openWindow: Mock }
       }
-    )
-
-    it("enqueues report offline if fetch fails or navigator is offline", async () => {
-      ;((self as any).clients.matchAll as any).mockResolvedValue([answeringWindow()])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null) // navigation failed
-
-      vi.stubGlobal("self", {
-        ...globalThis,
-        location: globalThis.location,
-        navigator: { onLine: false }, // offline
-      })
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "123",
-            reportPayload: { ref: "email" },
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
+      clients.matchAll.mockRejectedValueOnce(new Error("match failed"))
+      const firstEvent = {
+        notification: { close: vi.fn(), data: { url: "/first" } },
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
       }
 
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
+      eventListeners.notificationclick?.(firstEvent)
+      await expect(firstEvent.waitUntil.mock.calls[0]?.[0]).resolves.toBeUndefined()
 
-      const origin = window.location.origin
-      expect(storePendingNavigation).toHaveBeenCalledWith({
-        url: `${origin}/mock-url`,
-        timestamp: expect.any(Number),
-        sessionNonce: WINDOW_SESSION,
-      })
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${origin}/mock-url`,
-        reportUrl: `${origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { ref: "email", notificationId: "123" },
-        sessionNonce: WINDOW_SESSION,
-      })
-    })
-
-    it("stores a report bound to the answering session when the server rejects the protected POST", async () => {
-      vi.mocked(storePendingNavigation).mockClear()
-      vi.mocked(storePendingReport).mockClear()
-      ;((self as any).clients.matchAll as any).mockResolvedValue([answeringWindow()])
-      ;((self as any).clients.openWindow as any).mockResolvedValue({
-        url: `${window.location.origin}/mock-url`,
-      })
-      const fetchMock = vi.fn().mockResolvedValue({ ok: false, status: 403 })
-      vi.stubGlobal("fetch", fetchMock)
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "rejected",
-            reportPayload: { ref: "push" },
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(fetchMock).toHaveBeenCalledOnce()
-      expect(fetchMock.mock.calls[0]?.[1]).toMatchObject({
-        headers: { "Content-Type": "application/json", "X-CSRF-Token": WINDOW_CSRF },
-      })
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${window.location.origin}/mock-url`,
-        reportUrl: `${window.location.origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { ref: "push", notificationId: "rejected" },
-        sessionNonce: WINDOW_SESSION,
-      })
-      expect(storePendingNavigation).not.toHaveBeenCalled()
-    })
-
-    it.each([
-      { label: "no window controls the page", clients: [] },
-      { label: "the controlling window refuses credentials", clients: [answeringWindow(null)] },
-    ])(
-      "does not post a report when $label and queues it without a session binding",
-      async ({ clients }) => {
-        vi.mocked(storePendingNavigation).mockClear()
-        vi.mocked(storePendingReport).mockClear()
-        ;((self as any).clients.matchAll as any).mockResolvedValue(clients)
-        ;((self as any).clients.openWindow as any).mockResolvedValue({
-          url: `${window.location.origin}/mock-url`,
-        })
-        const fetchMock = vi.fn()
-        vi.stubGlobal("fetch", fetchMock)
-
-        const mockEvent = {
-          notification: {
-            close: vi.fn(),
-            data: {
-              url: "/mock-url",
-              reportUrl: "/api/report-click",
-              notificationId: "uncredentialed",
-              reportPayload: { ref: "push" },
-            },
-          },
-          waitUntil: vi.fn((promise) => promise),
-        }
-        await (eventListeners.notificationclick as any)(mockEvent)
-        await (mockEvent.waitUntil.mock.results[0] as any).value
-
-        expect(fetchMock).not.toHaveBeenCalled()
-        expect(storePendingReport).toHaveBeenCalledWith({
-          url: `${window.location.origin}/mock-url`,
-          reportUrl: `${window.location.origin}/api/report-click`,
-          timestamp: expect.any(Number),
-          payload: { ref: "push", notificationId: "uncredentialed" },
-          sessionNonce: null,
-        })
-        expect(storePendingNavigation).not.toHaveBeenCalled()
-      }
-    )
-
-    it("queues navigation when a click has no report URL and opening fails", async () => {
-      vi.mocked(storePendingNavigation).mockClear()
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: { url: "/without-report" },
-        },
-        waitUntil: vi.fn((promise) => promise),
+      clients.matchAll.mockResolvedValueOnce([])
+      clients.openWindow.mockRejectedValueOnce(new Error("open failed"))
+      const secondEvent = {
+        notification: { close: vi.fn(), data: { url: "/second" } },
+        waitUntil: vi.fn<(promise: Promise<void>) => void>(),
       }
 
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingNavigation).toHaveBeenCalledWith({
-        url: `${window.location.origin}/without-report`,
-        timestamp: expect.any(Number),
-        sessionNonce: null,
-      })
-    })
-
-    it("queues the root navigation when a click has no URL", async () => {
-      vi.mocked(storePendingNavigation).mockClear()
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-
-      const mockEvent = {
-        notification: { close: vi.fn(), data: {} },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingNavigation).toHaveBeenCalledWith({
-        url: `${window.location.origin}/`,
-        timestamp: expect.any(Number),
-        sessionNonce: null,
-      })
-    })
-
-    it("does not report to a cross-origin endpoint", async () => {
-      const fetchMock = vi.fn()
-      vi.stubGlobal("fetch", fetchMock)
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue({
-        url: `${window.location.origin}/safe`,
-      })
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/safe",
-            reportUrl: "https://evil.example/collect",
-            notificationId: "safe-id",
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(fetchMock).not.toHaveBeenCalled()
-      expect(storePendingReport).not.toHaveBeenCalled()
-      expect(storePendingNavigation).not.toHaveBeenCalled()
-    })
-
-    it("queues navigation when an unsafe report URL and window opening both fail", async () => {
-      vi.mocked(storePendingNavigation).mockClear()
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/safe",
-            reportUrl: "https://evil.example/collect",
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingNavigation).toHaveBeenCalledWith({
-        url: `${window.location.origin}/safe`,
-        timestamp: expect.any(Number),
-        sessionNonce: null,
-      })
-      expect(storePendingReport).not.toHaveBeenCalled()
-    })
-
-    it("drops non-object report payloads while preserving the notification id", async () => {
-      vi.mocked(storePendingReport).mockClear()
-      vi.mocked(sanitizeReportPayload).mockReturnValueOnce("unsafe" as never)
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-      vi.stubGlobal("self", {
-        ...globalThis,
-        location: globalThis.location,
-        navigator: { onLine: false },
-      })
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "primitive-payload",
-            reportPayload: { ignored: true },
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${window.location.origin}/mock-url`,
-        reportUrl: `${window.location.origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { notificationId: "primitive-payload" },
-        sessionNonce: null,
-      })
-    })
-
-    it("drops array report payloads while preserving the notification id", async () => {
-      vi.mocked(storePendingReport).mockClear()
-      vi.mocked(sanitizeReportPayload).mockReturnValueOnce(["unexpected"] as never)
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-      vi.stubGlobal("self", {
-        ...globalThis,
-        location: globalThis.location,
-        navigator: { onLine: false },
-      })
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "array-payload",
-            reportPayload: ["ignored"],
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${window.location.origin}/mock-url`,
-        reportUrl: `${window.location.origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { notificationId: "array-payload" },
-        sessionNonce: null,
-      })
-    })
-
-    it("drops null report payloads while preserving the notification id", async () => {
-      vi.mocked(storePendingReport).mockClear()
-      vi.mocked(sanitizeReportPayload).mockReturnValueOnce(null)
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue(null)
-      vi.stubGlobal("self", {
-        ...globalThis,
-        location: globalThis.location,
-        navigator: { onLine: false },
-      })
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "null-payload",
-            reportPayload: { ignored: true },
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${window.location.origin}/mock-url`,
-        reportUrl: `${window.location.origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { notificationId: "null-payload" },
-        sessionNonce: null,
-      })
-    })
-
-    it("queues report when fetch responds with a redirect", async () => {
-      vi.mocked(storePendingReport).mockClear()
-      ;((self as any).clients.matchAll as any).mockResolvedValue([])
-      ;((self as any).clients.openWindow as any).mockResolvedValue({
-        url: `${window.location.origin}/mock-url`,
-      })
-      vi.stubGlobal(
-        "fetch",
-        vi.fn().mockResolvedValue({
-          ok: true,
-          redirected: true,
-          status: 200,
-        })
-      )
-
-      const mockEvent = {
-        notification: {
-          close: vi.fn(),
-          data: {
-            url: "/mock-url",
-            reportUrl: "/api/report-click",
-            notificationId: "redirected-report",
-          },
-        },
-        waitUntil: vi.fn((promise) => promise),
-      }
-      await (eventListeners.notificationclick as any)(mockEvent)
-      await (mockEvent.waitUntil.mock.results[0] as any).value
-
-      expect(storePendingReport).toHaveBeenCalledWith({
-        url: `${window.location.origin}/mock-url`,
-        reportUrl: `${window.location.origin}/api/report-click`,
-        timestamp: expect.any(Number),
-        payload: { notificationId: "redirected-report" },
-        sessionNonce: null,
-      })
+      eventListeners.notificationclick?.(secondEvent)
+      await expect(secondEvent.waitUntil.mock.calls[0]?.[0]).resolves.toBeUndefined()
     })
 
     it("honors event.action against clickData.actionUrls and guards unsafe or prototype actions", async () => {
