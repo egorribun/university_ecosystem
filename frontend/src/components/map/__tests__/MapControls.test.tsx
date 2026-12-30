@@ -159,19 +159,32 @@ describe("MapControls", () => {
     const ref = {
       current: { getMap: vi.fn(() => map) },
     } as unknown as MutableRefObject<MapRef | null>
-    render(<MapControls mapRef={ref} initialPitch={45} />)
+    const { unmount } = render(<MapControls mapRef={ref} initialPitch={45} />)
 
     const pitchButton = screen.getByRole("button", { name: "controls.pitchToggle" })
     pitch = 0
     act(() => {
-      for (const event of ["pitch", "pitchend"]) {
-        for (const handler of listeners.get(event) ?? []) handler()
-      }
+      for (const handler of listeners.get("pitch") ?? []) handler()
     })
+    expect(pitchButton).toHaveAttribute("aria-pressed", "false")
 
+    pitch = 45
+    act(() => {
+      for (const handler of listeners.get("pitchend") ?? []) handler()
+    })
+    expect(pitchButton).toHaveAttribute("aria-pressed", "true")
+
+    pitch = 0
+    act(() => {
+      for (const handler of listeners.get("pitch") ?? []) handler()
+    })
     expect(pitchButton).toHaveAttribute("aria-pressed", "false")
     await user.click(pitchButton)
     expect(map.easeTo).toHaveBeenCalledWith({ pitch: 45, duration: 400 })
+
+    unmount()
+    expect(listeners.get("pitch")?.size).toBe(0)
+    expect(listeners.get("pitchend")?.size).toBe(0)
   })
 
   it("keeps the initial 3D state when no live map is mounted", () => {
