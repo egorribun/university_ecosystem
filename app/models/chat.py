@@ -126,6 +126,7 @@ class Chat(Base, UUID7PrimaryKeyMixin):
     __table_args__ = (
         CheckConstraint("chat_type IN ('dm', 'group')", name="ck_chats_chat_type"),
         CheckConstraint("dm_key IS NULL OR chat_type = 'dm'", name="ck_chats_dm_key"),
+        max_length_check("chats", "dm_key", 73),
         UniqueConstraint("demo_seed_key", name="uq_chats_demo_seed_key"),
         Index(
             "uq_chats_dm_key",

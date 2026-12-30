@@ -184,9 +184,9 @@ def _has_index(database: joined_at.Scratch) -> bool:
 def _schema(database: joined_at.Scratch) -> tuple[object, object]:
     return (
         database.scalar(
-            "SELECT convalidated FROM pg_constraint "
+            "SELECT count(*) = 2 AND bool_and(convalidated) FROM pg_constraint "
             "WHERE conrelid = 'public.chats'::regclass "
-            "AND conname = 'ck_chats_dm_key'"
+            "AND conname IN ('ck_chats_dm_key', 'ck_chats_dm_key_max_length')"
         ),
         database.scalar(
             "SELECT indisvalid FROM pg_index "
@@ -351,6 +351,15 @@ def test_upgrade_keys_oldest_double_keeps_both_rows_and_builds_valid_unique_inde
             [],
             chat_type="group",
             dm_key=dm_key_for(g1, g2),
+        )
+
+    with pytest.raises(sa.exc.IntegrityError, match="ck_chats_dm_key_max_length"):
+        _chat(
+            before,
+            _BASE_TIME + timedelta(minutes=33),
+            [],
+            chat_type="dm",
+            dm_key=dm_key_for(g1, g2) + "0",
         )
 
     with pytest.raises(sa.exc.IntegrityError, match="uq_chats_dm_key"):
