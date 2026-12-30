@@ -536,7 +536,9 @@ async def test_event_file_download_resolves_same_name_only_within_requested_even
     assert response.status_code == 200
     assert response.body == b"local event bytes"
     get_event_files.assert_awaited_once_with(event_id)
-    backend.read_file.assert_awaited_once_with(local_url)
+    backend.read_file.assert_awaited_once_with(
+        local_url, max_bytes=events_api.settings.event_file_max_size_bytes
+    )
 
 
 @pytest.mark.asyncio

@@ -65,6 +65,7 @@ from app.services.user.admin_creation import create_admin_user
 from app.services.user.compliance_service import UserComplianceService
 from app.services.user.media_service import UserMediaService
 from app.services.user.profile_service import UserProfileService
+from app.utils.files import make_quarantine_handler, validate_image_upload
 
 # Export for test compatibility
 __all__ = ["create_notifications_for_users"]
@@ -346,7 +347,17 @@ async def upload_avatar(
     service: FromDishka[UserMediaService],
 ) -> schemas.UserOut:
     locale = resolve_locale(request=request, user=user)
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="avatars",
+            prefix="avatar",
+        ),
+    )
     user_dto = await service.upload_avatar(user, file, locale=locale)
     return await _own_profile_out(db, user, user_dto)
 

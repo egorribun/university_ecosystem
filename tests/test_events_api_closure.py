@@ -15,6 +15,7 @@ from app.core.localization import translate
 from app.schemas import schemas
 from app.services.event_service import InvalidMyEventsCursor
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 
 def _request() -> SimpleNamespace:
@@ -410,7 +411,7 @@ async def test_upload_event_image_paths() -> None:
     event = _event()
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
-    file = SimpleNamespace(size=4)
+    file = png_upload(valid_png_bytes())
     db = AsyncMock()
     db.get.return_value = event
     with (
@@ -454,7 +455,7 @@ async def test_upload_image_cleanup_and_missing_event() -> None:
     checker.check_permission = AsyncMock(return_value=True)
     db = AsyncMock()
     db.get.return_value = event
-    file = SimpleNamespace(size=4)
+    file = png_upload(valid_png_bytes())
 
     db = AsyncMock()
     db.get.return_value = event

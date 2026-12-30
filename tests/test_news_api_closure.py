@@ -3,50 +3,21 @@
 from __future__ import annotations
 
 import inspect
-import io
-import struct
 import uuid
-import zlib
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException, Response, UploadFile
+from fastapi import HTTPException, Response
 from fastapi.exceptions import RequestValidationError
-from starlette.datastructures import Headers
 
 import app.api.news as news_api
 from app.models.enums import UserRole
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 NEWS_ID = uuid.UUID("019c1468-f495-7980-9ad0-d8f31705df79")
 NEWS_IMAGE_URL = "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
-
-
-def _valid_png_bytes() -> bytes:
-    """Return a minimal valid 1x1 RGB PNG image."""
-
-    def chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-    idat = zlib.compress(b"\x00\xff\x00\x00")
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", idat)
-        + chunk(b"IEND", b"")
-    )
-
-
-def _png_upload(data: bytes, filename: str = "news.png") -> UploadFile:
-    return UploadFile(
-        filename=filename,
-        file=io.BytesIO(data),
-        size=len(data),
-        headers=Headers({"content-type": "image/png"}),
-    )
 
 
 def _request(*, cache: object | None = None, locale: str = "en") -> SimpleNamespace:
@@ -693,8 +664,8 @@ async def test_delete_comment_preserves_service_denial_after_admin_check() -> No
 
 async def test_upload_news_image_scans_and_saves() -> None:
     handler = inspect.unwrap(news_api.upload_news_image)
-    png_bytes = _valid_png_bytes()
-    upload = _png_upload(png_bytes)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     user = _admin()
     service = AsyncMock()
 
@@ -767,8 +738,8 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
     from app.services.news_service import NewsImageOwnershipError
 
     handler = inspect.unwrap(news_api.upload_news_image)
-    png_bytes = _valid_png_bytes()
-    upload = _png_upload(png_bytes)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     service = AsyncMock()
     service.register_uploaded_image.side_effect = NewsImageOwnershipError(
         "news_image_not_owned"

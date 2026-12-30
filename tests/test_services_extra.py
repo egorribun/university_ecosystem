@@ -103,7 +103,7 @@ async def test_user_service_basics():
         ) as m_del,
         # Patch attach_pending_email since it's called
         patch(
-            "app.services.user.profile_service.attach_pending_email",
+            "app.services.user.media_service.attach_pending_email",
             new_callable=AsyncMock,
         ),
     ):

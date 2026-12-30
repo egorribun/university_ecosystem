@@ -26,7 +26,7 @@ from app.repositories.unit_of_work import UnitOfWork
 from app.schemas import schemas
 from app.schemas.dtos import UserAuthDTO, UserDTO
 from app.services.audit_service import AuditService, SecurityEvent, auditable
-from app.services.auth_service import attach_pending_email as attach_pending_email
+from app.services.auth_service import attach_pending_email
 from app.services.mfa_reset_notice import queue_mfa_reset_notice
 from app.services.notification_service import NotificationService
 from app.services.user.logic import update_user_attributes

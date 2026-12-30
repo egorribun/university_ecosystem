@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import HTTPException, Request, UploadFile
+from fastapi import HTTPException, Request
 
 import app.models as models
 from app.api.events import (
@@ -16,6 +16,7 @@ from app.api.events import (
 )
 from app.schemas import schemas
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 
 @pytest.fixture
@@ -131,8 +132,7 @@ async def test_upload_event_image_exception(request_mock):
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
 
-    file = MagicMock(spec=UploadFile)
-    file.size = 100
+    file = png_upload(valid_png_bytes())
 
     with patch("app.api.events.resolve_locale", return_value="en"):
         with patch("app.api.events.scan_for_malware", AsyncMock()):

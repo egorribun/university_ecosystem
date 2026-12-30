@@ -278,9 +278,10 @@ def service(mock_uow, mock_db, mock_repo, mock_audit, mock_notifications, monkey
     async def mock_attach(_db, user):
         return user
 
-    monkeypatch.setattr(
-        "app.services.user.profile_service.attach_pending_email", mock_attach
-    )
+    for module in ("profile_service", "media_service"):
+        monkeypatch.setattr(
+            f"app.services.user.{module}.attach_pending_email", mock_attach
+        )
 
     return s
 

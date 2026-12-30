@@ -15,6 +15,7 @@ from app.api import users as api
 from app.core.localization import translate
 from app.models.enums import UserRole
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 
 def _request(headers: dict[str, str] | None = None) -> Request[State]:
@@ -55,7 +56,7 @@ async def test_upload_avatar_forwards_resolved_request_locale() -> None:
     db = AsyncMock()
     media = MagicMock()
     media.upload_avatar = AsyncMock(return_value=user)
-    file = SimpleNamespace(size=10)
+    file = png_upload(valid_png_bytes())
     expected = object()
     own_out = AsyncMock(return_value=expected)
 

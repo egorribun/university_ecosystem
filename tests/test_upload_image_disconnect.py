@@ -3,20 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import io
 import json
-import struct
 import uuid
-import zlib
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import FastAPI, HTTPException
 from sqlalchemy.exc import OperationalError
-from starlette.datastructures import Headers
 
 import app.api.events as events_api
 import app.api.news as news_api
@@ -31,36 +27,11 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.models.enums import UserRole
 from tests.conftest import call_injected, dishka_overrides
+from tests.helpers.images import png_upload, valid_png_bytes
 
 EVENT_IMAGE_URL = "/static/tmp/event_images/event_test.png"
 NEWS_IMAGE_URL = "/static/news_images/news_0123456789abcdef0123456789abcdef.jpg"
 MULTIPART_BOUNDARY = "upload-disconnect-boundary"
-
-
-def _valid_png_bytes() -> bytes:
-    """Return a minimal valid 1x1 RGB PNG image."""
-
-    def chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-    idat = zlib.compress(b"\x00\xff\x00\x00")
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", idat)
-        + chunk(b"IEND", b"")
-    )
-
-
-def _png_upload(data: bytes, filename: str = "news.png") -> UploadFile:
-    return UploadFile(
-        filename=filename,
-        file=io.BytesIO(data),
-        size=len(data),
-        headers=Headers({"content-type": "image/png"}),
-    )
 
 
 def _build_multipart_body(
@@ -213,7 +184,8 @@ async def test_upload_event_image_returns_499_when_client_disconnects_after_scan
 ):
     event = _event()
     user = _user(UserRole.TEACHER)
-    upload = SimpleNamespace(size=4)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     db = AsyncMock()
     db.get.return_value = event
     checker = MagicMock()
@@ -221,9 +193,7 @@ async def test_upload_event_image_returns_499_when_client_disconnects_after_scan
     scan_finished = False
     disconnect_checks: list[bool] = []
 
-    async def _scan(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
-    ) -> None:
+    async def _scan(_payload: object, **_options: object) -> None:
         nonlocal scan_finished
         scan_finished = True
 
@@ -254,7 +224,12 @@ async def test_upload_event_image_returns_499_when_client_disconnects_after_scan
             )
 
     assert exc_info.value.status_code == 499
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=4)
+    scan.assert_awaited_once()
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     assert disconnect_checks
     assert disconnect_checks[-1] is True
     save.assert_not_awaited()
@@ -264,16 +239,15 @@ async def test_upload_event_image_returns_499_when_client_disconnects_after_scan
 async def test_upload_event_image_saves_when_client_stays_connected() -> None:
     event = _event()
     user = _user(UserRole.TEACHER)
-    upload = SimpleNamespace(size=4)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     db = AsyncMock()
     db.get.return_value = event
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
     calls: list[str] = []
 
-    async def _scan(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
-    ) -> None:
+    async def _scan(_payload: object, **_options: object) -> None:
         calls.append("scan")
 
     async def _is_disconnected() -> bool:
@@ -310,7 +284,12 @@ async def test_upload_event_image_saves_when_client_stays_connected() -> None:
         )
 
     assert result == {"url": EVENT_IMAGE_URL}
-    scan.assert_awaited_once_with(upload, locale="en", size_bytes=4)
+    scan.assert_awaited_once()
+    assert scan.await_args.args == (png_bytes,)
+    assert scan.await_args.kwargs["locale"] == "en"
+    assert scan.await_args.kwargs["size_bytes"] == len(png_bytes)
+    assert scan.await_args.kwargs["quarantine_payload"] == png_bytes
+    assert callable(scan.await_args.kwargs["quarantine_handler"])
     request.is_disconnected.assert_awaited()
     save.assert_awaited_once_with(
         upload, "tmp/event_images", f"event_{event.id}", locale="en"
@@ -326,8 +305,8 @@ async def test_upload_news_image_returns_499_when_client_disconnects_after_scan(
     None
 ):
     user = _user(UserRole.ADMIN)
-    png_bytes = _valid_png_bytes()
-    upload = _png_upload(png_bytes)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     service = AsyncMock()
     scan_finished = False
     disconnect_checks: list[bool] = []
@@ -386,8 +365,8 @@ async def test_upload_news_image_saves_and_registers_when_client_stays_connected
     None
 ):
     user = _user(UserRole.ADMIN)
-    png_bytes = _valid_png_bytes()
-    upload = _png_upload(png_bytes)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
     service = AsyncMock()
     calls: list[str] = []
 
@@ -470,7 +449,7 @@ async def test_event_upload_image_asgi_returns_499_on_disconnect_after_scan(
     db.get.return_value = event
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         boundary=MULTIPART_BOUNDARY,
         fields={"event_id": str(event.id)},
@@ -481,9 +460,7 @@ async def test_event_upload_image_asgi_returns_499_on_disconnect_after_scan(
     disconnected = asyncio.Event()
     messages: list[dict[str, object]] = []
 
-    async def _scan_and_disconnect(
-        _file: object, *, locale: str | None = None, size_bytes: int | None = None
-    ) -> None:
+    async def _scan_and_disconnect(_payload: object, **_options: object) -> None:
         disconnected.set()
 
     async def send(message: dict[str, object]) -> None:
@@ -532,7 +509,7 @@ async def test_event_upload_image_asgi_saves_when_connected(app: FastAPI) -> Non
     db.get.return_value = event
     checker = MagicMock()
     checker.check_permission = AsyncMock(return_value=True)
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         boundary=MULTIPART_BOUNDARY,
         fields={"event_id": str(event.id)},
@@ -589,7 +566,7 @@ async def test_news_upload_image_asgi_returns_499_on_disconnect_after_scan(
 ) -> None:
     admin = _user(UserRole.ADMIN)
     service = AsyncMock()
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         boundary=MULTIPART_BOUNDARY,
         fields={},
@@ -655,7 +632,7 @@ async def test_news_upload_image_asgi_saves_and_registers_when_connected(
 ) -> None:
     admin = _user(UserRole.ADMIN)
     service = AsyncMock()
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         boundary=MULTIPART_BOUNDARY,
         fields={},
@@ -720,7 +697,7 @@ def _verify_session_factory(verify_db: AsyncMock) -> MagicMock:
 @pytest.mark.asyncio
 async def test_upload_news_image_deletes_orphan_when_no_asset_row_exists() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -757,7 +734,7 @@ async def test_upload_news_image_deletes_orphan_when_no_asset_row_exists() -> No
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_asset_row_exists() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error("commit outcome ambiguous")
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -794,7 +771,7 @@ async def test_upload_news_image_retains_file_when_asset_row_exists() -> None:
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_verification_fails() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -831,7 +808,7 @@ async def test_upload_news_image_retains_file_when_verification_fails() -> None:
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_file_when_session_uninitialized() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -865,7 +842,7 @@ async def test_upload_news_image_retains_file_when_session_uninitialized() -> No
 @pytest.mark.asyncio
 async def test_upload_news_image_preserves_error_when_orphan_delete_fails() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -904,7 +881,7 @@ async def test_upload_news_image_preserves_error_when_orphan_delete_fails() -> N
 @pytest.mark.asyncio
 async def test_upload_news_image_retains_noncanonical_url_without_db_check() -> None:
     user = _user(UserRole.ADMIN)
-    upload = _png_upload(_valid_png_bytes())
+    upload = png_upload(valid_png_bytes())
     error = _operational_error()
     service = AsyncMock()
     service.register_uploaded_image.side_effect = error
@@ -1004,7 +981,7 @@ async def test_news_upload_image_quarantines_infected_valid_image(
 ) -> None:
     admin = _user(UserRole.ADMIN)
     service = AsyncMock()
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         boundary=MULTIPART_BOUNDARY,
         fields={},

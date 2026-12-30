@@ -74,7 +74,9 @@ from app.utils.files import (
     _get_storage_backend,
     cleanup_unreferenced_upload,
     delete_static_file,
+    make_quarantine_handler,
     save_attachment,
+    validate_image_upload,
 )
 from app.utils.pagination import InvalidCursorError
 
@@ -736,9 +738,14 @@ async def download_event_file(
     )
     if event_file is None:
         raise_not_found("attachment", locale, exact_key="errors.not_found")
+    max_size_bytes = int(settings.event_file_max_size_bytes)
     try:
-        data = await _get_storage_backend().read_file(event_file.file_url)
+        data = await _get_storage_backend().read_file(
+            event_file.file_url, max_bytes=max_size_bytes
+        )
     except (FileNotFoundError, ValueError):
+        raise_not_found("attachment", locale, exact_key="errors.not_found")
+    if len(data) > max_size_bytes:
         raise_not_found("attachment", locale, exact_key="errors.not_found")
     return private_attachment_response(data, filename)
 
@@ -776,7 +783,17 @@ async def upload_event_image(
         locale=locale,
     )
 
-    await scan_for_malware(file, locale=locale, size_bytes=file.size)
+    data = await validate_image_upload(file, locale=locale)
+    await scan_for_malware(
+        data,
+        locale=locale,
+        size_bytes=len(data),
+        quarantine_payload=data,
+        quarantine_handler=make_quarantine_handler(
+            subdir="event_images",
+            prefix=f"event_{event_id}",
+        ),
+    )
     if await request.is_disconnected():
         raise HTTPException(
             status_code=499,

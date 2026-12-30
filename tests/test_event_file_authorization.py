@@ -192,6 +192,27 @@ async def test_current_attendance_never_overrides_graph_denial(file_authorizatio
 
 
 @pytest.mark.asyncio
+async def test_event_file_is_read_up_to_the_upload_limit(
+    file_authorization_case, monkeypatch
+):
+    case = file_authorization_case
+    content = case.storage.read_file.return_value
+    monkeypatch.setattr(api.settings, "event_file_max_size_bytes", len(content))
+
+    result = await case.invoke()
+
+    assert result.body == content
+    case.storage.read_file.assert_awaited_once_with(
+        case.attachment.file_url, max_bytes=len(content)
+    )
+
+    monkeypatch.setattr(api.settings, "event_file_max_size_bytes", len(content) - 1)
+    with pytest.raises(HTTPException) as too_large:
+        await case.invoke()
+    assert too_large.value.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_nonmember_retains_independent_graph_grant(file_authorization_case):
     case = file_authorization_case
     await case.revoke_sql()

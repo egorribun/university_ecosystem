@@ -13,7 +13,7 @@ from app.core.logging import get_logger
 from app.core.protocols import UserLike, extract_user_id
 from app.repositories.unit_of_work import UnitOfWork
 from app.schemas.dtos import UserDTO
-from app.services.user import profile_service as _profile_service
+from app.services.auth_service import attach_pending_email
 from app.services.user.logic import (
     ProfileMediaKind,
     delete_owned_profile_media,
@@ -207,9 +207,7 @@ class UserMediaService:
             cleanup_on_failure_url=file_url,
         )
         dto = self.repo._to_dto(db_user)
-        return cast(
-            UserDTO, await _profile_service.attach_pending_email(self.repo.db, dto)
-        )
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))
 
     async def delete_avatar(self, user: UserLike) -> UserDTO:
         user_identity = extract_user_id(user)
@@ -226,6 +224,4 @@ class UserMediaService:
             cleanup_on_failure_url=old_url,
         )
         dto = self.repo._to_dto(db_user)
-        return cast(
-            UserDTO, await _profile_service.attach_pending_email(self.repo.db, dto)
-        )
+        return cast(UserDTO, await attach_pending_email(self.repo.db, dto))

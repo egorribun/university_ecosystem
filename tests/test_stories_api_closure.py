@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import io
 import json
-import struct
-import zlib
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -22,6 +20,7 @@ from app.api import stories
 from app.api.deps import get_current_admin_user_from_dishka
 from app.core.config import settings
 from app.models.enums import UserRole
+from tests.helpers.images import valid_png_bytes
 
 
 @pytest.mark.asyncio
@@ -65,7 +64,7 @@ async def test_delete_story_translates_false_result_to_http_error():
 
 @pytest.mark.asyncio
 async def test_upload_story_cover_scans_and_saves_file():
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     upload = UploadFile(
         filename="cover.png",
         file=io.BytesIO(png_bytes),
@@ -98,21 +97,6 @@ async def test_upload_story_cover_scans_and_saves_file():
 
 
 _STORIES_BOUNDARY = "stories-upload-boundary"
-
-
-def _valid_png_bytes() -> bytes:
-    def chunk(chunk_type: bytes, data: bytes) -> bytes:
-        crc = zlib.crc32(chunk_type + data) & 0xFFFFFFFF
-        return struct.pack(">I", len(data)) + chunk_type + data + struct.pack(">I", crc)
-
-    ihdr = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
-    idat = zlib.compress(b"\x00\xff\x00\x00")
-    return (
-        b"\x89PNG\r\n\x1a\n"
-        + chunk(b"IHDR", ihdr)
-        + chunk(b"IDAT", idat)
-        + chunk(b"IEND", b"")
-    )
 
 
 def _build_multipart_body(
@@ -263,7 +247,7 @@ async def test_upload_story_cover_quarantines_infected_valid_image(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     admin = SimpleNamespace(id=uuid4(), role=UserRole.ADMIN)
-    png_bytes = _valid_png_bytes()
+    png_bytes = valid_png_bytes()
     body = _build_multipart_body(
         filename="cover.png",
         content_type="image/png",

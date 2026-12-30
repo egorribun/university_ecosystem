@@ -21,6 +21,7 @@ from app.core.localization import translate
 from app.models.enums import UserRole
 from app.schemas import schemas
 from tests.conftest import call_injected
+from tests.helpers.images import png_upload, valid_png_bytes
 
 
 def _request(headers: dict[str, str] | None = None) -> Request[State]:
@@ -298,7 +299,7 @@ async def test_email_password_compliance_and_media_adapters() -> None:
     media = MagicMock()
     media.upload_avatar = AsyncMock(return_value=user)
     media.delete_avatar = AsyncMock(return_value=user)
-    file = SimpleNamespace(size=10)
+    file = png_upload(valid_png_bytes())
     with (
         patch.object(api, "scan_for_malware", AsyncMock()) as scan,
         patch.object(api, "_own_profile_out", own_out),
