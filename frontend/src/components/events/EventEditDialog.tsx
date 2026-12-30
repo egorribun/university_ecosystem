@@ -105,7 +105,6 @@ export function EventEditDialog({
     if (!open) {
       openSessionRef.current += 1
       if (imageLoadingRef.current) cancelUpload()
-      else uploadAbortRef.current = null
       setPendingSaveAction(null)
       setCheckingImage(false)
       pendingImageCheckRef.current = null
@@ -117,7 +116,6 @@ export function EventEditDialog({
     () => () => {
       openSessionRef.current += 1
       if (imageLoadingRef.current) cancelUpload()
-      else uploadAbortRef.current = null
     },
     [cancelUpload]
   )
