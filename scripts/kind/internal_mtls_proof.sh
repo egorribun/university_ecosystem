@@ -342,7 +342,6 @@ redis:
   metrics:
     passwordFileInitImage:
       repository: "${BACKEND_INIT_IMAGE_REPOSITORY}"
-      tag: "${IMAGE_TAG}"
       digest: "${BACKEND_IMAGE_DIGEST}"
       pullPolicy: Always
 EOF
