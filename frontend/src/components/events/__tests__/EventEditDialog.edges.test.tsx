@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
-import { useState, type ComponentProps } from "react"
+import { useLayoutEffect, useState, type ComponentProps } from "react"
 import { describe, expect, it, vi } from "vitest"
 
 vi.mock("framer-motion", async () =>
@@ -15,8 +15,9 @@ vi.mock("@/components/media/SmartImage", () => ({
   default: ({ srcRaw, alt }: { srcRaw: string; alt: string }) => <img src={srcRaw} alt={alt} />,
 }))
 
-import { EventEditDialog } from "@/components/events/EventEditDialog"
+import { EventEditDialog, type EventEditConflict } from "@/components/events/EventEditDialog"
 import type { EventEditDraft } from "@/types/Event"
+import type { EventFormDraft } from "@/utils/eventDraft"
 
 const PNG_BYTES = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const INVALID_HEADER_BYTES = new Uint8Array([0x00, 0x00, 0x00, 0x18])
@@ -69,7 +70,23 @@ const flushMicrotasks = async () => {
   })
 }
 
+const latest: EventFormDraft = {
+  ...draft,
+  title: "Новое",
+  title_en: "Their title",
+  version: "v2",
+}
+
+const makeConflict = (onSaveAnyway: EventEditConflict["onSaveAnyway"]): EventEditConflict => ({
+  state: { status: "shown", latest },
+  onShow: vi.fn(),
+  onUseLatest: vi.fn(),
+  onSaveAnyway,
+})
+
 const saveButton = () => screen.getByRole("button", { name: "common:buttons.save" })
+const saveAnywayButton = () => screen.getByRole("button", { name: "editConflict.saveAnyway" })
+const cancelButton = () => screen.getByRole("button", { name: "common:buttons.cancel" })
 
 const getFileInput = (): HTMLInputElement => {
   const input = document.querySelector<HTMLInputElement>('input[type="file"]')
@@ -87,12 +104,19 @@ const StatefulDialog = ({
   open,
   onSave,
   onSelect,
+  conflict,
+  onImageProp,
 }: {
   open: boolean
   onSave: (signal: AbortSignal) => void
   onSelect: (file: File | null) => void
+  conflict?: EventEditConflict
+  onImageProp?: (file: File | null) => void
 }) => {
   const [newImage, setNewImage] = useState<File | null>(null)
+  useLayoutEffect(() => {
+    onImageProp?.(newImage)
+  }, [newImage, onImageProp])
   return (
     <EventEditDialog
       {...createProps({
@@ -103,6 +127,7 @@ const StatefulDialog = ({
           onSelect(file)
           setNewImage(file)
         },
+        conflict,
       })}
     />
   )
@@ -144,5 +169,112 @@ describe("EventEditDialog edge cases", () => {
     })
     await waitFor(() => expect(onSave).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal)))
     expect(onSelect).toHaveBeenCalledExactlyOnceWith(second.file)
+  })
+
+  it("blocks save anyway while an image header check is pending and refuses invalid bytes", async () => {
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    const onSaveAnyway = vi.fn()
+    const conflict = makeConflict(onSaveAnyway)
+    render(<StatefulDialog open onSave={onSave} onSelect={onSelect} conflict={conflict} />)
+
+    const invalid = makeDeferredFile("invalid.png")
+    fireEvent.change(getFileInput(), { target: { files: [invalid.file] } })
+    fireEvent.click(saveAnywayButton())
+
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(cancelButton()).toBeDisabled()
+
+    await act(async () => {
+      invalid.resolveBuffer(INVALID_HEADER_BYTES.buffer.slice(0))
+    })
+
+    const refusalAlert = await screen.findByText("news:form.validation.imageFormats")
+    expect(refusalAlert).toHaveAttribute("role", "alert")
+    expect(refusalAlert).toBeVisible()
+    await waitFor(() => expect(cancelButton()).toBeEnabled())
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("waits for the selected valid image prop before calling save anyway", async () => {
+    const events: string[] = []
+    let committedImage: File | null = null
+    const imagesAtSaveAnyway: Array<File | null> = []
+    const onImageProp = (file: File | null) => {
+      committedImage = file
+      if (file !== null) events.push("prop")
+    }
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    onSelect.mockImplementation(() => {
+      events.push("select")
+    })
+    const onSaveAnyway = vi.fn()
+    onSaveAnyway.mockImplementation(() => {
+      events.push("saveAnyway")
+      imagesAtSaveAnyway.push(committedImage)
+    })
+    const conflict = makeConflict(onSaveAnyway)
+    render(
+      <StatefulDialog
+        open
+        onSave={onSave}
+        onSelect={onSelect}
+        conflict={conflict}
+        onImageProp={onImageProp}
+      />
+    )
+
+    const valid = makeDeferredFile("valid.png")
+    fireEvent.change(getFileInput(), { target: { files: [valid.file] } })
+    fireEvent.click(saveAnywayButton())
+
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(cancelButton()).toBeDisabled()
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+
+    await waitFor(() =>
+      expect(onSaveAnyway).toHaveBeenCalledExactlyOnceWith(latest, expect.any(AbortSignal))
+    )
+    expect(onSelect).toHaveBeenCalledExactlyOnceWith(valid.file)
+    expect(imagesAtSaveAnyway).toHaveLength(1)
+    expect(imagesAtSaveAnyway[0]).toBe(valid.file)
+    expect(events).toEqual(["select", "prop", "saveAnyway"])
+    expect(onSave).not.toHaveBeenCalled()
+  })
+
+  it("does not call save anyway when the dialog closes before the image check resolves", async () => {
+    const onSave = vi.fn()
+    const onSelect = vi.fn()
+    const onSaveAnyway = vi.fn()
+    const conflict = makeConflict(onSaveAnyway)
+    const view = render(
+      <StatefulDialog open onSave={onSave} onSelect={onSelect} conflict={conflict} />
+    )
+
+    const valid = makeDeferredFile("closed.png")
+    fireEvent.change(getFileInput(), { target: { files: [valid.file] } })
+    fireEvent.click(saveAnywayButton())
+
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(cancelButton()).toBeDisabled()
+
+    view.rerender(
+      <StatefulDialog open={false} onSave={onSave} onSelect={onSelect} conflict={conflict} />
+    )
+
+    await act(async () => {
+      valid.resolveBuffer(PNG_BYTES.buffer.slice(0))
+    })
+    await flushMicrotasks()
+
+    expect(onSaveAnyway).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onSave).not.toHaveBeenCalled()
   })
 })
