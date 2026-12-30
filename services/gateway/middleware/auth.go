@@ -317,25 +317,6 @@ func rsaKeySetsEqual(left, right rsaKeySet) bool {
 	return true
 }
 
-// NewJWTMiddlewareWithConfig creates a new JWT middleware with custom L1 cache settings.
-// The default issuer matches the backend's local JWT_ISSUER setting.
-// rsaPublicKeyPEM is optional; when non-empty, RS256 tokens are accepted using
-// the given PEM-encoded RSA public key alongside HS256 tokens.
-func NewJWTMiddlewareWithConfig(secret, rsaPublicKeyPEM string, redisClient *redis.Client, config L1CacheConfig, audiences ...string) *JWTMiddleware {
-	audience := DefaultJWTAudience
-	if len(audiences) > 1 {
-		panic("gateway: at most one JWT audience may be configured")
-	}
-	if len(audiences) == 1 {
-		audience = strings.TrimSpace(audiences[0])
-		if audience == "" {
-			panic("gateway: JWT audience must not be blank")
-		}
-	}
-
-	return NewJWTMiddlewareWithConfigAndIssuer(secret, rsaPublicKeyPEM, redisClient, config, audience, DefaultJWTIssuer)
-}
-
 // isJWTIssuerStripWhitespace matches the fixed whitespace set used by Python str.strip.
 func isJWTIssuerStripWhitespace(r rune) bool {
 	return r >= '\u0009' && r <= '\u000d' ||

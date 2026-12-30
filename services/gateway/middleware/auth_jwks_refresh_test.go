@@ -260,15 +260,6 @@ func TestSecureRandomFloat64_EntropyFailureUsesBoundedFallback(t *testing.T) {
 	assert.Equal(t, 0.5, secureRandomFloat64())
 }
 
-func TestNewJWTMiddlewareWithConfig_RejectsAmbiguousAudiences(t *testing.T) {
-	assert.PanicsWithValue(t, "gateway: at most one JWT audience may be configured", func() {
-		NewJWTMiddlewareWithConfig("secret", "", nil, DefaultL1CacheConfig(), "api", "other")
-	})
-	assert.PanicsWithValue(t, "gateway: JWT audience must not be blank", func() {
-		NewJWTMiddlewareWithConfig("secret", "", nil, DefaultL1CacheConfig(), "  ")
-	})
-}
-
 func TestListenForRevocations_PurgesThenStopsDuringBackoff(t *testing.T) {
 	rdb := redis.NewClient(&redis.Options{Addr: "127.0.0.1:1"})
 	t.Cleanup(func() { require.NoError(t, rdb.Close()) })

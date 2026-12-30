@@ -66,8 +66,9 @@ func TestFileRPCForwardsMiddlewareSelectedCredential(t *testing.T) {
 			if testCase.revoked {
 				require.NoError(t, mr.Set("revoked:jti:session-a", "1"))
 			}
-			authMiddleware := middleware.NewJWTMiddlewareWithConfig(
+			authMiddleware := middleware.NewJWTMiddlewareWithConfigAndIssuer(
 				"", publicPEM, rc, middleware.DefaultL1CacheConfig(),
+				middleware.DefaultJWTAudience, middleware.DefaultJWTIssuer,
 			)
 			client := &capabilityCaptureClient{}
 			processRequest := &pb.ProcessFileRequest{
