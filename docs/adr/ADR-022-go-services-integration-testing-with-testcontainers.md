@@ -6,6 +6,8 @@ Accepted and fully operational (updated 2026-08-17)
 
 Status note (2026-12-27): the suite now contains 26 `TestIntegration_*` tests (`ws-hub`: 11, `file-processor`: 8, `gateway`: 7).
 
+Status note (2026-12-30): the repository currently contains 18 integration tests across the three Go services (`ws-hub`: 12, including `TestIntegrationRejectedResumeReconnectsAndReplaysFromJetStream`; `gateway`: 5; `file-processor`: 1).
+
 ## Context
 
 Unit tests and wire-format contracts do not reproduce broker delivery,
