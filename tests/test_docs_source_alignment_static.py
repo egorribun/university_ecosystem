@@ -59,17 +59,23 @@ def _read_agent_document(relative_path: str, *, start: Path = ROOT) -> str:
 
     mutmut's isolated tree omits the plugin and sits inside the checkout that
     holds it. Walk up from the test tree to the first directory containing
-    ``.agents/plugins``; in a regular checkout that is ``ROOT`` itself.
+    the requested plugin file; in a regular checkout that is ``ROOT`` itself.
     """
+    assert relative_path.startswith(".agents/plugins/"), (
+        f"expected a .agents/plugins/ path, got {relative_path!r}"
+    )
+    assert ".." not in Path(relative_path).parts, (
+        f"parent traversal is not allowed in {relative_path!r}"
+    )
     owner = next(
         (
             directory
             for directory in (start, *start.parents)
-            if (directory / ".agents" / "plugins").is_dir()
+            if (directory / relative_path).is_file()
         ),
         None,
     )
-    assert owner is not None, f"no .agents/plugins directory at or above {start}"
+    assert owner is not None, f"no {relative_path} file at or above {start}"
     return (owner / relative_path).read_text(encoding="utf-8")
 
 
@@ -449,6 +455,12 @@ class DocsSourceAlignmentTests(unittest.TestCase):
             isolated_dir.mkdir(parents=True)
             with self.assertRaises(AssertionError):
                 _read_agent_document(skill_path, start=isolated_dir)
+            with self.assertRaisesRegex(AssertionError, r"\.agents/plugins/"):
+                _read_agent_document("README.md", start=nested_mutants_dir)
+            with self.assertRaisesRegex(AssertionError, "parent traversal"):
+                _read_agent_document(
+                    ".agents/plugins/../README.md", start=nested_mutants_dir
+                )
 
 
 if __name__ == "__main__":

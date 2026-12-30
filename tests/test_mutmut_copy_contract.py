@@ -272,7 +272,11 @@ def test_mutmut_also_copy_directories_precede_the_files_they_contain() -> None:
 # from mutmut's isolated tree. Each reader skips itself there, or reads the path
 # only through git, which sees nothing inside the isolated copy.
 NOT_COPIED_BY_DESIGN = {
-    ".agents/plugins": "test_quality_configuration skips when the plugin is absent",
+    ".agents/plugins": (
+        "test_quality_configuration skips when the plugin is absent; "
+        "test_ci_scripts_hardening and test_docs_source_alignment_static "
+        "walk up to the checkout that holds it"
+    ),
     ".env.docker": (
         "git-ignored local file with the developer's secrets; test_ci_scripts_hardening "
         "runs its Compose teardown check only where the file exists"
@@ -410,7 +414,7 @@ def _string_sequence(node: ast.expr, scope: _Scope) -> tuple[str, ...] | None:
 
 def _normalize_relative(parts: tuple[str, ...] | list[str]) -> str | None:
     joined = "/".join(part for part in parts if part).replace("\\", "/")
-    if any(c in joined for c in "*?[{$"):
+    if joined.startswith("/") or any(c in joined for c in "*?[{$"):
         return None
     segments = [segment for segment in joined.split("/") if segment and segment != "."]
     if ".." in segments:
@@ -800,13 +804,22 @@ def _visit_stmt(stmt: ast.stmt, scope: _Scope, ctx: _ScanContext) -> None:
     if isinstance(stmt, ast.Match):
         _visit_expr(stmt.subject, scope, ctx)
         live_cases: list[_Scope] = []
+        has_irrefutable = False
         for case in stmt.cases:
+            if (
+                case.guard is None
+                and isinstance(case.pattern, ast.MatchAs)
+                and case.pattern.pattern is None
+            ):
+                has_irrefutable = True
             case_scope = scope.copy()
             if case.guard is not None:
                 _visit_expr(case.guard, case_scope, ctx)
             _visit_block(case.body, case_scope, ctx)
             if not _terminates(case.body):
                 live_cases.append(case_scope)
+        if not has_irrefutable:
+            live_cases.append(scope)
         _merge_into(scope, live_cases)
         return
     if isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef)):

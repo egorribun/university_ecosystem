@@ -1,6 +1,7 @@
 """Conformance to the analytics protocol and user ID extraction."""
 
 import importlib.util
+import sys
 import uuid
 from pathlib import Path
 from types import ModuleType
@@ -116,14 +117,24 @@ def _load_mutated_module(tmp_path: Path, name: str, code: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, module_path)
     assert spec is not None and spec.loader is not None
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.modules[name] = module
+    try:
+        spec.loader.exec_module(module)
+    finally:
+        sys.modules.pop(name, None)
     return module
+
+
+def _mutated_source(rel_path: str, source: str) -> str:
+    if "mutmut.mutation.trampoline" in source or "__mutmut_orig" in source:
+        return source
+    from mutmut.mutation import file_mutation as fm
+
+    return fm.mutate_file_contents(rel_path, source).code
 
 
 def test_runtime_checkable_protocols_stay_clean_under_mutmut(tmp_path: Path) -> None:
     import ast
-
-    from mutmut.mutation import file_mutation as fm
 
     repo_root = Path(__file__).resolve().parents[1]
     app_dir = repo_root / "app"
@@ -139,7 +150,7 @@ def test_runtime_checkable_protocols_stay_clean_under_mutmut(tmp_path: Path) -> 
         tree = ast.parse(source, filename=str(py_file))
         proto_names = {
             node.name
-            for node in tree.body
+            for node in ast.walk(tree)
             if isinstance(node, ast.ClassDef)
             and any("Protocol" in ast.unparse(base) for base in node.bases)
             and any(
@@ -151,11 +162,11 @@ def test_runtime_checkable_protocols_stay_clean_under_mutmut(tmp_path: Path) -> 
             continue
 
         rel_path = py_file.relative_to(repo_root).as_posix()
-        res = fm.mutate_file_contents(rel_path, source)
-        mutated_sources[rel_path] = res.code
+        mutated_code = _mutated_source(rel_path, source)
+        mutated_sources[rel_path] = mutated_code
 
-        mutated_tree = ast.parse(res.code, filename=rel_path)
-        for node in mutated_tree.body:
+        mutated_tree = ast.parse(mutated_code, filename=rel_path)
+        for node in ast.walk(mutated_tree):
             if isinstance(node, ast.ClassDef) and node.name in proto_names:
                 injected = [
                     stmt.name
@@ -177,9 +188,9 @@ def test_runtime_checkable_protocols_stay_clean_under_mutmut(tmp_path: Path) -> 
 
     analytics_rel = "app/services/user/analytics_service.py"
     analytics_source = (repo_root / analytics_rel).read_text(encoding="utf-8")
-    analytics_res = fm.mutate_file_contents(analytics_rel, analytics_source)
+    analytics_code = _mutated_source(analytics_rel, analytics_source)
     analytics_mod = _load_mutated_module(
-        tmp_path, "mutated_analytics_service", analytics_res.code
+        tmp_path, "mutated_analytics_service", analytics_code
     )
 
     mutated_proto_cls = vars(proto_mod)["UserAnalyticsServiceProtocol"]
@@ -193,6 +204,14 @@ def test_runtime_checkable_protocols_stay_clean_under_mutmut(tmp_path: Path) -> 
     )
 
     from app.core.ratelimit.strategies.memory import MemorySlidingWindowStrategy
+    from app.core.ratelimit.strategies.redis import RedisSlidingWindowStrategy
+
+    memory_rel = "app/core/ratelimit/strategies/memory.py"
+    memory_source = (repo_root / memory_rel).read_text(encoding="utf-8")
+    memory_code = _mutated_source(memory_rel, memory_source)
+    memory_mod = _load_mutated_module(tmp_path, "mutated_memory_strategy", memory_code)
 
     mutated_rl_proto = vars(rl_mod)["RateLimitStrategy"]
     assert issubclass(MemorySlidingWindowStrategy, mutated_rl_proto)
+    assert issubclass(vars(memory_mod)["MemorySlidingWindowStrategy"], mutated_rl_proto)
+    assert issubclass(RedisSlidingWindowStrategy, mutated_rl_proto)
