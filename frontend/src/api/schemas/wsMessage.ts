@@ -272,14 +272,7 @@ export function parseWsMessage(raw: string): WsServerMessage | null {
   }
 
   // Admission is a direct control frame, never a broadcast or replay envelope.
-  if (
-    result.output.type === "room_admitted" &&
-    ("payload" in envelopeRecord ||
-      "seq" in envelopeRecord ||
-      "replayed" in envelopeRecord ||
-      "resume_token" in envelopeRecord)
-  )
-    return null
+  if (result.output.type === "room_admitted" && "payload" in envelopeRecord) return null
 
   let streamMetadata: { sequence: number; source: Record<string, unknown> } | undefined
   let replayed: boolean | undefined
