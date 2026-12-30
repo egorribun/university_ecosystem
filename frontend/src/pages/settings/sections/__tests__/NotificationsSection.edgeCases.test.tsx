@@ -162,7 +162,9 @@ describe("NotificationsSection edge cases", () => {
     const { failedNamespaces } = await renderLazySection()
 
     expect(screen.getByRole("alert")).toHaveTextContent(enSettings.notifications.topics.loadError)
-    fireEvent.click(screen.getByRole("button", { name: enCommon.statuses.tryAgain }))
+    const retryButton = screen.getByRole("button", { name: enCommon.statuses.tryAgain })
+    expect(retryButton).toHaveAttribute("type", "button")
+    fireEvent.click(retryButton)
 
     expect(pushMocks.refetchTopics).toHaveBeenCalledWith({ cancelRefetch: false })
     expect(failedNamespaces).toEqual([])

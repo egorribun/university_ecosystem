@@ -196,6 +196,10 @@ describe("NotificationsSection — push and quiet-hours branches", () => {
 
     const timeInputs = screen.getAllByDisplayValue(/:/)
     expect(timeInputs).toHaveLength(2)
+    expect(screen.getByLabelText("From")).toHaveAttribute("type", "time")
+    expect(screen.getByLabelText("From")).toHaveValue("22:00")
+    expect(screen.getByLabelText("To")).toHaveAttribute("type", "time")
+    expect(screen.getByLabelText("To")).toHaveValue("07:00")
     // The time pickers keep their compact width now that fields fill their row
     // by default.
     for (const input of timeInputs) {
