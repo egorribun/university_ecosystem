@@ -447,6 +447,9 @@ async def cleanup_abandoned_event_drafts(
                     Event.is_active.is_(False),
                     Event.is_published.is_(False),
                     Event.created_at <= cutoff,
+                    ~select(EventAttendance.id)
+                    .where(EventAttendance.event_id == Event.id)
+                    .exists(),
                 )
                 .order_by(Event.created_at, Event.id)
                 .limit(_MAX_DRAFTS_PER_RUN)
