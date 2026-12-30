@@ -362,3 +362,32 @@ async def test_sensitive_routes_error_responses_default_to_private_no_store() ->
     )
     headers = {k.lower(): v for k, v in emitted[0]["headers"]}
     assert headers.get(b"cache-control") == b"private, no-store"
+
+
+@pytest.mark.asyncio
+async def test_sensitive_route_preserves_explicit_cache_control() -> None:
+    """An explicit Cache-Control header on a sensitive route is not overwritten."""
+    from app.core.middleware import ResponseHardeningMiddleware
+
+    emitted: list[dict] = []
+
+    async def inner_app(scope, receive, send) -> None:
+        await send(
+            {
+                "type": "http.response.start",
+                "status": 200,
+                "headers": [(b"cache-control", b"private, max-age=60")],
+            }
+        )
+        await send({"type": "http.response.body", "body": b"{}", "more_body": False})
+
+    async def send(msg) -> None:
+        emitted.append(msg)
+
+    await ResponseHardeningMiddleware(inner_app)(
+        {"type": "http", "method": "GET", "path": "/api/v1/users/me", "headers": []},
+        None,
+        send,
+    )
+    headers = {k.lower(): v for k, v in emitted[0]["headers"]}
+    assert headers.get(b"cache-control") == b"private, max-age=60"
