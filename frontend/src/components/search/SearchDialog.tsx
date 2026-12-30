@@ -46,6 +46,7 @@ import { resolveRedirectPath } from "@/utils/redirect"
 import { getConfirmedUserId } from "@/stores/authIdentity"
 import { useAuthStore } from "@/stores/useAuthStore"
 import { useDebounced } from "@/hooks/useDebounced"
+import { useSessionIdentity } from "@/hooks/useSessionIdentity"
 import useFocusTrap from "@/hooks/useFocusTrap"
 import { BodyPortal } from "@/components/ui/BodyPortal"
 import useMediaQuery from "@/hooks/useMediaQuery"
@@ -143,9 +144,10 @@ export function SearchDialog({ subscribeOpenRequest }: SearchDialogProps = {}) {
   // arrive and change under the keyboard.
   const [selected, setSelected] = useState<{ key: string; index: number } | null>(null)
   const [recentSearches, setRecentSearches] = useState<string[]>([])
+  useSessionIdentity()
   // Recent searches belong to the confirmed account; nobody else reads or writes them.
   const owner = useAuthStore(getConfirmedUserId)
-  const hasUser = useAuthStore((state) => state.user !== null)
+  const hasUser = owner !== null
   const signedOut = useAuthStore((state) => !state.loading && state.user === null)
   // The typed text belongs to the account that typed it. "" stands for a settled
   // sign-out and null for an account that is not, or not again, confirmed.
