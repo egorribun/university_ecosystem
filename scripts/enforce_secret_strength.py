@@ -35,7 +35,65 @@ BANNED_VALUES = {
     "university",
 }
 
+EXPANSION_VAR_PATTERN = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*")
+
 MIN_LENGTH = 24
+
+
+def _strip_inline_comment(value: str, *, strip_leading: bool = True) -> str:
+    quote: str | None = None
+    escaped = False
+    brace_depth = 0
+    for index, char in enumerate(value):
+        if quote == '"':
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                quote = None
+            continue
+        if quote == "'":
+            if char == "'":
+                quote = None
+            continue
+        if char in ("'", '"'):
+            quote = char
+        elif char == "$" and index + 1 < len(value) and value[index + 1] == "{":
+            brace_depth += 1
+        elif char == "}" and brace_depth > 0:
+            brace_depth -= 1
+        elif char == "#" and brace_depth == 0:
+            if (index == 0 and strip_leading) or (
+                index > 0 and value[index - 1].isspace()
+            ):
+                return value[:index].rstrip()
+    return value.rstrip()
+
+
+def _extract_expansion_default(value: str) -> str | None:
+    if not value.startswith("${") or not value.endswith("}"):
+        return None
+    depth = 0
+    for index, char in enumerate(value):
+        if char == "{":
+            depth += 1
+        elif char == "}":
+            depth -= 1
+            if depth == 0 and index != len(value) - 1:
+                return None
+    if depth != 0:
+        return None
+    body = value[2:-1]
+    var_match = EXPANSION_VAR_PATTERN.match(body)
+    if not var_match:
+        return None
+    remainder = body[var_match.end() :]
+    if remainder.startswith((":-", ":=")):
+        return remainder[2:]
+    if remainder.startswith(("-", "=")):
+        return remainder[1:]
+    return None
 
 
 def _is_placeholder(value: str) -> bool:
@@ -47,10 +105,28 @@ def _is_placeholder(value: str) -> bool:
     )
 
 
-def _is_weak(value: str, *, allow_placeholders: bool = False) -> bool:
-    normalized = value.strip().strip("\"'").strip().lower()
+def _is_weak(
+    value: str,
+    *,
+    allow_placeholders: bool = False,
+    _is_default: bool = False,
+) -> bool:
+    stripped = (
+        _strip_inline_comment(value.strip(), strip_leading=not _is_default)
+        .strip()
+        .strip("\"'")
+        .strip()
+    )
+    normalized = stripped.lower()
     if not normalized or normalized in YAML_UNSET_VALUES:
         return False
+    default = _extract_expansion_default(stripped)
+    if default is not None:
+        return _is_weak(
+            default,
+            allow_placeholders=allow_placeholders,
+            _is_default=True,
+        )
     # Ignore variable expansion like ${VAR} or $VAR as their real
     # strength is checked where they are defined.
     if normalized.startswith("$"):

@@ -1847,6 +1847,46 @@ def test_full_nats_credentials_use_literal_safe_config_rendering() -> None:
     assert "$NATS_PASSWORD" not in template
 
 
+def test_base_nats_credentials_use_literal_safe_config_rendering() -> None:
+    nats = _compose("docker-compose.yml")["services"]["nats"]
+    entrypoint = nats["entrypoint"]
+    assert entrypoint[0] == "sh"
+    assert entrypoint[1] in {"-c", "-ec"}
+    assert len(entrypoint) == 3
+    renderer = entrypoint[2]
+
+    assert "umask 077" in renderer
+    assert "LC_ALL=C awk" in renderer
+    assert 'ENVIRON["NATS_AUTH_TOKEN"]' in renderer
+    assert "function quote_nats" in renderer
+    assert re.search(
+        r'quote_nats\(\s*ENVIRON\["NATS_AUTH_TOKEN"\]\s*\)', renderer
+    ) or re.search(
+        r'(\w+)\s*=\s*ENVIRON\["NATS_AUTH_TOKEN"\].*?quote_nats\(\s*\1\s*\)',
+        renderer,
+        re.DOTALL,
+    )
+    assert (
+        'ENVIRON["NATS_AUTH_TOKEN"] == ""' in renderer
+        or re.search(
+            r'if\s*\(\s*length\(\s*ENVIRON\["NATS_AUTH_TOKEN"\]\s*\)\s*==\s*0\s*\)',
+            renderer,
+        )
+        or re.search(
+            r'(\w+)\s*=\s*ENVIRON\["NATS_AUTH_TOKEN"\].*?'
+            r'if\s*\(\s*(?:\1\s*==\s*""|length\(\s*\1\s*\)\s*==\s*0)\s*\)',
+            renderer,
+            re.DOTALL,
+        )
+    )
+    assert "> /tmp/nats.conf" in renderer
+    assert "nats-server --config /tmp/nats.conf" in renderer
+    assert re.search(r"printf\b[^\n]*\$\$NATS_AUTH_TOKEN", renderer) is None
+    assert "$$NATS_AUTH_TOKEN" not in renderer
+    assert "sed " not in renderer
+    assert "envsubst" not in renderer
+
+
 def test_base_python_services_keep_nats_token_out_of_the_url() -> None:
     services = _compose("docker-compose.yml")["services"]
     expected_token = "${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}"

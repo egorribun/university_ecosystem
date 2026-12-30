@@ -888,3 +888,17 @@ def test_deployment_guides_cover_all_prod_secret_files_and_temporal_acls(
             rf"setfacl\s+-m\s+[^`;&]*\bu:1000:r\b[^`;&]*{re.escape(target)}",
             normalized_acl,
         ), f"{document} omits UID 1000 read ACL for {target}"
+
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:10001:r\b[^`;&]*\.secrets/jwt_rs256\.pem\b",
+        normalized_acl,
+    ), f"{document} omits UID 10001 read ACL for .secrets/jwt_rs256.pem"
+    assert re.search(
+        r"setfacl\s+-m\s+[^`;&]*\bu:10001:x\b[^`;&]*\.secrets(?![/\w-])",
+        normalized_acl,
+    ), f"{document} omits UID 10001 execute ACL on .secrets"
+    for target in (".secrets", ".temporal-bootstrap"):
+        assert re.search(
+            rf"setfacl\s+-m\s+[^`;&]*\bu:1000:x\b[^`;&]*{re.escape(target)}(?![/\w-])",
+            normalized_acl,
+        ), f"{document} omits UID 1000 execute ACL on {target}"

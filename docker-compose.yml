@@ -600,7 +600,36 @@ services:
       - sh
       - -ec
       - |
-        printf 'jetstream {\n  store_dir: "/data"\n}\nhttp: 8222\nauthorization {\n  token: "%s"\n}\n' "$$NATS_AUTH_TOKEN" > /tmp/nats.conf
+        umask 077
+        LC_ALL=C awk '
+        function quote_nats(value, quoted, i, character) {
+          quoted = "\""
+          for (i = 1; i <= length(value); i++) {
+            character = substr(value, i, 1)
+            if (character == "\\") quoted = quoted "\\\\"
+            else if (character == "\"") quoted = quoted "\\\""
+            else if (character == "\n") quoted = quoted "\\n"
+            else if (character == "\r") quoted = quoted "\\r"
+            else if (character == "\t") quoted = quoted "\\t"
+            else if (character in control_hex) quoted = quoted "\\x" control_hex[character]
+            else quoted = quoted character
+          }
+          return quoted "\""
+        }
+        BEGIN {
+          raw_token = ENVIRON["NATS_AUTH_TOKEN"]
+          if (raw_token == "") {
+            exit 1
+          }
+          for (code = 1; code < 32; code++) {
+            if (code != 9 && code != 10 && code != 13) {
+              control_hex[sprintf("%c", code)] = sprintf("%02X", code)
+            }
+          }
+          control_hex[sprintf("%c", 127)] = "7F"
+          token = quote_nats(raw_token)
+          printf "jetstream {\n  store_dir: \"/data\"\n}\nhttp: 8222\nauthorization {\n  token: %s\n}\n", token
+        }' > /tmp/nats.conf
         exec nats-server --config /tmp/nats.conf
     environment:
       NATS_AUTH_TOKEN: ${NATS_PASSWORD:?NATS_PASSWORD is required - set in .env file}

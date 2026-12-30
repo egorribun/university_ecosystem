@@ -270,7 +270,8 @@ migration containers run as UID 10001, PostgreSQL's initializers as 999,
 PgBouncer as 70 (see the header of `docker-compose.prod.yml`), and the gateway,
 ws-hub and file-processor as 65532, which read `internal_hmac_secret`,
 `ws_hub_internal_secret` and `internal_auth_token`; with POSIX ACLs:
-`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`, `setfacl -m u:65532:r
+`setfacl -m u:10001:r "$S"/* .secrets/jwt_rs256.pem`,
+`setfacl -m u:10001:x .secrets`, `setfacl -m u:65532:r
 "$S"/internal_hmac_secret "$S"/ws_hub_internal_secret "$S"/internal_auth_token`,
 `setfacl -m u:999:r
 "$S"/postgres_password "$S"/ue_*_db_password`, `setfacl -m u:70:r

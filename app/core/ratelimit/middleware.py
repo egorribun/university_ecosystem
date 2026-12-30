@@ -200,7 +200,7 @@ class RateLimitMiddleware:
                 title_key="titles.rate_limit_exceeded",
                 detail_key="errors.rate_limit.generic",
                 locale=locale,
-                instance=str(request.url),
+                instance=request.url.path,
                 headers=headers,
             )
             return

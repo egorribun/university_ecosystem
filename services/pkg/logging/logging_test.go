@@ -543,3 +543,286 @@ func TestRedactQueryHidesSignaturesAndCapabilities(t *testing.T) {
 		}
 	}
 }
+
+func TestNestedURLUserinfoInWrapperParamsIsRedacted(t *testing.T) {
+	user := "adm" + "in"
+	cred := "dyn" + fmt.Sprintf("%d", 101) + "mark"
+	innerURL := "redis://" + user + ":" + cred + "@revocation-valkey:6379/0"
+
+	for _, tc := range []struct {
+		name     string
+		rawQuery string
+	}{
+		{
+			name:     "encoded_redirect",
+			rawQuery: "redirect=" + url.QueryEscape(innerURL) + "&page=2",
+		},
+		{
+			name:     "plain_next",
+			rawQuery: "next=" + innerURL + "&page=2",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fullURL := "https://example.test/login?" + tc.rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, user, cred, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login", "revocation-valkey", "page=2")
+
+			gotQuery := RedactQuery(tc.rawQuery)
+			assertNotContains(t, gotQuery, user, cred, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]", "revocation-valkey", "page=2")
+		})
+	}
+}
+
+func TestNestedEncodedQueryCredentialsInWrapperParamsAreRedacted(t *testing.T) {
+	cases := []struct {
+		name     string
+		wrapper  string
+		path     string
+		param    string
+		extraKey string
+		extraVal string
+		double   bool
+	}{
+		{name: "single_redirect_code", wrapper: "redirect", path: "/auth/callback", param: "code", extraKey: "state", extraVal: "okstate"},
+		{name: "single_next_ticket", wrapper: "next", path: "/ws/chat", param: "ticket", extraKey: "room", extraVal: "general"},
+		{name: "single_redirect_ott", wrapper: "redirect", path: "/auth/exchange", param: "ott", extraKey: "mode", extraVal: "webview"},
+		{name: "single_next_amz_signature", wrapper: "next", path: "/files/item", param: "X-Amz-Signature", extraKey: "exp", extraVal: "ttl60s"},
+		{name: "double_redirect_ticket", wrapper: "redirect", path: "/ws/chat", param: "ticket", extraKey: "room", extraVal: "general", double: true},
+		{name: "double_next_ott", wrapper: "next", path: "/auth/exchange", param: "ott", extraKey: "mode", extraVal: "webview", double: true},
+		{name: "double_redirect_amz_signature", wrapper: "redirect", path: "/files/item", param: "X-Amz-Signature", extraKey: "exp", extraVal: "ttl60s", double: true},
+		{name: "double_next_code", wrapper: "next", path: "/auth/callback", param: "code", extraKey: "state", extraVal: "okstate", double: true},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cred := "dyn" + fmt.Sprintf("%d", 200+index) + "val"
+			inner := tc.path + "?" + tc.param + "=" + cred + "&" + tc.extraKey + "=" + tc.extraVal
+			encoded := url.QueryEscape(inner)
+			if tc.double {
+				encoded = url.QueryEscape(encoded)
+			}
+			rawQuery := tc.wrapper + "=" + encoded + "&page=2"
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, cred, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login", "page=2")
+			if !tc.double {
+				assertContains(t, gotText, tc.extraVal)
+			}
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, cred, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]", "page=2")
+			if !tc.double {
+				assertContains(t, gotQuery, tc.extraVal)
+			}
+		})
+	}
+}
+
+func TestDeeplyNestedRedirectIsBoundedWithoutLeaking(t *testing.T) {
+	t.Run("four_levels_encoded_ticket", func(t *testing.T) {
+		cred := "dyn" + fmt.Sprintf("%d", 301) + "deep"
+		nested := "/auth/callback?ticket=" + cred
+		for level := 0; level < 4; level++ {
+			nested = "/login?redirect=" + url.QueryEscape(nested)
+		}
+		rawQuery := strings.TrimPrefix(nested, "/login?") + "&page=2"
+		fullURL := "https://example.test" + nested + "&page=2"
+
+		gotText := redactString(fullURL)
+		assertNotContains(t, gotText, cred, "%5BREDACTED%5D")
+		assertContains(t, gotText, "[REDACTED]", "page=2")
+
+		gotQuery := RedactQuery(rawQuery)
+		assertNotContains(t, gotQuery, cred, "%5BREDACTED%5D")
+		assertContains(t, gotQuery, "[REDACTED]", "page=2")
+	})
+
+	t.Run("six_levels_nested_userinfo", func(t *testing.T) {
+		user := "adm" + "in"
+		cred := "dyn" + fmt.Sprintf("%d", 302) + "deep"
+		nested := "redis://" + user + ":" + cred + "@revocation-valkey:6379/0"
+		for level := 0; level < 6; level++ {
+			nested = "/login?redirect=" + url.QueryEscape(nested)
+		}
+		rawQuery := strings.TrimPrefix(nested, "/login?") + "&page=2"
+		fullURL := "https://example.test" + nested + "&page=2"
+
+		gotText := redactString(fullURL)
+		assertNotContains(t, gotText, user, cred, "%5BREDACTED%5D")
+		assertContains(t, gotText, "[REDACTED]", "page=2")
+
+		gotQuery := RedactQuery(rawQuery)
+		assertNotContains(t, gotQuery, user, cred, "%5BREDACTED%5D")
+		assertContains(t, gotQuery, "[REDACTED]", "page=2")
+	})
+}
+
+func TestMixedEncodedNestedCredentialsInWrapperParamsAreRedacted(t *testing.T) {
+	cases := []struct {
+		name      string
+		rawQuery  func(dyn string) string
+		keepValue string
+	}{
+		{
+			name:      "relative_path_encoded_equals_and_amp",
+			rawQuery:  func(dyn string) string { return "next=/ws/chat?ticket%3D" + dyn + "%26room%3Dgeneral" },
+			keepValue: "general",
+		},
+		{
+			name:     "absolute_url_encoded_equals",
+			rawQuery: func(dyn string) string { return "next=https://example.test/ws/chat?ticket%3D" + dyn },
+		},
+		{
+			name:      "absolute_url_encoded_amp_after_plain_param",
+			rawQuery:  func(dyn string) string { return "next=https://example.test/cb?ok=1%26ticket%3D" + dyn },
+			keepValue: "ok=1",
+		},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dyn := "dyn" + fmt.Sprintf("%d", 400+index) + "mix"
+			rawQuery := tc.rawQuery(dyn)
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login")
+			if tc.keepValue != "" {
+				assertContains(t, gotText, tc.keepValue)
+			}
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]")
+			if tc.keepValue != "" {
+				assertContains(t, gotQuery, tc.keepValue)
+			}
+		})
+	}
+}
+
+func TestUnencodedAndMixedSearchParamsInWrapperURLsAreRedacted(t *testing.T) {
+	cases := []struct {
+		name     string
+		rawQuery func(dyn string) string
+	}{
+		{
+			name:     "absolute_url_plain_search",
+			rawQuery: func(dyn string) string { return "next=https://example.test/search?q=" + dyn },
+		},
+		{
+			name:     "relative_path_plain_search",
+			rawQuery: func(dyn string) string { return "next=/search?q=" + dyn },
+		},
+		{
+			name:     "relative_path_encoded_equals_search",
+			rawQuery: func(dyn string) string { return "next=/ws/chat?q%3D" + dyn },
+		},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dyn := "dyn" + fmt.Sprintf("%d", 500+index) + "term"
+			rawQuery := tc.rawQuery(dyn)
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login")
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]")
+		})
+	}
+}
+
+func TestEncodedNestedURLInWrapperPathIsRedacted(t *testing.T) {
+	user := "adm" + "in"
+	cred := "dyn" + fmt.Sprintf("%d", 601) + "path"
+	innerURL := "redis://" + user + ":" + cred + "@revocation-valkey:6379/0"
+	rawQuery := "next=https://example.test/redirect/" + url.QueryEscape(innerURL)
+	fullURL := "https://example.test/login?" + rawQuery
+
+	gotText := redactString(fullURL)
+	assertNotContains(t, gotText, user, cred, "%5BREDACTED%5D")
+	assertContains(t, gotText, "[REDACTED]", "example.test/login", "revocation-valkey")
+
+	gotQuery := RedactQuery(rawQuery)
+	assertNotContains(t, gotQuery, user, cred, "%5BREDACTED%5D")
+	assertContains(t, gotQuery, "[REDACTED]", "revocation-valkey")
+}
+
+func TestBenignBase64CursorWithTrailingEqualsIsPreserved(t *testing.T) {
+	cursor := "eyJh" + "IjoxfQ=="
+	rawQuery := "cursor=" + cursor + "&page=2"
+	fullURL := "https://example.test/items?" + rawQuery
+
+	if got := redactString(fullURL); got != fullURL {
+		t.Fatalf("redactString(%q) = %q, want %q", fullURL, got, fullURL)
+	}
+	if got := RedactQuery(rawQuery); got != rawQuery {
+		t.Fatalf("RedactQuery(%q) = %q, want %q", rawQuery, got, rawQuery)
+	}
+}
+
+func TestMixedEncodedSearchWithEncodedAmpInWrapperURLsIsRedacted(t *testing.T) {
+	cases := []struct {
+		name      string
+		rawQuery  func(dyn, dyn2 string) string
+		checkDyn2 bool
+		keepValue string
+	}{
+		{
+			name:      "relative_path_encoded_search_and_page",
+			rawQuery:  func(dyn, _ string) string { return "next=/search?q%3D" + dyn + "%26page%3D2" },
+			keepValue: "page",
+		},
+		{
+			name:      "absolute_url_encoded_search_and_page",
+			rawQuery:  func(dyn, _ string) string { return "next=https://example.test/search?q%3D" + dyn + "%26page%3D2" },
+			keepValue: "page",
+		},
+		{
+			name:      "relative_path_encoded_search_and_token",
+			rawQuery:  func(dyn, dyn2 string) string { return "next=/search?q%3D" + dyn + "%26token%3D" + dyn2 },
+			checkDyn2: true,
+		},
+	}
+
+	for index, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dyn := "dyn" + fmt.Sprintf("%d", 700+index) + "term"
+			dyn2 := "dyn" + fmt.Sprintf("%d", 800+index) + "val"
+			rawQuery := tc.rawQuery(dyn, dyn2)
+			fullURL := "https://example.test/login?" + rawQuery
+
+			gotText := redactString(fullURL)
+			assertNotContains(t, gotText, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotText, "[REDACTED]", "example.test/login")
+			if tc.checkDyn2 {
+				assertNotContains(t, gotText, dyn2)
+			}
+			if tc.keepValue != "" {
+				assertContains(t, gotText, tc.keepValue)
+			}
+
+			gotQuery := RedactQuery(rawQuery)
+			assertNotContains(t, gotQuery, dyn, "%5BREDACTED%5D")
+			assertContains(t, gotQuery, "[REDACTED]")
+			if tc.checkDyn2 {
+				assertNotContains(t, gotQuery, dyn2)
+			}
+			if tc.keepValue != "" {
+				assertContains(t, gotQuery, tc.keepValue)
+			}
+		})
+	}
+}

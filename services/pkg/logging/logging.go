@@ -228,10 +228,18 @@ func redactString(value string) string {
 	return HideEncodedSearchText(redactText(value))
 }
 
+const maxNestedURLDepth = 8
+
 func redactText(value string) string {
+	redacted, _ := redactTextDepth(value, 0)
+	return redacted
+}
+
+func redactTextDepth(value string, depth int) (string, bool) {
 	matches := embeddedURLPattern.FindAllStringIndex(value, -1)
 	if len(matches) == 0 {
-		return redactPlainText(value)
+		redacted := redactPlainText(value)
+		return redacted, redacted != value
 	}
 
 	var redacted strings.Builder
@@ -239,11 +247,13 @@ func redactText(value string) string {
 	previous := 0
 	for _, match := range matches {
 		redacted.WriteString(redactPlainText(value[previous:match[0]]))
-		redacted.WriteString(redactURLToken(value[match[0]:match[1]]))
+		token, _ := redactURLTokenDepth(value[match[0]:match[1]], depth, false)
+		redacted.WriteString(token)
 		previous = match[1]
 	}
 	redacted.WriteString(redactPlainText(value[previous:]))
-	return redacted.String()
+	result := redacted.String()
+	return result, result != value
 }
 
 func redactPlainText(value string) string {
@@ -254,16 +264,23 @@ func redactPlainText(value string) string {
 }
 
 func redactURLToken(token string) string {
+	redacted, _ := redactURLTokenDepth(token, 0, false)
+	return redacted
+}
+
+func redactURLTokenDepth(token string, depth int, deferSearch bool) (string, bool) {
 	trimmed, suffix := trimURLSuffix(token)
 	parsed, err := url.Parse(trimmed)
 	if err != nil {
 		// Parsing failure makes userinfo/query boundaries untrustworthy. Plain
 		// text patterns cannot recognize arbitrary opaque URL credentials.
 		// Redact only this URL-shaped token, retaining surrounding diagnostics.
-		return redactedValue + suffix
+		return redactedValue + suffix, true
 	}
 
+	changed := false
 	if parsed.User != nil {
+		changed = true
 		_, hasPassword := parsed.User.Password()
 		if hasPassword {
 			parsed.User = url.UserPassword(redactedValue, redactedValue)
@@ -272,30 +289,37 @@ func redactURLToken(token string) string {
 		}
 	}
 
-	if query, queryErr := url.ParseQuery(parsed.RawQuery); queryErr == nil {
-		for key, values := range query {
-			if isSensitiveQueryKey(key) {
-				query[key] = []string{redactedValue}
-				continue
-			}
-			for index, value := range values {
-				values[index] = redactPlainText(value)
-			}
-		}
-		parsed.RawQuery = query.Encode()
+	var rawQuery string
+	var queryChanged bool
+	if _, queryErr := url.ParseQuery(parsed.RawQuery); queryErr == nil {
+		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, depth == 0, deferSearch, deferSearch)
 	} else {
-		parsed.RawQuery = redactRawQuery(parsed.RawQuery)
+		rawQuery, queryChanged = redactRawQueryCore(parsed.RawQuery, depth, false, deferSearch, deferSearch)
+	}
+	if queryChanged {
+		changed = true
+		parsed.RawQuery = rawQuery
 	}
 
 	// Sanitize user-controlled path and fragment components independently.
 	// Running the email scrubber over the complete serialized URL would treat
 	// the `user@host` delimiter as an email and erase the host from otherwise
 	// useful diagnostics.
-	parsed.Path = redactPlainText(parsed.Path)
+	path, _ := redactTextDepth(parsed.Path, depth+1)
+	fragment, _ := redactTextDepth(parsed.Fragment, depth+1)
+	changed = changed || path != parsed.Path || fragment != parsed.Fragment
+	if !changed {
+		return token, false
+	}
+	parsed.Path = path
 	parsed.RawPath = ""
-	parsed.Fragment = redactPlainText(parsed.Fragment)
+	parsed.Fragment = fragment
 	parsed.RawFragment = ""
-	return parsed.String() + suffix
+	result := parsed.String() + suffix
+	if depth > 0 {
+		return restoreLiteralRedacted(result), true
+	}
+	return result, true
 }
 
 func trimURLSuffix(value string) (string, string) {
@@ -324,54 +348,120 @@ func RedactQuery(raw string) string {
 }
 
 func redactRawQuery(raw string) string {
+	redacted, _ := redactRawQueryCore(raw, 0, false, false, false)
+	return HideEncodedSearchText(redacted)
+}
+
+func redactRawQueryCore(raw string, depth int, encodeTopLevel, deferFirst, deferAfter bool) (string, bool) {
 	if raw == "" {
-		return raw
+		return raw, false
 	}
 	var redacted strings.Builder
 	redacted.Grow(len(raw))
+	changed := false
 	for index := 0; index < len(raw); {
 		end := index
 		for end < len(raw) && raw[end] != '&' && raw[end] != ';' {
 			end++
 		}
 		part := raw[index:end]
+		deferThis := deferFirst || (index > 0 && deferAfter)
 		key, value, hasValue := strings.Cut(part, "=")
-		redacted.WriteString(key)
 		if hasValue {
+			redacted.WriteString(key)
 			redacted.WriteByte('=')
-			if isSensitiveQueryKey(key) {
-				redacted.WriteString(redactedValue)
+			sensitive, searchText := classifyQueryKey(key)
+			if sensitive {
+				if depth > 0 && searchText && deferThis {
+					// Defer nested search text redaction to HideEncodedSearchText
+					// so percent-encoding casing and delimiter boundaries stay intact.
+					redacted.WriteString(value)
+				} else {
+					changed = true
+					if encodeTopLevel {
+						redacted.WriteString(url.QueryEscape(redactedValue))
+					} else {
+						redacted.WriteString(redactedValue)
+					}
+				}
 			} else {
-				redacted.WriteString(redactPlainText(value))
+				sanitized, valueChanged := redactQueryValue(value, depth, deferThis, deferAfter)
+				if valueChanged {
+					changed = true
+				}
+				redacted.WriteString(sanitized)
 			}
+		} else if strings.Contains(part, "%") {
+			sanitized, valueChanged := redactQueryValue(part, depth, deferThis, deferAfter)
+			if valueChanged {
+				changed = true
+			}
+			redacted.WriteString(sanitized)
+		} else {
+			redacted.WriteString(part)
 		}
 		if end < len(raw) {
 			redacted.WriteByte(raw[end])
 		}
 		index = end + 1
 	}
-	return HideEncodedSearchText(redacted.String())
+	return redacted.String(), changed
 }
 
-func isSensitiveQueryKey(key string) bool {
+func redactQueryValue(value string, depth int, deferFirst, deferAfter bool) (string, bool) {
+	if depth > maxNestedURLDepth {
+		return redactedValue, true
+	}
+	if strings.Contains(value, "://") {
+		return redactTextDepth(value, depth+1)
+	}
+	if strings.Contains(value, "?") {
+		return redactURLTokenDepth(value, depth+1, deferFirst)
+	}
+	if key, val, ok := strings.Cut(value, "="); ok && (key != "" || strings.ContainsAny(val, "&;")) {
+		return redactRawQueryCore(value, depth+1, false, deferFirst, deferAfter)
+	}
+	if strings.Contains(value, "%") {
+		if decoded, err := url.QueryUnescape(value); err == nil && decoded != value {
+			nextDeferFirst := deferFirst || strings.Contains(decoded, "?")
+			nextDeferAfter := deferAfter || strings.ContainsAny(decoded, "?&")
+			if sanitized, changed := redactQueryValue(decoded, depth+1, nextDeferFirst, nextDeferAfter); changed {
+				return escapePreservingRedacted(sanitized), true
+			}
+			return value, false
+		}
+	}
+	redacted := redactPlainText(value)
+	return redacted, redacted != value
+}
+
+func escapePreservingRedacted(value string) string {
+	return restoreLiteralRedacted(url.QueryEscape(value))
+}
+
+func restoreLiteralRedacted(value string) string {
+	return strings.ReplaceAll(value, "%5BREDACTED%5D", redactedValue)
+}
+
+func classifyQueryKey(key string) (sensitive bool, searchText bool) {
 	if decoded, err := url.QueryUnescape(key); err == nil {
 		key = decoded
-	}
-	if isSensitiveKey(key) {
-		return true
 	}
 	normalized := normalizeKey(key)
 	if slices.ContainsFunc(searchTextParameters, func(name string) bool {
 		return normalizeKey(name) == normalized
 	}) {
-		return true
+		return true, true
+	}
+	if isSensitiveKey(key) {
+		return true, false
 	}
 	switch normalized {
 	case "code", "ticket", "ott", "signature", "sig", "nonce", "otp",
 		"capability", "x-amz-credential", "x-amz-signature", "x-goog-signature":
-		return true
+		return true, false
 	default:
-		return false
+		return false, false
 	}
 }
 
