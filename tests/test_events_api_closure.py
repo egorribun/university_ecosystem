@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -404,6 +405,86 @@ async def test_upload_event_file_commit_and_refresh_cleanup() -> None:
         else:
             # The row is committed: deleting its file would break the attachment.
             cleanup.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_event_file_cleans_up_on_cancellation() -> None:
+    event = _event()
+    user = _user(role="teacher")
+    checker = MagicMock()
+    checker.check_permission = AsyncMock(return_value=True)
+    file = SimpleNamespace(size=10)
+    db = AsyncMock()
+    db.add = MagicMock()
+    db.get.return_value = event
+    db.commit.side_effect = asyncio.CancelledError()
+    with (
+        patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "scan_for_malware", AsyncMock()),
+        patch.object(api, "save_attachment", AsyncMock(return_value="/file.txt")),
+        patch.object(api, "_rollback_and_cleanup_event_file", AsyncMock()) as cleanup,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await call_injected(
+            api.upload_event_file,
+            event.id,
+            file,
+            request=None,
+            user=user,
+            checker=checker,
+            provides={"AsyncDatabaseSession": db},
+        )
+    cleanup.assert_awaited_once_with(db, "/file.txt")
+
+
+@pytest.mark.asyncio
+async def test_update_event_bounds_returned_files_to_detail_limit() -> None:
+    event_id = uuid.uuid4()
+    user = _user(role="teacher")
+    existing = _event()
+    existing.id = event_id
+    updated = _event()
+    updated.id = event_id
+    checker = MagicMock()
+    checker.check_permission = AsyncMock(return_value=True)
+    service = MagicMock()
+    service.update_event = AsyncMock(return_value=updated)
+    service.serialize_event.return_value = {"id": str(event_id)}
+    newest_files = [
+        SimpleNamespace(
+            id=uuid.UUID(int=i),
+            event_id=event_id,
+            file_url=f"/static/event_files/event_{event_id}/f{i}.pdf",
+            description=None,
+        )
+        for i in range(4, 104)
+    ]
+    db = AsyncMock()
+    db.get.return_value = existing
+    db.execute.side_effect = [
+        _result(rows=list(reversed(newest_files))),
+        _result(scalar=0),
+    ]
+    with (
+        patch.object(api, "resolve_locale", return_value="en"),
+        patch.object(api, "_increment_events_list_version", AsyncMock()),
+    ):
+        await call_injected(
+            api.update_event,
+            event_id=event_id,
+            data=schemas.EventUpdate(),
+            request=None,
+            user=user,
+            checker=checker,
+            provides={"AsyncDatabaseSession": db, "EventService": service},
+        )
+    file_stmt = db.execute.await_args_list[0].args[0]
+    compiled = str(file_stmt.compile(compile_kwargs={"literal_binds": True}))
+    assert "LIMIT 100" in compiled
+    returned_files = service.serialize_event.call_args.kwargs["files"]
+    assert len(returned_files) == 100
+    assert returned_files[0].id == uuid.UUID(int=4)
+    assert returned_files[-1].id == uuid.UUID(int=103)
 
 
 @pytest.mark.asyncio

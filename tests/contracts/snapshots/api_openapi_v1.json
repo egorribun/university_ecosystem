@@ -9435,7 +9435,7 @@
             }
           },
           {
-            "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.",
+            "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.",
             "in": "query",
             "name": "lang",
             "required": false,
@@ -9448,7 +9448,7 @@
                   "type": "null"
                 }
               ],
-              "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.",
+              "description": "Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.",
               "title": "Lang"
             }
           },

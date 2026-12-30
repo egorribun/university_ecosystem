@@ -258,3 +258,60 @@ async def test_count_search_events_without_filters_counts_visible_rows(
 
     # Event.is_active is the manual-hide flag: the hidden row is not counted.
     assert await repo.count_search_events(is_active=None, now=frozen_now) == 1
+
+
+@pytest.mark.asyncio
+async def test_find_event_files_by_filename_matches_hierarchical_flat_and_escapes_like(
+    db_session, user_factory
+):
+    user = await user_factory()
+    repo = EventRepository(db_session)
+    starts = datetime.datetime.now(datetime.UTC) + datetime.timedelta(days=1)
+    event = Event(
+        id=generate_uuid7(),
+        title="Files search event",
+        starts_at=starts,
+        ends_at=starts + datetime.timedelta(hours=1),
+        created_by=user.id,
+    )
+    db_session.add(event)
+    await db_session.flush()
+
+    flat_name = f"event_{event.id}_{uuid.uuid4().hex}.pdf"
+    rows = [
+        EventFile(
+            id=uuid.UUID(int=(1 << 90) + 1),
+            event_id=event.id,
+            file_url=f"/static/event_files/event_{event.id}/agenda.pdf?v=1",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 90) + 2),
+            event_id=event.id,
+            file_url=f"/static/event_files/event_{event.id}/agenda.pdf#p=1",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 90) + 3),
+            event_id=event.id,
+            file_url=f"/static/event_files/{flat_name}",
+        ),
+        EventFile(
+            id=uuid.UUID(int=(1 << 90) + 4),
+            event_id=event.id,
+            file_url=f"/static/event_files/event_{event.id}/aXb_!c.pdf",
+        ),
+    ]
+    db_session.add_all(rows)
+    await db_session.commit()
+
+    hier = await repo.find_event_files_by_filename(event.id, "agenda.pdf")
+    assert [row.file_url for row in hier] == [rows[0].file_url, rows[1].file_url]
+    assert (
+        len(await repo.find_event_files_by_filename(event.id, "agenda.pdf", limit=1))
+        == 1
+    )
+
+    flat = await repo.find_event_files_by_filename(event.id, flat_name)
+    assert [row.file_url for row in flat] == [rows[2].file_url]
+
+    assert await repo.find_event_files_by_filename(event.id, "a%b_!c.pdf") == []
+    assert await repo.find_event_files_by_filename(event.id, "a_b_!c.pdf") == []
