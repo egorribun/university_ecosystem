@@ -11,7 +11,7 @@ esac
 # Double quotes are escaped according to PgBouncer auth_file syntax; passwords
 # travel only over stdin, never awk variables/argv or process environment.
 write_user() {
-    od -An -tx1 -v < "$2" | awk -v role="$1" '
+    od -An -tx1 -v < "$2" | LC_ALL=C awk -v role="$1" '
         {
             for (i = 1; i <= NF; i++) {
                 b[++n] = $i
