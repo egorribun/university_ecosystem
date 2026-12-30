@@ -185,3 +185,26 @@ func TestLoadConfig_RejectsNonPositiveSendBufferSize(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadConfig_RejectsUnknownEnvironment(t *testing.T) {
+	for _, value := range []string{"prod", "stage", "   "} {
+		t.Run("rejects="+value, func(t *testing.T) {
+			t.Setenv("VITE_ENVIRONMENT", value)
+
+			cfg, err := LoadConfig()
+
+			require.Nil(t, cfg)
+			require.ErrorContains(t, err, "VITE_ENVIRONMENT")
+		})
+	}
+	for _, value := range []string{"test", "testing"} {
+		t.Run("allows="+value, func(t *testing.T) {
+			t.Setenv("VITE_ENVIRONMENT", value)
+
+			cfg, err := LoadConfig()
+
+			require.NoError(t, err)
+			require.NotNil(t, cfg)
+		})
+	}
+}

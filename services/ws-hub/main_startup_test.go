@@ -113,9 +113,12 @@ func TestValidateInternalAuthToken(t *testing.T) {
 		wantErr     string
 	}{
 		{name: "development may omit callback token", environment: "development"},
+		{name: "test may omit callback token", environment: "test"},
+		{name: "testing may omit callback token", environment: "testing"},
 		{name: "staging requires callback token", environment: "staging", wantErr: "INTERNAL_AUTH_TOKEN is not set for staging/production"},
 		{name: "production accepts configured callback token", environment: "production", token: "configured-token"},
 		{name: "environment matching is normalized", environment: " Production ", token: "configured-token"},
+		{name: "unknown environment is rejected", environment: "prod", wantErr: "VITE_ENVIRONMENT must be one of: development, test, testing, staging, production"},
 	}
 
 	for _, testCase := range tests {

@@ -132,14 +132,17 @@ func run() error {
 }
 
 func validateInternalAuthToken(cfg *config.Config) error {
-	environment := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if environment != "staging" && environment != "production" {
+	switch strings.ToLower(strings.TrimSpace(cfg.Environment)) {
+	case "", "development", "test", "testing":
 		return nil
+	case "staging", "production":
+		if strings.TrimSpace(cfg.InternalAuthToken) == "" {
+			return errors.New("INTERNAL_AUTH_TOKEN is not set for staging/production")
+		}
+		return nil
+	default:
+		return errors.New("VITE_ENVIRONMENT must be one of: development, test, testing, staging, production")
 	}
-	if strings.TrimSpace(cfg.InternalAuthToken) == "" {
-		return errors.New("INTERNAL_AUTH_TOKEN is not set for staging/production")
-	}
-	return nil
 }
 
 func validateListenPorts(cfg *config.Config) error {
