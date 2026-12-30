@@ -240,7 +240,7 @@ describe("NewsFormDialog edge behaviors", () => {
         "blob:cover-2"
       )
     )
-    expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-1")
+    await waitFor(() => expect(revokeObjectURLSpy).toHaveBeenCalledWith("blob:cover-1"))
 
     await user.type(screen.getByLabelText(/^Title(?! \()/i), "Unsaved draft")
     await user.type(screen.getByLabelText(/^News text(?! \()/i), "Unsaved content")

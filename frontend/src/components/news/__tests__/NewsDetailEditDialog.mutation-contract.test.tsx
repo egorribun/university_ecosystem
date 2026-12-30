@@ -240,7 +240,7 @@ describe("NewsDetailEditDialog mutation contracts", () => {
     await waitFor(() =>
       expect(screen.getByTestId("edit-preview")).toHaveAttribute("src", initialData.image_url)
     )
-    expect(revokeObjectURL).toHaveBeenCalledWith("blob:detail-two")
+    await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith("blob:detail-two"))
     view.unmount()
     expect(revokeObjectURL).not.toHaveBeenCalledWith(null)
 
