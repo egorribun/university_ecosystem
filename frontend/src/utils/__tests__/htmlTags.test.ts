@@ -564,4 +564,42 @@ describe("attribute quotes, nested tag names, and comments", () => {
   ])("handles %j accurately", (source, expected) => {
     expect(escapeTextAngles(source)).toBe(expected)
   })
+
+  it.each([
+    ["List<B> <!--> </b>", "List<B> <!--> </b>"],
+    ["List<B> <!---> </b>", "List<B> <!---> </b>"],
+    ["List<B> <!--> <b></b></b>", "List<B> <!--> <b></b></b>"],
+    ["List<B> <!---> <b></b></b>", "List<B> <!---> <b></b></b>"],
+    ["<!--> List<B>", "<!--> List&lt;B>"],
+    ["<!---> List<B>", "<!---> List&lt;B>"],
+  ])("closes abrupt comments so subsequent angles are parsed for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+    const wordOffset = source.indexOf("<B>")
+    expect(createTextAngleJudge(source)(source.slice(wordOffset))).toBe(
+      expected.includes("List&lt;B>")
+    )
+  })
+
+  it.each([
+    ["List<B> <!-- note --!> </b>", "List<B> <!-- note --!> </b>"],
+    ["List<B> <!-- note --!> <b></b></b>", "List<B> <!-- note --!> <b></b></b>"],
+    ["<!-- note --!> List<B>", "<!-- note --!> List&lt;B>"],
+  ])("closes bang comments so subsequent angles are parsed for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+    const wordOffset = source.indexOf("<B>")
+    expect(createTextAngleJudge(source)(source.slice(wordOffset))).toBe(
+      expected.includes("List&lt;B>")
+    )
+  })
+
+  it.each([
+    ["List<B> <!---!> </b>", "List&lt;B> <!---!> </b>"],
+    ["<!---!> List<B>", "<!---!> List<B>"],
+  ])("keeps <!---!> open per the comment state machine for %j", (source, expected) => {
+    expect(escapeTextAngles(source)).toBe(expected)
+    const wordOffset = source.indexOf("<B>")
+    expect(createTextAngleJudge(source)(source.slice(wordOffset))).toBe(
+      expected.includes("List&lt;B>")
+    )
+  })
 })
