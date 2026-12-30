@@ -28,15 +28,16 @@ Upgrade phases:
   ``ix_notifications_user_created``).
 
 Downgrade restores the empty table, columns, foreign keys (idempotently), and
-non-concurrent indexes inside a transaction, then recreates the twelve dropped
-indexes concurrently outside a transaction, dropping any ``INVALID`` index
-among the twelve concurrently before recreating it while keeping valid indexes
-intact. On the partitioned ``notification_deliveries`` and ``notifications``
-tables, ``CREATE INDEX IF NOT EXISTS`` omits ``ONLY`` so PostgreSQL propagates
-restored indexes across existing partitions.
+``ON ONLY`` parent shells for the four partitioned indexes inside a transaction,
+then recreates all fourteen non-partitioned indexes concurrently outside a
+transaction (dropping any ``INVALID`` index among them concurrently before
+recreating it while keeping valid indexes intact) and builds each unattached
+leaf partition index concurrently before running ``ATTACH PARTITION``.
 """
 
 from __future__ import annotations
+
+import hashlib
 
 import sqlalchemy as sa
 
@@ -98,6 +99,86 @@ _CONCURRENT_INDEXES: tuple[tuple[str, str], ...] = (
     ),
 )
 
+_DOWNGRADE_CONCURRENT_INDEXES: tuple[tuple[str, str], ...] = (
+    *_CONCURRENT_INDEXES,
+    (
+        "ix_messages_forwarded_from_message_id",
+        "public.messages USING btree (forwarded_from_message_id)",
+    ),
+    (
+        "ix_invite_codes_used_by_user_id",
+        "public.invite_codes USING btree (used_by_user_id)",
+    ),
+)
+
+_PARTITIONED_RESTORE_INDEXES: tuple[tuple[str, str, str, str], ...] = (
+    (
+        "ix_notification_deliveries_delivered_at",
+        "notification_deliveries",
+        "delivered_at",
+        "delivered_at",
+    ),
+    (
+        "ix_notification_deliveries_notification_id",
+        "notification_deliveries",
+        "notification_id",
+        "notification_id",
+    ),
+    (
+        "ix_notification_deliveries_notif_channel",
+        "notification_deliveries",
+        "notification_id, channel",
+        "notif_channel",
+    ),
+    (
+        "ix_notifications_user_id",
+        "notifications",
+        "user_id",
+        "user_id",
+    ),
+)
+
+_UNATTACHED_LEAVES_SQL = (
+    "SELECT child_ns.nspname, child.relname "
+    "FROM pg_catalog.pg_inherits AS rel_inh "
+    "JOIN pg_catalog.pg_class AS parent ON parent.oid = rel_inh.inhparent "
+    "JOIN pg_catalog.pg_namespace AS parent_ns "
+    "ON parent_ns.oid = parent.relnamespace "
+    "JOIN pg_catalog.pg_class AS child ON child.oid = rel_inh.inhrelid "
+    "JOIN pg_catalog.pg_namespace AS child_ns "
+    "ON child_ns.oid = child.relnamespace "
+    "WHERE parent_ns.nspname = 'public' "
+    "AND parent.relname = :table_name "
+    "AND child.relispartition "
+    "AND child.relkind = 'r' "
+    "AND NOT EXISTS ("
+    "SELECT 1 "
+    "FROM pg_catalog.pg_inherits AS idx_inh "
+    "JOIN pg_catalog.pg_class AS parent_idx "
+    "ON parent_idx.oid = idx_inh.inhparent "
+    "JOIN pg_catalog.pg_namespace AS parent_idx_ns "
+    "ON parent_idx_ns.oid = parent_idx.relnamespace "
+    "JOIN pg_catalog.pg_index AS child_idx "
+    "ON child_idx.indexrelid = idx_inh.inhrelid "
+    "WHERE parent_idx_ns.nspname = 'public' "
+    "AND parent_idx.relname = :index_name "
+    "AND child_idx.indrelid = child.oid) "
+    "ORDER BY child_ns.nspname, child.relname"
+)
+
+
+def _quote_ident(name: str) -> str:
+    return '"' + name.replace('"', '""') + '"'
+
+
+def _leaf_index_name(schema: str, leaf_name: str, suffix: str) -> str:
+    candidate = f"ix_{leaf_name}_{suffix}"
+    if len(candidate.encode()) <= 63:
+        return candidate
+    digest = hashlib.sha256(f"{schema}.{leaf_name}.{suffix}".encode()).hexdigest()[:8]
+    return f"ix_part_{digest}_{suffix}"[:63]
+
+
 _INVALID_CONCURRENT_INDEXES_SQL = (
     "SELECT c.relname "
     "FROM pg_catalog.pg_index AS i "
@@ -106,7 +187,7 @@ _INVALID_CONCURRENT_INDEXES_SQL = (
     "WHERE n.nspname = 'public' "
     "AND NOT i.indisvalid "
     "AND c.relname IN ("
-    + ", ".join(f"'{name}'" for name, _ in _CONCURRENT_INDEXES)
+    + ", ".join(f"'{name}'" for name, _ in _DOWNGRADE_CONCURRENT_INDEXES)
     + ")"
 )
 
@@ -242,30 +323,11 @@ def downgrade() -> None:
     )
     for statement in _RESTORE_FK_STATEMENTS:
         op.execute(statement)
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_messages_forwarded_from_message_id "
-        "ON public.messages USING btree (forwarded_from_message_id)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_invite_codes_used_by_user_id "
-        "ON public.invite_codes USING btree (used_by_user_id)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_delivered_at "
-        "ON public.notification_deliveries USING btree (delivered_at)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notification_id "
-        "ON public.notification_deliveries USING btree (notification_id)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_notification_deliveries_notif_channel "
-        "ON public.notification_deliveries USING btree (notification_id, channel)"
-    )
-    op.execute(
-        "CREATE INDEX IF NOT EXISTS ix_notifications_user_id "
-        "ON public.notifications USING btree (user_id)"
-    )
+    for index_name, table_name, cols, _ in _PARTITIONED_RESTORE_INDEXES:
+        op.execute(
+            f"CREATE INDEX IF NOT EXISTS {index_name} "
+            f"ON ONLY public.{table_name} USING btree ({cols})"
+        )
 
     with op.get_context().autocommit_block():
         op.execute("SET lock_timeout = '10s'")
@@ -277,12 +339,38 @@ def downgrade() -> None:
                 .execute(sa.text(_INVALID_CONCURRENT_INDEXES_SQL))
                 .fetchall()
             }
-            for name, target in _CONCURRENT_INDEXES:
+            for name, target in _DOWNGRADE_CONCURRENT_INDEXES:
                 if name in invalid_indexes:
                     op.execute(f"DROP INDEX CONCURRENTLY IF EXISTS public.{name}")
                 op.execute(
                     f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {name} ON {target}"
                 )
+            for index_name, table_name, cols, suffix in _PARTITIONED_RESTORE_INDEXES:
+                leaves = (
+                    op.get_bind()
+                    .execute(
+                        sa.text(_UNATTACHED_LEAVES_SQL),
+                        {"table_name": table_name, "index_name": index_name},
+                    )
+                    .fetchall()
+                )
+                for schema, leaf_name in leaves:
+                    leaf_index = _leaf_index_name(str(schema), str(leaf_name), suffix)
+                    quoted_schema = _quote_ident(str(schema))
+                    quoted_leaf = _quote_ident(str(leaf_name))
+                    quoted_index = _quote_ident(leaf_index)
+                    op.execute(
+                        "DROP INDEX CONCURRENTLY IF EXISTS "
+                        f"{quoted_schema}.{quoted_index}"
+                    )
+                    op.execute(
+                        f"CREATE INDEX CONCURRENTLY IF NOT EXISTS {quoted_index} "
+                        f"ON {quoted_schema}.{quoted_leaf} USING btree ({cols})"
+                    )
+                    op.execute(
+                        f"ALTER INDEX public.{index_name} "
+                        f"ATTACH PARTITION {quoted_schema}.{quoted_index}"
+                    )
         finally:
             op.execute("SET lock_timeout = DEFAULT")
             op.execute("SET statement_timeout = DEFAULT")

@@ -181,8 +181,19 @@ async def _run_script(command: list[str], env: dict[str, str]) -> tuple[int, str
             "postgresql://db.internal/app?user=ue_backup",
             "",
         ),
+        # libpq ends the user part at "@" or "/" only, so "?" belongs to the password.
+        (
+            "postgresql://ue_backup:pa?ss@db.internal/app",
+            "postgresql://ue_backup@db.internal/app",
+            "pa?ss",
+        ),
     ],
-    ids=["password", "user-only", "no-userinfo"],
+    ids=[
+        "password",
+        "user-only",
+        "no-userinfo",
+        "question-mark-in-password",
+    ],
 )
 def test_rendered_dump_keeps_the_password_out_of_the_process_arguments(
     url: str, argument: str, password: str, tmp_path: Path

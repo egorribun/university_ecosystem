@@ -427,7 +427,7 @@ def test_backend_single_worker_capacity_preserves_total_processes_and_resources(
 def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabled() -> (
     None
 ):
-    result = _dev_result(
+    disabled_listeners = (
         "--set",
         "backend.metrics.port=null",
         "--set",
@@ -440,13 +440,18 @@ def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabl
         "nats.config.monitor.enabled=false",
         "--set",
         "temporal.server.enabled=false",
+    )
+    empty_namespace = (
+        r"networkPolicy.prometheus.namespaceSelector"
+        r".kubernetes\.io/metadata\.name=null"
+    )
+    empty_pod = r"networkPolicy.prometheus.podSelector.app\.kubernetes\.io/name=null"
+    result = _dev_result(
+        *disabled_listeners,
         "--set",
-        (
-            r"networkPolicy.prometheus.namespaceSelector"
-            r".kubernetes\.io/metadata\.name=null"
-        ),
+        empty_namespace,
         "--set",
-        r"networkPolicy.prometheus.podSelector.app\.kubernetes\.io/name=null",
+        empty_pod,
     )
     assert result.returncode == 0, result.stderr
 
@@ -466,7 +471,35 @@ def test_empty_prometheus_selectors_allowed_when_all_prometheus_listeners_disabl
     gateway_policy = _policy(resources, "gateway")
     for rule in gateway_policy["spec"].get("ingress") or []:
         assert all(port.get("port") != 9102 for port in rule.get("ports") or [])
+    gateway_annotations = _deployment(resources, "gateway")["spec"]["template"][
+        "metadata"
+    ].get("annotations", {})
+    assert not any(key.startswith("prometheus.io/") for key in gateway_annotations)
+
+    default_gateway_annotations = _deployment(_render("development"), "gateway")[
+        "spec"
+    ]["template"]["metadata"].get("annotations", {})
+    assert default_gateway_annotations.get("prometheus.io/scrape") == "true"
+    assert default_gateway_annotations.get("prometheus.io/port") == "9102"
+    assert default_gateway_annotations.get("prometheus.io/path") == "/metrics"
 
     file_processor_policy = _policy(resources, "file-processor")
     for rule in file_processor_policy["spec"].get("ingress") or []:
         assert all(port.get("port") != 8080 for port in rule.get("ports") or [])
+
+    for label, unset_override in (
+        ("namespaceSelector", empty_namespace),
+        ("podSelector", empty_pod),
+    ):
+        single_result = _dev_result(*disabled_listeners, "--set", unset_override)
+        assert single_result.returncode == 0, f"{label}: {single_result.stderr}"
+        single_resources = [
+            item
+            for item in yaml.safe_load_all(single_result.stdout)
+            if isinstance(item, dict)
+        ]
+        single_gateway_annotations = _deployment(single_resources, "gateway")["spec"][
+            "template"
+        ]["metadata"].get("annotations", {})
+        for key in ("prometheus.io/scrape", "prometheus.io/port", "prometheus.io/path"):
+            assert key not in single_gateway_annotations, label

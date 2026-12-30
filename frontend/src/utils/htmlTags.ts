@@ -97,6 +97,7 @@ type Attributes = {
   angled: boolean
   multiline: boolean
   ended: boolean
+  closed: boolean
   readonly end: number
 }
 
@@ -198,6 +199,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
           angled: false,
           multiline: gap.includes("\n"),
           ended: !BLANK_LINE.test(gap),
+          closed: true,
           end: TAG_END.lastIndex,
         }
       } else {
@@ -208,6 +210,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
           angled: false,
           multiline: false,
           ended: false,
+          closed: false,
           end: position,
         }
       }
@@ -244,6 +247,7 @@ const readAttributes = (source: string, startPosition: number, state: ScanState)
       angled: found.angled || angled,
       multiline: found.multiline || source.slice(start, linesEnd).includes("\n"),
       ended: found.ended && !BLANK_LINE.test(source.slice(start, blankEnd)),
+      closed: found.closed,
       end: found.end,
     }
     state.seen.set(start, found)
@@ -310,7 +314,7 @@ const findUnclosedWordAngles = (source: string, state: ScanState): ReadonlySet<n
     if (OTHER_ELEMENTS.has(name)) {
       if (!closing) {
         const read = readAttributes(source, cursor.nameEnd, state)
-        if (read.ended && !read.angled) {
+        if (read.closed) {
           angleRegex.lastIndex = RAW_TEXT_ELEMENTS.has(name)
             ? rawTextEnd(source, name, read.end)
             : read.end

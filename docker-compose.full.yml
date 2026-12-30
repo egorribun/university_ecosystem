@@ -114,7 +114,7 @@ services:
         limits:
           cpus: '0.50'
           # Two idle gunicorn workers and the master used 455 MiB of the former
-          # 512M limit (2026-11-21); 768M matches the Kubernetes memory request.
+          # 512M limit (2026-11-21); 768M matches the Kubernetes memory limit (single-worker request is 384Mi).
           memory: 768M
     logging:
       driver: "json-file"

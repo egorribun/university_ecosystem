@@ -105,3 +105,38 @@ def test_schedule_model_uses_six_day_weekday_check_constraint() -> None:
     }
     assert checks["ck_schedule_weekday_valid"] == SIX_DAY_CHECK
     assert "'sunday'" not in checks["ck_schedule_weekday_valid"]
+
+
+@pytest.mark.parametrize("direction", ["upgrade", "downgrade"])
+def test_migration_resets_timeouts_when_validate_fails(
+    monkeypatch: pytest.MonkeyPatch, direction: str
+) -> None:
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    migration = _migration()
+    executed: list[str] = []
+
+    def _execute(statement: object) -> None:
+        normalized = " ".join(str(statement).split())
+        executed.append(normalized)
+        if "VALIDATE CONSTRAINT" in normalized:
+            raise RuntimeError("validate boom")
+
+    monkeypatch.setattr(migration.op, "execute", _execute)
+    monkeypatch.setattr(
+        migration.op,
+        "get_context",
+        lambda: SimpleNamespace(autocommit_block=nullcontext),
+    )
+
+    with pytest.raises(RuntimeError, match="validate boom"):
+        getattr(migration, direction)()
+
+    assert executed[-5:] == [
+        "SET lock_timeout = '10s'",
+        "SET statement_timeout = '60s'",
+        "ALTER TABLE public.schedule VALIDATE CONSTRAINT ck_schedule_weekday_valid",
+        "SET lock_timeout = DEFAULT",
+        "SET statement_timeout = DEFAULT",
+    ]

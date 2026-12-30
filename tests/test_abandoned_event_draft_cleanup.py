@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
+import anyio.lowlevel
 import pytest
 import sqlalchemy as sa
 from sqlalchemy import event
@@ -1126,3 +1129,537 @@ async def test_draft_cleanup_ignores_foreign_and_non_canonical_listing_entries(
 
     assert deleted == 1
     assert backend.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_stops_listing_when_deadline_expires(
+    db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    draft = await EventRepository(db_session).create(
+        _draft_data("Old draft", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+    keys = sorted([_event_key(uuid.uuid4()) for _ in range(2)] + [_event_key(draft.id)])
+    calls: list[str | None] = []
+
+    class _CountingBackend(_Backend):
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            calls.append(start_after)
+            return await super().list_objects(
+                prefix, limit=limit, start_after=start_after
+            )
+
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+    clock = iter([0.0, 1.0, 6.0, 6.0, 6.0])
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: next(clock))
+
+    await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=_CountingBackend(
+            [StoredObject(key, NOW - timedelta(days=2)) for key in keys]
+        ),
+        now=NOW,
+    )
+    assert calls == [None]
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_batches_reference_scans_and_keeps_referenced_pdf(
+    db_session: AsyncSession,
+) -> None:
+    draft = await EventRepository(db_session).create(
+        _draft_data("Draft with many files", NOW - timedelta(hours=25))
+    )
+    await db_session.flush()
+    image_keys = [_event_key(draft.id) for _ in range(3)]
+    pdf_urls = [
+        f"/static/event_files/event_{draft.id}_{uuid.uuid4().hex}.pdf" for _ in range(3)
+    ]
+    kept_pdf = pdf_urls[0]
+    db_session.add_all(EventFile(event_id=draft.id, file_url=url) for url in pdf_urls)
+    db_session.add(News(title="Keeps PDF", content=f"Attachment {kept_pdf}"))
+    await db_session.commit()
+
+    ref_scans = 0
+
+    def _count_ref_scans(
+        conn, cursor, statement, parameters, context, executemany
+    ) -> None:
+        nonlocal ref_scans
+        del conn, cursor, parameters, context, executemany
+        if statement.count("UNION ALL") >= 2:
+            ref_scans += 1
+
+    sync_engine = db_session.get_bind()
+    event.listen(sync_engine, "before_cursor_execute", _count_ref_scans)
+    try:
+        backend = _Backend(
+            [StoredObject(key, NOW - timedelta(days=2)) for key in image_keys]
+        )
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session, backend=backend, now=NOW
+        )
+    finally:
+        event.remove(sync_engine, "before_cursor_execute", _count_ref_scans)
+
+    assert deleted == 1
+    assert ref_scans == 1
+    assert kept_pdf not in backend.deleted
+    assert set(backend.deleted) == set(image_keys) | set(pdf_urls[1:])
+
+
+@pytest.mark.asyncio
+async def test_draft_cleanup_handles_empty_needle_and_all_referenced_files(
+    db_session: AsyncSession,
+) -> None:
+    empty_draft = await EventRepository(db_session).create(
+        _draft_data("Draft with blank url needle", NOW - timedelta(hours=25))
+    )
+    all_ref_draft = await EventRepository(db_session).create(
+        _draft_data("Draft with all files referenced", NOW - timedelta(hours=25))
+    )
+    await db_session.flush()
+    db_session.add(EventFile(event_id=empty_draft.id, file_url="   "))
+    ref_pdf = f"/static/event_files/event_{all_ref_draft.id}_{uuid.uuid4().hex}.pdf"
+    db_session.add(EventFile(event_id=all_ref_draft.id, file_url=ref_pdf))
+    db_session.add(News(title="Keeps all", content=f"Link {ref_pdf}"))
+    await db_session.commit()
+
+    backend = _Backend([])
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session, backend=backend, now=NOW
+    )
+
+    assert deleted == 2
+    assert backend.deleted == []
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_batches_large_needle_sets(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _referenced_needles
+
+    db_session.add_all(
+        [
+            News(title="First", content="ref needle_0000"),
+            News(title="Last", content="ref needle_0104"),
+        ]
+    )
+    await db_session.commit()
+
+    calls = 0
+    original_stream = db_session.stream_scalars
+
+    async def _counted_stream(statement):
+        nonlocal calls
+        calls += 1
+        return await original_stream(statement)
+
+    monkeypatch.setattr(db_session, "stream_scalars", _counted_stream)
+
+    needles = {f"needle_{i:04d}" for i in range(105)}
+    found = await _referenced_needles(db_session, needles)
+
+    assert found == {"needle_0000", "needle_0104"}
+    assert calls == 2
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_closes_stream_on_early_match(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.services.event_image_cleanup import _referenced_needles
+
+    closed = AsyncMock()
+
+    class _FakeScalarResult:
+        def __init__(self, items: list[str]) -> None:
+            self._items = iter(items)
+
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> str:
+            try:
+                return next(self._items)
+            except StopIteration as exc:
+                raise StopAsyncIteration from exc
+
+        async def close(self) -> None:
+            await closed()
+
+    async def _fake_stream(_statement):
+        return _FakeScalarResult(["contains needle_0000", "unused row"])
+
+    monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+    found = await _referenced_needles(db_session, {"needle_0000"})
+
+    assert found == {"needle_0000"}
+    closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_event_images_breaks_on_stuck_cursor(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import find_unreferenced_event_images
+
+    event_id = uuid.uuid4()
+    key_a, key_b = sorted([_event_key(event_id), _event_key(event_id)])
+    page = [
+        StoredObject(key_a, NOW - timedelta(days=2)),
+        StoredObject(key_b, NOW - timedelta(days=2)),
+    ]
+    calls: list[str | None] = []
+
+    class _StuckBackend:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            del prefix, limit
+            if len(calls) >= 2:
+                raise AssertionError("list_objects called after stuck cursor")
+            calls.append(start_after)
+            return page
+
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+
+    found = await find_unreferenced_event_images(
+        db_session,
+        _StuckBackend(),
+        cutoff=NOW - timedelta(hours=1),
+        limit=10,
+    )
+
+    assert calls == [None, key_b]
+    assert {item.key for item in found} == {key_a, key_b}
+
+
+@pytest.mark.asyncio
+async def test_cleanup_abandoned_event_drafts_breaks_on_stuck_cursor(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await EventRepository(db_session).create(
+        _draft_data("Draft with stuck listing", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+
+    other_event_id = uuid.uuid4()
+    key_a, key_b = sorted([_event_key(other_event_id), _event_key(other_event_id)])
+    page = [
+        StoredObject(key_a, NOW - timedelta(days=2)),
+        StoredObject(key_b, NOW - timedelta(days=2)),
+    ]
+    calls: list[str | None] = []
+
+    class _StuckBackend:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            del prefix, limit
+            if len(calls) >= 2:
+                raise AssertionError("list_objects called after stuck cursor")
+            calls.append(start_after)
+            return page
+
+        async def delete_file(self, file_url: str) -> None:
+            del file_url
+
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
+
+    deleted = await cleanup_abandoned_event_drafts(
+        db=db_session,
+        backend=_StuckBackend(),
+        now=NOW,
+    )
+
+    assert deleted == 1
+    assert calls == [None, key_b]
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_event_images_times_out_slow_list_objects(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import find_unreferenced_event_images
+
+    never_set = asyncio.Event()
+    listed = False
+    now_monotonic = 104.95
+
+    class _SlowBackend:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            nonlocal listed, now_monotonic
+            del prefix, limit, start_after
+            listed = True
+            try:
+                await never_set.wait()
+            finally:
+                now_monotonic = 105.01
+            return []
+
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: now_monotonic)
+
+    async with asyncio.timeout(1.0):
+        found = await find_unreferenced_event_images(
+            db_session,
+            _SlowBackend(),
+            cutoff=NOW - timedelta(hours=1),
+            limit=10,
+            deadline=105.0,
+        )
+
+    assert listed is True
+    assert found == []
+
+
+@pytest.mark.asyncio
+async def test_cleanup_abandoned_event_drafts_times_out_slow_list_objects(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await EventRepository(db_session).create(
+        _draft_data("Draft with slow listing", NOW - timedelta(hours=25))
+    )
+    await db_session.commit()
+
+    never_set = asyncio.Event()
+    listed = False
+    first_call = True
+    now_monotonic = 100.0
+
+    def _monotonic() -> float:
+        nonlocal first_call, now_monotonic
+        if first_call:
+            first_call = False
+            started = now_monotonic
+            now_monotonic = (
+                100.0 + event_image_cleanup._DRAFT_NEW_BATCHES_WITHIN_S - 0.05
+            )
+            return started
+        return now_monotonic
+
+    class _SlowBackend:
+        async def list_objects(
+            self, prefix: str, *, limit: int, start_after: str | None = None
+        ) -> list[StoredObject]:
+            nonlocal listed, now_monotonic
+            del prefix, limit, start_after
+            listed = True
+            try:
+                await never_set.wait()
+            finally:
+                now_monotonic = (
+                    100.0 + event_image_cleanup._DRAFT_NEW_BATCHES_WITHIN_S + 0.01
+                )
+            return []
+
+        async def delete_file(self, file_url: str) -> None:
+            del file_url
+
+    monkeypatch.setattr(event_image_cleanup, "monotonic", _monotonic)
+
+    async with asyncio.timeout(1.0):
+        deleted = await cleanup_abandoned_event_drafts(
+            db=db_session,
+            backend=_SlowBackend(),
+            now=NOW,
+        )
+
+    assert listed is True
+    assert deleted == 0
+
+
+@pytest.mark.asyncio
+async def test_without_references_closes_stream_on_exception(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _without_references
+
+    closed = AsyncMock()
+
+    class _FailingScalarResult:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> str:
+            raise RuntimeError("stream failed")
+
+        async def close(self) -> None:
+            await closed()
+
+    async def _fake_stream(_statement):
+        return _FailingScalarResult()
+
+    monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+    candidates = [StoredObject(_event_key(uuid.uuid4()), NOW - timedelta(days=2))]
+    with pytest.raises(RuntimeError, match="stream failed"):
+        await _without_references(db_session, candidates)
+
+    closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_without_references_closes_stream_under_cancel_scope(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _without_references
+
+    closed = AsyncMock()
+    close_completed = False
+
+    with anyio.CancelScope() as cancel_scope:
+
+        class _CancellingScalarResult:
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self) -> str:
+                cancel_scope.cancel()
+                await anyio.lowlevel.checkpoint()
+                return ""
+
+            async def close(self) -> None:
+                nonlocal close_completed
+                await anyio.lowlevel.checkpoint()
+                close_completed = True
+                await closed()
+
+        async def _fake_stream(_statement):
+            return _CancellingScalarResult()
+
+        monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+        candidates = [StoredObject(_event_key(uuid.uuid4()), NOW - timedelta(days=2))]
+        await _without_references(db_session, candidates)
+
+    assert cancel_scope.cancelled_caught
+    assert close_completed is True
+    closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_closes_stream_on_exception(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _referenced_needles
+
+    closed = AsyncMock()
+
+    class _FailingScalarResult:
+        def __aiter__(self):
+            return self
+
+        async def __anext__(self) -> str:
+            raise RuntimeError("stream failed")
+
+        async def close(self) -> None:
+            await closed()
+
+    async def _fake_stream(_statement):
+        return _FailingScalarResult()
+
+    monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+    with pytest.raises(RuntimeError, match="stream failed"):
+        await _referenced_needles(db_session, {"needle_0000"})
+
+    closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_referenced_needles_closes_stream_under_cancel_scope(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.services.event_image_cleanup import _referenced_needles
+
+    closed = AsyncMock()
+    close_completed = False
+
+    with anyio.CancelScope() as cancel_scope:
+
+        class _CancellingScalarResult:
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self) -> str:
+                cancel_scope.cancel()
+                await anyio.lowlevel.checkpoint()
+                return ""
+
+            async def close(self) -> None:
+                nonlocal close_completed
+                await anyio.lowlevel.checkpoint()
+                close_completed = True
+                await closed()
+
+        async def _fake_stream(_statement):
+            return _CancellingScalarResult()
+
+        monkeypatch.setattr(db_session, "stream_scalars", _fake_stream)
+
+        await _referenced_needles(db_session, {"needle_0000"})
+
+    assert cancel_scope.cancelled_caught
+    assert close_completed is True
+    closed.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("needle_count", "expected_calls"),
+    [(100, 1), (101, 2)],
+)
+async def test_referenced_needles_batch_boundary(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    needle_count: int,
+    expected_calls: int,
+) -> None:
+    from app.services.event_image_cleanup import _reference_tables, _referenced_needles
+
+    dialect = db_session.get_bind().dialect.name
+    assert len(_reference_tables(dialect)) <= 100
+
+    last_needle = f"needle_{needle_count - 1:04d}"
+    db_session.add_all(
+        [
+            News(title="First", content="ref needle_0000"),
+            News(title="Last", content=f"ref {last_needle}"),
+        ]
+    )
+    await db_session.commit()
+
+    calls = 0
+    original_stream = db_session.stream_scalars
+
+    async def _counted_stream(statement):
+        nonlocal calls
+        calls += 1
+        return await original_stream(statement)
+
+    monkeypatch.setattr(db_session, "stream_scalars", _counted_stream)
+
+    needles = {f"needle_{i:04d}" for i in range(needle_count)}
+    found = await _referenced_needles(db_session, needles)
+
+    assert found == {"needle_0000", last_needle}
+    assert calls == expected_calls

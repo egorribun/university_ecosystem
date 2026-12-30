@@ -5,9 +5,9 @@ from __future__ import annotations
 import re
 import tracemalloc
 import uuid
-from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -27,6 +27,9 @@ from app.services.event_image_cleanup import (
 from app.services.storage import StoredObject
 from tests.fixtures.database.database import create_sqlite_schema
 from tests.helpers.log_events import captured_log_events
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncScalarResult
 
 NOW = datetime(2030, 1, 10, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(hours=30)
@@ -74,6 +77,9 @@ class _NoValues:
 
     async def __anext__(self) -> str:
         raise StopAsyncIteration
+
+    async def close(self) -> None:
+        pass
 
 
 def _visible_session(search: AsyncMock) -> MagicMock:
@@ -727,6 +733,26 @@ def _unnest(array: str) -> str:
     return array[::-1]
 
 
+class _RecordedScalars:
+    """Async scalar result wrapper that records yielded values and forwards close."""
+
+    def __init__(self, found: AsyncScalarResult[str], loaded: list[str]) -> None:
+        self._found = found
+        self._iterator = found.__aiter__()
+        self._loaded = loaded
+
+    def __aiter__(self) -> _RecordedScalars:
+        return self
+
+    async def __anext__(self) -> str:
+        value = await self._iterator.__anext__()
+        self._loaded.append(value)
+        return value
+
+    async def close(self) -> None:
+        await self._found.close()
+
+
 class _SqliteAsPostgresql:
     """Runs the PostgreSQL form of the search and records what it loads."""
 
@@ -737,15 +763,9 @@ class _SqliteAsPostgresql:
     def get_bind(self) -> SimpleNamespace:
         return SimpleNamespace(dialect=SimpleNamespace(name="postgresql"))
 
-    async def stream_scalars(self, statement: sa.Executable) -> AsyncIterator[str]:
+    async def stream_scalars(self, statement: sa.Executable) -> _RecordedScalars:
         found = await self._db.stream_scalars(statement)
-
-        async def recorded() -> AsyncIterator[str]:
-            async for value in found:
-                self.loaded.append(value)
-                yield value
-
-        return recorded()
+        return _RecordedScalars(found, self.loaded)
 
 
 @pytest.mark.asyncio
@@ -888,6 +908,8 @@ async def test_the_search_reads_each_table_once() -> None:
 async def test_cleanup_event_images_task_runs_orphan_cleanup_when_draft_cleanup_fails(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from app.core.metrics import _BACKGROUND_TASK_ERRORS
+    from app.core.observability import get_periodic_task_metrics
     from app.tasks import cleanups
 
     draft_cleanup = AsyncMock(side_effect=RuntimeError("draft cleanup boom"))
@@ -895,15 +917,52 @@ async def test_cleanup_event_images_task_runs_orphan_cleanup_when_draft_cleanup_
     monkeypatch.setattr(cleanups, "cleanup_abandoned_event_drafts", draft_cleanup)
     monkeypatch.setattr(cleanups, "cleanup_orphan_event_images", orphan_cleanup)
     monkeypatch.setattr(settings, "event_image_cleanup_enabled", True)
+    periodic_counter = get_periodic_task_metrics("event_image_cleanup").errors_total
+    bg_counter = _BACKGROUND_TASK_ERRORS.labels(task_name="cleanup_event_images_task")
+    before_periodic = periodic_counter._value.get()
+    before_bg = bg_counter._value.get()
 
     with captured_log_events(cleanups) as events:
         await cleanups.cleanup_event_images_task()
 
     draft_cleanup.assert_awaited_once()
     orphan_cleanup.assert_awaited_once()
+    assert periodic_counter._value.get() == before_periodic + 1.0
+    assert bg_counter._value.get() == before_bg + 1.0
     assert any(
         entry.get("event") == "abandoned_event_draft_cleanup_failed" for entry in events
     )
+
+
+@pytest.mark.asyncio
+async def test_find_unreferenced_event_images_uses_max_page_size_and_respects_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 10)
+    backend = _Backend([StoredObject(_key(), OLD) for _ in range(4)])
+    session = _visible_session(AsyncMock(return_value=_NoValues()))
+
+    await find_unreferenced_event_images(session, backend, cutoff=NOW, limit=2)
+
+    assert backend.listed == [(EVENT_IMAGE_PREFIX, 10)]
+
+    many = [StoredObject(_key(), OLD) for _ in range(25)]
+    paged_backend = _Backend(many)
+    clock = iter([0.0, 1.0, 20.0, 20.0])
+    monkeypatch.setattr(event_image_cleanup, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(
+        event_image_cleanup,
+        "why_references_cannot_be_trusted",
+        AsyncMock(return_value=None),
+    )
+
+    await cleanup_orphan_event_images(
+        db=_visible_session(AsyncMock(return_value=_NoValues())),
+        backend=paged_backend,
+        now=NOW,
+    )
+
+    assert len(paged_backend.listed) == 1
 
 
 @pytest.mark.asyncio
@@ -954,8 +1013,9 @@ async def test_find_unreferenced_zero_limit_returns_empty_without_listing() -> N
 
 @pytest.mark.asyncio
 async def test_find_unreferenced_ends_loop_after_one_full_page_and_empty_next_page(
-    db_session,
+    db_session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(event_image_cleanup, "_MAX_OBJECTS_PER_RUN", 2)
     keys = sorted((_key(), _key()))
     calls: list[tuple[str, int, str | None]] = []
 

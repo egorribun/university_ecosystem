@@ -741,13 +741,10 @@ reconciliation proof, and an explicit rollout applies the new values.
   database already at `202612290003`, apply it before starting the upgraded
   application; stop earlier instances first because they still map or write
   those columns, and back up `user_stats` first if you need historical rows.
-  Downgrade recreates the empty table, columns, foreign keys, and
-  non-concurrent indexes (omitting `ONLY` on both `notification_deliveries` and
-  `notifications` so all partitions receive
-  `ix_notification_deliveries_delivered_at`,
-  `ix_notification_deliveries_notification_id`,
-  `ix_notification_deliveries_notif_channel`, and `ix_notifications_user_id`),
-  then rebuilds the twelve dropped indexes concurrently.
+  Downgrade recreates the empty table, columns, foreign keys, and the parent
+  entries (`ON ONLY`) of the four indexes on the partitioned notification tables
+  in a transaction, then builds fourteen ordinary indexes and the index of each
+  partition concurrently outside it and attaches the latter to their parents.
 - Revision `202612290005` adds an index on
   `notification_deliveries.notification_created_at`. Each partition gets its own
   index concurrently (reads and writes continue; lock waits fail after 10

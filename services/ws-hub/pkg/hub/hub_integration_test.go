@@ -301,7 +301,7 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 	// Sanity: subsequent VALID messages still flow. This guards against a
 	// regression where a malformed message could permanently break the
 	// subscription (the production handler uses recover() to absorb panics
-	// — see hub.go:418-423).
+	// — see handleChatDeliveryFor in hub.go).
 	good := Message{Type: "chat.message", Room: "ok", Payload: json.RawMessage(`{}`)}
 	body, _ := json.Marshal(good) //nolint:errcheck // Marshal of constant struct cannot fail
 	if err := nc.Publish("chat.ok", body); err != nil {
@@ -320,20 +320,22 @@ func TestIntegration_NATSMalformedMessageDropped(t *testing.T) {
 }
 
 // TestIntegration_BroadcastOversizedMessageDropped verifies that broadcast
-// messages exceeding 60 KB are dropped at hub.go:340 before fan-out, preventing
-// CloseMessageTooBig on recipient connections (which use ReadLimit=64 KB).
+// messages exceeding 60 KB are dropped by isOversized in broadcastMessage
+// before fan-out, preventing CloseMessageTooBig on recipient connections
+// (which use ReadLimit=64 KB).
 //
-// BroadcastDropsTotal is a package-level promauto counter shared with three
-// other increment sites (hub.go:205 worker pool full, hub.go:452 chat queue
-// full, hub.go:505 notif queue full). To bind the assertion to the oversized
-// branch we use broadcastBuf=16 (worker pool can't fill on a single publish)
-// and assert exactly delta == 1 on the oversized publish + delta == 0 on the
-// follow-up small message.
+// BroadcastDropsTotal is a package-level promauto counter shared with five
+// other increment sites (dispatchBroadcast worker pool full,
+// missingBroadcastRoom missing room, rejectUndeliverableSequencedChatFor,
+// and enqueueChatDeliveryFor unsequenced rejection or full broadcast channel).
+// To bind the assertion to the oversized branch we use broadcastBuf=16 (worker
+// pool can't fill on a single publish) and assert exactly delta == 1 on the
+// oversized publish + delta == 0 on the follow-up small message.
 func TestIntegration_BroadcastOversizedMessageDropped(t *testing.T) {
 	nc := startNATSContainer(t)
 
 	// broadcastBuf=16 ensures inner broadcastCh has headroom; without it
-	// hub.go:205 (worker pool full) could fire instead of hub.go:340 (oversized).
+	// dispatchBroadcast (worker pool full) could fire instead of isOversized.
 	h := newIntegrationHub(t, nc, 16, 0)
 
 	ctx, cancel := context.WithCancel(context.Background())

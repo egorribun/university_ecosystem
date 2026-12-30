@@ -5085,7 +5085,7 @@ export type GetEventApiV1EventsEventIdGetData = {
     /**
      * Lang
      *
-     * Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, user preference, Accept-Language, and finally en.
+     * Requested event detail locale. en/ru and regional tags such as ru-RU are recognized. Unsupported values are ignored; resolution then checks locale/language query aliases, Accept-Language, and finally en.
      */
     lang?: string | null
   }

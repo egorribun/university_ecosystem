@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from app.repositories.unit_of_work import UnitOfWork
     from app.schemas.dtos.chat import ChatDTO, ChatParticipantDTO
 
-from app.api.validation import ensure_exists, raise_validation_error
+from app.api.validation import ensure_exists, raise_not_found, raise_validation_error
 from app.api.ws.presence import build_presence_map
 from app.core.config import settings
 from app.core.exceptions import BusinessRuleViolation
@@ -146,16 +146,20 @@ class ChatCreationService:
                     user_id, participant_id
                 )
                 if existing_chat:
+                    if await self.repository.get_user_not_erased(user_id) is None:
+                        raise_not_found("users", locale)
                     return await self._existing_chat_response(existing_chat)
 
                 try:
                     async with self.uow:
                         new_chat = await self.repository.create_chat(
                             [user, participant],
-                            reject_erased_user_id=participant_id,
+                            reject_erased=True,
                         )
                         await self.uow.commit()
-                except ErasedParticipantError:
+                except ErasedParticipantError as exc:
+                    if user_id in exc.erased_ids:
+                        raise_not_found("users", locale)
                     kept = await self.repository.find_existing_dm(
                         user_id, participant_id
                     )

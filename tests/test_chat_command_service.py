@@ -1141,7 +1141,10 @@ class TestGroupMemberManagement:
             await svc.add_participant(chat.id, owner, newcomer.id, "en")
 
         invalidate_ws.assert_awaited_once_with(
-            str(newcomer.id), str(chat.id), evict_room=False
+            str(newcomer.id),
+            str(chat.id),
+            evict_room=False,
+            raise_on_failure=True,
         )
         assert operations == ["commit", "ws-hub"]
 
@@ -1193,10 +1196,10 @@ class TestGroupMemberManagement:
 
         uow.commit.assert_awaited_once()
         invalidate_ws.assert_awaited_once_with(
-            str(newcomer.id), str(chat.id), evict_room=False
+            str(newcomer.id), str(chat.id), evict_room=False, raise_on_failure=True
         )
         assert {
-            "event": "chat_add_participant_hub_invalidation_deferred",
+            "event": "chat_add_participant_hub_invalidation_failed",
             "log_level": "warning",
         } in events
 
@@ -1229,7 +1232,80 @@ class TestGroupMemberManagement:
 
         uow.commit.assert_awaited_once()
         assert {
-            "event": "chat_add_participant_hub_invalidation_deferred",
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_logs_failure_with_real_invalidate_helper(self):
+        from app.core.config import settings
+        from app.services import ws_hub_client
+
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+        broker_stub = MagicMock(
+            publish=AsyncMock(side_effect=ConnectionError("broker down"))
+        )
+
+        with (
+            patch.object(settings, "ws_hub_internal_secret", uuid.uuid4().hex),
+            patch("app.core.nats_broker.broker", broker_stub),
+        ):
+            real_client = ws_hub_client.WsHubClient()
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch.object(ws_hub_client, "_get_client", return_value=real_client),
+            patch.object(ws_hub_client.asyncio, "sleep", new=AsyncMock()),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
+            "log_level": "warning",
+        } in events
+
+    @pytest.mark.asyncio
+    async def test_add_participant_succeeds_and_logs_on_nats_api_error(self):
+        from nats.js.errors import APIError
+
+        owner = _mock_user()
+        newcomer = _mock_user()
+        chat = _mock_chat(
+            owner.id, uuid.uuid4(), chat_type="group", created_by=owner.id
+        )
+        uow = _mock_uow()
+        uow.chats.get_by_id = AsyncMock(return_value=chat)
+        uow.chats.get_user_not_erased = AsyncMock(return_value=newcomer)
+        uow.chats.add_participant = AsyncMock(return_value=True)
+        invalidate_ws = AsyncMock(
+            side_effect=APIError(code=503, err_code=10008, description="boom")
+        )
+        svc = ChatMaintenanceService(uow, _mock_attachment_service())
+
+        with (
+            captured_log_events(cs_module) as events,
+            patch(
+                "app.services.ws_hub_client.invalidate_ws_hub_cache",
+                new=invalidate_ws,
+            ),
+        ):
+            await svc.add_participant(chat.id, owner, newcomer.id, "en")
+
+        uow.commit.assert_awaited_once()
+        invalidate_ws.assert_awaited_once_with(
+            str(newcomer.id), str(chat.id), evict_room=False, raise_on_failure=True
+        )
+        assert {
+            "event": "chat_add_participant_hub_invalidation_failed",
             "log_level": "warning",
         } in events
 

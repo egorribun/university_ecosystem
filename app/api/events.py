@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import uuid
 from collections.abc import Awaitable, Callable
@@ -5,6 +6,7 @@ from datetime import UTC, date, datetime
 from functools import wraps
 from typing import Annotated, Any, Literal
 
+import anyio
 from botocore.exceptions import BotoCoreError, ClientError
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
@@ -134,7 +136,7 @@ def _document_event_detail_lang(
         description=(
             "Requested event detail locale. en/ru and regional tags such as ru-RU "
             "are recognized. Unsupported values are ignored; resolution then "
-            "checks locale/language query aliases, user preference, Accept-Language, "
+            "checks locale/language query aliases, Accept-Language, "
             "and finally en."
         ),
     ),
@@ -591,8 +593,16 @@ async def upload_event_file(
                 if remaining_event is None:
                     raise_not_found("events", locale)
         raise
-    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
-        await _rollback_and_cleanup_event_file(db, str(url))
+    except (
+        Exception,
+        asyncio.CancelledError,
+    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup — rollback and cleanup file then re-raise
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await _rollback_and_cleanup_event_file(db, str(url))
+            except TimeoutError:
+                logger.warning("event_file_cleanup_timed_out")
         raise
     # The row is committed now: its file stays, whatever happens next.
     await db.refresh(ef)
@@ -724,7 +734,7 @@ async def download_event_file(
     event = await _get_visible_event(db, event_id, locale)
     repo = EventRepository(db)
     await _require_event_file_view(repo, checker, event.id, user.id, locale)
-    files = await repo.get_event_files(event_id)
+    files = await repo.find_event_files_by_filename(event_id, filename)
     event_file = next(
         (
             item
@@ -872,12 +882,10 @@ async def update_event(
             str(old_image_url), event_id=event_id, db_session=db
         )
 
-    files_result = await db.execute(
-        select(models.EventFile)
-        .where(models.EventFile.event_id == event_dto.id)
-        .order_by(models.EventFile.id)
+    raw_files = await EventRepository(db).get_newest_event_files(
+        event_dto.id, _EVENT_DETAIL_FILES_LIMIT
     )
-    files = [EventFileDTO.model_validate(f) for f in files_result.scalars().all()]
+    files = [EventFileDTO.model_validate(f) for f in raw_files]
 
     participant_count_res = await db.execute(
         select(func.count())

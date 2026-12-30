@@ -709,17 +709,27 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 		AllowMethods: []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowHeaders: []string{
 			"Origin",
+			"Accept",
+			"Accept-Language",
+			"Cache-Control",
+			"Content-Language",
 			"Content-Type",
 			"Authorization",
+			"Idempotency-Key",
 			"If-Match",
+			"If-None-Match",
 			"X-Request-ID",
 			"X-CSRF-Token",
 			"X-Requested-With",
 			"X-Profile-Cache-Envelope",
 		},
 		ExposeHeaders: []string{
+			"ETag",
 			"X-Request-ID",
+			"X-Trace-ID",
+			"X-RateLimit-Limit",
 			"X-RateLimit-Remaining",
+			"X-RateLimit-Reset",
 			"Retry-After",
 			"RateLimit-Limit",
 			"RateLimit-Remaining",
@@ -820,9 +830,9 @@ func setupRouter(cfg *config.Config, logger *slog.Logger, grpcConn *grpc.ClientC
 	public := router.Group("/")
 	public.GET("/health", handlers.HealthHandler)
 	public.GET("/health/live", handlers.HealthHandler)
-	// A gateway that started while Redis was down keeps serving, but only
+	// A gateway that started while Redis or JWKS was unavailable keeps serving,
 	// throttled (rate limiting) or fail-closed (authentication). Readiness
-	// reports that until the background reconnect succeeds.
+	// reports each check until background refresh or reconnect succeeds.
 	readinessChecks := []handlers.ReadinessCheck{
 		{Name: "rate_limit_redis", Ready: func() bool { return !rateLimiter.Degraded() }},
 		{Name: "revocation_redis", Ready: func() bool {

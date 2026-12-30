@@ -1,6 +1,8 @@
 from app.core.config import settings
 from app.core.logging import get_logger
+from app.core.metrics import record_background_task_error
 from app.core.nats_broker import broker
+from app.core.observability import get_periodic_task_metrics
 from app.services.chat.group_deletion import delete_abandoned_group_chats
 from app.services.email_change_cleanup import cleanup_stale_email_change_tokens
 from app.services.event_image_cleanup import (
@@ -46,6 +48,8 @@ async def cleanup_event_images_task() -> None:
         try:
             await cleanup_abandoned_event_drafts()
         except Exception:  # RZ-22-01-JUSTIFIED: isolate draft cleanup failure
+            get_periodic_task_metrics("event_image_cleanup").errors_total.inc()
+            record_background_task_error("cleanup_event_images_task")
             logger.exception("abandoned_event_draft_cleanup_failed")
         await cleanup_orphan_event_images()
 

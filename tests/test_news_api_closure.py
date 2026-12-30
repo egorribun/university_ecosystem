@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import uuid
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import anyio
+import anyio.lowlevel
 import pytest
 from fastapi import HTTPException, Response
 from fastapi.exceptions import RequestValidationError
@@ -778,3 +783,104 @@ async def test_upload_news_image_maps_registration_conflict_after_scan_and_save(
     service.register_uploaded_image.assert_awaited_once_with(
         NEWS_IMAGE_URL, owner_user_id=_admin().id
     )
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_cleans_up_on_cancellation() -> None:
+    handler = inspect.unwrap(news_api.upload_news_image)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
+    service = AsyncMock()
+    service.register_uploaded_image.side_effect = asyncio.CancelledError()
+
+    with (
+        patch.object(news_api, "scan_for_malware", new_callable=AsyncMock),
+        patch.object(
+            news_api,
+            "save_upload",
+            new_callable=AsyncMock,
+            return_value=NEWS_IMAGE_URL,
+        ),
+        patch.object(
+            news_api, "_cleanup_unreferenced_news_image", new_callable=AsyncMock
+        ) as cleanup,
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await call_injected(
+            handler,
+            file=upload,
+            request=_request(locale="en"),
+            user=_admin(),
+            provides={"NewsService": service},
+        )
+
+    cleanup.assert_awaited_once_with(NEWS_IMAGE_URL)
+
+
+@pytest.mark.asyncio
+async def test_upload_news_image_cleans_up_under_cancel_scope(tmp_path) -> None:
+    from app.services.storage import StaticFSStorage
+
+    handler = inspect.unwrap(news_api.upload_news_image)
+    png_bytes = valid_png_bytes()
+    upload = png_upload(png_bytes)
+    service = AsyncMock()
+    verify_checked = False
+    deleted_urls: list[str] = []
+
+    with anyio.CancelScope() as cancel_scope:
+
+        async def _cancel_on_register(_url: str, *, owner_user_id: uuid.UUID) -> None:
+            del owner_user_id
+            cancel_scope.cancel()
+            await anyio.lowlevel.checkpoint()
+
+        async def _scalar(_stmt: object) -> None:
+            nonlocal verify_checked
+            await anyio.lowlevel.checkpoint()
+            verify_checked = True
+            return None
+
+        async def _delete(url: str) -> None:
+            await anyio.lowlevel.checkpoint()
+            deleted_urls.append(url)
+
+        verify_db = SimpleNamespace(scalar=AsyncMock(side_effect=_scalar))
+
+        @asynccontextmanager
+        async def _fake_session() -> AsyncIterator[SimpleNamespace]:
+            yield verify_db
+
+        service.register_uploaded_image.side_effect = _cancel_on_register
+        with (
+            patch.object(news_api, "scan_for_malware", new_callable=AsyncMock),
+            patch.object(
+                news_api,
+                "save_upload",
+                new_callable=AsyncMock,
+                return_value=NEWS_IMAGE_URL,
+            ),
+            patch(
+                "app.services.news_media._get_storage_backend",
+                return_value=StaticFSStorage(tmp_path, base_url="/static"),
+            ),
+            patch("app.core.database.async_session", _fake_session),
+            patch.object(
+                news_api.files_utils,
+                "delete_static_file",
+                new_callable=AsyncMock,
+                side_effect=_delete,
+            ) as delete_file,
+        ):
+            await call_injected(
+                handler,
+                file=upload,
+                request=_request(locale="en"),
+                user=_admin(),
+                provides={"NewsService": service},
+            )
+
+    assert cancel_scope.cancelled_caught
+    assert verify_checked is True
+    delete_file.assert_awaited_once_with(NEWS_IMAGE_URL)
+    assert deleted_urls == [NEWS_IMAGE_URL]

@@ -75,4 +75,6 @@ func TestReadinessHandler_Returns503WhenHubStopped(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health/ready", nil))
 	require.Equal(t, http.StatusServiceUnavailable, rec.Code)
+	require.Contains(t, rec.Body.String(), `"hub":"shutting down"`)
+	require.NotContains(t, rec.Body.String(), "revocation_replay")
 }

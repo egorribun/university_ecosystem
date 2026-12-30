@@ -381,23 +381,29 @@ class NewsRepository(BaseRepository[News, NewsDTO, dict[str, Any], dict[str, Any
             models.NewsComment.news_id == news_id
         )
 
+        if limit < 0:
+            raise ValueError("limit must be non-negative")
+
         # AsyncSession is NOT concurrency-safe — sequential queries required
         likes_res = await self.db.execute(likes_stmt)
-        comments_res = await self.db.execute(comments_stmt)
+        if limit > 0:
+            comments_res = await self.db.execute(comments_stmt)
+            comments = [
+                {
+                    "id": row[0],
+                    "content": row[1],
+                    "user_id": row[2],
+                    "user_name": row[3],
+                    "created_at": row[4],
+                }
+                for row in comments_res.all()
+            ]
+        else:
+            comments = []
         total_res = await self.db.execute(total_comments_stmt)
 
         likes_count = likes_res.scalar() or 0
         total_comments = total_res.scalar() or 0
-        comments = [
-            {
-                "id": row[0],
-                "content": row[1],
-                "user_id": row[2],
-                "user_name": row[3],
-                "created_at": row[4],
-            }
-            for row in comments_res.all()
-        ]
 
         is_liked = False
         if current_user_id:

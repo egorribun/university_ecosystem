@@ -184,6 +184,7 @@ class _Attributes(NamedTuple):
     angled: bool  # another "<" stands outside quotes
     multiline: bool  # a line break stands before ">"
     ended: bool  # ">" ends the tag before a blank line
+    closed: bool  # ">" ends the tag (even across a blank line)
     end: int  # position immediately after ">" (or where scanning stopped)
 
 
@@ -220,13 +221,11 @@ def _read_attributes(
         if attribute is None:  # ">" or the end of the text
             end = _TAG_END.match(source, position)
             gap_end = end.end() if end is not None else position
-            ended = (
-                end is not None
-                and _BLANK_LINE.search(source, position, gap_end) is None
-            )
+            closed = end is not None
+            ended = closed and _BLANK_LINE.search(source, position, gap_end) is None
             multiline = source.find("\n", position, gap_end) != -1
             seen[position] = _Attributes(
-                False, False, True, False, multiline, ended, gap_end
+                False, False, True, False, multiline, ended, closed, gap_end
             )
             break
         after = attribute.end()
@@ -264,6 +263,7 @@ def _read_attributes(
             angled=found.angled or angled,
             multiline=found.multiline or source.find("\n", start, lines_end) != -1,
             ended=found.ended and _BLANK_LINE.search(source, start, blank_end) is None,
+            closed=found.closed,
             end=found.end,
         )
         seen[start] = found
@@ -373,7 +373,7 @@ def _text_angles(source: str) -> dict[int, bool]:
                 and offset >= word_tag_end
             ):
                 read = _read_attributes(source, name_end, seen, value_ends)
-                if read.ended and not read.angled:
+                if read.closed:
                     word_tag_end = (
                         _raw_text_end(source, name, read.end)
                         if name in _RAW_TEXT_ELEMENTS

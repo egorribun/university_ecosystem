@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import uuid
 from typing import Annotated, Any
 
+import anyio
 from dishka import FromComponent
 from dishka.integrations.fastapi import FromDishka, inject
 from fastapi import (
@@ -560,9 +562,17 @@ async def upload_news_image(
         await service.register_uploaded_image(url, owner_user_id=user.id)
     except NewsImageOwnershipError:
         raise_forbidden(locale)
-    except Exception:  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup
+    except (
+        Exception,
+        asyncio.CancelledError,
+    ):  # RZ-22-01-JUSTIFIED: re-raise-after-cleanup
         # Clean up the unreferenced news image before re-raising.
-        await _cleanup_unreferenced_news_image(str(url))
+        with anyio.CancelScope(shield=True):
+            try:
+                async with asyncio.timeout(10.0):
+                    await _cleanup_unreferenced_news_image(str(url))
+            except TimeoutError:
+                logger.warning("news_image_cleanup_timed_out")
         raise
     return {"url": url}
 

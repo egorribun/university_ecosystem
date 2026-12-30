@@ -555,3 +555,103 @@ func TestWSUpgradeRateLimiter_EvictedBucketReaderRetriesWithFreshBucket(t *testi
 		"a reader holding the evicted bucket retries against a fresh one")
 	assert.EqualValues(t, 1, limiter.bucketCount.Load())
 }
+
+func TestDisconnectClientsCancelsBeforeGateAndBoundsConcurrency(t *testing.T) {
+	h, err := NewHub(nil, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, &config.Config{}, nil)
+	require.NoError(t, err)
+	t.Cleanup(h.Stop)
+
+	stalledCount := 2*maxParallelClientCloses + 8
+	targets := make([]*Client, 0, stalledCount+1)
+	stalled := make([]*Client, stalledCount)
+	for i := range stalled {
+		ctx, cancel := context.WithCancel(context.Background())
+		t.Cleanup(cancel)
+		client := &Client{
+			ID:     fmt.Sprintf("cancel-stalled-%d", i),
+			UserID: "user-bounded",
+			Hub:    h,
+			Conn:   newDisconnectGateTestSession(),
+			Send:   make(chan []byte, 4),
+			Rooms:  make(map[string]bool),
+			ctx:    ctx,
+			cancel: cancel,
+		}
+		stalled[i] = client
+		targets = append(targets, client)
+	}
+
+	healthyCtx, healthyCancel := context.WithCancel(context.Background())
+	defer healthyCancel()
+	healthySess := newDisconnectGateTestSession()
+	healthy := &Client{
+		ID:     "cancel-healthy",
+		UserID: "user-bounded",
+		Hub:    h,
+		Conn:   healthySess,
+		Send:   make(chan []byte, 4),
+		Rooms:  make(map[string]bool),
+		ctx:    healthyCtx,
+		cancel: healthyCancel,
+	}
+	targets = append(targets, healthy)
+
+	locked := make(chan struct{}, stalledCount)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	var holdersWG sync.WaitGroup
+	for _, client := range stalled {
+		holdersWG.Add(1)
+		go func() {
+			defer holdersWG.Done()
+			client.sessionGate.RLock()
+			locked <- struct{}{}
+			<-release
+			client.sessionGate.RUnlock()
+		}()
+	}
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		holdersWG.Wait()
+	})
+	for range stalled {
+		<-locked
+	}
+
+	baseline := testutil.ToFloat64(ActiveGoroutines)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		disconnectClients(targets, 4401, "Session revoked")
+	}()
+	t.Cleanup(func() {
+		releaseOnce.Do(func() { close(release) })
+		<-done
+	})
+
+	for _, client := range stalled {
+		select {
+		case <-client.ctx.Done():
+		case <-time.After(500 * time.Millisecond):
+			t.Fatal("stalled client context was not canceled before sessionGate.Lock")
+		}
+	}
+	select {
+	case <-healthySess.closed:
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("healthy peer did not close promptly while stalled clients held sessionGate")
+	}
+	delta := testutil.ToFloat64(ActiveGoroutines) - baseline
+	assert.LessOrEqual(t, delta, float64(2*maxParallelClientCloses),
+		"disconnectClients must bound fence and close workers")
+
+	releaseOnce.Do(func() { close(release) })
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("disconnectClients did not finish after releasing stalled clients")
+	}
+	for _, client := range stalled {
+		assert.True(t, client.sessionRevoked.Load())
+	}
+}

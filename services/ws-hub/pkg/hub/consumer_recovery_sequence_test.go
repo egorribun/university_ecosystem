@@ -659,10 +659,12 @@ func TestSubscribeJetStreamChatSeedsLastSeqWithoutRegressing(t *testing.T) {
 	h.enableJetStream = true
 	enableSecureReplayForTest(h)
 	h.lastChatSeq.Store(99)
+	h.pendingChatReconnect.Store(true)
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 
 	require.NoError(t, h.SubscribeToNATS(ctx))
+	assert.False(t, h.pendingChatReconnect.Load(), "SubscribeToNATS resets stale pendingChatReconnect")
 	assert.Equal(t, uint64(42), h.lastChatSeq.Load(), "SubscribeToNATS resets stale seq and seeds from stream metadata")
 	assert.Equal(t, "new", recorder.consumerForFilter(t, "chat.*")["deliver_policy"])
 

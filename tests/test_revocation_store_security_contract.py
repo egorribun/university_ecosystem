@@ -983,20 +983,29 @@ def test_revocation_store_propagates_global_image_pull_secrets(
         assert "imagePullSecrets" not in pod_spec
 
 
-def _release_template_command(release_name: str, *extra: str) -> list[str]:
-    return [
+def _release_template_command(
+    release_name: str, *extra: str, skip_schema_validation: bool = False
+) -> list[str]:
+    command = [
         _helm(),
         "template",
         release_name,
         str(CHART),
         "--dependency-update=false",
-        "--namespace",
-        "university-ecosystem",
-        "--values",
-        str(VALUES),
-        *_resolved_args(release_name),
-        *extra,
     ]
+    if skip_schema_validation:
+        command.append("--skip-schema-validation")
+    command.extend(
+        [
+            "--namespace",
+            "university-ecosystem",
+            "--values",
+            str(VALUES),
+            *_resolved_args(release_name),
+            *extra,
+        ]
+    )
+    return command
 
 
 def test_revocation_store_omits_unused_password_file_init_image_tag(
@@ -1072,3 +1081,12 @@ def test_revocation_store_override_limits_keep_all_rendered_names_within_k8s_lim
     with pytest.raises(subprocess.CalledProcessError) as over_fullname:
         _render()
     assert over_fullname.value.returncode != 0
+
+    monkeypatch.setitem(
+        globals(),
+        "_template_command",
+        lambda: _release_template_command("a" * 26, skip_schema_validation=True),
+    )
+    with pytest.raises(subprocess.CalledProcessError) as over_release_no_schema:
+        _render()
+    assert over_release_no_schema.value.returncode != 0

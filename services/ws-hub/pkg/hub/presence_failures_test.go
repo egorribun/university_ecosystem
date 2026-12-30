@@ -1,6 +1,7 @@
 package hub
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -341,4 +342,24 @@ func TestPresenceCloseCancelsInFlightWorkerFlush(t *testing.T) {
 	}
 
 	assert.True(t, reporter.firstCallCanceled.Load())
+}
+
+func TestHandlePresencePanicRecoveryLogsIdentity(t *testing.T) {
+	var logs bytes.Buffer
+	h := &Hub{Logger: slog.New(slog.NewTextHandler(&logs, nil))}
+	oldUnmarshal := hubJSONUnmarshalFunc
+	t.Cleanup(func() { hubJSONUnmarshalFunc = oldUnmarshal })
+	const canary = "presence-panic-secret-value"
+	hubJSONUnmarshalFunc = func([]byte, any) error { panic(canary) }
+
+	h.handlePresence(context.Background())(&nats.Msg{
+		Subject: presenceSubject,
+		Data:    []byte("{}"),
+	})
+
+	logged := logs.String()
+	assert.Contains(t, logged, "callback=presence")
+	assert.Contains(t, logged, "subject="+presenceSubject)
+	assert.NotContains(t, logged, "callback=unknown")
+	assert.NotContains(t, logged, canary)
 }

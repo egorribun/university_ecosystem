@@ -1,9 +1,13 @@
 from __future__ import annotations
 
+import asyncio
+import re
 import secrets
+import shutil
 from pathlib import Path
 
 import pytest
+import yaml
 
 from scripts import enforce_secret_strength as checker
 
@@ -467,3 +471,42 @@ def test_check_lines_allows_whitespace_separated_leading_comment(
 
     assert checker._check_lines(operational_env) == []
     assert checker._check_lines(compose) == []
+
+
+def test_pre_commit_enforce_secret_strength_passes_all_tracked_files() -> None:
+    root = Path(__file__).resolve().parents[1]
+    config = yaml.safe_load((root / ".pre-commit-config.yaml").read_text("utf-8"))
+    hooks = [
+        hook
+        for repo in config["repos"]
+        for hook in repo["hooks"]
+        if hook.get("id") == "enforce-secret-strength"
+    ]
+    assert len(hooks) == 1
+    files_re = re.compile(hooks[0]["files"])
+    exclude_re = re.compile(hooks[0]["exclude"])
+    git = shutil.which("git")
+    assert git is not None
+
+    async def _list_tracked() -> list[str]:
+        process = await asyncio.create_subprocess_exec(
+            git,
+            "ls-files",
+            cwd=root,
+            stdin=asyncio.subprocess.DEVNULL,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(process.communicate(), timeout=30)
+        assert process.returncode == 0
+        return stdout.decode("utf-8").splitlines()
+
+    tracked = asyncio.run(_list_tracked())
+    matched = [
+        root / rel
+        for rel in tracked
+        if files_re.search(rel) and not exclude_re.search(rel)
+    ]
+    assert matched
+    failures = [issue for path in matched for issue in checker._check_lines(path)]
+    assert failures == []

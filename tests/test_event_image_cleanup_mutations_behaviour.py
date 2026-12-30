@@ -71,6 +71,9 @@ class _NoValues:
     async def __anext__(self) -> str:
         raise StopAsyncIteration
 
+    async def close(self) -> None:
+        pass
+
 
 def _errors_total() -> float:
     metric = get_periodic_task_metrics("event_image_cleanup")
@@ -220,7 +223,9 @@ async def test_find_unreferenced_forwards_limit_and_returns_empty() -> None:
     )
 
     assert result == []
-    assert backend.listed == [(EVENT_IMAGE_PREFIX, 7)]
+    assert backend.listed == [
+        (EVENT_IMAGE_PREFIX, event_image_cleanup._MAX_OBJECTS_PER_RUN)
+    ]
     db.stream_scalars.assert_not_awaited()
 
 

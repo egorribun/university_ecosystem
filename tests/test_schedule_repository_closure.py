@@ -262,6 +262,8 @@ async def test_conflict_candidates_accept_multiple_teacher_names():
 
 @pytest.mark.asyncio
 async def test_conflict_candidates_postgresql_trims_non_space_teacher_whitespace():
+    import sys
+
     from sqlalchemy.dialects import postgresql
 
     repo = ScheduleRepository(MagicMock())
@@ -276,4 +278,9 @@ async def test_conflict_candidates_postgresql_trims_non_space_teacher_whitespace
     compiled = stmt.compile(dialect=postgresql.dialect())
     sql = str(compiled)
     assert "lower(btrim(schedule.teacher," in sql
-    assert " \t\n\r\v\f\u00a0" in compiled.params.values()
+    expected_ws = "".join(
+        chr(cp) for cp in range(sys.maxunicode + 1) if chr(cp).isspace()
+    )
+    assert expected_ws in compiled.params.values()
+    for char in ("\u202f", "\u2009", "\u3000"):
+        assert char in expected_ws
