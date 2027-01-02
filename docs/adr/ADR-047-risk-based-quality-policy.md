@@ -4625,3 +4625,20 @@ newest layer in
 the bound files and of both ledgers. The inventory remains 242 baseline
 identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep rows. This
 record adds no identity and is not scanner, hosted-check or release evidence.
+
+## Decisions recorded on 2027-01-02
+
+### ammonia 4.2.9 early adoption and companion rebind (owner approved 2027-01-02)
+
+RUSTSEC-2026-0756 affects `ammonia` 4.2.7 in `frontend/wasm-sanitizer`. The owner
+approved adopting 4.2.9 before its cooldown ends
+([runbook](../DEPENDENCY_COOLDOWN_EMERGENCY.md#exact-ammonia-security-exception-2027-01-02)).
+`frontend/wasm-sanitizer/Cargo.toml` and `Cargo.lock` are companions of the
+SafeHtml Semgrep row, so their digests and the identities of their two policy
+records are rebound one to one under the 2026-12-22 approval for v1.1; reason,
+category, approval date and expiry are unchanged. The newest layer in
+`tests/test_verify_secrets_baseline.py` restores the exact predecessor bytes of
+the bound files, of this record and of both ledgers. The inventory remains 230
+baseline identities, 524 dispositions, 27 Gitleaks fingerprints and 15 Semgrep
+rows. This record adds no identity and is not scanner, hosted-check or release
+evidence.

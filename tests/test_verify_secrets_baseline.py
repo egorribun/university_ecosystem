@@ -140,6 +140,7 @@ def _cleanup1212_key(path: pathlib.Path) -> str | None:
         **(globals().get("_AUDITENUM_PINS") or {}),
         **(globals().get("_DOWNRESET_PINS") or {}),
         **(globals().get("_YEAREND_PINS") or {}),
+        **(globals().get("_AMMONIA429_PINS") or {}),
     }
     if key in sources or key in _CLEANUP1212_RENAMES or key in newer:
         return key
@@ -62293,7 +62294,9 @@ def _renewal_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]
             _spanscrub_current_view(_sentryquiet_current_view(rebound))
         )
     )
-    return _errorfield_current_view(_pushledger_current_view(rebound))
+    return _ammonia429_current_view(
+        _errorfield_current_view(_pushledger_current_view(rebound))
+    )
 
 
 def _renewal_source_predecessor(path: str, actual: bytes) -> bytes:
@@ -97412,6 +97415,8 @@ _YEAREND_HUNKS = {
 
 
 def _yearend_source_predecessor(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.9 layer restores its exact predecessor first.
+    actual = _ammonia429_source_if_current(path, actual)
     key = _CLEANUP1212_RENAMES.get(path, path)
     pins = _YEAREND_PINS.get(key)
     if isinstance(actual, _ProjectedDigest) or pins is None:
@@ -97433,6 +97438,8 @@ def _yearend_source_predecessor(path: str, actual: bytes) -> bytes:
 
 
 def _yearend_source_if_current(path: str, actual: bytes) -> bytes:
+    # The newer ammonia 4.2.9 layer restores its exact predecessor first.
+    actual = _ammonia429_source_if_current(path, actual)
     key = _CLEANUP1212_RENAMES.get(path, path)
     if (
         not isinstance(actual, _ProjectedDigest)
@@ -97444,7 +97451,8 @@ def _yearend_source_if_current(path: str, actual: bytes) -> bytes:
 
 
 def _yearend_live_bytes(path: str) -> bytes:
-    return (_CLEANUP1212_ROOT / path).read_bytes()
+    # The newer ammonia 4.2.9 layer restores its predecessor first.
+    return _ammonia429_source_if_current(path, (_CLEANUP1212_ROOT / path).read_bytes())
 
 
 @pytest.mark.parametrize("path", sorted(_YEAREND_PINS))
@@ -97532,3 +97540,233 @@ def test_yearend_rebinds_records_and_adds_no_identity() -> None:
         }
         assert row["identity"]["path"] == "quality/semgrep-dispositions.json"
         assert row["identity"]["hashed_secret_bytes"] in digests
+
+
+# --- ammonia429 layer: begin ---
+# ammonia 4.2.9 (RUSTSEC-2026-0756, owner approved 2027-01-02) changes the
+# sanitizer manifest and lockfile. Both are Semgrep companions, so their digests in
+# the ledger and the identities of their policy records are rebound one to one; the
+# decision is recorded in ADR-047. This newest layer gives every older layer the
+# exact previous bytes. No identity is added.
+# path -> (exact predecessor digest, exact current digest)
+_AMMONIA429_PINS = {
+    "docs/adr/ADR-047-risk-based-quality-policy.md": (
+        bytes.fromhex(
+            "c6 a2 de 54 05 0e ed 66 bd a3 e6 fd 5c 29 b9 88"
+            " 36 2b db 02 ed 44 66 ee f9 8f 17 39 22 37 80 71"
+        ),
+        bytes.fromhex(
+            "09 0b 42 d8 2d 12 e5 70 ce 09 2e b6 7e 59 3e 6a"
+            " 02 2b 08 cc f6 b1 8a 2d c8 97 ac b3 24 49 f9 0a"
+        ),
+    ),
+    "frontend/wasm-sanitizer/Cargo.lock": (
+        bytes.fromhex(
+            "06 39 46 11 c9 5c bf e0 27 74 f6 5a 87 17 10 8b"
+            " 94 42 4d 20 14 69 5c b9 7c 51 c6 ca 64 47 29 63"
+        ),
+        bytes.fromhex(
+            "8d f2 8d 50 02 df 71 ff 1c 47 04 a9 08 36 95 95"
+            " 78 13 68 ef f5 fb a3 41 1d 62 de 50 56 c8 74 d8"
+        ),
+    ),
+    "frontend/wasm-sanitizer/Cargo.toml": (
+        bytes.fromhex(
+            "5a b6 e6 19 e8 20 27 c9 aa 8f 9e c1 79 3b d5 17"
+            " 98 c5 91 4a 90 4e e5 c1 3e 43 b3 62 cd 40 01 91"
+        ),
+        bytes.fromhex(
+            "56 17 d2 22 c9 bf b6 65 a0 25 2d d4 7c 2d 1e 16"
+            " 5b 4a 7b 1b cd 9c 4d 07 fc c8 07 5b d9 d7 a0 7e"
+        ),
+    ),
+    "quality/security-false-positive-dispositions.json": (
+        bytes.fromhex(
+            "05 08 50 95 1b c8 5a c6 19 aa 6d ac c1 b1 ee 9f"
+            " 8d 3d f6 57 bd c2 0f f8 3a 3f 97 88 50 de 65 a0"
+        ),
+        bytes.fromhex(
+            "19 74 9f 37 84 d8 b0 1b a3 49 b0 86 d4 e0 50 77"
+            " 98 bb f1 be e5 ac d6 44 2b c7 be d0 94 b0 f4 b1"
+        ),
+    ),
+    "quality/semgrep-dispositions.json": (
+        bytes.fromhex(
+            "bf 0b 70 69 fe 1e bd 0f 94 a3 cc 06 47 5e 64 a4"
+            " 25 c1 f6 4f 8d b6 31 30 94 08 c8 64 1e b0 05 57"
+        ),
+        bytes.fromhex(
+            "b5 3f 25 17 f7 b8 11 1b 71 1c 3f a6 90 e6 44 03"
+            " 30 72 c5 2f f0 9c 1d 48 1d e5 e1 63 8b 0e 4b 09"
+        ),
+    ),
+}
+# policy record -> rebound companion
+_AMMONIA429_RECORDS = {
+    446: "frontend/wasm-sanitizer/Cargo.toml",
+    447: "frontend/wasm-sanitizer/Cargo.lock",
+}
+_AMMONIA429_HUNKS = {
+    "docs/adr/ADR-047-risk-based-quality-policy.md": bytes.fromhex(
+        "78 da 8b 8e 36 31 33 b2 d0 31 34 d7 89 8e 8d 8d 05 00 1a cc 03 bd"
+    ),
+    "frontend/wasm-sanitizer/Cargo.lock": bytes.fromhex(
+        "78 da 25 cc c1 0a c2 30 0c 00 d0 5f 19 3d 97 41 92 26 4d 0f 7e 49 d7 43 4d 53 14 51"
+        " c1 31 bf 5f 98 e7 07 af 56 89 10 6b f8 fa 67 bf bf 5f cb 65 d9 42 5a 71 cd 5b 08 ad"
+        " c5 aa a7 da cd ed b1 1f cf 3f 8b ab ab 18 33 a7 4c 38 a9 8f 29 30 bb f2 28 ce dd 86"
+        " a0 1a 51 29 d3 3c 23 00 a4 7c 25 ec 19 13 13 02 cb 39 b7 1f 03 19 20 e6"
+    ),
+    "frontend/wasm-sanitizer/Cargo.toml": bytes.fromhex(
+        "78 da 8b 8e 36 b4 d0 31 d4 89 56 4a cc cd cd cf cb 4c 54 b0 55 88 51 32 d1 33 d2 33"
+        " 8f 51 52 8a 8d 8d 05 00 92 aa 08 b3"
+    ),
+    "quality/security-false-positive-dispositions.json": bytes.fromhex(
+        "78 da 85 91 49 12 04 21 08 04 bf 32 e1 99 83 20 2e bc c5 e8 ff 7f a3 3b 26 66 23 fb"
+        " 30 de 2c 30 a1 ca bd b5 eb 6c e2 b2 cb e3 73 34 9a 14 f9 15 ea 80 d0 8c c2 ca c2 a8"
+        " f9 6e 8d 4c 22 8d 48 47 87 29 99 d5 a5 1c 87 3c 4d 2c d1 9e 5c 84 a2 bb 63 c0 42 03"
+        " eb 66 58 60 e0 81 f6 ca 95 fd b5 8f d5 29 97 c3 94 aa d7 f7 b6 66 2e 9a 8a 63 82 b4"
+        " 82 f9 75 74 44 7c 71 03 38 a3 77 bd a5 4f 21 c8 bf 33 f2 7d d2 fc 60 be b4 60 98 d9"
+        " e7 9f 0f d6 65 97 c5 e3 04 74 c8 68 23"
+    ),
+    "quality/semgrep-dispositions.json": bytes.fromhex(
+        "78 da 7d cd 3b 8e c3 30 0c 04 d0 ab 04 aa 5d 90 14 3f 62 ae 62 bb a0 68 1a e9 f7 fe"
+        " c0 2a 29 52 66 9a 99 62 80 b7 ef ac b0 e1 b6 b7 c7 37 47 fb 7b 05 89 1e ed b9 b6 c4"
+        " d4 52 f4 1a 04 64 e9 11 e3 f6 4a 34 ef f3 92 55 23 c5 91 c3 81 ab 24 b1 17 f7 d9 95"
+        " f2 62 00 74 3c 5a 3b cf 6d 31 fc 93 01 ed ce 8a 98 2e 39 ef 5a 94 f1 ad 12 c3 d0 10"
+        " c6 74 66 e2 8b 00 59 df 0f b7 14 4c cd 50 66 23 d7 fe 61 ce 7f 37 38 32 47"
+    ),
+}
+
+
+def _ammonia429_source_predecessor(path: str, actual: bytes) -> bytes:
+    pins = _AMMONIA429_PINS.get(path)
+    if isinstance(actual, _ProjectedDigest) or pins is None:
+        return actual
+    previous, current = pins
+    digest = hashlib.sha256(actual).digest()
+    if digest == previous:
+        return actual
+    message = f"conditional disposition source file SHA-256 changed: {path}"
+    assert digest == current, message
+    lines = actual.decode("utf-8").split("\n")
+    for start, count, predecessor_lines in sorted(
+        json.loads(zlib.decompress(_AMMONIA429_HUNKS[path])), reverse=True
+    ):
+        lines[start : start + count] = predecessor_lines
+    restored = "\n".join(lines).encode("utf-8")
+    assert hashlib.sha256(restored).digest() == previous, message
+    return restored
+
+
+def _ammonia429_source_if_current(path: str, actual: bytes) -> bytes:
+    if (
+        not isinstance(actual, _ProjectedDigest)
+        and path in _AMMONIA429_PINS
+        and hashlib.sha256(actual).digest() == _AMMONIA429_PINS[path][1]
+    ):
+        return _ammonia429_source_predecessor(path, actual)
+    return actual
+
+
+def _ammonia429_current_view(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Forward-project the previous companion identities to the live ones."""
+
+    rebound = copy.deepcopy(records)
+    for companion in _AMMONIA429_RECORDS.values():
+        previous, current = (pin.hex() for pin in _AMMONIA429_PINS[companion])
+        holders = [
+            row
+            for row in rebound
+            if isinstance(row, dict)
+            and row.get("identity", {}).get("path")
+            == "quality/semgrep-dispositions.json"
+            and row["identity"].get("hashed_secret_bytes") == _nov15_identity(previous)
+        ]
+        assert len(holders) <= 1, "predecessor companion digest must appear once"
+        for row in holders:
+            row["identity"]["hashed_secret_bytes"] = _nov15_identity(current)
+    return rebound
+
+
+def _ammonia429_live_bytes(path: str) -> bytes:
+    return (_CLEANUP1212_ROOT / path).read_bytes()
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA429_PINS))
+def test_ammonia429_restores_the_exact_predecessor(path: str) -> None:
+    previous, current = _AMMONIA429_PINS[path]
+    live = _ammonia429_live_bytes(path)
+    assert hashlib.sha256(live).digest() == current
+    restored = _ammonia429_source_predecessor(path, live)
+    assert hashlib.sha256(restored).digest() == previous
+    assert _ammonia429_source_predecessor(path, restored) == restored
+    assert _ammonia429_source_if_current(path, live) == restored
+    assert _ammonia429_source_if_current(path, restored) == restored
+    # An unknown generation passes through to the older layers unchanged.
+    assert _ammonia429_source_if_current(path, live + b"\n") == live + b"\n"
+    # The layers below see the generation they pinned.
+    for layer in (
+        _yearend_source_if_current,
+        _ammonia427_source_if_current,
+        _cleanup1212_source_if_current,
+    ):
+        assert layer(path, live) == layer(path, restored)
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA429_PINS))
+def test_ammonia429_rejects_an_unreviewed_edit(path: str) -> None:
+    changed = _ammonia429_live_bytes(path) + b"\n"
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia429_source_predecessor(path, changed)
+
+
+@pytest.mark.parametrize("path", sorted(_AMMONIA429_HUNKS))
+def test_ammonia429_restored_digest_decides_for_a_pinned_edit(
+    path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    changed = _ammonia429_live_bytes(path) + b"\n"
+    previous, _current = _AMMONIA429_PINS[path]
+    # Pin the edited bytes as current so only the restored digest decides.
+    monkeypatch.setitem(
+        _AMMONIA429_PINS, path, (previous, hashlib.sha256(changed).digest())
+    )
+    with pytest.raises(AssertionError, match="SHA-256 changed"):
+        _ammonia429_source_predecessor(path, changed)
+
+
+def test_ammonia429_leaves_other_sources_alone() -> None:
+    assert _ammonia429_source_predecessor("unrelated", b"same") == b"same"
+    assert _ammonia429_source_if_current("unrelated", b"same") == b"same"
+
+
+def test_ammonia429_rebinds_only_companion_identities() -> None:
+    policy = "quality/security-false-positive-dispositions.json"
+    live = _ammonia429_live_bytes(policy)
+    after = json.loads(live)["records"]
+    before = json.loads(_ammonia429_source_predecessor(policy, live))["records"]
+    changed = [
+        index
+        for index, (new, old) in enumerate(zip(after, before, strict=True))
+        if new != old
+    ]
+    assert changed == sorted(_AMMONIA429_RECORDS)
+    for index in changed:
+        assert {k for k in after[index] if after[index][k] != before[index][k]} == {
+            "identity"
+        }
+    assert _ammonia429_current_view(before) == after
+    assert _ammonia429_current_view(after) == after
+    with pytest.raises(AssertionError, match="must appear once"):
+        _ammonia429_current_view([*before, before[changed[0]]])
+    ledger = _ammonia429_live_bytes("quality/semgrep-dispositions.json")
+    for companion in _AMMONIA429_RECORDS.values():
+        previous, current = (
+            pin.hex().encode("ascii") for pin in _AMMONIA429_PINS[companion]
+        )
+        assert ledger.count(current) == 1
+        assert previous not in ledger
+    assert len(after) == 524
+    assert len(json.loads(ledger)["dispositions"]) == 15
+
+
+# --- ammonia429 layer: end ---

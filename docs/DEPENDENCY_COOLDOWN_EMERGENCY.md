@@ -1359,3 +1359,43 @@ attributes that are not allowed.
 
 This decision does not change routine cooldown rules, Cargo Deny configuration,
 vulnerability gates or the ordinary PR flow.
+
+Closure, 2027-01-02: this exception is closed. It expired as scheduled at
+2026-12-30 04:16:41 UTC after `ammonia 4.2.7` completed the seven-day maturity
+period. The entry below replaces the release because of a newer advisory.
+
+## Exact ammonia security exception, 2027-01-02
+
+[RUSTSEC-2026-0756](https://rustsec.org/advisories/RUSTSEC-2026-0756.html)
+(CVE-2026-163707, dated 2026-12-31) affects `ammonia` from 4.2.0; 4.2.9 fixes it.
+From its publication the advisory check of `frontend/wasm-sanitizer` fails for the
+locked 4.2.7, first seen on PR
+[#1925](https://github.com/egorribun/university_ecosystem/pull/1925). On
+2027-01-02 owner egorribun approved in chat the adoption of `ammonia 4.2.9`
+before the cooldown ends. The owner is the approving security reviewer. The
+registry gives the publication time `2026-12-31T18:11:45Z`, so the exception
+expires at `2027-01-07T18:11:45Z`.
+
+The exception covers only the version/checksum records of `ammonia` in
+`frontend/wasm-sanitizer/Cargo.lock` and
+`frontend/wasm-sanitizer/fuzz/Cargo.lock`, the version floor in
+`frontend/wasm-sanitizer/Cargo.toml` and the package rebuilt from them. The
+sources are updated first. The tracked package and
+`frontend/WASM_SOURCE_PROVENANCE.json` follow from the hosted canonical build
+(`reusable-e2e-wasm-build.yml`) in the next commit of the same pull request;
+until then their byte checks fail. The checksum of the downloaded file (72 631
+bytes) equals the checksum in the registry index and in both lock records:
+`31d30c5f6bff153d139047bcfc412b8e37a2d1430153f5bcf4d09994889bc143`. The
+dependency list of 4.2.9 equals that of 4.2.7, so no other package moves.
+
+The application was not exposed to the advisory: it needs an allowed `style`
+attribute and `filter_style_properties`, and none of the three sanitizer modes
+sets either. No regression test is added for that reason. Release 4.2.8, part of
+this update, adds URL checks for the `ping` and `background` attributes and for
+CSS `image-set`; none of them is allowed here.
+
+Closure procedure: after 2027-01-07 18:11:45 UTC mark this exception closed; the
+release stays an ordinary pin.
+
+This decision does not change routine cooldown rules, Cargo Deny configuration,
+vulnerability gates or the ordinary PR flow.
