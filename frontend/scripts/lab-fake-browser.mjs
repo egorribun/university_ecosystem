@@ -337,20 +337,30 @@ export function createFakeLab(options = {}) {
       async addInitScript(script) {
         initScripts.add(script)
       },
-      async setViewportSize() {},
+      async setViewportSize(viewport) {
+        state.width = viewport.width
+      },
       async route() {},
       on(event, listener) {
         listeners.set(event, [...(listeners.get(event) ?? []), listener])
       },
       async goto(target) {
         const asked = new URL(target)
-        log.push({ type: "goto", path: asked.pathname })
+        const observed = initScripts.has(startLongTasksInPage)
+        log.push({ type: "goto", path: asked.pathname, width: state.width, observed })
         if (options.gotoError) throw options.gotoError
         state.url = options.redirects?.[asked.pathname] ?? asked.href
         state.hydrated = false
         state.controls = makeControls(options.selectedTab ?? 1, Boolean(options.menusOpen))
         state.settled = false
-        state.longTasks = null
+        // Only an observer that runs before the page sees the long tasks of its load.
+        state.longTasks =
+          observed && !options.longTaskUnsupported
+            ? [
+                { startTime: 120, duration: 75 },
+                { startTime: 900, duration: state.width === 390 ? 240 : 210 },
+              ]
+            : null
         // The page load leaves a slow entry and a small shift behind.
         state.entries = [{ interactionId: 999, name: "load", duration: 5000 }]
         state.shifts = [{ value: 0.01, startTime: 100, hadRecentInput: false }]

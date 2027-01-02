@@ -312,9 +312,12 @@ long task is recorded without failing; the live specs already assert 0.1 and 50 
   `/news`, `/dashboard` (account menu, navigation drawer), `/events` and `/schedule`; without them
   only the two fields of `/login`, which a signed-in user cannot open.
 - `frontend/scripts/lab-navbar-map-measure.mjs`: navbar CLS by the session-window definition over
-  the page load and the whole scripted scroll at 1440 px and 390 px, and the long tasks of button,
-  wheel and pinch zoom on `/map` with a pinned map style and empty tiles. Both pages need the two
-  variables.
+  the page load and the whole scripted scroll at 1440 px and 390 px, and the long tasks of `/map`
+  with a pinned map style and empty tiles: of the first load at both widths, and of button, wheel
+  and pinch zoom. Both pages need the two variables. The first-load window opens at the navigation
+  to `/map` and closes when the map has settled, so it covers the scripts of the page, hydration,
+  MapLibre and WebGL. The HTTP cache is off, and the CPU is not throttled. The viewport comes from
+  the address, as in the live zoom spec, so the campus fly-in does not play and is not measured.
 
 Both accept a loopback `--base-url` only, sign in through the API (the password never enters a page
 and no request follows a redirect), block the service worker, and open a page only after the app

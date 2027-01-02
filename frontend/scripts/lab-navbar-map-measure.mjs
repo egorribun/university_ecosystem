@@ -118,6 +118,8 @@ export function buildNavbarClsMeasurement({ desktop, mobile, rects = {} } = {}) 
 }
 
 export function buildMapLongTaskMeasurement({
+  firstLoadDesktopSamples,
+  firstLoadMobileSamples,
   buttonZoomSamples,
   gestureZoomDesktopSamples,
   gestureZoomMobileSamples,
@@ -129,6 +131,8 @@ export function buildMapLongTaskMeasurement({
     return aggregateLongTasks(samples, thresholdMs)
   }
   return {
+    firstLoadDesktop: aggregate(firstLoadDesktopSamples),
+    firstLoadMobile: aggregate(firstLoadMobileSamples),
     buttonZoom: aggregate(buttonZoomSamples),
     gestureZoomDesktop: aggregate(gestureZoomDesktopSamples),
     gestureZoomMobile: aggregate(gestureZoomMobileSamples),
@@ -160,6 +164,10 @@ export function buildNavbarMapLabRecord({
   }
   if (map) {
     summary.map = {
+      firstLoadDesktopCountAtOrAbove50ms: map.firstLoadDesktop.countAtOrAboveThreshold,
+      firstLoadDesktopMaxDurationMs: map.firstLoadDesktop.maxDurationMs,
+      firstLoadMobileCountAtOrAbove50ms: map.firstLoadMobile.countAtOrAboveThreshold,
+      firstLoadMobileMaxDurationMs: map.firstLoadMobile.maxDurationMs,
       buttonZoomCountAtOrAbove50ms: map.buttonZoom.countAtOrAboveThreshold,
       buttonZoomMaxDurationMs: map.buttonZoom.maxDurationMs,
       gestureDesktopCountAtOrAbove50ms: map.gestureZoomDesktop.countAtOrAboveThreshold,
@@ -251,7 +259,13 @@ export function validateNavbarMapRecord(record, { flow = "all", requiresAuth = f
     }
   }
   if (flow === "all" || flow === "map") {
-    for (const name of ["buttonZoom", "gestureZoomDesktop", "gestureZoomMobile"]) {
+    for (const name of [
+      "firstLoadDesktop",
+      "firstLoadMobile",
+      "buttonZoom",
+      "gestureZoomDesktop",
+      "gestureZoomMobile",
+    ]) {
       if (!Number.isInteger(record.measurements?.map?.[name]?.count)) {
         throw new Error(`map lab record is missing the ${name} measurement`)
       }
@@ -543,6 +557,27 @@ async function recordLongTasks(page, interact) {
   return result.samples
 }
 
+/**
+ * Long tasks from the navigation to /map until the map has settled. The observer is an init
+ * script, so it runs before the first script of the page. Every load is cold: the pinned map
+ * routes of prepareMapPage turn the HTTP cache of the page off.
+ */
+async function measureMapFirstLoad(context, origin, viewport, timeouts) {
+  const page = await context.newPage()
+  try {
+    await page.setViewportSize(viewport)
+    await page.addInitScript(startLongTasksInPage)
+    await prepareMapPage(page, origin, timeouts)
+    const result = await page.evaluate(stopLongTasksInPage)
+    if (!result.supported) {
+      throw new Error("the long-task observer did not run during the map load")
+    }
+    return result.samples
+  } finally {
+    await page.close()
+  }
+}
+
 async function zoomStep(page, map, direction, gesture, timeouts) {
   const before = readZoom(page)
   await gesture()
@@ -618,6 +653,18 @@ async function measureMapGestureZoom(context, origin, viewport, timeouts) {
 }
 
 async function measureMap(context, origin, timeouts) {
+  const firstLoadDesktopSamples = await measureMapFirstLoad(
+    context,
+    origin,
+    NAVBAR_LAB_SPEC.desktopViewport,
+    timeouts
+  )
+  const firstLoadMobileSamples = await measureMapFirstLoad(
+    context,
+    origin,
+    NAVBAR_LAB_SPEC.mobileViewport,
+    timeouts
+  )
   const buttonZoomSamples = await measureMapButtonZoom(context, origin, timeouts)
   const gestureZoomDesktopSamples = await measureMapGestureZoom(
     context,
@@ -632,6 +679,8 @@ async function measureMap(context, origin, timeouts) {
     timeouts
   )
   return buildMapLongTaskMeasurement({
+    firstLoadDesktopSamples,
+    firstLoadMobileSamples,
     buttonZoomSamples,
     gestureZoomDesktopSamples,
     gestureZoomMobileSamples,
