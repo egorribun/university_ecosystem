@@ -1359,3 +1359,40 @@ attributes that are not allowed.
 
 This decision does not change routine cooldown rules, Cargo Deny configuration,
 vulnerability gates or the ordinary PR flow.
+
+## Routine npm advisory repair (no exception), 2027-01-02
+
+The required check "Security Audit / Node.js Dependency Audit" failed on
+2026-12-30 for `minimatch` 11.0.10
+([GHSA-p9q2-3w37-w9wr](https://github.com/advisories/GHSA-p9q2-3w37-w9wr),
+moderate, fixed in 11.0.25). On 2027-01-02 the same audit also reported
+advisories for the locked `glob`, `js-yaml`, `ws` and
+`@isaacs/nonrecursive-glob-match`. Every release below is older than seven days,
+and npm 11.21.3 resolved the lock with `min-release-age=7` in force. No cooldown
+exception is requested or applied.
+
+| Package | From | To | Published (UTC) |
+| --- | --- | --- | --- |
+| `minimatch` | 11.0.10 | 11.0.26 | 2026-12-25 21:36 |
+| `@isaacs/nonrecursive-glob-match` | 1.1.0 | 1.1.13 | 2026-12-25 17:58 |
+| `brace-expansion` | 5.0.12 | 5.1.6 | 2026-12-17 09:29 |
+| `glob` | 15.0.2 | 15.0.14 | 2026-12-25 21:52 |
+| `path-scurry` | 4.1.2 | 4.1.6 | 2026-12-26 05:22 |
+| `js-yaml` (4.x copies) | 4.3.2 | 4.3.3 | 2026-12-06 17:38 |
+| `ws` | 8.23.1 | 8.23.4 | 2026-12-18 17:26 |
+| `ws` (under `lighthouse`) | 7.5.14 | 7.5.16 | 2026-12-18 17:28 |
+
+`glob` 15.0.14 requires `minimatch` `^11.0.26`, so 11.0.26 is used instead of
+11.0.25. `brace-expansion` and `path-scurry` have no advisory here; the new
+`minimatch` and `glob` require them. `rxdb` 17.7.2 pins `ws` 8.23.1 exactly and
+17.8.0 pins 8.23.2, so a scoped override raises that edge to 8.23.4. Remove it
+once `rxdb` itself requires 8.23.4 or later.
+
+The existing `glob` row of `security/audit-allowlist.yaml` moves its pinned
+version one to one; its owner and expiry are unchanged, and no advisory is
+allowlisted. The npm sanitizer projections of the SafeHtml Semgrep row are
+byte-identical, so their companion digests and the disposition records are
+unchanged. The newest layer of `tests/test_verify_secrets_baseline.py` restores
+the exact predecessor bytes of the bound files. No scanner bypass, baseline
+change, global cooldown change, merge or deployment is authorized by this
+repair, and all required hosted checks remain mandatory on the final source.

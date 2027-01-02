@@ -4201,6 +4201,15 @@ Status note (2026-12-26): Storybook and its docgen plugin were removed on the
 owner's decision, so only `workbox-build` still needs this override. Drop it when
 a `workbox-build` release accepts glob 14.0.6 or later, or stops using glob.
 
+Status note (2027-01-02): the override and the pinned version of its allowlist row
+move one to one from glob 15.0.2 to 15.0.14, which fixes GHSA-c2rc-mfgr-7g6v,
+GHSA-ph72-6qx5-m2gq and GHSA-w4g8-mp59-hhc3. Owner and expiry are unchanged, and no
+identity, disposition or exception is added. `frontend/package.json`,
+`frontend/package-lock.json` and the frontend quality contract test are bound
+sources, so the newest layer of `tests/test_verify_secrets_baseline.py` restores
+their exact predecessor bytes. The versions and dates are in the
+[repair entry](../DEPENDENCY_COOLDOWN_EMERGENCY.md#routine-npm-advisory-repair-no-exception-2027-01-02).
+
 ### Legacy Semgrep suppression ledger retired (owner approved 2026-12-05)
 
 The owner decided on 2026-12-05 to retire the legacy Semgrep SARIF suppression
