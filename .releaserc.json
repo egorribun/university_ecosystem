@@ -1,7 +1,18 @@
 {
   "branches": ["main"],
   "plugins": [
-    "@semantic-release/commit-analyzer",
+    [
+      "@semantic-release/commit-analyzer",
+      {
+        "releaseRules": [
+          {
+            "breaking": true,
+            "header": "chore!: take the flag daemon out of the chart, the deployment and the stands",
+            "release": "minor"
+          }
+        ]
+      }
+    ],
     "@semantic-release/release-notes-generator",
     "@semantic-release/changelog",
     [
@@ -23,6 +34,7 @@
             "label": "Release image digest manifest checksum"
           }
         ],
+        "releaseBodyTemplate": "<% if (nextRelease.notes.length <= 120000) { %><%= nextRelease.notes %><% } else { %>Release notes: [<%= nextRelease.gitTag %>](https://github.com/egorribun/university_ecosystem/blob/main/docs/releases/<%= nextRelease.gitTag %>.md)\n\nВсе изменения: [<%= lastRelease.gitTag %>...<%= nextRelease.gitTag %>](https://github.com/egorribun/university_ecosystem/compare/<%= lastRelease.gitTag %>...<%= nextRelease.gitTag %>)\n\nАвтоматический список коммитов не поместился в лимит описания GitHub.<% } %>",
         "successComment": false,
         "failTitle": false
       }
