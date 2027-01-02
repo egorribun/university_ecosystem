@@ -40,7 +40,7 @@ def test_glob_security_pin_matches_manifest_and_lock() -> None:
     entry = entries[0]
     assert entry["package"] == "glob"
     version = entry["pinned_version"]
-    assert tuple(int(part) for part in version.split(".")) >= (14, 0, 2)
+    assert tuple(int(part) for part in version.split(".")) >= (15, 0, 14)
     assert manifest["devDependencies"]["glob"] == version
     assert manifest["overrides"]["glob"] == version
     assert lock["packages"][""]["devDependencies"]["glob"] == version
@@ -60,8 +60,9 @@ def test_modern_minimatch_override_preserves_legacy_api_boundaries() -> None:
     assert "minimatch" not in overrides
     modern_version = overrides["minimatch@>=10"]
     # minimatch 11.0.7 fixes GHSA-cf2h-pxjq-68xw (quadratic wildcard compile time);
-    # 11.0.10 fixes GHSA-3924-r96c-gp9w, which affects 11.0.6 through 11.0.9.
-    assert tuple(int(part) for part in modern_version.split(".")) >= (11, 0, 10)
+    # 11.0.10 fixes GHSA-3924-r96c-gp9w, which affects 11.0.6 through 11.0.9;
+    # 11.0.25 fixes GHSA-p9q2-3w37-w9wr, and glob 15.0.14 requires 11.0.26.
+    assert tuple(int(part) for part in modern_version.split(".")) >= (11, 0, 26)
     assert packages["node_modules/minimatch"]["version"] == modern_version
     # eslint-plugin-react and eslint-plugin-jsx-a11y call minimatch@3's CommonJS
     # function export. minimatch@11 exports an object instead, so a direct
@@ -91,14 +92,14 @@ def test_modern_minimatch_override_preserves_legacy_api_boundaries() -> None:
         for removed in ("jake", "filelist")
     ), "obsolete Jake/filelist dependency chain must remain absent"
     matcher = "@isaacs/nonrecursive-glob-match"
-    assert overrides[matcher] == "1.1.0"
+    assert overrides[matcher] == "1.1.13"
     assert packages[f"node_modules/{matcher}"]["version"] == overrides[matcher]
-    # Every registry minimatch record must be at or above both advisory fixes.
+    # Every registry minimatch record must be at or above every advisory fix.
     for package_path, metadata in packages.items():
         if not package_path.endswith("node_modules/minimatch") or metadata.get("link"):
             continue
         installed = tuple(int(part) for part in metadata["version"].split("."))
-        assert installed >= (11, 0, 10), f"{package_path} is below minimatch 11.0.10"
+        assert installed >= (11, 0, 26), f"{package_path} is below minimatch 11.0.26"
 
 
 @pytest.mark.parametrize(
