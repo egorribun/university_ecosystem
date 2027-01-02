@@ -243,12 +243,14 @@ class NewsService:
     async def delete_comment(
         self, comment_id: uuid.UUID, user_id: uuid.UUID, is_admin: bool = False
     ) -> None:
+        # Before the unit of work: its rollback on an exception would expire the
+        # signed-in account, which the administrator check reads next.
+        comment = await self.repo.get_comment(comment_id)
+        if not comment:
+            raise LookupError("comment_not_found")
+        if comment.user_id != user_id and not is_admin:
+            raise PermissionError("forbidden")
         async with self.uow:
-            comment = await self.repo.get_comment(comment_id)
-            if not comment:
-                raise LookupError("comment_not_found")
-            if comment.user_id != user_id and not is_admin:
-                raise PermissionError("forbidden")
             await self.repo.delete_comment(comment)
             await self.uow.commit()
 
