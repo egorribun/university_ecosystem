@@ -173,10 +173,17 @@ test("buildNavbarClsMeasurement keeps reference limits non-gating for high CLS a
 
 test("buildMapLongTaskMeasurement keeps reference limits non-gating for long tasks", () => {
   const measurement = buildMapLongTaskMeasurement({
+    firstLoadDesktopSamples: [{ duration: 64 }, { duration: 215 }],
+    firstLoadMobileSamples: [],
     buttonZoomSamples: [{ duration: 30 }, { duration: 85 }],
     gestureZoomDesktopSamples: [{ duration: 120 }],
     gestureZoomMobileSamples: [],
   })
+  assert.equal(measurement.firstLoadDesktop.countAtOrAboveThreshold, 2)
+  assert.equal(measurement.firstLoadDesktop.maxDurationMs, 215)
+  assert.equal(measurement.firstLoadDesktop.totalBlockingTimeMs, 179)
+  assert.equal(measurement.firstLoadMobile.count, 0)
+  assert.equal(measurement.firstLoadMobile.maxDurationMs, null)
   assert.equal(measurement.buttonZoom.countAtOrAboveThreshold, 1)
   assert.equal(measurement.buttonZoom.maxDurationMs, 85)
   assert.equal(measurement.buttonZoom.totalBlockingTimeMs, 35)
@@ -205,6 +212,8 @@ test("buildNavbarMapLabRecord and writeLabMetricsRecord round-trip of the record
       rects: { initial: { top: 0, height: 64 } },
     })
     const map = buildMapLongTaskMeasurement({
+      firstLoadDesktopSamples: [{ duration: 70 }],
+      firstLoadMobileSamples: [],
       buttonZoomSamples: [{ duration: 25 }],
       gestureZoomDesktopSamples: [{ duration: 60 }],
       gestureZoomMobileSamples: [],
@@ -337,7 +346,13 @@ test("validateNavbarMapRecord needs every view, and high values stay non-gating"
       environment: { authenticated: true },
       measurements: {
         navbar: { desktop: view, mobile: view },
-        map: { buttonZoom: task, gestureZoomDesktop: task, gestureZoomMobile: task },
+        map: {
+          firstLoadDesktop: task,
+          firstLoadMobile: task,
+          buttonZoom: task,
+          gestureZoomDesktop: task,
+          gestureZoomMobile: task,
+        },
       },
     })
   assert.ok(validateNavbarMapRecord(record(), { requiresAuth: true }))
@@ -345,6 +360,8 @@ test("validateNavbarMapRecord needs every view, and high values stay non-gating"
     (item) => (item.environment.authenticated = false),
     (item) => (item.measurements.navbar.mobile.scroll.frameCount = 0),
     (item) => delete item.measurements.navbar.mobile.cls,
+    (item) => delete item.measurements.map.firstLoadDesktop,
+    (item) => delete item.measurements.map.firstLoadMobile,
     (item) => delete item.measurements.map.gestureZoomMobile,
   ]) {
     const damaged = record()
@@ -354,6 +371,16 @@ test("validateNavbarMapRecord needs every view, and high values stay non-gating"
   assert.throws(() => validateNavbarMapRecord(null))
   assert.throws(() => validateNavbarMapRecord(record(), { flow: "other" }))
   assert.throws(() => buildMapLongTaskMeasurement({}), /missing/u)
+  assert.throws(
+    () =>
+      buildMapLongTaskMeasurement({
+        buttonZoomSamples: [],
+        gestureZoomDesktopSamples: [],
+        gestureZoomMobileSamples: [],
+      }),
+    /missing/u,
+    "a zoom-only run is not a complete map measurement"
+  )
 })
 
 const shift = (value, startTime, hadRecentInput = false) => ({
@@ -460,6 +487,29 @@ test("CLS covers the scripted scroll on both widths and every zoom is measured",
   assert.equal(saved.environment.authenticated, true)
   assert.equal(lab.log.find((item) => item.type === "context").options.serviceWorkers, "block")
   assert.equal(lab.isLoggedIn(), false, "the run signs its session out")
+})
+
+test("the first load is observed from its navigation on, at both widths", async () => {
+  const { lab, saved } = await measure({}, { flow: "map" })
+  const loads = lab.log.filter((item) => item.type === "goto" && item.path === "/map")
+  // The zoom loads that follow keep their own window, which starts on a settled map.
+  assert.deepEqual(
+    loads.map(({ width, observed }) => ({ width, observed })),
+    [
+      { width: 1440, observed: true },
+      { width: 390, observed: true },
+      { width: 1440, observed: false },
+      { width: 1440, observed: false },
+      { width: 390, observed: false },
+    ]
+  )
+  assert.equal(saved.summary.map.firstLoadDesktopCountAtOrAbove50ms, 2)
+  assert.equal(saved.summary.map.firstLoadDesktopMaxDurationMs, 210)
+  assert.equal(saved.summary.map.firstLoadMobileCountAtOrAbove50ms, 2)
+  assert.equal(saved.summary.map.firstLoadMobileMaxDurationMs, 240)
+  assert.equal(saved.measurements.map.firstLoadDesktop.totalBlockingTimeMs, 185)
+  assert.equal(saved.measurements.map.firstLoadMobile.totalBlockingTimeMs, 215)
+  assert.equal(saved.summary.map.buttonZoomCountAtOrAbove50ms, 3)
 })
 
 test("a navbar or map run that cannot measure fails without a record", async () => {
