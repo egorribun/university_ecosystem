@@ -458,11 +458,11 @@
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.toml",
-          "sha256": "5ab6e619e82027c9aa8f9ec1793bd51798c5914a904ee5c13e43b362cd400191"
+          "sha256": "5617d222c9bfb665a0252dd47c2d1e165b4a7b1bcd9c4d07fcc8075bd9d7a07e"
         },
         {
           "path": "frontend/wasm-sanitizer/Cargo.lock",
-          "sha256": "06394611c95cbfe02774f65a8717108b94424d2014695cb97c51c6ca64472963"
+          "sha256": "8df28d5002df71ff1c4704a908369595781368eff5fba3411d62de5056c874d8"
         },
         {
           "path": "frontend/wasm-sanitizer/pkg/package.json",
