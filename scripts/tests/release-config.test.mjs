@@ -35,6 +35,25 @@ test("release plugins are explicit, resolvable, and exclude npm publishing", () 
   }
 });
 
+test("only the reviewed flag daemon commit is exempt from a major release", () => {
+  const releaseConfig = readJson(".releaserc.json");
+  const analyzer = releaseConfig.plugins.find(
+    (entry) =>
+      Array.isArray(entry) && entry[0] === "@semantic-release/commit-analyzer",
+  );
+  assert.ok(analyzer);
+  assert.deepEqual(analyzer[1], {
+    releaseRules: [
+      {
+        breaking: true,
+        header:
+          "chore!: take the flag daemon out of the chart, the deployment and the stands",
+        release: "minor",
+      },
+    ],
+  });
+});
+
 test("the GitHub Release publishes the attested image digest inventory", () => {
   const releaseConfig = readJson(".releaserc.json");
   const githubPlugin = releaseConfig.plugins.find(
